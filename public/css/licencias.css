@@ -1,0 +1,12 @@
+/* Página de licencias (public/licencias.html): sobre ca.css */
+main { max-width: 760px; }
+.lics { list-style: none; padding: 0; margin: 0; }
+.lics li { padding: 10px 0; border-bottom: 1px solid #2a2620; }
+.lics .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.lics a { color: #f6dc96; font-weight: 600; }
+.lics .ver { color: #9a948a; font-size: 13px; }
+.lics .lic { margin-left: auto; padding: 1px 8px; border-radius: 6px; background: #1c1912; color: #e3be6a; font-size: 13px; }
+.lics .what { margin: 4px 0 0; color: #b9b2a5; font-size: 14px; }
+.lics details { margin-top: 6px; }
+.lics summary { cursor: pointer; color: #9a948a; font-size: 13px; }
+.lics pre { white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; padding: 10px 12px; background: #0d0c09; border: 1px solid #2a2620; color: #d8d2c4; font-size: 12px; line-height: 1.45; }

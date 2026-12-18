@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""Genera la información de licencias de todo lo que usa la HMI.
+
+    .venv/bin/python scripts/licencias.py
+
+Escribe:
+  - THIRD-PARTY-LICENSES.md   resumen + texto completo de cada licencia (para el repositorio)
+  - public/licencias.html     lo mismo, como página de la app (Más → Licencias)
+
+Toma los paquetes de Python de requirements.txt y todas sus dependencias, tal como están instalados (versión y
+archivos de licencia de cada uno), más los componentes que no son de Python (licenses/ y COMPONENTS, abajo).
+Volver a correrlo cuando cambien las dependencias.
+"""
+
+from __future__ import annotations
+
+import html
+import re
+import sys
+from datetime import date
+from importlib import metadata as md
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# Lo que no es un paquete de Python: (nombre, licencia, para qué, sitio, texto en licenses/ o None)
+COMPONENTS = [
+    ("Hermes Agent", "MIT", "el agente: conversaciones, perfiles, memoria, tablero de tareas",
+     "https://github.com/NousResearch/hermes-agent", "hermes-agent.txt"),
+    ("OpenCode", "MIT", "los subagentes programan y revisan código con él", "https://github.com/sst/opencode", "opencode.txt"),
+    ("three.js", "MIT", "el mapa 3D del estado y la constelación de la memoria", "https://threejs.org", "three.js.txt"),
+    ("Cinzel (tipografía)", "SIL Open Font License 1.1", "títulos de la app", "https://github.com/NDISCOVER/Cinzel",
+     "cinzel-ofl.txt"),
+    ("squid", "GPL-2.0-or-later", "proxy de salida del entorno aislado (corre en su propio contenedor, como programa "
+     "aparte; se instala desde los paquetes de la distribución, con su licencia y su código fuente disponibles)",
+     "https://www.squid-cache.org", None),
+    ("Node.js", "MIT y otras", "dentro de la imagen de trabajo de los agentes", "https://nodejs.org", None),
+    ("Imágenes base de Docker (Debian, Python)", "varias", "base de los contenedores; cada paquete de la distribución "
+     "trae su licencia en /usr/share/doc/<paquete>/copyright dentro de la imagen", "https://www.debian.org/legal/licenses/", None),
+    ("Voces de Piper", "una por voz", "cada voz que se descarga tiene su propia licencia (algunas no permiten uso "
+     "comercial); la HMI no incluye voces: se eligen y se descargan desde el catálogo",
+     "https://huggingface.co/rhasspy/piper-voices", None),
+    ("Modelos de Whisper", "MIT", "reconocimiento de voz local de respaldo (se descargan al usarlo)",
+     "https://github.com/openai/whisper", None),
+]
+
+_LICENSE_FILE = re.compile(r"(^|/)(LICEN[CS]E|COPYING|NOTICE)([^/]*)$", re.I)
+
+
+def _norm(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _req_name(line: str) -> str:
+    return re.split(r"[<>=\[ ;#(!~]", line.strip())[0]
+
+
+def _applies(req: str) -> bool:
+    """¿La dependencia aplica en esta instalación? (sin extras opcionales; con las condiciones de versión de Python)."""
+    try:
+        from packaging.requirements import Requirement
+        r = Requirement(req)
+        return r.marker is None or r.marker.evaluate({"extra": ""})
+    except Exception:  # noqa: BLE001 — sin packaging: la regla simple
+        return "extra ==" not in req
+
+
+def python_packages() -> list[dict]:
+    roots = [_req_name(line) for line in (ROOT / "requirements.txt").read_text().splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    seen: dict[str, dict] = {}
+
+    def walk(name: str, root: str) -> None:
+        key = _norm(name)
+        if key in seen:
+            return
+        try:
+            dist = md.distribution(name)
+        except md.PackageNotFoundError:
+            print(f"aviso: {name} no está instalado (se omite)", file=sys.stderr)
+            return
+        meta = dist.metadata
+        lic = meta.get("License-Expression") or ""
+        if not lic:
+            classifiers = [c.split("::")[-1].strip() for c in meta.get_all("Classifier") or [] if c.startswith("License ::")]
+            raw = (meta.get("License") or "").strip()
+            lic = ", ".join(classifiers) or (raw.splitlines()[0][:80] if raw and len(raw) < 200 else "") or "ver el proyecto"
+        url = meta.get("Home-page") or ""
+        if not url:
+            for item in meta.get_all("Project-URL") or []:
+                label, _, link = item.partition(",")
+                if label.strip().lower() in ("homepage", "home", "source", "repository", "source code"):
+                    url = link.strip()
+                    break
+        texts, seen_texts = [], set()
+        for f in dist.files or []:
+            if _LICENSE_FILE.search(str(f)):
+                try:
+                    text = Path(dist.locate_file(f)).read_text(errors="replace")
+                except OSError:
+                    continue
+                if text.strip() and text.strip() not in seen_texts:          # el mismo texto, una sola vez
+                    seen_texts.add(text.strip())
+                    texts.append((str(f).split("/")[-1], text))
+        seen[key] = {"name": meta.get("Name") or name, "version": dist.version, "license": lic, "url": url,
+                     "via": root, "texts": texts[:4]}
+        for req in dist.requires or []:
+            if _applies(req):
+                walk(_req_name(req), root)
+
+    for r in roots:
+        walk(r, r)
+    return sorted(seen.values(), key=lambda p: p["name"].lower())
+
+
+def components() -> list[dict]:
+    out = []
+    for name, lic, what, url, file in COMPONENTS:
+        texts = []
+        if file and (ROOT / "licenses" / file).is_file():
+            texts.append((file, (ROOT / "licenses" / file).read_text()))
+        out.append({"name": name, "license": lic, "what": what, "url": url, "texts": texts})
+    return out
+
+
+INTRO = ("La HMI se distribuye con licencia MIT (ver LICENSE). Usa software de terceros, cada uno con su licencia. "
+         "Casi todo tiene licencias permisivas (MIT, BSD, Apache, MPL, PSF). La excepción es **Piper** (la voz), "
+         "GPL-3.0-or-later: se instala como dependencia y su código fuente está en su repositorio. Esta lista se "
+         "genera con `scripts/licencias.py` a partir de lo instalado.")
+
+
+def markdown(pkgs: list[dict], comps: list[dict]) -> str:
+    out = [f"# Licencias de terceros\n\n{INTRO}\n\nGenerado el {date.today().isoformat()}.\n",
+           "## Componentes\n", "| Componente | Licencia | Para qué |", "|---|---|---|"]
+    out += [f"| [{c['name']}]({c['url']}) | {c['license']} | {c['what']} |" for c in comps]
+    out += ["\n## Paquetes de Python\n", "| Paquete | Versión | Licencia | Lo trae |", "|---|---|---|---|"]
+    out += [f"| {('[' + p['name'] + '](' + p['url'] + ')') if p['url'] else p['name']} | {p['version']} | {p['license']} "
+            f"| {p['via']} |" for p in pkgs]
+    out.append("\n## Textos de las licencias\n")
+    for item in comps + pkgs:
+        if not item["texts"]:
+            continue
+        title = item["name"] + (f" {item['version']}" if item.get("version") else "")
+        for fname, text in item["texts"]:
+            out += [f"### {title} — {fname}\n", "```", text.strip(), "```\n"]
+    return "\n".join(out) + "\n"
+
+
+def page(pkgs: list[dict], comps: list[dict]) -> str:
+    e = html.escape
+
+    def row(item: dict) -> str:
+        name = f'<a href="{e(item["url"])}" rel="noopener">{e(item["name"])}</a>' if item.get("url") else e(item["name"])
+        ver = f' <span class="ver">{e(item["version"])}</span>' if item.get("version") else ""
+        what = f'<p class="what">{e(item["what"])}</p>' if item.get("what") else ""
+        texts = "".join(f'<details><summary>{e(f)}</summary><pre>{e(t.strip())}</pre></details>' for f, t in item["texts"])
+        return f'<li><div class="head">{name}{ver}<span class="lic">{e(item["license"])}</span></div>{what}{texts}</li>'
+
+    intro = e(INTRO).replace("**Piper**", "<strong>Piper</strong>").replace("`scripts/licencias.py`", "<code>scripts/licencias.py</code>")
+    return f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>HMI — licencias</title>
+  <link rel="stylesheet" href="/css/ca.css">
+  <link rel="stylesheet" href="/css/licencias.css">
+</head>
+<body>
+  <main>
+    <a class="back" href="/">← Volver a la HMI</a>
+    <h1>Licencias</h1>
+    <p>La HMI es software libre, con <strong>licencia MIT</strong>. Estos son los programas y librerías de terceros que usa,
+    con su licencia. Tocá una para ver el texto completo.</p>
+    <p class="note">{intro}</p>
+    <h2>Componentes</h2>
+    <ul class="lics">{''.join(row(c) for c in comps)}</ul>
+    <h2>Paquetes de Python · {len(pkgs)}</h2>
+    <ul class="lics">{''.join(row(p) for p in pkgs)}</ul>
+    <p class="note">Generado el {date.today().isoformat()} con scripts/licencias.py.</p>
+  </main>
+</body>
+</html>
+"""
+
+
+def main() -> None:
+    pkgs, comps = python_packages(), components()
+    (ROOT / "THIRD-PARTY-LICENSES.md").write_text(markdown(pkgs, comps))
+    (ROOT / "public" / "licencias.html").write_text(page(pkgs, comps))
+    print(f"listo: {len(comps)} componentes y {len(pkgs)} paquetes de Python "
+          f"→ THIRD-PARTY-LICENSES.md y public/licencias.html")
+
+
+if __name__ == "__main__":
+    main()

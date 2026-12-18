@@ -189,3 +189,13 @@ memorias/            notas de arquitectura, protocolo, frontend y bitácora
 - **Pantallas en vivo:** los secretos (tokens, claves) se tapan antes de mostrarse.
 - **Equipo aislado:** el código de los proyectos corre en contenedores Docker sin privilegios, con salida solo por un proxy y sin poder conectarse a la máquina (firewall). Los subagentes nacen sin las skills privadas del principal. Ver [EQUIPO.md](EQUIPO.md#10-entorno-aislado-docker-y-firewall).
 - **Fuera de git:** `data/`, las claves de `certs/` y las voces descargadas.
+
+---
+
+## Licencia
+
+La HMI es software libre con licencia **MIT** (ver [LICENSE](LICENSE)). Usa software de terceros, cada uno con su
+licencia: la lista completa, con los textos, está en [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md) y dentro de la
+app en Más → Licencias. Casi todo es permisivo (MIT, BSD, Apache, MPL); la excepción es Piper (la voz), GPL-3.0. La
+lista se regenera con `.venv/bin/python scripts/licencias.py` cuando cambian las dependencias.
+

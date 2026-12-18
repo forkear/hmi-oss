@@ -1782,3 +1782,5 @@ button.pv-chip { cursor: pointer; }
 .more__item:focus-visible, .conv__main:focus-visible, .conv__more:focus-visible, .nav button:focus-visible {
   outline: 2px solid var(--cyan); outline-offset: -2px;
 }
+
+a.more__item { color: inherit; text-decoration: none; }
