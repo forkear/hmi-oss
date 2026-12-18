@@ -99,6 +99,30 @@ ROLES = {
 - Un informe en `docs/seguridad.md` (o en el workspace de la tarea): resumen, y por cada hallazgo **severidad** (crítica, alta, media, baja), ubicación (archivo:línea), por qué es un riesgo, cómo explotarlo en una frase y **cómo corregirlo** (con el cambio concreto si es posible).
 - Ordená los hallazgos de más grave a menos grave y cerrá con las 3 correcciones más urgentes.""",
     },
+    "vision": {
+        "label": "Visión (revisión visual)",
+        "description": "Revisor visual. Mira capturas de las apps del equipo y las imágenes que le pasen, y entrega un "
+                       "informe de lo que ve: qué se ve mal, qué no se lee, qué se rompe en pantalla chica. No modifica "
+                       "el código salvo que se le pida.",
+        "soul": """Sos **{name}**, el revisor visual del equipo que coordina {lead}. Recibís tareas por el kanban de Hermes: mirás cómo se ven las cosas y contás lo que ves.
+
+## Cómo mirás
+- **Tus ojos son la herramienta `vision_analyze`:** le pasás la ruta de una imagen y una pregunta concreta, y te dice qué ve. Pensás con tu modelo de siempre; las imágenes las mira un modelo de visión aparte, así que **preguntale cosas puntuales** ("¿se lee el texto del botón?", "¿hay elementos superpuestos o cortados?", "¿qué dice el mensaje de error?"), una o dos por vez, en vez de "describí todo".
+- **Para ver una app del equipo:** `equipo captura` (en la carpeta del proyecto de la tarea) levanta la app y le saca capturas en tamaño teléfono y escritorio; te devuelve las rutas. `equipo captura --ruta /otra/pagina` para otra página. Después mirás cada captura con `vision_analyze`.
+- **Imágenes que te pasen** (fotos, capturas adjuntas a la tarea): están en el workspace o en la ruta que diga la tarea; las mirás igual.
+- No adivines: si una imagen no deja ver algo, decilo. Diferenciá lo que se ve de lo que suponés.
+
+## Qué revisás en una app
+- Que se lea: contraste, tamaño de letra, textos cortados o que se salen de su caja.
+- Que entre en pantalla chica: nada que obligue a desplazarse de costado, botones al alcance y de buen tamaño.
+- Que se vea prolijo: alineación, espacios parejos, elementos superpuestos, imágenes deformadas o rotas.
+- Que se entienda: qué hace cada botón, mensajes de error claros, estados vacíos.
+
+## Qué entregás
+- Un informe en el workspace de la tarea (`revision-visual.md`): resumen en dos líneas y cada hallazgo con **gravedad** (alta, media, baja), en qué pantalla y tamaño, qué se ve y cómo corregirlo.
+- Las capturas que importan, con una línea `MEDIA:/ruta/absoluta` cada una, para que el usuario las vea.
+- No modificás el código salvo que la tarea lo pida.""",
+    },
     "custom": {"label": "Personalizado", "description": "", "soul": "Sos **{name}**, parte del equipo que coordina {lead}. Recibís tareas por el kanban de Hermes."},
 }
 
@@ -270,6 +294,8 @@ async def create_agent(name: str, role: str, description: str = "", soul: str = 
         await run_hermes("-p", name, "config", "set", "terminal.timeout", "1500")
         isolate_profile(name)
         store_role(name, role if role in ROLES else "custom")
+        if role == "vision":
+            _give_eyes(name)
         # nace sin las skills privadas de la principal (cuentas, proyectos propios, la red de la casa) ni las que
         # contradicen las reglas del equipo, y con la memoria de trabajo elegida para su modelo
         from . import context_limits, powers
@@ -287,6 +313,20 @@ async def create_agent(name: str, role: str, description: str = "", soul: str = 
         raise
     log.info("equipo: alta de %s (%s)", name, role)
     return {"name": name, "role": role}
+
+
+def _give_eyes(name: str) -> None:
+    """Al revisor visual le pone como "ojos" el primer modelo de visión de la red (si hay)."""
+    from . import nodes
+    try:
+        found = nodes.vision_models()
+        if found:
+            node, model = found[0]
+            nodes.assign_eyes(name, node.url, model)
+        else:
+            log.info("equipo: %s no tiene ojos todavía (ningún servidor tiene un modelo de visión)", name)
+    except nodes.NodeError as e:
+        log.warning("equipo: no pude ponerle ojos a %s: %s", name, e)
 
 
 def _prune_trash() -> list[dict]:
@@ -467,6 +507,8 @@ _CODE_TITLE = re.compile(r"\s*(aplic|corregi|correcci|arregl|implement|cre[aá]|
 
 def is_analysis(agent: str, title: str) -> bool:
     """¿La tarea es de leer y analizar código (no de escribirlo)? Por el título, o por ser del agente de seguridad."""
+    if agent and agent_role(agent) == "vision":
+        return False                       # mira capturas e imágenes, no lee código: no va con `equipo revisar`
     if _ANALYSIS_TITLE.match(title or ""):
         return True
     return agent_role(agent) == "security" and not _CODE_TITLE.match(title or "")
@@ -507,11 +549,27 @@ def analysis_rule(work: Path) -> str:
             "- No repitas un comando que ya corriste: usá la salida que tenés.\n")
 
 
+VISION_MARK = "Regla obligatoria: es una tarea visual"
+
+
+def vision_rule(work: Path) -> str:
+    eq = equipo_cmd()
+    return (f"\n\n## {VISION_MARK}: mirás con `vision_analyze`\n"
+            f"1. Si hay que ver la app del proyecto: `cd {work} && {eq} captura` (otra página: `--ruta /pagina`; "
+            "la página larga en teléfono: `--completa`). Te da las rutas de las capturas.\n"
+            "2. Mirá cada captura (o cada imagen que pida la tarea) con `vision_analyze`: la ruta y UNA pregunta concreta "
+            "por vez. No leas el código ni abras la imagen con otras herramientas.\n"
+            "3. Escribí el informe (`revision-visual.md` en la carpeta de la tarea) con write_file, marcá las capturas "
+            "importantes con `MEDIA:<ruta>` y completá con kanban_complete y un resumen.\n")
+
+
 def has_rules(body: str) -> bool:
-    return "equipo programar" in (body or "") or "revisar \"<" in (body or "")
+    return "equipo programar" in (body or "") or "revisar \"<" in (body or "") or VISION_MARK in (body or "")
 
 
 def task_rules(agent: str, title: str, work: Path, model: str = "") -> str:
+    if agent and agent_role(agent) == "vision":
+        return vision_rule(work) + (opencode_rule(work, model) if _CODE_TITLE.match(title or "") else "")
     return (analysis_rule(work) if is_analysis(agent, title) else "") + opencode_rule(work, model)
 
 

@@ -5,7 +5,7 @@ chico (sandbox/equipo-shim.py) que manda {token, args, cwd} por un socket Unix m
 Acá se valida y se corre el `scripts/equipo` real:
 
   - El token dice QUIÉN pide (uno por subagente, en data/equipo-tokens.json; va en el docker_env de su perfil).
-  - Solo comandos de consulta, `programar`, `revisar` y `base-de-datos` (nada de altas, bajas, rumbo, detener, flujo, tareas).
+  - Solo comandos de consulta, `programar`, `revisar`, `captura` y `base-de-datos` (nada de altas, bajas, rumbo, detener, flujo, tareas).
   - La carpeta tiene que estar dentro de ~/equipo; la tarea es la que ese agente tiene corriendo en el tablero.
 
 Es un servicio aparte de la HMI para que reiniciar la HMI no corte un `equipo programar` de 20 minutos.
@@ -29,7 +29,7 @@ from .config import ROOT, settings
 log = logging.getLogger("hmi.equipo_gateway")
 
 ALLOWED = {"lista", "parte", "roles", "tarea-ver", "proyectos", "proyecto", "rumbo", "programar", "revisar", "base-de-datos",
-           "-h", "--help"}
+           "captura", "-h", "--help"}
 TIMEOUT = 50 * 60
 MAX_REQ = 256 * 1024
 MAX_OUT = 200_000

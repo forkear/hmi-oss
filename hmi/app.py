@@ -501,7 +501,7 @@ async def ws_endpoint(ws: WebSocket):
                 watch_task(client, str(msg.get("id") or "")[:60] if msg.get("on") else "")
             elif kind in ("team_powers", "team_power_set", "team_context", "team_context_set"):
                 asyncio.create_task(team_tuning(client, kind, msg))
-            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_assign"):
+            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_assign", "node_eyes"):
                 asyncio.create_task(nodes_action(client, kind, msg))
             elif kind == "team_task_detail":
                 tid = str(msg.get("id") or "")[:60]
@@ -829,6 +829,8 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
             note = "Quitado de la lista (si lo usa Hermes u OpenCode, sigue apareciendo)."
         elif kind == "node_assign":
             note = await asyncio.to_thread(nodes.assign, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
+        elif kind == "node_eyes":
+            note = await asyncio.to_thread(nodes.assign_eyes, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind != "nodes")
         restart = False
         if kind != "nodes":
@@ -836,7 +838,7 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
         cap = await asyncio.to_thread(nodes.capacity)
         await client.send({"type": "nodes", "nodes": [n.public() for n in items], "capacity": cap, "message": note,
                            "restart": restart})
-        if kind == "node_assign":
+        if kind in ("node_assign", "node_eyes"):
             await send_team(client)
     except (nodes.NodeError, ValueError, TypeError) as e:
         await client.send({"type": "nodes", "error": str(e)})

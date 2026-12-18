@@ -288,6 +288,9 @@ def cmd_nodos(a) -> str:
             value, changed = N.apply_capacity()
             return msg + (f" Ahora trabajan {value} a la vez: se aplica cuando el usuario reinicie Hermes desde la app."
                           if changed else "")
+        if a.ojos:
+            _main_only("los servidores de modelos")
+            return N.assign_eyes(a.ojos, "" if (a.servidor or "") in ("", "ninguno") else a.servidor, a.modelo or "")
         if a.declarar:
             _main_only("los servidores de modelos")
             ctx = int(float(a.contexto.lower().rstrip("k")) * 1024) if a.contexto and a.contexto.lower().endswith("k") \
@@ -306,7 +309,7 @@ def cmd_nodos(a) -> str:
         ctx = f"{round(n.context / 1024)}K por sesión" if n.context else "contexto sin informar (declaralo)"
         ses = f"{n.sessions} sesiones" + (f", {n.busy} ocupadas" if n.busy is not None else "") if n.sessions \
             else "sesiones sin informar"
-        models = ", ".join(N.short_model(m) for m in n.models[:4])
+        models = ", ".join(N.short_model(m) + (" (ve imágenes)" if m in n.vision else "") for m in n.models[:4])
         lines.append(f"- {n.name} · {N.KINDS.get(n.kind, n.kind)} ({n.url}): {ctx}; {ses}; modelos: {models}.")
     cap = N.capacity()
     for g in cap["by_node"]:
@@ -420,6 +423,18 @@ def cmd_base_de_datos(a) -> str:
             "- El servidor se llama «postgres» (puerto 5432) y solo existe dentro del entorno del equipo: la vista "
             "previa también la recibe.\n"
             "- Para Django: dj-database-url; para SQLAlchemy: la URL tal cual (cambiá postgres:// por postgresql+psycopg://).")
+
+
+def cmd_captura(a) -> str:
+    """Capturas de la app del proyecto de la tarea actual (teléfono y escritorio), para mirarlas con vision_analyze."""
+    from . import capture
+    from .opencode_bridge import BridgeError, resolve_task
+    try:
+        task = resolve_task(_gateway_task(a.tarea), os.environ.get("EQUIPO_CWD") or os.getcwd())
+        paths = capture.capture(Path(task["workspace"]), a.ruta or "/", full=a.completa)
+    except (BridgeError, capture.CaptureError) as e:
+        raise TeamError(str(e)) from None
+    return capture.report(paths, a.ruta or "/")
 
 
 def cmd_merito(a) -> str:
@@ -713,6 +728,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--asignar", help="subagente a pasar a otro servidor (solo si el usuario lo pide)")
     p.add_argument("--servidor", help="dirección del servidor para --asignar")
     p.add_argument("--modelo", help="modelo del servidor (si no, el primero que tenga)")
+    p.add_argument("--ojos", help="subagente al que cambiarle el modelo con que mira imágenes (--servidor ninguno: los saca)")
     p.set_defaults(fn=cmd_nodos)
     p = sub.add_parser("poderes", help="skills y herramientas de un subagente; --prender/--apagar solo si el usuario lo pide")
     p.add_argument("agente")
@@ -732,6 +748,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("base-de-datos", help="(subagentes) base PostgreSQL propia para el proyecto de la tarea actual")
     p.add_argument("--tarea", help="id de la tarea (si no, la del trabajador actual)")
     p.set_defaults(fn=cmd_base_de_datos)
+    p = sub.add_parser("captura", help="(subagentes) capturas de la app del proyecto en teléfono y escritorio, para mirarlas")
+    p.add_argument("--ruta", help="página a capturar (por defecto /)")
+    p.add_argument("--completa", action="store_true", help="en teléfono, la página larga y no solo lo que entra en pantalla")
+    p.add_argument("--tarea", help="id de la tarea (si no, la del trabajador actual)")
+    p.set_defaults(fn=cmd_captura)
     p = sub.add_parser("merito", help="mérito de los subagentes; con AGENTE anota un elogio (o crítica) del usuario")
     p.add_argument("agente", nargs="?", help="a quién (sin agente: la tabla de mérito)")
     p.add_argument("--tarea", help="la tarea que salió bien (o mal)")

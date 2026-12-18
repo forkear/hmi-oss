@@ -78,6 +78,7 @@ def profiles(home: Path | None = None) -> list[dict]:
                     "model": _model_label(cfg := _yaml(path / "config.yaml")),
                     "node": {"url": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("base_url") or ""),
                              "model": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("default") or "")},
+                    "eyes": _eyes(cfg),
                     "soul": soul[:200]})
     return out
 
@@ -304,7 +305,13 @@ def done_counts(home: Path | None = None) -> dict[str, int]:
 # La "clase" de cada agente (color de su ficha): el rol con que se lo dio de alta, guardado por la HMI; para los
 # creados antes, se deduce de su descripción.
 # el orden importa: el alma del desarrollador dice "nunca escribas código a mano", así que "dev" va antes que "writer"
-_CLASS_HINTS = [("security", r"seguridad|vulnerab|auditor"), ("research", r"investig|busca.*informaci|fuentes"),
+def _eyes(cfg: dict) -> dict:
+    aux = cfg.get("auxiliary") if isinstance(cfg.get("auxiliary"), dict) else {}
+    v = aux.get("vision") if isinstance(aux.get("vision"), dict) else {}
+    return {"url": str(v.get("base_url") or ""), "model": str(v.get("model") or "")}
+
+
+_CLASS_HINTS = [("vision", r"visi[oó]n|capturas|imágenes"), ("security", r"seguridad|vulnerab|auditor"), ("research", r"investig|busca.*informaci|fuentes"),
                 ("dev", r"desarroll|program|opencode|código"), ("writer", r"redact|textos|escrib")]
 
 

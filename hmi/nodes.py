@@ -59,6 +59,7 @@ class Node:
     sessions: int | None = None
     busy: int | None = None       # sesiones procesando ahora (si el servidor lo informa)
     tokenize: bool = False        # sabe contar tokens exacto
+    vision: list = field(default_factory=list)        # modelos que ven imágenes (si el servidor lo dice, o por el nombre)
 
     def public(self) -> dict:
         d = asdict(self)
@@ -135,9 +136,16 @@ def _detect(c: httpx.Client, node: Node, models_payload: dict) -> str:
     return "openai"
 
 
+# Modelos que ven, por el nombre (cuando el servidor no lo informa): Qwen-VL, LLaVA, Gemma 3, MiniCPM-V, Pixtral…
+VISION_NAME = re.compile(r"(?:\b|[-_/.])(vl|vlm|vision|llava|bakllava|moondream|pixtral|minicpm-?v|internvl|gemma-?3|"
+                         r"llama-?3\.2-?vision|smolvlm|idefics|florence|molmo)(?:\b|[-_/.])", re.I)
+
+
 def _llamacpp(c: httpx.Client, node: Node) -> None:
     base = base_of(node.url)
     props = _get(c, f"{base}/props") or {}
+    if (props.get("modalities") or {}).get("vision"):
+        node.vision = list(node.models)
     n = (props.get("default_generation_settings") or {}).get("n_ctx") or props.get("n_ctx")
     node.context = int(n) if n else None
     slots = _get(c, f"{base}/slots")
@@ -154,6 +162,10 @@ def _ollama(c: httpx.Client, node: Node) -> None:
     if not node.models:
         return
     show = _post(c, f"{base}/api/show", {"model": node.models[0]}) or {}
+    for i, model in enumerate(node.models[:12]):
+        caps = (show if i == 0 else (_post(c, f"{base}/api/show", {"model": model}) or {})).get("capabilities") or []
+        if "vision" in caps:
+            node.vision.append(model)
     # num_ctx configurado en el modelo (parameters) manda; si no, el máximo del modelo (model_info)
     params = str(show.get("parameters") or "")
     m = re.search(r"num_ctx\s+(\d+)", params)
@@ -167,6 +179,7 @@ def _ollama(c: httpx.Client, node: Node) -> None:
 
 def _lmstudio(c: httpx.Client, node: Node) -> None:
     lms = _get(c, f"{base_of(node.url)}/api/v0/models") or {}
+    node.vision = [str(m["id"]) for m in lms.get("data") or [] if isinstance(m, dict) and m.get("type") == "vlm" and m.get("id")]
     for m in lms.get("data") or []:
         if not isinstance(m, dict):
             continue
@@ -197,6 +210,7 @@ def probe(node: Node) -> Node:
             ADAPTERS.get(node.kind, lambda c, n: None)(c, node)
         except (ValueError, TypeError) as e:
             log.info("nodos: %s no informó bien sus datos (%s)", node.url, e)
+    node.vision = sorted(set(node.vision) | {m for m in node.models if VISION_NAME.search(m)})
     # lo declarado completa (o corrige) lo que el servidor no dice
     if node.declared.get("context"):
         node.context = node.context or int(node.declared["context"])
@@ -437,6 +451,52 @@ def assign(agent: str, url: str, model: str = "") -> str:
     context_limits.apply_profile(agent)
     log.info("nodos: %s ahora trabaja en %s con %s", agent, url, model)
     return f"{agent} trabaja ahora en {node.name} con {short_model(model)}. Vale desde su próxima tarea."
+
+
+def agent_eyes(agent: str) -> dict:
+    """{"url", "model"} del modelo con que un subagente mira imágenes (vacío: el suyo, si ve)."""
+    _, cfg = _profile_cfg(agent)
+    v = ((cfg.get("auxiliary") or {}).get("vision") or {}) if isinstance(cfg.get("auxiliary"), dict) else {}
+    if not isinstance(v, dict) or not v.get("base_url"):
+        return {"url": "", "model": ""}
+    return {"url": str(v.get("base_url") or ""), "model": str(v.get("model") or "")}
+
+
+def assign_eyes(agent: str, url: str, model: str = "") -> str:
+    """Los "ojos" de un subagente: el modelo de visión al que Hermes le pasa las imágenes (vision_analyze).
+    Así piensa con su modelo de siempre y mira con otro, aunque ese tenga poco contexto. url vacía: los saca."""
+    import yaml
+    path, cfg = _profile_cfg(agent)
+    aux = dict(cfg.get("auxiliary") or {}) if isinstance(cfg.get("auxiliary"), dict) else {}
+    if not url:
+        aux.pop("vision", None)
+        msg = f"{agent} ya no tiene ojos propios: mira con su modelo de siempre, si ve imágenes."
+    else:
+        url = norm_url(url)
+        node = find(url)
+        if node is None or not node.ok:
+            raise NodeError("ese servidor no está en la lista o no responde")
+        model = model or (node.vision[0] if node.vision else "")
+        if model not in node.models:
+            raise NodeError(f"el servidor no tiene el modelo «{model}»")
+        v = {"provider": "custom", "base_url": url, "model": model, "api_key": node.key or "", "timeout": 180}
+        aux["vision"] = {**(aux.get("vision") or {}), **v} if isinstance(aux.get("vision"), dict) else v
+        msg = f"{agent} mira ahora con {short_model(model)} en {node.name}." + \
+            ("" if model in node.vision else " Ojo: no sé si ese modelo ve imágenes.")
+    cfg["auxiliary"] = aux
+    if not aux:
+        cfg.pop("auxiliary")
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+    tmp.chmod(0o600)
+    tmp.replace(path)
+    log.info("nodos: ojos de %s → %s %s", agent, url or "(los suyos)", model)
+    return msg
+
+
+def vision_models() -> list[tuple[Node, str]]:
+    """(servidor, modelo) de todos los modelos que ven, de los servidores que responden."""
+    return [(n, m) for n in listing() if n.ok for m in n.vision]
 
 
 # ---------------------------------------------------------------- cuántos trabajan a la vez

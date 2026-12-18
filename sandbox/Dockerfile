@@ -1,5 +1,6 @@
 # Imagen de trabajo del equipo (hmi-sandbox): acá adentro corre todo el código de los proyectos
-# (la terminal de los subagentes, OpenCode, los tests, los servidores de vista previa, npm/pip).
+# (la terminal de los subagentes, OpenCode, los tests, los servidores de vista previa, npm/pip, y Chromium sin
+# ventana para las capturas de `equipo captura`).
 #
 # Se construye en cada máquina con su usuario y sus rutas (sandbox/setup.sh), para que las carpetas de los
 # proyectos tengan la MISMA ruta adentro y afuera: las tareas, los comandos y los mensajes no se traducen.
@@ -13,6 +14,7 @@ ARG HMI_DIR=/home/agente/codigos/hmi
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git curl ca-certificates build-essential sqlite3 postgresql-client \
       ripgrep jq procps less \
+      chromium fonts-dejavu-core fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
 
 # Usuario igual al de la máquina (los archivos que crea quedan a su nombre). La imagen base trae "pn" con uid 1000.

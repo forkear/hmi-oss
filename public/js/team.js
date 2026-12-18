@@ -36,6 +36,7 @@ const CLASSES = {
   security: { color: "#e0455f", label: "Seguridad" },
   research: { color: "#aad372", label: "Investigación" },
   writer: { color: "#a78bfa", label: "Redacción" },
+  vision: { color: "#f59e5b", label: "Visión" },
   custom: { color: "#9fb0cc", label: "Especial" },
 };
 /** Agrupa las tareas en flujos: cada una que espera a otra de la lista va debajo de ella (si espera a varias, debajo
@@ -1475,7 +1476,7 @@ export class TeamView {
     } else if (tab === "powers") {
       content = this.powersBody(p);
     } else {
-      content = [this.agentServer(p), this.agentModel(p), voice, this.dangerZone(p)];
+      content = [this.agentServer(p), this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
     }
     return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
   }
@@ -1960,6 +1961,33 @@ export class TeamView {
         }),
         this.btn("Cancelar", "", () => { this.drafts.delete(key); this.render(); })) : null,
       cap ? h("p.tv-hint", `Trabajan a la vez: ${cap.total} ${cap.total === 1 ? "subagente" : "subagentes"}.`) : null);
+  }
+
+  agentEyes(p) {
+    if (!this.nodes) return null;                       // lo pide agentServer
+    const short = (m) => (m || "").split("/").pop().replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
+    const cur = p.eyes || {}, key = `agenteyes:${p.id}`;
+    const seeing = this.nodes.filter((n) => n.ok).flatMap((n) => (n.vision || []).map((m) => ({ v: `${n.url}|${m}`, label: `${n.name} · ${short(m)}` })));
+    if (!seeing.length && !cur.url && p.class !== "vision") return null;
+    const now = cur.url ? `${cur.url}|${cur.model}` : "";
+    const opts = [{ v: "", label: "Los suyos (su modelo, si ve imágenes)" }, ...seeing];
+    if (now && !opts.some((o) => o.v === now)) opts.push({ v: now, label: `${cur.url.replace(/^https?:\/\//, "")} · ${short(cur.model)}` });
+    const chosen = this.drafts.get(key) ?? now;
+    const sel = h("select.tv-input", { "aria-label": `Con qué mira ${display(p)}`,
+      on: { change: (e) => { this.drafts.set(key, e.target.value); this.render(); } } },
+      opts.map((o) => h("option", { value: o.v, selected: o.v === chosen }, o.label)));
+    return this.section("Con qué mira",
+      h("p.tv-hint", seeing.length
+        ? "El modelo de visión al que le pasa las imágenes (capturas, fotos). Piensa con su modelo de siempre y mira con este, aunque tenga poco contexto."
+        : "Ningún servidor tiene un modelo que vea imágenes. Sumá uno en Servidores de modelos."),
+      sel,
+      chosen !== now ? h("div.tv-actions",
+        this.btn("Guardar", "tv-btn--primary", () => {
+          const [url, ...rest] = chosen.split("|");
+          this.d.send({ type: "node_eyes", agent: p.id, url, model: rest.join("|") });
+          this.drafts.delete(key);
+        }),
+        this.btn("Cancelar", "", () => { this.drafts.delete(key); this.render(); })) : null);
   }
 
   agentModel(p) {

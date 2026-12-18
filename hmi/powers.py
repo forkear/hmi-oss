@@ -66,6 +66,7 @@ CLASS_SKILLS = {
                             "grounded-citations", "sdlc-review"}},
     "research": {"categories": {"research", "web"}, "skills": {"pdf", "docx", "xlsx", "youtube-content"}},
     "writer": {"categories": set(), "skills": {"humanizer", "docx", "pdf", "grounded-citations"}},
+    "vision": {"categories": set(), "skills": {"popular-web-designs", "design-md", "pdf"}},
 }
 
 CHARS_PER_TOKEN = 3.4          # para estimar cuando el servidor no tokeniza

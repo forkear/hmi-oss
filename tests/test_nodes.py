@@ -189,3 +189,27 @@ def test_assign_rejects_unknown_model_or_server(team):
         N.assign("dev", "http://nadie:1", "qwen")
     with pytest.raises(N.NodeError):
         N.assign("fantasma", "http://gpu2:8080", "qwen")
+
+
+def test_vision_models_are_detected(fake):
+    fake({"GET /v1/models": {"data": [{"id": "qwen3-vl-8b-instruct"}, {"id": "nomic-embed"}]},
+          "GET /api/v0/models": {"data": [{"id": "qwen3-vl-8b-instruct", "type": "vlm", "state": "loaded", "loaded_context_length": 8192},
+                                          {"id": "nomic-embed", "type": "embeddings"}]}})
+    n = N.probe(N.Node(id="a", url=N.norm_url("http://pc:1234")))
+    assert n.vision == ["qwen3-vl-8b-instruct"]
+
+
+def test_vision_by_name_when_the_server_does_not_say(fake):
+    fake({"GET /v1/models": {"data": [{"id": "llava-1.6"}, {"id": "qwen"}, {"id": "gemma-3-12b"}]}})
+    assert N.probe(N.Node(id="a", url=N.norm_url("http://x:9000"))).vision == ["gemma-3-12b", "llava-1.6"]
+
+
+def test_eyes_are_set_and_removed(team):
+    N.assign_eyes("maria", "http://gpu2:8080", "otro")
+    cfg = yaml.safe_load((team / "profiles" / "maria" / "config.yaml").read_text())
+    assert cfg["auxiliary"]["vision"]["base_url"] == "http://gpu2:8080/v1"
+    assert cfg["auxiliary"]["vision"]["model"] == "otro" and cfg["auxiliary"]["vision"]["provider"] == "custom"
+    assert cfg["model"]["default"] == "qwen"                     # sigue pensando con su modelo
+    assert N.agent_eyes("maria")["model"] == "otro"
+    N.assign_eyes("maria", "")
+    assert "auxiliary" not in yaml.safe_load((team / "profiles" / "maria" / "config.yaml").read_text())

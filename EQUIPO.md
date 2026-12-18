@@ -25,6 +25,7 @@ falta para instalarlo en otra máquina.
 13. [Reuniones: equilibrio de las propuestas](#13-reuniones-equilibrio-de-las-propuestas)
 14. [Servidores de modelos (nodos)](#14-servidores-de-modelos-nodos)
 15. [El guardián de Docker](#15-el-guardián-de-docker)
+16. [El revisor visual: piensa con un modelo, mira con otro](#16-el-revisor-visual-piensa-con-un-modelo-mira-con-otro)
 
 ---
 
@@ -400,3 +401,28 @@ En el stack, ni la app ni Hermes tienen el Docker de la máquina: tener ese acce
 Todo lo demás (construir imágenes, crear redes, bajar imágenes, `docker run` de cualquier cosa) vuelve con 403 y queda
 en `./hmictl logs guard`. `./hmictl doctor` prueba que rechace un contenedor privilegiado. Como cada conexión lleva un
 solo pedido revisado, no se puede "colar" un segundo pedido en la misma conexión.
+
+## 16. El revisor visual: piensa con un modelo, mira con otro
+
+El tipo de agente **Visión** mira capturas de las apps del equipo e imágenes, y entrega un informe de lo que ve
+(qué se ve mal, qué no se lee, qué se rompe en pantalla chica). No toca el código salvo que se le pida.
+
+**Cerebro y ojos separados.** Piensa con su modelo de siempre (el de texto, con mucho contexto) y las imágenes se
+las pasa a un modelo de visión aparte con la herramienta `vision_analyze` de Hermes. El modelo de visión solo recibe
+una imagen y una pregunta, así que alcanza con uno chico y con poco contexto (un Qwen-VL de 8B con 8K anda bien).
+En el perfil queda como `auxiliary.vision` (`provider: custom`, `base_url`, `model`).
+
+- **Qué modelos ven:** la HMI lo averigua al consultar cada servidor (LM Studio: tipo `vlm`; llama.cpp:
+  `/props` → `modalities.vision`; Ollama: `capabilities` de `/api/show`) o, si el servidor no lo dice, por el
+  nombre (VL, LLaVA, Gemma 3, MiniCPM-V, Pixtral…). En `equipo nodos` aparecen con "(ve imágenes)".
+- **Al darlo de alta** se le ponen como ojos el primer modelo de visión de la red. Se cambia en su ficha
+  ("Con qué mira") o por chat (`equipo nodos --ojos AGENTE --servidor URL`). Cualquier otro agente puede tener ojos
+  también: la sección aparece en su ficha cuando hay algún modelo que ve.
+- **`equipo captura`** (en la carpeta del proyecto de la tarea): en un contenedor de trabajo prepara el entorno si
+  hace falta, arranca la app (o sirve los archivos, si es estática) y Chromium sin ventana saca dos capturas:
+  teléfono (390 px) y escritorio (1366 px). `--ruta /pagina` para otra página, `--completa` para la página larga en
+  teléfono. Quedan en `<proyecto>/.capturas/` (fuera de git; se guardan las últimas 24).
+- **Sus tareas** llevan la regla visual (capturas → `vision_analyze` con una pregunta concreta por vez → informe
+  `revision-visual.md` con las capturas marcadas `MEDIA:`), no la de `equipo revisar`, y no pasan por la revisión
+  previa de OpenCode.
+
