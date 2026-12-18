@@ -1,0 +1,353 @@
+
+<!-- ======================================================= 5 -->
+<section class="ch" id="c5">
+  <div class="ch-head"><div class="ch-num">5</div><div><h2>El equipo de agentes</h2><p>Un agente principal que coordina y subagentes con oficio, nivel y mérito.</p></div></div>
+
+  <p>Cada subagente es un <b>perfil de Hermes</b>: tiene su propia personalidad (<code>SOUL.md</code>), su memoria, su configuración y su
+  carpeta de trabajo. El agente principal —Aurora— coordina: recibe tus pedidos, arma las tareas, sigue el avance y te cuenta. Los
+  subagentes trabajan las tareas que les llegan por el tablero kanban.</p>
+
+  <div class="two">
+    <figure style="margin:0">
+      <svg viewBox="0 0 250 150">
+        <g font-size="8">
+          <g transform="translate(6 8)">
+            <circle cx="24" cy="24" r="22" fill="#3fc7eb" stroke="#00f0ff" stroke-width="2"/><text x="24" y="31" text-anchor="middle" font-size="20" font-weight="700" fill="#05060b">D</text>
+            <circle cx="40" cy="42" r="8" fill="#05060b" stroke="#e3be6a"/><text x="40" y="45.5" text-anchor="middle" font-size="8" font-weight="700" fill="#e3be6a">6</text>
+            <circle cx="6" cy="6" r="7" fill="#05060b" stroke="#39ff88"/><text x="6" y="9" text-anchor="middle" font-size="8" fill="#39ff88">⚙</text>
+            <rect x="54" y="4" width="180" height="15" fill="#0f3440" stroke="#3fc7eb"/><text x="60" y="15" font-weight="700" fill="#fff">Dev</text><text x="228" y="15" text-anchor="end" font-size="6.5" fill="#8cfbff">DESARROLLO</text>
+            <rect x="54" y="22" width="180" height="10" fill="#0e3b1e"/><rect x="54" y="22" width="180" height="10" fill="url(#stripes)" opacity=".5"/><text x="58" y="30" font-size="6.5" fill="#fff">Agregar filtro por precio</text>
+            <rect x="54" y="35" width="180" height="8" fill="#0a1020" stroke="#2b4aa8"/><rect x="54" y="35" width="113" height="8" fill="#2b4aa8"/><text x="58" y="41.5" font-size="6" fill="#fff">Nivel 6</text><text x="230" y="41.5" text-anchor="end" font-size="6" fill="#fff">190/300</text>
+          </g>
+          <g transform="translate(6 70)">
+            <circle cx="24" cy="24" r="22" fill="#e0455f" stroke="#ff2a6d" stroke-width="2" opacity=".75"/><text x="24" y="31" text-anchor="middle" font-size="20" font-weight="700" fill="#05060b">D</text>
+            <circle cx="40" cy="42" r="8" fill="#05060b" stroke="#e3be6a"/><text x="40" y="45.5" text-anchor="middle" font-size="8" font-weight="700" fill="#e3be6a">2</text>
+            <circle cx="6" cy="6" r="7" fill="#05060b" stroke="#8f9db6"/><text x="6" y="9" text-anchor="middle" font-size="6" fill="#8f9db6">zzz</text>
+            <rect x="54" y="4" width="180" height="15" fill="#3a1520" stroke="#e0455f"/><text x="60" y="15" font-weight="700" fill="#fff">Vigía</text><text x="228" y="15" text-anchor="end" font-size="6.5" fill="#ff7aa2">SEGURIDAD</text>
+            <rect x="54" y="22" width="180" height="10" fill="#141a28"/><text x="58" y="30" font-size="6.5" fill="#8f9db6">Libre · terminó hace 20 min</text>
+            <rect x="54" y="35" width="180" height="8" fill="#0a1020" stroke="#2b4aa8"/><rect x="54" y="35" width="108" height="8" fill="#2b4aa8"/><text x="58" y="41.5" font-size="6" fill="#fff">Nivel 2</text><text x="230" y="41.5" text-anchor="end" font-size="6" fill="#fff">60/100</text>
+          </g>
+          <defs><pattern id="stripes" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="#39ff88"/></pattern></defs>
+          <text x="6" y="142" font-size="7" fill="#8f9db6">globito: ⚙ trabaja · ! espera tu decisión · … en cola · zzz libre · 💬 en reunión</text>
+        </g>
+      </svg>
+      <figcaption><b>FIG. 4</b>Fichas estilo juego: retrato con el estado, nivel, clase (color) y barras de lo que hace y de su experiencia.</figcaption>
+    </figure>
+    <div>
+      <h4 style="margin-top:0">Las clases</h4>
+      <table><tbody>
+        <tr><td><span class="tag g">Líder</span></td><td>el agente principal; coordina</td></tr>
+        <tr><td><span class="tag c">Desarrollo</span></td><td>programa con OpenCode y verifica</td></tr>
+        <tr><td><span class="tag m">Seguridad</span></td><td>audita: vulnerabilidades, secretos, dependencias</td></tr>
+        <tr><td><span class="tag o">Investigación</span></td><td>busca y contrasta fuentes</td></tr>
+        <tr><td><span class="tag v">Redacción</span></td><td>textos, documentación</td></tr>
+        <tr><td><span class="tag x">Especial</span></td><td>lo que se defina al darlo de alta</td></tr>
+      </tbody></table>
+      <p class="muted" style="font-size:8.6pt">Las <b>altas y bajas</b> las pide Aurora y las aprobás vos. Una baja guarda una copia completa 30 días en la papelera.</p>
+    </div>
+  </div>
+
+  <h3>Nivel y mérito: dos medidas distintas</h3>
+  <div class="two">
+    <div class="card">
+      <h4 style="margin-top:0">Nivel (experiencia, solo sube)</h4>
+      <table><tbody>
+        <tr><td>Tarea terminada</td><td><b>+10</b></td></tr><tr><td>Terminada al primer intento</td><td><b>+5</b></td></tr>
+        <tr><td>Propuesta que aprobaste</td><td><b>+15</b></td></tr><tr><td>Elogio tuyo</td><td><b>+40</b></td></tr>
+      </tbody></table>
+      <p style="font-size:8.6pt" class="muted">Para el nivel L hacen falta 25·L·(L−1) puntos: 50, 150, 300, 500, 750… Hoy: Dev nivel 6, Vigía y Lía nivel 2.</p>
+    </div>
+    <div class="card">
+      <h4 style="margin-top:0">Mérito (sube y baja, pesa en los votos)</h4>
+      <table><tbody>
+        <tr><td>Elogio / crítica tuya</td><td><b>+3 / −2</b></td></tr><tr><td>Propuesta aprobada</td><td><b>+1</b></td></tr>
+        <tr><td>Al primer intento</td><td><b>+0,2</b></td></tr><tr><td>Detenido por bucle</td><td><b>−1</b></td></tr>
+      </tbody></table>
+      <p style="font-size:8.6pt" class="muted">Cada punto pierde la mitad de su peso cada 30 días. El voto en las reuniones pesa entre <b>×0,75</b> y <b>×1,5</b> según el mérito.</p>
+    </div>
+  </div>
+
+  <h3>Equipo por proyecto</h3>
+  <p>Cada proyecto tiene su equipo: <b>solo sus miembros reciben sus tareas y van a sus reuniones</b>. Se suma o se saca a alguien
+  tocando su cara en la ficha del proyecto (o pidiéndoselo a Aurora); quien sale termina lo que tenía empezado. La lista vive en la
+  configuración de la HMI, fuera de las carpetas de los proyectos, para que ningún agente pueda sumarse solo.</p>
+  <div class="callout"><span class="t">Ejemplo</span><p>En <b>mercadito</b> trabajan Dev (desarrollo), Vigía (seguridad) y Lía (revisora de código). En <b>agenda-club</b>, solo Dev. Una tarea de mercadito no se le puede asignar a alguien que no esté en su equipo.</p></div>
+</section>
+
+<!-- ======================================================= 6 -->
+<section class="ch" id="c6">
+  <div class="ch-head"><div class="ch-num">6</div><div><h2>Una tarea de punta a punta</h2><p>Del pedido al commit, pasando por la cola, el agente y los controles.</p></div></div>
+
+  <ol>
+    <li><b>Alguien la crea:</b> vos desde la app, Aurora por chat, o una reunión. La HMI le agrega al pedido las <b>reglas</b> de cómo trabajar y la carpeta donde se trabaja (la del proyecto, con su git).</li>
+    <li><b>Hace cola</b> en el kanban. Si depende de otra, espera a que esa termine.</li>
+    <li><b>El despachador de Hermes la toma</b> cuando nadie trabaja, y lanza al subagente con una sesión nueva.</li>
+    <li><b>El subagente</b> lee el pedido y las notas del proyecto, y llama a <code>equipo programar</code> o <code>equipo revisar</code> las veces que haga falta.</li>
+    <li><b>Termina</b> con un resumen (o se bloquea con una pregunta concreta). La HMI hace un commit en el repositorio del proyecto y te avisa.</li>
+  </ol>
+
+  <figure>
+    <svg viewBox="0 0 540 230">
+      <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#00f0ff"/></marker>
+        <marker id="a6m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff2a6d"/></marker>
+        <marker id="a6g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e3be6a"/></marker></defs>
+      <g font-size="8.4" fill="#e4efff" text-anchor="middle">
+        <rect x="6" y="20" width="72" height="30" rx="15" fill="#111729" stroke="#8f9db6"/><text x="42" y="39">Se crea</text>
+        <rect x="112" y="4" width="92" height="30" fill="#0d1a17" stroke="#39ff88"/><text x="158" y="17" fill="#6ff7a8" font-weight="700">Preparando</text><text x="158" y="28" font-size="7" fill="#8f9db6">análisis: OpenCode revisa</text>
+        <rect x="236" y="34" width="78" height="30" fill="#111d33" stroke="#4d8dff"/><text x="275" y="53" font-weight="700" fill="#9dbcff">En cola</text>
+        <rect x="346" y="34" width="84" height="30" fill="#0f3440" stroke="#00f0ff"/><text x="388" y="53" font-weight="700" fill="#8cfbff">Trabajando</text>
+        <rect x="460" y="34" width="74" height="30" fill="#0e2a1a" stroke="#39ff88"/><text x="497" y="53" font-weight="700" fill="#6ff7a8">Hecha ✓</text>
+        <rect x="346" y="110" width="84" height="30" fill="#2a0f1a" stroke="#ff2a6d"/><text x="388" y="124" font-weight="700" fill="#ff7aa2">Bloqueada</text><text x="388" y="135" font-size="7" fill="#8f9db6">bucle o pregunta</text>
+        <rect x="346" y="186" width="84" height="30" fill="#2b2410" stroke="#e3be6a"/><text x="388" y="200" font-weight="700" fill="#f6dc96">Por definir</text><text x="388" y="211" font-size="7" fill="#8f9db6">2.ª vez por lo mismo</text>
+        <rect x="460" y="110" width="74" height="30" fill="#2b2410" stroke="#e3be6a"/><text x="497" y="124" font-weight="700" fill="#f6dc96">A revisar</text><text x="497" y="135" font-size="7" fill="#8f9db6">pide aprobación</text>
+        <path d="M78 30 L110 20" stroke="#39ff88" fill="none" marker-end="url(#a6)"/><text x="88" y="16" font-size="7" fill="#6ff7a8">análisis</text>
+        <path d="M78 40 L234 49" stroke="#00f0ff" fill="none" marker-end="url(#a6)"/><text x="150" y="56" font-size="7" fill="#8cfbff">programar</text>
+        <path d="M204 22 L236 40" stroke="#39ff88" fill="none" marker-end="url(#a6)"/>
+        <line x1="314" y1="49" x2="344" y2="49" stroke="#00f0ff" marker-end="url(#a6)"/>
+        <line x1="430" y1="49" x2="458" y2="49" stroke="#00f0ff" marker-end="url(#a6)"/>
+        <line x1="388" y1="64" x2="388" y2="108" stroke="#ff2a6d" marker-end="url(#a6m)"/><text x="383" y="90" text-anchor="end" font-size="7" fill="#ff7aa2">se traba o pregunta</text>
+        <path d="M346 125 L275 125 L275 66" stroke="#00f0ff" stroke-dasharray="3 2" fill="none" marker-end="url(#a6)"/><text x="282" y="100" font-size="7" fill="#8cfbff" text-anchor="start">1.ª vez: la HMI</text><text x="282" y="110" font-size="7" fill="#8cfbff" text-anchor="start">la reintenta sola</text>
+        <line x1="388" y1="140" x2="388" y2="184" stroke="#e3be6a" marker-end="url(#a6g)"/>
+        <path d="M346 201 L158 201 L158 36" stroke="#e3be6a" stroke-dasharray="3 2" fill="none" marker-end="url(#a6g)"/><text x="252" y="196" font-size="7" fill="#f6dc96">vos: «Volver a la cola»</text>
+        <path d="M430 56 L470 108" stroke="#e3be6a" fill="none" marker-end="url(#a6g)"/>
+        <path d="M497 110 L497 66" stroke="#39ff88" fill="none" marker-end="url(#a6)"/><text x="512" y="92" font-size="7" fill="#6ff7a8">aprobás</text>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 5</b>Los estados de una tarea. Solo dos esperan algo de vos: <b>Por definir</b> (se trabó dos veces) y <b>A revisar</b> (pide aprobación). "Preparando" se libera sola.</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th style="width:18%">Estado</th><th>Qué significa</th><th style="width:28%">¿Hacés algo?</th></tr></thead>
+    <tbody>
+      <tr><td><b>En cola</b></td><td>Espera su turno o que termine otra de la que depende.</td><td>No</td></tr>
+      <tr><td><b>Preparando</b></td><td>De análisis: OpenCode lee el código y arma el informe para el agente.</td><td>No: se libera sola</td></tr>
+      <tr><td><b>Trabajando</b></td><td>Un agente la está haciendo; se puede mirar paso a paso en vivo.</td><td>No</td></tr>
+      <tr><td><b>Bloqueada</b></td><td>El agente preguntó algo, o la HMI lo detuvo por un bucle.</td><td>Si preguntó, respondé y desbloqueá</td></tr>
+      <tr><td><b>Por definir</b></td><td>Se trabó dos veces por el mismo motivo; Hermes la aparta y frena lo que depende de ella.</td><td><b>Sí</b>: «Volver a la cola»</td></tr>
+      <tr><td><b>A revisar</b></td><td>Terminó y pide tu aprobación.</td><td>Aprobar o pedir cambios</td></tr>
+      <tr><td><b>Hecha</b></td><td>Terminada, con su commit en el proyecto.</td><td>No</td></tr>
+    </tbody>
+  </table>
+  <div class="callout gold"><span class="t">Tareas que dependen de otras</span><p>En la lista de Tareas se agrupan en <b>flujos</b>: la primera arriba y, debajo y con sangría, las que la esperan, unidas por una línea. Si algo del flujo espera tu decisión, el flujo entero sube a "Esperan tu decisión": se ve de un vistazo qué está frenando la cadena.</p></div>
+</section>
+
+<!-- ======================================================= 7 -->
+<section class="ch" id="c7">
+  <div class="ch-head"><div class="ch-num">7</div><div><h2>OpenCode: programar y revisar</h2><p>El subagente coordina; OpenCode hace el trabajo pesado, con su propia memoria.</p></div></div>
+
+  <p>Un modelo local tiene poca memoria de trabajo. Si el subagente se pone a leer y escribir código él mismo, se le llena la cabeza y
+  se pierde. Por eso el trabajo pesado se delega en <b>OpenCode</b>, un agente especializado en código, a través de dos comandos de la
+  HMI que hacen de intermediarios: arman el pedido, corren OpenCode, verifican y le devuelven al subagente una respuesta corta con el
+  <b>SIGUIENTE PASO</b>.</p>
+
+  <figure>
+    <svg viewBox="0 0 540 210">
+      <defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#00f0ff"/></marker>
+        <marker id="a7o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#39ff88"/></marker></defs>
+      <g font-size="8.2" fill="#e4efff">
+        <g text-anchor="middle" font-weight="700">
+          <rect x="10" y="6" width="96" height="22" fill="#0f3440" stroke="#3fc7eb"/><text x="58" y="21" fill="#8cfbff">Subagente (Dev)</text>
+          <rect x="176" y="6" width="120" height="22" fill="#111729" stroke="#00f0ff"/><text x="236" y="21" fill="#8cfbff">equipo programar</text>
+          <rect x="370" y="6" width="160" height="22" fill="#0d1a17" stroke="#39ff88"/><text x="450" y="21" fill="#6ff7a8">OpenCode · contenedor nuevo</text>
+        </g>
+        <g stroke="#4b5873" stroke-dasharray="2 3"><line x1="58" y1="28" x2="58" y2="204"/><line x1="236" y1="28" x2="236" y2="204"/><line x1="450" y1="28" x2="450" y2="204"/></g>
+        <line x1="58" y1="44" x2="232" y2="44" stroke="#00f0ff" marker-end="url(#a7)"/><text x="64" y="40">«agregá un filtro por precio en index.html…»</text>
+        <rect x="240" y="50" width="110" height="18" fill="#0d1222" stroke="#00f0ff" stroke-opacity=".4"/><text x="295" y="62" text-anchor="middle" font-size="7.4">foto del estado de los archivos</text>
+        <line x1="236" y1="80" x2="446" y2="80" stroke="#39ff88" marker-end="url(#a7o)"/><text x="244" y="76">opencode run · retoma la sesión de esta tarea</text>
+        <rect x="380" y="88" width="140" height="28" fill="#0d1a17" stroke="#39ff88" stroke-opacity=".5"/><text x="450" y="100" text-anchor="middle" font-size="7.4">lee, escribe, prueba comandos</text><text x="450" y="111" text-anchor="middle" font-size="7.4">solo ve la carpeta del proyecto</text>
+        <line x1="450" y1="126" x2="240" y2="126" stroke="#39ff88" marker-end="url(#a7o)"/><text x="300" y="122">resumen · el contenedor se borra</text>
+        <rect x="240" y="132" width="196" height="28" fill="#0d1222" stroke="#e3be6a" stroke-opacity=".6"/><text x="338" y="144" text-anchor="middle" font-size="7.4">qué archivos cambiaron · verificación</text><text x="338" y="155" text-anchor="middle" font-size="7.4">(sintaxis, tests del proyecto)</text>
+        <line x1="236" y1="176" x2="62" y2="176" stroke="#00f0ff" marker-end="url(#a7)"/><text x="66" y="172">SIGUIENTE PASO: «completá» o «corregí esto»</text>
+        <text x="58" y="198" text-anchor="middle" font-size="7.2" fill="#8f9db6">decide y sigue</text>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 6</b><code>equipo programar</code>: cada llamada abre un proceso nuevo de OpenCode en un contenedor; la conversación de OpenCode se guarda por tarea, así que la próxima llamada recuerda lo anterior.</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th></th><th>equipo programar</th><th>equipo revisar</th></tr></thead>
+    <tbody>
+      <tr><td><b>Modo de OpenCode</b></td><td>escritura (agente <code>build</code>)</td><td>solo lectura (agente <code>plan</code>)</td></tr>
+      <tr><td><b>Para qué</b></td><td>crear o cambiar código, estilos, configuración, tests</td><td>entender, revisar o auditar código</td></tr>
+      <tr><td><b>Devuelve</b></td><td>archivos cambiados, verificación y siguiente paso</td><td>un INFORME y el siguiente paso</td></tr>
+      <tr><td><b>Memoria</b></td><td>una sesión por tarea</td><td>otra sesión por tarea, aparte</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Las reglas que lleva cada pedido</h3>
+  <ul>
+    <li><b>Regla obligatoria:</b> el código lo escribe OpenCode con <code>equipo programar</code>; nada de escribir código a mano ni llamar a OpenCode directo.</li>
+    <li><b>Tareas de análisis</b> (revisar, auditar, analizar, inventariar…): primero, otra regla: el código lo lee OpenCode con <code>equipo revisar</code>; nada de leer el proyecto archivo por archivo ni probar con scripts a mano.</li>
+    <li>Si una tarea vieja no trae las reglas, la HMI se las agrega al desbloquearla o reencolarla.</li>
+    <li>Si un agente cambia código sin ninguna sesión de OpenCode, la HMI lo detecta al hacer el commit y avisa.</li>
+  </ul>
+  <div class="callout ok"><span class="t">Por qué funciona</span><p>En los datos reales, el subagente que siempre usó <code>equipo programar</code> se trabó <b>1 vez en 109 ejecuciones</b>. Lo pesado va a una conversación aparte (la de OpenCode) y al subagente solo le llega el resumen.</p></div>
+</section>
+
+<!-- ======================================================= 8 -->
+<section class="ch" id="c8">
+  <div class="ch-head"><div class="ch-num">8</div><div><h2>Bucles y revisión previa</h2><p>Lo que pasa cuando un modelo chico se pierde, y cómo lo resuelve el sistema.</p></div></div>
+
+  <p>Un "bucle" es cuando el agente repite lo mismo sin avanzar: el mismo comando una y otra vez, o la misma secuencia en círculo.
+  Pasa cuando la conversación se llena, el modelo pierde el hilo y vuelve a empezar. Los datos del último mes muestran que <b>no
+  le pasaba a todos por igual</b>:</p>
+
+  <figure>
+    <svg viewBox="0 0 540 132">
+      <g font-size="8.6" fill="#e4efff">
+        <text x="6" y="14" font-weight="700" fill="#8cfbff">Ejecuciones cortadas por bucle (antes de los cambios)</text>
+        <g transform="translate(0 28)">
+          <text x="6" y="12">Vigía · seguridad</text><rect x="130" y="2" width="340" height="14" fill="#141a28"/><rect x="130" y="2" width="179" height="14" fill="#ff2a6d"/><text x="316" y="13">10 de 19 · 53 %</text>
+          <text x="6" y="40">Lía · revisora</text><rect x="130" y="30" width="340" height="14" fill="#141a28"/><rect x="130" y="30" width="49" height="14" fill="#e3be6a"/><text x="186" y="41">2 de 14 · 14 %</text>
+          <text x="6" y="68">Dev · desarrollo</text><rect x="130" y="58" width="340" height="14" fill="#141a28"/><rect x="130" y="58" width="3" height="14" fill="#39ff88"/><text x="140" y="69">1 de 109 · 0,9 %</text>
+        </g>
+        <text x="6" y="124" font-size="7.6" fill="#8f9db6">12 de los 13 bucles fueron en tareas de análisis. Los agentes que revisaban leían el código a mano; el que programaba delegaba en OpenCode.</text>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 7</b>Bucles por agente. La diferencia no era el modelo (todos usan el mismo): era la forma de encarar la tarea.</figcaption>
+  </figure>
+
+  <h3>El vigía de bucles</h3>
+  <table>
+    <thead><tr><th style="width:30%">Qué detecta</th><th style="width:22%">Aviso</th><th style="width:22%">Corte</th><th>Ejemplo</th></tr></thead>
+    <tbody>
+      <tr><td><b>Lo mismo repetido</b></td><td>5 veces</td><td>8 veces</td><td>el mismo <code>grep</code> 12 veces seguidas</td></tr>
+      <tr><td><b>Un ciclo</b> de 2 a 6 pasos</td><td>3 vueltas</td><td>5 vueltas</td><td>leer A, probar B, leer A, probar B…</td></tr>
+      <tr><td><b>Relecturas</b> (vueltas largas)</td><td>6 lecturas ×2</td><td>6 lecturas ×3</td><td>lee 16 fragmentos, resume, se olvida y los relee</td></tr>
+    </tbody>
+  </table>
+  <p>Al primer corte, la tarea vuelve a la cola <b>una vez</b>, con una sesión nueva y una nota de qué no repetir. Al segundo, Hermes la
+  aparta como "Por definir" para que decidas vos. La detección de relecturas, repasada sobre las sesiones reales, habría frenado al
+  agente de seguridad en el paso 57 de 204 y <b>no habría cortado ninguna</b> de las 112 sesiones del agente de desarrollo.</p>
+
+  <h3>La revisión previa automática</h3>
+  <p>El problema de fondo: aunque el pedido decía "usá <code>equipo revisar</code>", el agente de seguridad <b>ignoraba la regla</b> y
+  leía el código a mano. Con un modelo local, la instrucción escrita no alcanza. Así que el primer paso no se le deja al agente:</p>
+  <figure>
+    <svg viewBox="0 0 540 92">
+      <defs><marker id="a8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#00f0ff"/></marker></defs>
+      <g font-size="8" fill="#e4efff" text-anchor="middle">
+        <rect x="4" y="18" width="92" height="44" fill="#111729" stroke="#8f9db6"/><text x="50" y="36" font-weight="700">Tarea de</text><text x="50" y="48" font-weight="700">análisis nueva</text>
+        <rect x="116" y="18" width="92" height="44" fill="#0d1a17" stroke="#39ff88"/><text x="162" y="34" font-weight="700" fill="#6ff7a8">Preparando</text><text x="162" y="46" font-size="7">espera que nadie</text><text x="162" y="56" font-size="7">esté trabajando</text>
+        <rect x="228" y="18" width="98" height="44" fill="#0d1a17" stroke="#39ff88"/><text x="277" y="34" font-weight="700" fill="#6ff7a8">OpenCode revisa</text><text x="277" y="46" font-size="7">solo lectura, el pedido</text><text x="277" y="56" font-size="7">completo, sin las reglas</text>
+        <rect x="346" y="18" width="88" height="44" fill="#111729" stroke="#e3be6a"/><text x="390" y="34" font-weight="700" fill="#f6dc96">INFORME</text><text x="390" y="46" font-size="7">en los comentarios</text><text x="390" y="56" font-size="7">+ nota en el pedido</text>
+        <rect x="454" y="18" width="82" height="44" fill="#0f3440" stroke="#00f0ff"/><text x="495" y="34" font-weight="700" fill="#8cfbff">El agente</text><text x="495" y="46" font-size="7">escribe el entregable</text><text x="495" y="56" font-size="7">con ese informe</text>
+        <line x1="96" y1="40" x2="114" y2="40" stroke="#00f0ff" marker-end="url(#a8)"/><line x1="208" y1="40" x2="226" y2="40" stroke="#00f0ff" marker-end="url(#a8)"/>
+        <line x1="326" y1="40" x2="344" y2="40" stroke="#00f0ff" marker-end="url(#a8)"/><line x1="434" y1="40" x2="452" y2="40" stroke="#00f0ff" marker-end="url(#a8)"/>
+        <text x="270" y="84" font-size="7.4" fill="#8f9db6">si falta algo puntual, el agente pide «equipo revisar» solo eso, y continúa la misma sesión de OpenCode, que recuerda lo leído</text>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 8</b>Revisión previa. Pasa al crear la tarea, al volverla a la cola y antes del reintento después de un bucle.</figcaption>
+  </figure>
+
+  <h3>El caso real: las auditorías de mercadito</h3>
+  <figure>
+    <svg viewBox="0 0 540 118">
+      <g font-size="8.2" fill="#e4efff">
+        <text x="6" y="12" font-weight="700" fill="#8cfbff">Minutos por intento, misma tarea, antes y después</text>
+        <g transform="translate(0 22)">
+          <text x="6" y="12">Auditar seguridad · antes</text><rect x="150" y="2" width="300" height="13" fill="#ff2a6d"/><text x="456" y="12">25+ min, en bucle, sin terminar</text>
+          <text x="6" y="34">Auditar seguridad · después</text><rect x="150" y="24" width="12" height="13" fill="#39ff88"/><rect x="162" y="24" width="18" height="13" fill="#3fc7eb"/><text x="186" y="34">1 min de revisión previa + 1,5 min del agente · terminada</text>
+          <text x="6" y="56">Auditar SSRF · antes</text><rect x="150" y="46" width="160" height="13" fill="#ff2a6d"/><text x="316" y="56">bucles repetidos, sin terminar</text>
+          <text x="6" y="78">Auditar SSRF · después</text><rect x="150" y="68" width="30" height="13" fill="#39ff88"/><rect x="180" y="68" width="12" height="13" fill="#3fc7eb"/><text x="198" y="78">2,5 min + 1 min · terminada</text>
+        </g>
+        <g font-size="7.4"><rect x="150" y="108" width="8" height="7" fill="#39ff88"/><text x="162" y="114">revisión previa (OpenCode)</text><rect x="280" y="108" width="8" height="7" fill="#3fc7eb"/><text x="292" y="114">el agente escribe el entregable</text><rect x="420" y="108" width="8" height="7" fill="#ff2a6d"/><text x="432" y="114">bucle</text></g>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 9</b>Dos auditorías que llevaban horas trabadas terminaron en minutos, y la cadena que dependía de ellas (consolidar el informe, las correcciones, las notas) siguió sola.</figcaption>
+  </figure>
+  <div class="callout mag"><span class="t">La lección</span><p>Con un modelo chico, <b>no alcanza con decirle qué hacer: hay que hacer que no tenga otra opción.</b> La revisión previa no le pide al agente que use OpenCode: OpenCode ya trabajó antes de que el agente arranque.</p></div>
+</section>
+
+<!-- ======================================================= 9 -->
+<section class="ch" id="c9">
+  <div class="ch-head"><div class="ch-num">9</div><div><h2>Memoria de trabajo y servidor</h2><p>Cuánta conversación aguanta cada uno, y por qué más no siempre es mejor.</p></div></div>
+
+  <p>La <b>memoria de trabajo</b> (contexto) es todo lo que el modelo tiene presente al responder: sus instrucciones, las herramientas,
+  el pedido y la conversación de la tarea. Mientras trabaja una tarea hay <b>dos memorias separadas</b>: la del subagente (en Hermes)
+  y la de OpenCode. No compiten, porque no corren al mismo tiempo: mientras OpenCode trabaja, el subagente espera.</p>
+
+  <figure>
+    <svg viewBox="0 0 540 150">
+      <g font-size="8.2" fill="#e4efff">
+        <text x="6" y="12" font-weight="700" fill="#8cfbff">Qué ocupa un subagente al arrancar, sobre una memoria de 64K</text>
+        <g transform="translate(6 22)">
+          <rect x="0" y="0" width="520" height="26" fill="#141a28" stroke="#00f0ff" stroke-opacity=".4"/>
+          <rect x="0" y="0" width="122" height="26" fill="#4d8dff"/>
+          <rect x="122" y="0" width="16" height="26" fill="#a78bfa"/>
+          <rect x="138" y="0" width="39" height="26" fill="#8f9db6"/>
+          <rect x="406" y="0" width="114" height="26" fill="rgba(255,42,109,.3)"/>
+          <line x1="390" y1="-4" x2="390" y2="30" stroke="#e3be6a" stroke-width="2"/>
+          <text x="61" y="17" text-anchor="middle" font-weight="700" fill="#05060b">herramientas 15K</text>
+          <text x="158" y="40" text-anchor="middle" font-size="7">instrucciones y memoria ~5K</text>
+          <text x="130" y="52" text-anchor="middle" font-size="7" fill="#c4b5fd">skills ~2K</text>
+          <text x="463" y="12" text-anchor="middle" font-size="7.2" fill="#ff7aa2">zona de bucles</text><text x="463" y="22" text-anchor="middle" font-size="7.2" fill="#ff7aa2">(de 50K a 90K)</text>
+          <text x="386" y="40" font-size="7.4" fill="#f6dc96" text-anchor="end">resume a los 48K, antes de la zona</text>
+          <text x="0" y="66" font-size="7.2" fill="#8f9db6">0</text><text x="260" y="66" font-size="7.2" fill="#8f9db6" text-anchor="middle">32K</text><text x="520" y="66" font-size="7.2" fill="#8f9db6" text-anchor="end">64K</text>
+        </g>
+        <g transform="translate(6 102)" font-size="8">
+          <rect width="250" height="40" fill="#111729" stroke="#00f0ff" stroke-opacity=".35"/>
+          <text x="10" y="16" font-weight="700" fill="#8cfbff">Subagente (Hermes)</text><text x="10" y="31">arranca con ~21K · resume al 75 %</text>
+          <rect x="270" y="0" width="250" height="40" fill="#0d1a17" stroke="#39ff88" stroke-opacity=".45"/>
+          <text x="280" y="16" font-weight="700" fill="#6ff7a8">OpenCode</text><text x="280" y="31">arranca con ~7,5K · resume cuando le falta lugar</text>
+        </g>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 10</b>Medido con el tokenizador real del servidor. Las herramientas pesan más que las skills (casi todas se cargan "a pedido").</figcaption>
+  </figure>
+
+  <h3>Un hallazgo que cambió todo</h3>
+  <p>Hermes <b>no resume la charla antes del 75 %</b> de la memoria que cree tener (con modelos de menos de 512K ignora la
+  configuración más baja). Con los 128K del servidor, los subagentes recién resumían a los <b>~96K</b>: ya adentro de la zona donde el
+  modelo empieza a repetirse. El único control real es decirle cuánta memoria tiene.</p>
+  <div class="two">
+    <div class="card"><h4 style="margin-top:0">Los sliders</h4><p>En Más → Equipo → <b>Memoria de trabajo</b>, uno por cada modelo: subagentes y OpenCode por separado. Un modelo de afuera con 1M de contexto tiene el suyo (ahí el límite ahorra plata). Para OpenCode se usa una copia de su configuración solo para el equipo: la tuya no se toca.</p></div>
+    <div class="card"><h4 style="margin-top:0">Para empezar</h4><p><b>64K</b> deja al subagente ~27K libres antes de resumir (resume a los 48K). Si resume demasiado y pierde el hilo, <b>80K</b> (resume a los 60K). Cada cambio abre un período nuevo en las estadísticas para comparar.</p></div>
+  </div>
+
+  <h3>El servidor de modelos: una GPU, dos sesiones</h3>
+  <figure>
+    <svg viewBox="0 0 540 112">
+      <defs><marker id="a9" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#00f0ff"/></marker></defs>
+      <g font-size="8" fill="#e4efff">
+        <rect x="200" y="6" width="330" height="100" fill="#1a0d17" stroke="#ff2a6d"/><text x="365" y="22" text-anchor="middle" font-weight="700" fill="#ff7aa2">llama.cpp · RTX 3090 · 2 sesiones de 80K</text>
+        <rect x="214" y="32" width="148" height="62" fill="#0f3440" stroke="#3fc7eb"/><text x="288" y="48" text-anchor="middle" font-weight="700" fill="#8cfbff">Sesión 1</text><text x="288" y="62" text-anchor="middle">la charla del subagente</text><text x="288" y="74" text-anchor="middle" fill="#8f9db6">queda cargada mientras</text><text x="288" y="85" text-anchor="middle" fill="#8f9db6">espera a OpenCode</text>
+        <rect x="370" y="32" width="148" height="62" fill="#0d1a17" stroke="#39ff88"/><text x="444" y="48" text-anchor="middle" font-weight="700" fill="#6ff7a8">Sesión 2</text><text x="444" y="62" text-anchor="middle">OpenCode, Aurora,</text><text x="444" y="74" text-anchor="middle">reuniones, resúmenes</text>
+        <text x="6" y="30" font-weight="700" fill="#8cfbff">¿Por qué dos y no una grande?</text>
+        <text x="6" y="46">Con una sola, OpenCode desplaza</text><text x="6" y="58">al subagente y el servidor tiene</text><text x="6" y="70">que releer toda su charla en cada</text><text x="6" y="82">llamada: decenas de segundos.</text>
+        <line x1="160" y1="60" x2="198" y2="60" stroke="#00f0ff" marker-end="url(#a9)"/>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 11</b>Trabajan por turnos (un subagente a la vez, <code>max_in_progress: 1</code>), pero conviene que el servidor tenga dos sesiones.</figcaption>
+  </figure>
+
+  <table>
+    <thead><tr><th>Ajuste del servidor</th><th>Antes</th><th>Ahora</th><th>Por qué</th></tr></thead>
+    <tbody>
+      <tr><td><b>Contexto por sesión</b></td><td>128K</td><td>80K</td><td>los agentes usan 64K; libera memoria de la placa</td></tr>
+      <tr><td><b>Memoria de contexto (K)</b></td><td>4 bits</td><td>8 bits</td><td>a 4 bits el modelo "recuerda peor" en charlas largas</td></tr>
+      <tr><td><b>Temperatura</b></td><td>0,4</td><td>0,6</td><td>muy baja favorece la repetición</td></tr>
+      <tr><td><b>Penalización por repetir</b></td><td>—</td><td>0,5</td><td>freno directo a decir lo mismo</td></tr>
+      <tr><td><b>Memoria de la placa</b></td><td>23,7 GB</td><td>22,9 GB</td><td>quedó más margen</td></tr>
+    </tbody>
+  </table>
+  <figure>
+    <svg viewBox="0 0 540 96">
+      <g font-size="8.2" fill="#e4efff">
+        <text x="6" y="12" font-weight="700" fill="#8cfbff">Velocidad medida (tokens por segundo, más es mejor)</text>
+        <g transform="translate(0 22)">
+          <text x="6" y="11">Respuesta corta</text>
+          <rect x="150" y="2" width="282" height="10" fill="#4b5873"/><text x="438" y="11">141 antes</text>
+          <rect x="150" y="14" width="244" height="10" fill="#00f0ff"/><text x="400" y="23">~122 ahora</text>
+          <text x="6" y="45">Con 39K de contexto</text>
+          <rect x="150" y="36" width="306" height="10" fill="#4b5873"/><text x="462" y="45">153 antes</text>
+          <rect x="150" y="48" width="240" height="10" fill="#00f0ff"/><text x="396" y="57">~120 ahora</text>
+          <text x="6" y="72" font-size="7.4" fill="#8f9db6">Leer 39K tokens tarda lo mismo (12,5 s). El costo, ~15–20 % al generar, es a cambio de menos repeticiones y mejor memoria.</text>
+        </g>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 12</b>Antes y después del cambio de servidor. Si las estadísticas no muestran mejora, la configuración anterior está anotada para volver.</figcaption>
+  </figure>
+
+  <div class="callout"><span class="t">Varios servidores</span><p>Cada máquina que corre modelos es un <b>servidor</b> (Más → Equipo → Servidores de modelos). La HMI reconoce si es llama.cpp, Ollama, LM Studio, MLX o una API cualquiera y le lee el contexto y las sesiones; lo que no informa, lo anotás. Cada subagente elige el suyo en su ficha ("Dónde piensa"), y trabajan <b>tantos a la vez como sesiones haya</b>, dejando siempre una libre para la charla. La memoria de trabajo se guarda por servidor + modelo, y las estadísticas comparan servidores.</p></div>
+</section>
