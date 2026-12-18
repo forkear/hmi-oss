@@ -1,0 +1,194 @@
+"""Prepara la carpeta de una instalación nueva (HMI_HOME) para el stack de contenedores. Lo usa el instalador.
+
+    HMI_HOME/
+      hermes/            el Hermes de la HMI (perfiles, tablero, memoria): nunca el ~/.hermes del usuario
+      data/              datos de la HMI (usuarios, sesiones, nodos, ajustes)
+      certs/             CA propia y certificado del servidor
+      voices/            voces descargadas
+      sandbox/           estado del entorno aislado (cachés, base de OpenCode, clave de Postgres)
+      equipo/            proyectos y carpetas de trabajo de los agentes
+      .config/opencode/  configuración de OpenCode del equipo
+
+Nunca instala ni configura servidores de modelos: solo anota la dirección que dio el usuario.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import os
+import secrets
+import subprocess
+from pathlib import Path
+
+import yaml
+
+SKILLS_SRC = Path(__file__).resolve().parent.parent / "hermes" / "skills"
+EQUIPO_BIN = Path(__file__).resolve().parent.parent / "scripts" / "equipo"
+
+
+class InitError(Exception):
+    pass
+
+
+def _write(path: Path, text: str, mode: int = 0o600) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(text)
+    tmp.chmod(mode)
+    tmp.replace(path)
+
+
+def layout(home: Path) -> dict[str, Path]:
+    d = {k: home / k for k in ("hermes", "data", "certs", "voices", "sandbox", "equipo")}
+    d["proyectos"] = home / "equipo" / "proyectos"
+    d["opencode"] = home / ".config" / "opencode"
+    for p in d.values():
+        p.mkdir(parents=True, exist_ok=True)
+    for k in ("data", "certs", "sandbox", "hermes"):
+        d[k].chmod(0o700)
+    return d
+
+
+def hermes(home: Path, *, name: str, url: str, model: str, key: str = "") -> None:
+    """Configura el Hermes de la HMI: modelo, servidor de API para la app, tablero y nombre del agente principal."""
+    h = home / "hermes"
+    cfg_path = h / "config.yaml"
+    cfg = (yaml.safe_load(cfg_path.read_text()) or {}) if cfg_path.exists() else {}
+    cfg["model"] = {**(cfg.get("model") or {}), "provider": "custom", "base_url": url, "default": model,
+                    "api_key": key or "sin-clave"}
+    k = dict(cfg.get("kanban") or {})
+    k.setdefault("max_in_progress", 1)
+    k.setdefault("max_in_progress_per_profile", 1)
+    k["auto_decompose"] = False
+    cfg["kanban"] = k
+    agent = dict(cfg.get("agent") or {})
+    # no mandar "esfuerzo de razonamiento": muchos servidores locales no aceptan el valor por defecto de Hermes
+    agent.setdefault("reasoning_effort", False)
+    cfg["agent"] = agent
+    sec = dict(cfg.get("security") or {})
+    sec.setdefault("allow_private_urls", False)
+    cfg["security"] = sec
+    _write(cfg_path, yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+    env_path = h / ".env"
+    env = {}
+    if env_path.exists():
+        for ln in env_path.read_text().splitlines():
+            if "=" in ln and not ln.lstrip().startswith("#"):
+                a, b = ln.split("=", 1)
+                env[a.strip()] = b
+    env.setdefault("API_SERVER_KEY", secrets.token_urlsafe(32))
+    env.update({"API_SERVER_ENABLED": "true", "API_SERVER_HOST": "0.0.0.0", "API_SERVER_PORT": "8642"})
+    _write(env_path, "".join(f"{a}={b}\n" for a, b in env.items()))
+    prof = h / "profile.yaml"
+    data = (yaml.safe_load(prof.read_text()) or {}) if prof.exists() else {}
+    data["display_name"] = (name or "Aurora").strip()[:40]
+    _write(prof, yaml.safe_dump(data, allow_unicode=True, sort_keys=False), 0o644)
+
+
+def skills(home: Path) -> list[str]:
+    """Las skills de la HMI (equipo, etc.) en el Hermes de la HMI, con la ruta del comando `equipo`."""
+    out = []
+    for src in sorted(SKILLS_SRC.glob("*/SKILL.md")):
+        dst = home / "hermes" / "skills" / src.parent.name / "SKILL.md"
+        _write(dst, src.read_text().replace("{{EQUIPO}}", str(EQUIPO_BIN)), 0o644)
+        out.append(src.parent.name)
+    return out
+
+
+def opencode(home: Path, *, url: str, model: str, key: str = "") -> None:
+    """OpenCode del equipo apuntando al mismo servidor de modelos (después se suman otros desde la app)."""
+    path = home / ".config" / "opencode" / "opencode.json"
+    cfg = json.loads(path.read_text()) if path.exists() else {"$schema": "https://opencode.ai/config.json"}
+    prov = {"npm": "@ai-sdk/openai-compatible", "name": "Modelos", "options": {"baseURL": url},
+            "models": {model: {"name": model}}}
+    if key:
+        prov["options"]["apiKey"] = key
+    cfg.setdefault("provider", {})["modelos"] = prov
+    cfg["model"] = f"modelos/{model}"
+    _write(path, json.dumps(cfg, indent=2, ensure_ascii=False))
+
+
+def postgres_secret(home: Path) -> None:
+    p = home / "sandbox" / "pg-admin-password"
+    if not p.exists():
+        _write(p, secrets.token_urlsafe(24), 0o644)       # lo lee el contenedor de Postgres (otro usuario)
+
+
+def certs(home: Path, hosts: list[str]) -> Path:
+    """CA propia (limitada a nombres y redes locales) y certificado del servidor para esos nombres e IPs."""
+    c = home / "certs"
+    sans = []
+    for h in hosts or ["localhost"]:
+        try:
+            ipaddress.ip_address(h)
+            sans.append(f"IP:{h}")
+        except ValueError:
+            sans.append(f"DNS:{h}")
+    if "IP:127.0.0.1" not in sans:
+        sans.append("IP:127.0.0.1")
+
+    def run(*args, **kw):
+        r = subprocess.run(["openssl", *args], capture_output=True, text=True, **kw)
+        if r.returncode:
+            raise InitError(f"openssl {args[0]}: {r.stderr.strip()[-300:]}")
+    if not (c / "ca.key").exists():
+        run("req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-days", "3650",
+            "-keyout", str(c / "ca.key"), "-out", str(c / "ca.crt"), "-subj", "/O=HMI/CN=HMI CA",
+            "-addext", "basicConstraints=critical,CA:TRUE,pathlen:0",
+            "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+            "-addext", "nameConstraints=critical,permitted;DNS:lan,permitted;DNS:local,permitted;DNS:localhost,"
+                       "permitted;DNS:internal,permitted;DNS:home.arpa,permitted;IP:192.168.0.0/255.255.0.0,"
+                       "permitted;IP:10.0.0.0/255.0.0.0,permitted;IP:172.16.0.0/255.240.0.0,"
+                       "permitted;IP:127.0.0.0/255.0.0.0")
+        (c / "ca.key").chmod(0o600)
+    ext = c / "server.ext"
+    ext.write_text(f"subjectAltName={','.join(sans)}\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+                   "extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n")
+    run("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", str(c / "server.key"),
+        "-out", str(c / "server.csr"), "-subj", "/O=HMI/CN=HMI")
+    run("x509", "-req", "-in", str(c / "server.csr"), "-CA", str(c / "ca.crt"), "-CAkey", str(c / "ca.key"),
+        "-CAcreateserial", "-days", "800", "-out", str(c / "server.crt"), "-extfile", str(ext))
+    for f in ("server.csr", "server.ext"):
+        (c / f).unlink(missing_ok=True)
+    (c / "server.key").chmod(0o600)
+    return c / "ca.crt"
+
+
+def password(home: Path, pw: str, username: str = "dueno", name: str = "") -> None:
+    """La cuenta del Dueño (si ya hay cuentas, no toca nada)."""
+    if len(pw) < 8:
+        raise InitError("la contraseña tiene que tener al menos 8 caracteres")
+    from .users import UserError, UserStore
+    store = UserStore(home / "data" / "users.json")
+    if store.any():
+        return
+    try:
+        store.add(username, pw, "dueno", name or username)
+    except UserError as e:
+        raise InitError(str(e)) from None
+
+
+def compose_env(deploy_dir: Path, home: Path, *, port: int = 8443, image: str = "hmi:latest",
+                subnet: str = "172.31.250.0/24", model_hosts: str = "") -> Path:
+    env = {"HMI_HOME": str(home), "HMI_UID": str(os.getuid()), "HMI_GID": str(os.getgid()), "HMI_PORT": str(port),
+           "HMI_IMAGE": image, "HMI_SANDBOX_SUBNET": subnet, "MODEL_HOSTS": model_hosts}
+    path = deploy_dir / ".env"
+    _write(path, "".join(f"{k}={v}\n" for k, v in env.items()))
+    return path
+
+
+def init(home: Path, *, name: str, url: str, model: str, key: str = "", hosts: list[str] | None = None,
+         pw: str | None = None, owner: str = "dueno", owner_name: str = "") -> dict:
+    """Todo lo de arriba, en orden. Se puede correr de nuevo: no pisa claves ni certificados existentes."""
+    from .nodes import norm_url
+    url = norm_url(url)
+    layout(home)
+    hermes(home, name=name, url=url, model=model, key=key)
+    sk = skills(home)
+    opencode(home, url=url, model=model, key=key)
+    postgres_secret(home)
+    ca = certs(home, hosts or ["localhost"])
+    if pw:
+        password(home, pw, owner, owner_name)
+    return {"skills": sk, "ca": str(ca)}

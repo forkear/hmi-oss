@@ -114,8 +114,9 @@ def common_mounts() -> list[str]:
 
 def opencode_mounts() -> list[str]:
     home = Path.home()
-    out = ["-v", f"{opencode_bin()}:/usr/local/bin/opencode:ro",
-           "-v", f"{opencode_data_dir()}:{home}/.local/share/opencode",
+    # en el stack, OpenCode ya está en la imagen de trabajo; si no, el de la máquina
+    out = [] if settings.stack else ["-v", f"{opencode_bin()}:/usr/local/bin/opencode:ro"]
+    out += ["-v", f"{opencode_data_dir()}:{home}/.local/share/opencode",
            "-v", f"{_state('opencode-cache')}:{home}/.cache/opencode"]
     # la copia del equipo (con la memoria elegida en Ajustes del equipo); sin ella, la de la máquina
     from .context_limits import team_opencode_config
@@ -212,7 +213,8 @@ def agent_terminal_config(profile: str, token: str) -> dict:
     eq = home / "equipo"
     (eq / "proyectos").mkdir(parents=True, exist_ok=True)
     (eq / profile).mkdir(parents=True, exist_ok=True)
-    run_dir = _state("run")
+    run_mount = f"{settings.run_volume}:/run/hmi" if settings.stack else f"{_state('run')}:/run/hmi"
+    shim = [] if settings.stack else [f"{SHIM}:{Path(__file__).resolve().parent.parent / 'scripts' / 'equipo'}:ro"]
     return {
         "backend": "docker",
         "docker_image": settings.sandbox_image,
@@ -226,8 +228,7 @@ def agent_terminal_config(profile: str, token: str) -> dict:
         # Hermes monta su propio "home" sobre el del contenedor: el `equipo` de las instrucciones
         # (~/codigos/hmi/scripts/equipo) se monta encima, de solo lectura.
         "docker_volumes": [f"{eq / 'proyectos'}:{eq / 'proyectos'}", f"{eq / profile}:{eq / profile}",
-                           f"{run_dir}:/run/hmi",
-                           f"{SHIM}:{Path(__file__).resolve().parent.parent / 'scripts' / 'equipo'}:ro",
+                           run_mount, *shim,
                            f"{_state('cache', 'npm')}:{home}/.npm", f"{_state('cache', 'pip')}:{home}/.cache/pip"],
         "docker_env": {"EQUIPO_TOKEN": token, "EQUIPO_SOCKET": "/run/hmi/equipo.sock", "HOME": str(home)},
         "cwd": str(eq / profile),
@@ -242,7 +243,7 @@ PG = "hmi-postgres"
 
 def _pg_admin_password() -> str:
     import secrets
-    p = _state() / "pg-admin"
+    p = _state() / ("pg-admin-password" if settings.stack else "pg-admin")      # el stack lo pasa como secreto
     if not p.is_file():
         p.write_text(secrets.token_urlsafe(24))
         p.chmod(0o600)
@@ -264,6 +265,8 @@ def ensure_postgres() -> None:
     """Levanta el Postgres compartido si no está (la primera vez crea su volumen)."""
     d = _docker()
     st = subprocess.run([d, "inspect", "-f", "{{.State.Running}}", PG], capture_output=True, text=True, timeout=20)
+    if settings.stack and st.stdout.strip() != "true":
+        raise SandboxError("el servicio postgres del stack no está corriendo (hmi doctor)")
     if st.stdout.strip() != "true":
         env = {**os.environ, "PG_ADMIN_PASSWORD": _pg_admin_password()}
         r = subprocess.run([d, "compose", "-f", str(COMPOSE), "--profile", "db", "up", "-d", "postgres"],

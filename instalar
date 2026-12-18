@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Instalador de la HMI.  ./instalar   (se puede correr de nuevo: no borra nada)
+#
+# 1. Detecta el sistema y deja listo Docker (Linux: con el gestor de la distribución; Mac: usa el que haya —
+#    Docker Desktop, OrbStack, Colima, Podman, Rancher— o instala Colima con Homebrew). Antes de cada comando
+#    con permisos te lo muestra y te pregunta.
+# 2. Construye las imágenes (la app con su propio Hermes, la de trabajo de los agentes, el proxy).
+# 3. Abre el asistente con menús (nombre del agente, servidor de modelos, certificado, contraseña).
+# 4. Arranca el stack y corre ./hmictl doctor.
+#
+# No instala ni configura servidores de modelos: la HMI se conecta al que ya tengas (http://IP:puerto/v1).
+# Opciones: --carpeta DIR (HMI_HOME, por defecto ~/hmi)  --puerto N (8443)  --si (no preguntar)
+set -euo pipefail
+cd "$(dirname "$0")"
+ROOT="$PWD"
+VERSION="$(cat VERSION 2>/dev/null || echo dev)"
+HMI_HOME="${HMI_HOME:-$HOME/hmi}"
+PORT=8443
+YES=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --carpeta) HMI_HOME="$2"; shift 2 ;;
+    --puerto) PORT="$2"; shift 2 ;;
+    --si|-y) YES=1; shift ;;
+    -h|--help) sed -n 2,12p "$0"; exit 0 ;;
+    *) echo "opción desconocida: $1" >&2; exit 2 ;;
+  esac
+done
+
+if [ -t 1 ]; then C=$'\033[96m'; M=$'\033[95m'; G=$'\033[93m'; D=$'\033[2m'; B=$'\033[1m'; O=$'\033[0m'; else C= M= G= D= B= O=; fi
+paso() { printf '\n%s// %s%s%s\n' "$M" "$C$B" "$1" "$O"; }
+ok()   { printf '   %s✓%s %s\n' "$C" "$O" "$1"; }
+aviso(){ printf '   %s!%s %s\n' "$G" "$O" "$1"; }
+falla(){ printf '   %s✗%s %s\n' "$M" "$O" "$1" >&2; exit 1; }
+# Muestra el comando y pregunta antes de correrlo
+correr() {
+  printf '   %s$ %s%s\n' "$D" "$*" "$O"
+  if [ "$YES" != 1 ]; then
+    read -r -p "   ¿Lo corro? [S/n] " r </dev/tty
+    case "$r" in n|N|no) falla "cancelado: corrélo vos y volvé a ejecutar ./instalar" ;; esac
+  fi
+  "$@"
+}
+
+printf '%s\n  ╔════════════════════════════════════════════╗\n  ║%s   HMI %s· instalador %s(%s)%s                 ║\n  ╚════════════════════════════════════════════╝%s\n' \
+  "$C" "$M$B" "$O$D" "$O$D" "$VERSION" "$C" "$O"
+
+# ---------------------------------------------------------------- 1. sistema y Docker
+paso "Sistema"
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+case "$OS" in
+  Linux)
+    . /etc/os-release 2>/dev/null || true
+    DISTRO="${ID:-linux}"; LIKE="${ID_LIKE:-}"
+    ok "Linux ($DISTRO, $ARCH)" ;;
+  Darwin)
+    ok "macOS $(sw_vers -productVersion 2>/dev/null) ($ARCH)" ;;
+  *) falla "sistema no soportado: $OS (en Windows, usá WSL2 con Ubuntu)" ;;
+esac
+SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo"
+
+docker_ok() { docker info >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; }
+
+paso "Docker"
+if docker_ok; then
+  ok "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null) con Compose"
+elif [ "$OS" = Darwin ]; then
+  if command -v docker >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
+    if command -v colima >/dev/null 2>&1; then correr colima start
+    elif command -v orb >/dev/null 2>&1; then correr orb start
+    else aviso "Docker está instalado pero no arrancado: abrí Docker Desktop (o el que uses) y volvé a correr ./instalar"; exit 1
+    fi
+  else
+    aviso "No hay ningún motor de contenedores. Instalo Colima (libre, MIT) con Homebrew."
+    if ! command -v brew >/dev/null 2>&1; then
+      aviso "Falta Homebrew (https://brew.sh)."
+      correr /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+      eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"
+    fi
+    correr brew install colima docker docker-compose
+    mkdir -p "$HOME/.docker/cli-plugins"
+    ln -sfn "$(brew --prefix)/opt/docker-compose/bin/docker-compose" "$HOME/.docker/cli-plugins/docker-compose"
+    # memoria justa para los contenedores: el resto queda para el modelo
+    correr colima start --cpu 4 --memory 4 --disk 60
+  fi
+else
+  case "$DISTRO $LIKE" in
+    *debian*|*ubuntu*|*fedora*|*rhel*|*centos*)
+      aviso "Falta Docker. Lo instalo con el script oficial de Docker (usa apt o dnf)."
+      correr sh -c "curl -fsSL https://get.docker.com | $SUDO sh" ;;
+    *arch*)
+      aviso "Falta Docker."
+      correr $SUDO pacman -S --needed docker docker-compose ;;
+    *) falla "no sé instalar Docker en $DISTRO: instalalo (con Compose) y volvé a correr ./instalar" ;;
+  esac
+  correr $SUDO systemctl enable --now docker
+  if ! id -nG | grep -qw docker; then
+    correr $SUDO usermod -aG docker "$USER"
+    aviso "Te sumé al grupo docker: cerrá la sesión, volvé a entrar y corré ./instalar de nuevo."
+    exit 0
+  fi
+fi
+docker_ok || falla "Docker no responde (docker info)"
+
+# ---------------------------------------------------------------- 2. carpeta e imágenes
+paso "Carpeta de la HMI"
+mkdir -p "$HMI_HOME"
+HMI_HOME="$(cd "$HMI_HOME" && pwd)"
+ok "$HMI_HOME"
+if [ "$OS" = Darwin ] && case "$HMI_HOME" in "$HOME"/*) false ;; *) true ;; esac; then
+  aviso "En Mac conviene que esté dentro de tu carpeta personal (es la que se comparte con los contenedores)."
+fi
+
+paso "Imágenes (la primera vez tarda unos minutos)"
+docker build -q -f deploy/Dockerfile -t "hmi:$VERSION" -t hmi:latest \
+  --build-arg HMI_UID="$(id -u)" --build-arg HMI_GID="$(id -g)" . >/dev/null && ok "hmi:$VERSION (app + Hermes)"
+OPENCODE_VERSION="$(sed -n 's/^OPENCODE_VERSION=//p' deploy/versions 2>/dev/null || echo 1.19.6)"
+docker build -q -t hmi-sandbox:1 \
+  --build-arg HOST_HOME="$HMI_HOME" --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" \
+  --build-arg HMI_DIR=/opt/hmi --build-arg OPENCODE_VERSION="$OPENCODE_VERSION" sandbox >/dev/null && ok "hmi-sandbox:1 (trabajo de los agentes, con OpenCode)"
+
+# ---------------------------------------------------------------- 3. asistente
+IPS=""
+if [ "$OS" = Darwin ]; then
+  IPS="$(ifconfig 2>/dev/null | awk '/inet / && $2 != "127.0.0.1" {print $2}' | tr '\n' ' ')"
+else
+  IPS="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^(10|172|192)\.' | grep -v '^172\.(1[7-9]|2[0-9]|3[01])\.' | tr '\n' ' ' || true)"
+fi
+cat > deploy/.env <<EOF
+HMI_HOME=$HMI_HOME
+HMI_UID=$(id -u)
+HMI_GID=$(id -g)
+HMI_PORT=$PORT
+HMI_IMAGE=hmi:$VERSION
+EOF
+chmod 600 deploy/.env
+if [ ! -f "$HMI_HOME/data/users.json" ] || [ ! -f "$HMI_HOME/hermes/config.yaml" ]; then
+  docker run --rm -it --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HMI_HOST_IPS="$IPS" \
+    -e HMI_HOSTNAME="$(hostname -s 2>/dev/null || hostname)" -e HMI_DATA="$HMI_HOME/data" \
+    -e HMI_HERMES_HOME="$HMI_HOME/hermes" -v "$HMI_HOME:$HMI_HOME" \
+    --add-host host.docker.internal:host-gateway "hmi:$VERSION" setup </dev/tty
+else
+  ok "ya estaba configurada (lo demás se cambia desde la app)"
+fi
+# servidores de modelos que el proxy deja pasar a los agentes (OpenCode)
+MODEL_HOSTS="$(docker run --rm --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HOME="$HMI_HOME" \
+  -e HMI_HERMES_HOME="$HMI_HOME/hermes" -e HMI_OPENCODE_CONFIG="$HMI_HOME/.config/opencode/opencode.json" \
+  -v "$HMI_HOME:$HMI_HOME:ro" --entrypoint python "hmi:$VERSION" -m hmi.sandbox_setup 2>/dev/null || true)"
+echo "MODEL_HOSTS=$MODEL_HOSTS" >> deploy/.env
+
+# ---------------------------------------------------------------- 4. arrancar
+paso "Arrancando"
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build >/dev/null
+ok "stack en marcha"
+SUBNET="$(sed -n 's/^HMI_SANDBOX_SUBNET=//p' deploy/.env)"; SUBNET="${SUBNET:-172.31.250.0/24}"
+if [ "$OS" = Linux ] && ! $SUDO -n iptables -C INPUT -s "$SUBNET" -m conntrack --ctstate NEW -j DROP 2>/dev/null; then
+  aviso "Falta cerrar esta máquina a los contenedores de los agentes (una regla de firewall)."
+  correr $SUDO sandbox/install-firewall.sh "$SUBNET" || aviso "sin la regla, los agentes podrían ver servicios de esta máquina"
+fi
+sleep 5
+./hmictl doctor || true
+FIRST_IP="${IPS%% *}"
+printf '\n   %sListo.%s Abrí %shttps://%s:%s%s\n' "$C$B" "$O" "$B" "${FIRST_IP:-localhost}" "$PORT" "$O"
+printf '   %sPara que el navegador confíe, instalá el certificado: https://%s:%s/ca%s\n\n' "$D" "${FIRST_IP:-localhost}" "$PORT" "$O"

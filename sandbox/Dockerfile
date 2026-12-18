@@ -34,6 +34,10 @@ RUN for n in python3.13 python3; do [ -e /usr/bin/$n ] || ln -s /usr/local/bin/p
 # pytest para las verificaciones de `equipo programar` en proyectos sin .venv propio.
 RUN pip install --no-cache-dir pytest
 
+# OpenCode (MIT) dentro de la imagen cuando se instala con el stack; si no, se monta el de la máquina.
+ARG OPENCODE_VERSION=""
+RUN if [ -n "$OPENCODE_VERSION" ]; then npm install -g "opencode-ai@$OPENCODE_VERSION" && npm cache clean --force; fi
+
 RUN printf 'ignore-scripts=true\naudit=true\nfund=false\nupdate-notifier=false\n' > /usr/local/etc/npmrc \
  && git config --system init.defaultBranch main \
  && git config --system safe.directory '*'

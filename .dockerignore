@@ -1,0 +1,10 @@
+.git
+.venv
+data
+certs/*.key
+certs/*.crt
+voices
+**/__pycache__
+.pytest_cache
+docs/manual
+deploy/.env

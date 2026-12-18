@@ -161,6 +161,8 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
 
 
 def socket_path() -> Path:
+    if settings.stack:
+        return Path("/run/hmi/equipo.sock")             # el volumen hmi-run, montado igual en los talleres
     return settings.sandbox_state / "run" / "equipo.sock"
 
 

@@ -1,0 +1,47 @@
+"""Preparación de una instalación nueva: carpeta, Hermes propio, skills, OpenCode, certificados, contraseña."""
+
+import json
+import shutil
+
+import pytest
+import yaml
+
+from hmi import stack_init as S
+
+
+def test_init_prepares_everything(tmp_path):
+    home = tmp_path / "hmi"
+    res = S.init(home, name="Aurora", url="http://host.docker.internal:8080", model="qwen", key="k1",
+                 hosts=["miservidor.local", "192.168.1.10"], pw="una-clave-larga") \
+        if shutil.which("openssl") else pytest.skip("sin openssl")
+    cfg = yaml.safe_load((home / "hermes" / "config.yaml").read_text())
+    assert cfg["model"]["base_url"] == "http://host.docker.internal:8080/v1" and cfg["model"]["default"] == "qwen"
+    assert cfg["kanban"]["auto_decompose"] is False and cfg["security"]["allow_private_urls"] is False
+    env = (home / "hermes" / ".env").read_text()
+    assert "API_SERVER_ENABLED=true" in env and "API_SERVER_HOST=0.0.0.0" in env and "API_SERVER_KEY=" in env
+    assert yaml.safe_load((home / "hermes" / "profile.yaml").read_text())["display_name"] == "Aurora"
+    assert "equipo" in res["skills"]
+    skill = (home / "hermes" / "skills" / "equipo" / "SKILL.md").read_text()
+    assert "{{EQUIPO}}" not in skill and "scripts/equipo" in skill
+    oc = json.loads((home / ".config" / "opencode" / "opencode.json").read_text())
+    assert oc["model"] == "modelos/qwen" and oc["provider"]["modelos"]["options"]["apiKey"] == "k1"
+    assert (home / "certs" / "server.crt").exists() and (home / "certs" / "server.key").stat().st_mode & 0o077 == 0
+    assert (home / "data" / "users.json").exists() and (home / "sandbox" / "pg-admin-password").exists()
+    assert (home / "equipo" / "proyectos").is_dir()
+
+
+def test_init_again_keeps_keys(tmp_path):
+    if not shutil.which("openssl"):
+        pytest.skip("sin openssl")
+    home = tmp_path / "hmi"
+    S.init(home, name="Aurora", url="http://a:1", model="m")
+    key = (home / "hermes" / ".env").read_text()
+    ca = (home / "certs" / "ca.crt").read_bytes()
+    S.init(home, name="Nova", url="http://b:2", model="n")
+    assert (home / "hermes" / ".env").read_text() == key and (home / "certs" / "ca.crt").read_bytes() == ca
+    assert yaml.safe_load((home / "hermes" / "profile.yaml").read_text())["display_name"] == "Nova"
+
+
+def test_short_password_is_refused(tmp_path):
+    with pytest.raises(S.InitError):
+        S.password(tmp_path, "corta")

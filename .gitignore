@@ -11,3 +11,4 @@ voices/
 certs/*.crt
 certs/*.csr
 .pytest_cache/
+deploy/.env
