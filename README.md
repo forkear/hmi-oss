@@ -38,56 +38,93 @@ Todo esto, explicado en detalle: [EQUIPO.md](EQUIPO.md).
 
 ## Arquitectura
 
+Todo corre en contenedores (`deploy/compose.yaml`); los modelos, no: son tuyos y la HMI se conecta a ellos.
+
 ```
  Celular / PC (PWA)
-   │  HTTPS + WebSocket
+   │  HTTPS + WebSocket (puerto 8443)
    ▼
- HMI  (Python 3.11+, FastAPI + Uvicorn; frontend en JS sin build)
-   ├─ Hermes Agent API (127.0.0.1)  ─ LLM local con API compatible OpenAI (llama.cpp, LM Studio, Ollama…)
-   ├─ Kanban, perfiles y sesiones de Hermes (solo lectura, salvo por la CLI de Hermes)
-   ├─ Piper TTS (en el mismo proceso, CPU)
-   ├─ Whisper: servicio remoto compatible OpenAI, con Whisper local de respaldo
-   ├─ Modelo de visión (API OpenAI): describe la foto y la imagen se descarta
-   └─ OpenCode (opcional): lo usan los subagentes para escribir código
+ ┌──────────────────────────── stack de la HMI (Docker) ────────────────────────────┐
+ │ hmi      la app (FastAPI): charla, equipo, proyectos, reuniones, cuentas         │
+ │ hermes   su propio Hermes Agent (versión fija): el agente principal y los         │
+ │          subagentes. Nunca el Hermes que tengas para vos.                         │
+ │ equipo   atiende el comando `equipo` de los agentes                               │
+ │ guard    el único con el Docker de la máquina: solo deja crear contenedores       │
+ │          de trabajo aislados (hmi/docker_guard.py)                                │
+ │ proxy    la única salida a internet de los contenedores de trabajo               │
+ │ postgres bases de datos para los proyectos que las pidan                         │
+ └───────────────────────────────────────────────────────────────────────────────────┘
+   │  contenedores de trabajo (uno por agente): terminal, OpenCode, tests, vistas previas
+   │
+   ▼  API compatible con OpenAI (http://IP:puerto/v1)
+ Tus servidores de modelos: llama.cpp, Ollama, LM Studio, MLX, la nube… (uno o varios)
 ```
 
-- **Hermes no se expone a la red**: escucha en `127.0.0.1` y la HMI es la única puerta, con contraseña.
-- **La HMI no guarda conversaciones**: el historial vive en Hermes. En `data/` solo quedan el hash de la contraseña, las sesiones del navegador y el estado de la app.
-- **Sin base de datos ni bundler**: módulos ES servidos tal cual; CSP estricta sin `unsafe-inline`.
+- **La HMI no instala ni configura servidores de modelos**: usás el que ya tengas (en la misma máquina, en otra
+  de la red o en la nube) y le das su dirección. Podés sumar varios: cada agente trabaja en el que le asignes y
+  trabajan tantos a la vez como sesiones tengan los servidores (ver [EQUIPO.md](EQUIPO.md#14-servidores-de-modelos-nodos)).
+- **Varias personas, un mismo agente principal**: cada una con su cuenta, su rol (Dueño, Líder, Desarrollador,
+  Observador) y su charla; el agente es uno solo, con una memoria compartida. Los permisos los controla el sistema.
+- **Hermes no se expone a la red**: la HMI es la única puerta, con usuario y contraseña.
+- **Todo lo tuyo queda en una carpeta** (`~/hmi` por defecto): Hermes, proyectos, datos, certificados.
 
 ---
 
 ## Requisitos
 
-- Linux con Python 3.11+ y `ffmpeg` (para el Whisper local de respaldo).
-- [Hermes Agent](https://github.com/NousResearch/hermes-agent) instalado y con su API server activo en la misma máquina.
-- Un LLM con API compatible OpenAI (la máquina con GPU puede ser otra de la red).
-- Para el equipo de subagentes: Docker (tu usuario en el grupo `docker`), OpenCode y `sudo` una vez para el firewall del entorno aislado (ver [EQUIPO.md](EQUIPO.md#11-qué-hace-falta-para-instalarlo)).
-- Opcional: servicio de transcripción (Whisper), modelo de visión, servicio de embeddings para la memoria, nginx para las vistas previas.
+- **Linux** (Debian, Ubuntu, Fedora, Arch…) o **macOS** (Apple Silicon o Intel). En Windows: WSL2 con Ubuntu.
+- **Docker con Compose.** Si no lo tenés, el instalador lo instala (te muestra cada comando y te pregunta): en
+  Linux con el gestor de tu distribución; en Mac usa el que haya (Docker Desktop, OrbStack, Colima, Podman,
+  Rancher Desktop) o, si no hay ninguno, instala **Colima** (libre) con Homebrew.
+- **Un servidor de modelos con API compatible con OpenAI**, que levantás vos (ver arriba).
+- Unos 10 GB de disco para las imágenes, más lo que ocupen tus proyectos.
 
 ---
 
-## Instalación rápida
+## Instalación
 
 ```bash
 git clone <este-repo> hmi && cd hmi
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt          # + requirements-dev.txt para tests
-
-# 1. Certificados HTTPS (ver abajo)
-scripts/make-certs.sh server DNS:miservidor.lan,IP:192.168.1.10
-
-# 2. Contraseña de acceso
-.venv/bin/python server.py set-password
-
-# 3. Skills de Hermes (el comando `equipo` para que el agente maneje al equipo)
-scripts/install-skills.sh
-
-# 4. Arrancar
-.venv/bin/python server.py                          # https://miservidor.lan:8200
+./instalar
 ```
 
-Para dejarlo como servicio hay una unidad de systemd de usuario de ejemplo en `scripts/`; ajustá rutas y variables a tu instalación. `scripts/restart.sh` reinicia de forma segura: primero corre lint y tests, y si algo falla no reinicia.
+El instalador va paso a paso: deja Docker listo, construye las imágenes (la primera vez tarda unos minutos) y abre
+un asistente con menús:
+
+1. el nombre del agente principal (Aurora por defecto);
+2. la dirección de tu servidor de modelos (la prueba y te deja elegir el modelo);
+3. por qué nombres o IPs vas a entrar (para el certificado HTTPS);
+4. tu cuenta de Dueño (usuario y contraseña).
+
+Al final arranca todo, corre `./hmictl doctor` y te dice la dirección para abrirla en el teléfono o la compu.
+Se puede correr de nuevo cuando quieras: no borra nada.
+
+**El día a día:**
+
+```bash
+./hmictl estado        # qué está corriendo
+./hmictl doctor        # revisa todo y dice cómo arreglar lo que falle
+./hmictl logs hermes   # mensajes de un servicio (hmi, hermes, equipo, guard, proxy, postgres)
+./hmictl reiniciar     # reinicia el stack
+./hmictl actualizar    # trae la versión nueva y reinstala (tus datos quedan)
+```
+
+**Notas por plataforma:**
+
+- **Linux**: el instalador ofrece una regla de firewall (pide `sudo` una vez) para que los contenedores de los
+  agentes no vean los servicios de tu máquina. `./hmictl doctor` verifica que esté.
+- **Mac**: dejá la carpeta de la HMI dentro de tu carpeta personal (es la que se comparte con los contenedores).
+  Si tu servidor de modelos corre en la misma Mac (Ollama, LM Studio, oMLX), su dirección para la HMI es
+  `http://host.docker.internal:<puerto>/v1`. Ningún motor de contenedores en Mac puede usar la GPU de Apple: por
+  eso el modelo corre afuera, directo en la Mac.
+- **Servidor de modelos en otra máquina**: tiene que escuchar en la red (no solo en `127.0.0.1`).
+
+**¿Ya usabas una versión anterior que corría directo en la máquina?** Podés traer tus proyectos y subagentes
+(solo copia, nunca toca el origen; la memoria del agente principal no se trae porque suele ser personal):
+
+```bash
+docker exec -it hmi-app python -m hmi.importer --desde <carpeta-vieja> --hermes <su-hermes> --a ~/hmi
+```
 
 ---
 
@@ -103,7 +140,7 @@ scripts/make-certs.sh <nombre> DNS:<host>.lan,IP:<ip-privada>
 2. **Firma el certificado del servidor** (`certs/<nombre>.crt` + `.key`) por 800 días (iOS no acepta más de 825).
 3. **Instalás la CA una sola vez en cada dispositivo.** La HMI la ofrece en `/ca.crt`, con instrucciones en `/ca.html`. En iOS hay que activarla además en *Ajustes → General → Información → Confianza de certificados*.
 
-Para renovar el certificado del servidor alcanza con volver a correr el script donde está `ca.key`; los dispositivos no necesitan nada nuevo. Si se pierde `ca.key`, el script crea una CA nueva y hay que volver a instalarla en cada dispositivo.
+Con el instalador, todo esto lo hace él (en `~/hmi/certs`). Para renovar el certificado del servidor alcanza con volver a correr el script donde está `ca.key`; los dispositivos no necesitan nada nuevo. Si se pierde `ca.key`, el script crea una CA nueva y hay que volver a instalarla en cada dispositivo.
 
 Detrás de un proxy (nginx) la HMI puede ir en HTTP local: `HMI_TLS=0`, `HMI_HOST=127.0.0.1`, `HMI_TRUSTED_PROXIES=127.0.0.1`.
 
