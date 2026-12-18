@@ -14,5 +14,6 @@ os.environ["HERMES_URL"] = "http://hermes.invalid"
 os.environ["HMI_VISION_URL"] = "http://vision.invalid/v1"
 os.environ["HMI_PIPER_VOICE"] = str(Path(_tmp) / "no-voice.onnx")
 os.environ["HMI_VOICES"] = str(Path(_tmp) / "voices")
+os.environ["HMI_HERMES_HOME"] = str(Path(_tmp) / "hermes")   # nunca el Hermes real de la máquina
 os.environ["HMI_PREVIEW_DOMAIN"] = "miservidor.lan"   # dominio de ejemplo para las vistas previas
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

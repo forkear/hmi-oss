@@ -9,7 +9,6 @@ import logging
 import os
 import re
 import time
-from pathlib import Path
 
 import httpx
 
@@ -17,7 +16,7 @@ from .config import _hermes_env, settings
 
 log = logging.getLogger("hmi.system")
 
-HERMES_DIR = Path.home() / ".hermes"
+HERMES_DIR = settings.hermes_home
 _SECRET_KEY = re.compile(r"(key|token|secret|passw|credential|auth)", re.I)
 SPEED_PROMPT = ("Contá en unas 120 palabras, en español, cómo funciona un faro. "
                 "Texto corrido, sin listas.")

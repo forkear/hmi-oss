@@ -13,12 +13,17 @@ def _env(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+# El Hermes de la HMI. Nunca es, por defecto, el Hermes personal de la máquina (~/.hermes): la HMI trae el suyo y lo
+# instala en su propia carpeta (o en su contenedor). Toda la HMI lo toma de acá: lecturas, la CLI y la API.
+HERMES_HOME = Path(_env("HMI_HERMES_HOME", str(Path.home() / ".local" / "share" / "hmi" / "hermes"))).expanduser()
+
+
 def _read_hermes_key() -> str:
-    """API_SERVER_KEY del entorno o de ~/.hermes/.env (cuando corre en la misma máquina)."""
+    """API_SERVER_KEY del entorno o del .env del Hermes de la HMI."""
     key = _env("HERMES_API_KEY")
     if key:
         return key
-    env_file = Path.home() / ".hermes" / ".env"
+    env_file = HERMES_HOME / ".env"
     try:
         for line in env_file.read_text().splitlines():
             if line.startswith("API_SERVER_KEY="):
@@ -31,7 +36,7 @@ def _read_hermes_key() -> str:
 def _hermes_env() -> dict[str, str]:
     out = {}
     try:
-        for line in (Path.home() / ".hermes" / ".env").read_text().splitlines():
+        for line in (HERMES_HOME / ".env").read_text().splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 out[k.strip()] = v.strip().strip("'\"")
@@ -45,7 +50,7 @@ def _hermes_vision() -> dict[str, str]:
     cfg: dict = {}
     try:
         import yaml
-        data = yaml.safe_load((Path.home() / ".hermes" / "config.yaml").read_text()) or {}
+        data = yaml.safe_load((HERMES_HOME / "config.yaml").read_text()) or {}
         cfg = ((data.get("auxiliary") or {}).get("vision") or {})
     except Exception:  # noqa: BLE001 — sin Hermes local o sin PyYAML: solo variables de entorno
         pass
@@ -63,7 +68,7 @@ def _hermes_embeddings() -> dict[str, str]:
     cfg: dict = {}
     try:
         import yaml
-        data = yaml.safe_load((Path.home() / ".hermes" / "config.yaml").read_text()) or {}
+        data = yaml.safe_load((HERMES_HOME / "config.yaml").read_text()) or {}
         cfg = (((data.get("plugins") or {}).get("lancedb") or {}).get("embedding") or {})
     except Exception:  # noqa: BLE001 — sin Hermes local o sin PyYAML: valores por defecto
         pass
@@ -95,8 +100,9 @@ class Settings:
     # Visión: la HMI describe las fotos de la cámara y a Hermes solo le llega el texto.
     vision: dict = field(default_factory=_hermes_vision)
 
-    # Memoria de Hermes (MEMORY.md/USER.md + LanceDB), para el panel "Memoria" (solo lectura).
-    hermes_home: Path = Path(_env("HMI_HERMES_HOME", str(Path.home() / ".hermes")))
+    # El Hermes de la HMI (ver HERMES_HOME arriba): perfiles, kanban, memoria, sesiones.
+    hermes_home: Path = HERMES_HOME
+    hermes_bin: str = _env("HMI_HERMES_BIN", "")          # vacío: el `hermes` del PATH
     embeddings: dict = field(default_factory=_hermes_embeddings)
 
     # Vista previa de los proyectos del equipo: https://p-<proyecto>.<preview_domain> (nginx → preview_port).
@@ -117,7 +123,7 @@ class Settings:
     piper_voice: Path = Path(_env("HMI_PIPER_VOICE", str(ROOT / "voices" / "es_MX-claude-high.onnx")))
     voices_dir: Path = Path(_env("HMI_VOICES", str(ROOT / "voices")))      # voces de Piper descargadas
     voice_langs: str = _env("HMI_VOICE_LANGS", "es")                        # idiomas del catálogo de voces
-    screenshots_dir: Path = Path(_env("HMI_SCREENSHOTS", str(Path.home() / ".hermes" / "cache" / "screenshots")))
+    screenshots_dir: Path = Path(_env("HMI_SCREENSHOTS", str(HERMES_HOME / "cache" / "screenshots")))
 
     # Seguridad
     session_days: int = int(_env("HMI_SESSION_DAYS", "30"))

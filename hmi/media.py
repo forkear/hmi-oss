@@ -86,7 +86,7 @@ def check(raw: str, roots: tuple[Path, ...] | None = None) -> Path:
         raise MediaError("es un archivo privado de la HMI")
     if any(part in _DENY_DIRS for part in path.parts) or _DENY_NAME.search(path.name):
         raise MediaError("parece un archivo con claves o credenciales: no se muestra")
-    if path.parent == (Path.home() / ".hermes").resolve() and path.name in (".env", "auth.json", "config.yaml"):
+    if path.parent == settings.hermes_home.resolve() and path.name in (".env", "auth.json", "config.yaml"):
         raise MediaError("es configuración privada de Hermes")
     if not path.is_file():
         raise MediaError("no es un archivo")

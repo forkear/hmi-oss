@@ -1,6 +1,6 @@
 """Nombres: la app se llama HMI; el agente principal se llama como diga Hermes.
 
-El nombre del agente principal es el `display_name` del perfil principal de Hermes (`~/.hermes/profile.yaml`,
+El nombre del agente principal es el `display_name` del perfil principal de Hermes (`<HERMES_HOME>/profile.yaml`,
 el mismo campo que escribe `hermes profile rename default <Nombre>`). Si no tiene, la HMI lo muestra como
 "Aurora" y le pide al agente que lo acuerde en la conversación y lo guarde con `equipo nombre "<Nombre>"`.
 """

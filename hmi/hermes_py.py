@@ -20,9 +20,11 @@ def _runtime() -> list[str]:
     """[python, flags…, código de arranque] tal como lo usa el lanzador de Hermes."""
     global _RUNTIME
     if _RUNTIME is None:
-        exe = shutil.which("hermes") or str(Path.home() / ".local" / "bin" / "hermes")
+        from .config import settings
+        exe = settings.hermes_bin or shutil.which("hermes") or str(Path.home() / ".local" / "bin" / "hermes")
         try:
             raw = subprocess.run([exe, "--print-runtime-command"], capture_output=True, text=True, timeout=30,
+                                 env={**os.environ, "HERMES_HOME": str(settings.hermes_home)},
                                  stdin=subprocess.DEVNULL).stdout
             cmd = json.loads(raw[raw.index("["):])
         except (OSError, ValueError, subprocess.SubprocessError) as e:
@@ -38,9 +40,9 @@ def run(code: str, *args: str, hermes_home: str | Path | None = None, timeout: f
     cmd = _runtime()
     boot = cmd[-1]
     boot = boot[:boot.index("runpy.run_module(")]
+    from .config import settings
     env = dict(os.environ)
-    if hermes_home:
-        env["HERMES_HOME"] = str(hermes_home)
+    env["HERMES_HOME"] = str(hermes_home or settings.hermes_home)        # nunca el Hermes por defecto de la máquina
     try:
         r = subprocess.run([*cmd[:-1], boot + code, *args], capture_output=True, text=True, timeout=timeout,
                            stdin=subprocess.DEVNULL, cwd=str(Path.home()), env=env)

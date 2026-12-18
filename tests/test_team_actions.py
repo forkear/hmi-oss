@@ -248,3 +248,28 @@ def test_ensure_rules_backfills_old_tasks(env, monkeypatch):
     assert body.startswith("Pedido viejo sin reglas") and A.ANALYSIS_MARK in body and "equipo programar" in body
     task["body"] = body                                     # ya las tiene: no la vuelve a tocar
     assert not run(A.ensure_rules("t_abc123"))
+
+
+def test_hermes_is_always_the_hmi_one(monkeypatch):
+    """La CLI de Hermes siempre recibe el HERMES_HOME de la HMI (nunca el ~/.hermes de la máquina, que puede ser el
+    agente personal de alguien), y el valor por defecto tampoco es ese."""
+    import asyncio as aio
+    from pathlib import Path as P
+    from hmi import config
+    assert config.HERMES_HOME != P.home() / ".hermes"
+    seen = {}
+
+    class Proc:
+        returncode = 0
+
+        async def communicate(self):
+            return b"ok", b""
+
+    async def fake_exec(*args, env=None, **kw):
+        seen["env"] = env
+        return Proc()
+
+    monkeypatch.setattr(A, "hermes_bin", lambda: "/bin/true")
+    monkeypatch.setattr(aio, "create_subprocess_exec", fake_exec)
+    assert asyncio.run(A.run_hermes("kanban", "list")) == "ok"
+    assert seen["env"]["HERMES_HOME"] == str(A.settings.hermes_home)

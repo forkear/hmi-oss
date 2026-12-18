@@ -120,7 +120,8 @@ async def run_request(req: dict) -> dict:
     except ValueError as e:
         return {"code": 2, "out": "", "err": f"equipo: {e}\n"}
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "HOME", "USER", "XDG_RUNTIME_DIR",
-                                                          "DOCKER_HOST")}
+                                                          "DOCKER_HOST") or k.startswith("HMI_")}
+    env["HMI_HERMES_HOME"] = str(settings.hermes_home)      # el comando `equipo` usa el mismo Hermes que la HMI
     env.update(EQUIPO_CWD=cwd, EQUIPO_CALLER=prof, HMI_EQUIPO_GATEWAY="1")
     task = running_task(prof)
     if task:

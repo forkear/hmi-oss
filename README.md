@@ -119,7 +119,8 @@ Todo se configura con variables de entorno `HMI_*` (ver `hmi/config.py`). Lo que
 | `HMI_TRUSTED_PROXIES` | IPs de proxies de confianza (`X-Forwarded-*`) | vacío |
 | `HMI_DATA` | Carpeta de datos (contraseña, sesiones, estado) | `data/` |
 | `HERMES_URL` | API de Hermes | `http://127.0.0.1:8642` |
-| `HMI_HERMES_HOME` | Carpeta de Hermes (perfiles, kanban, memoria) | `~/.hermes` |
+| `HMI_HERMES_HOME` | El Hermes de la HMI (perfiles, kanban, memoria). Nunca es, por defecto, el `~/.hermes` personal de la máquina | `~/.local/share/hmi/hermes` |
+| `HMI_HERMES_BIN` | El ejecutable `hermes` a usar | el del `PATH` |
 | `HMI_STT_URL`, `HMI_STT_LANGUAGE` | Servicio de transcripción e idioma | — , `es` |
 | `HMI_PIPER_VOICE`, `HMI_VOICES`, `HMI_VOICE_LANGS` | Voz de Piper, carpeta de voces e idiomas del catálogo | `voices/` |
 | `HMI_VISION_URL` / `_MODEL` / `_KEY` | Modelo de visión | el de Hermes |

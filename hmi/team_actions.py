@@ -123,8 +123,14 @@ def trash_dir() -> Path:
     return settings.data_dir / "team-trash"
 
 
+def hermes_env() -> dict:
+    """Entorno para la CLI de Hermes: siempre el Hermes de la HMI, nunca el que tenga la máquina por defecto."""
+    import os
+    return {**os.environ, "HERMES_HOME": str(settings.hermes_home)}
+
+
 def hermes_bin() -> str:
-    exe = shutil.which("hermes") or str(Path.home() / ".local" / "bin" / "hermes")
+    exe = settings.hermes_bin or shutil.which("hermes") or str(Path.home() / ".local" / "bin" / "hermes")
     if not Path(exe).exists():
         raise TeamError("no encontré la CLI de Hermes")
     return exe
@@ -133,7 +139,7 @@ def hermes_bin() -> str:
 async def run_hermes(*args: str, timeout: float = 120) -> str:
     """Ejecuta `hermes <args>` sin shell. Devuelve la salida o TeamError con el motivo."""
     proc = await asyncio.create_subprocess_exec(
-        hermes_bin(), *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+        hermes_bin(), *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, env=hermes_env(),
         stdin=asyncio.subprocess.DEVNULL, cwd=str(Path.home()))
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)
@@ -664,7 +670,7 @@ async def release_triage(task_id: str, note: str = "") -> str:
         await run_hermes("kanban", "comment", "--author", "usuario", task_id, note)
     await try_ensure_rules(task_id)
     proc = await asyncio.create_subprocess_exec(
-        *cmd[:-1], code[:cut] + _RELEASE, task_id, stdout=asyncio.subprocess.PIPE,
+        *cmd[:-1], code[:cut] + _RELEASE, task_id, stdout=asyncio.subprocess.PIPE, env=hermes_env(),
         stderr=asyncio.subprocess.STDOUT, stdin=asyncio.subprocess.DEVNULL, cwd=str(Path.home()))
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), 60)

@@ -1,8 +1,8 @@
 """Panel "Equipo": los subagentes del agente principal (perfiles de Hermes), sus tareas del kanban y OpenCode.
 
 Lectura
-  Perfiles: ~/.hermes (el agente principal) y ~/.hermes/profiles/<nombre>/ (profile.yaml con la
-  descripción, config.yaml con el modelo). Tareas: ~/.hermes/kanban.db en solo lectura (WAL de SQLite:
+  Perfiles: <HERMES_HOME> (el agente principal) y <HERMES_HOME>/profiles/<nombre>/ (profile.yaml con la
+  descripción, config.yaml con el modelo). Tareas: <HERMES_HOME>/kanban.db en solo lectura (WAL de SQLite:
   leer no bloquea al despachador de Hermes).
 
 OpenCode
