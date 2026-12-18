@@ -24,6 +24,10 @@ const NEEDS_YOU = new Set(["review", "blocked", "triage"]);
 /** Espera una decisión tuya (las que OpenCode está revisando antes de arrancar, no: se liberan solas). */
 const needsYou = (t) => NEEDS_YOU.has(t.status) && !t.prep;
 /** Qué pastilla lleva una tarea. */
+// Tipo de proyecto: el elegido o, si no se tocó, el que nombra el objetivo ("una app en Flask…").
+const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "django"
+  : /\bfastapi\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "fastapi"
+  : /\bflask\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "flask" : "static");
 const pillOf = (t) => (t.paused ? "paused" : t.prep ? "prep" : t.status);
 /** Clase de cada agente (el rol con que se lo dio de alta): color de su ficha, como las clases de un juego. */
 const CLASSES = {
@@ -2124,9 +2128,10 @@ export class TeamView {
             ["django", "Django + SQLite", "App web con servidor, usuarios y base de datos persistente."],
             ["flask", "Flask + SQLite", "App web liviana con servidor y base de datos."],
             ["fastapi", "FastAPI + SQLite", "API (y web) con servidor y base de datos."],
-          ].map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String((st.kind || "static") === id),
+          ].map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(kindOf(st) === id),
             on: { click: () => { st.kind = id; this.drafts.set(`form:${s.form}`, st); this.render(); } } }, h("b", label), h("small", desc))))),
-          h("p.tv-hint", (st.kind || "static") === "static"
+          !st.kind && kindOf(st) !== "static" ? h("p.tv-hint", "Elegido por lo que dice el objetivo. Si no es así, tocá otro tipo.") : null,
+          h("p.tv-hint", kindOf(st) === "static"
             ? "Se crea una carpeta con git en ~/equipo/proyectos. Todas las tareas del proyecto trabajan ahí y cada una queda como un cambio en el historial."
             : "Se crea la carpeta con git, las reglas del proyecto para los agentes (estructura, entorno virtual, base SQLite fuera de git) y la vista previa lista: al abrirla prepara sola el entorno, instala lo que falta y corre las migraciones."),
         ],
@@ -2134,7 +2139,7 @@ export class TeamView {
           if ((st.name || "").trim().length < 2) return this.d.toast("Poné un nombre de proyecto.");
           if (this.subagents.length && !(st.members || []).length) return this.d.toast("Elegí quiénes trabajan en el proyecto.");
           this.busy = true; this.render();
-          this.d.send({ type: "team_project", name: st.name, description: st.description, kind: st.kind || "static",
+          this.d.send({ type: "team_project", name: st.name, description: st.description, kind: kindOf(st),
             fuera: st.fuera || "", terminado: st.terminado || "", members: st.members || [] });
         }, { disabled: this.busy }),
       };

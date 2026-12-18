@@ -163,7 +163,8 @@ Todo se configura con variables de entorno `HMI_*` (ver `hmi/config.py`). Lo que
 | `HMI_PIPER_VOICE`, `HMI_VOICES`, `HMI_VOICE_LANGS` | Voz de Piper, carpeta de voces e idiomas del catálogo | `voices/` |
 | `HMI_VISION_URL` / `_MODEL` / `_KEY` | Modelo de visión | el de Hermes |
 | `HMI_EMBEDDINGS_URL` / `_MODEL` / `_KEY` | Embeddings para buscar en la memoria | los de Hermes |
-| `HMI_PREVIEW_DOMAIN`, `HMI_PREVIEW_PORT`, `HMI_PREVIEW_APP_PORTS` | Vistas previas de proyectos por subdominio | — |
+| `HMI_PREVIEW_PORTS` (stack) / `HMI_PREVIEW_PUBLIC` | Vistas previas entrando por IP: un puerto por vista previa abierta | `8450-8469` |
+| `HMI_PREVIEW_DOMAIN`, `HMI_PREVIEW_PORT`, `HMI_PREVIEW_APP_PORTS` | Vistas previas por subdominio (con dominio propio y nginx) | — |
 | `HMI_SESSION_DAYS`, `HMI_MAX_TEXT`, `HMI_CONTEXT_WINDOW` | Duración de sesión, largo de mensaje, contexto del modelo | `30`, `12000`, … |
 | `HMI_SANDBOX` | Entorno aislado del equipo: `docker` u `off` (solo para tests: sin él, el código corre en la máquina) | `docker` |
 | `HMI_SANDBOX_IMAGE`, `HMI_SANDBOX_NETWORK`, `HMI_SANDBOX_STATE` | Imagen, red interna y carpeta de estado del entorno aislado | `hmi-sandbox:1`, `hmi-sandbox`, `~/.local/share/hmi-sandbox` |

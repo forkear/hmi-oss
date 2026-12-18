@@ -138,23 +138,106 @@ class Sessions:
 sessions = Sessions()
 
 
-def open_url(slug: str, version: str = "") -> str:
+# ---------------------------------------------------------------- sin dominio: un puerto por vista previa
+
+PORT_COOKIE = "hmi_pv_{port}"
+
+
+def public_ports() -> list[int]:
+    a, _, b = (settings.preview_public or "").partition("-")
+    try:
+        return list(range(int(a), int(b or a) + 1))
+    except ValueError:
+        return []
+
+
+def port_mode() -> bool:
+    """Se entra por IP (sin dominio para p-<proyecto>.<dominio>): cada vista previa abierta toma un puerto."""
+    return not settings.preview_domain and bool(public_ports())
+
+
+class Leases:
+    """Qué proyecto (y versión) muestra cada puerto público. Un puerto es un origen propio para el navegador:
+    el código del proyecto no ve la sesión de la HMI ni los datos de otro proyecto."""
+
+    def __init__(self):
+        self.items: dict[int, dict] = {}
+
+    def lease(self, slug: str, version: str) -> int:
+        now = time.time()
+        for port, it in self.items.items():
+            if it["s"] == slug and it["v"] == version:
+                it["e"] = now + SESSION_TTL
+                return port
+        free = [p for p in public_ports() if self.items.get(p, {}).get("e", 0) <= now]
+        port = free[0] if free else min(self.items, key=lambda p: self.items[p]["e"])   # el más viejo
+        self.items[port] = {"s": slug, "v": version, "e": now + SESSION_TTL}
+        return port
+
+    def get(self, port: int) -> dict | None:
+        it = self.items.get(port)
+        return it if it and it["e"] > time.time() else None
+
+
+leases = Leases()
+
+
+def open_url(slug: str, version: str = "", host: str = "") -> str:
     """Dirección para abrir la vista previa: una sesión de 12 h solo para ese proyecto (y versión)."""
-    if not settings.preview_domain:
-        raise RuntimeError("las vistas previas necesitan un dominio: configurá HMI_PREVIEW_DOMAIN (ver la guía de instalación)")
     if version and not HASH.match(version):
         version = ""
+    if port_mode():
+        hostname = (host or "localhost").rsplit(":", 1)[0] if not (host or "").endswith("]") else host
+        port = leases.lease(slug, version)
+        return f"https://{hostname}:{port}/?hmi_pv={sessions.create(slug, version)}"
+    if not settings.preview_domain:
+        raise RuntimeError("la vista previa no está configurada: falta HMI_PREVIEW_PUBLIC o HMI_PREVIEW_DOMAIN")
     return url_for(slug, sessions.create(slug, version)) + "/"
+
+
+def _local_port(scope) -> int:
+    server = scope.get("server") or ("", 0)
+    return int(server[1] or 0)
+
+
+def _who(conn) -> tuple[str | None, str, int]:
+    """(proyecto, sesión, puerto público o 0) de una petición o un WebSocket."""
+    if not port_mode():
+        slug, token = parse_host(conn.headers.get("host", ""))
+        return slug, token, 0
+    port = _local_port(conn.scope)
+    lease = leases.get(port)
+    if not lease:
+        return None, "", port
+    return lease["s"], conn.cookies.get(PORT_COOKIE.format(port=port), ""), port
 
 
 # ---------------------------------------------------------------- qué tipo de proyecto es
 
 def config(slug: str) -> dict:
+    """hmi-preview.json; sin él y sin index.html, lo que dicen los archivos (una app Flask, Django o FastAPI
+    hecha en un proyecto que se creó con otro tipo también se puede ver)."""
     try:
-        cfg = json.loads((projects.path_of(slug) / CONFIG).read_text())
-        return cfg if isinstance(cfg, dict) else {}
-    except (OSError, ValueError, projects.ProjectError):
+        base = projects.path_of(slug)
+    except projects.ProjectError:
         return {}
+    try:
+        cfg = json.loads((base / CONFIG).read_text())
+        return cfg if isinstance(cfg, dict) else {}
+    except (OSError, ValueError):
+        pass
+    if (base / "index.html").is_file():
+        return {}
+    kind = projects.detect_kind(base)
+    if not kind:
+        return {}
+    k = projects.KINDS[kind]
+    reqs = " ".join(shlex.quote(r) for r in k["requirements"].split())
+    setup = (f"{projects.VENV} && if [ -f requirements.txt ]; then {projects.PIP}; "
+             f"else .venv/bin/pip install -q --disable-pip-version-check {reqs}; fi")
+    if kind == "django":
+        setup += " && .venv/bin/python manage.py migrate --noinput"
+    return {**k["preview"], "setup": setup, "detected": kind}
 
 
 def static_root(base: Path, cfg: dict) -> Path | None:
@@ -463,18 +546,36 @@ def _page(title: str, text: str, status: int) -> HTMLResponse:
         f"<p style='color:#8796b0'>{text}</p></div>", status_code=status, headers=_headers())
 
 
-def _headers() -> dict:
-    return {"Content-Security-Policy": f"frame-ancestors https://*.{settings.preview_domain}",
+def _headers(host: str = "") -> dict:
+    if port_mode():
+        hostname = (host or "").rsplit(":", 1)[0] or "localhost"
+        ancestors = f"https://{hostname}:*"
+    else:
+        ancestors = f"https://*.{settings.preview_domain}"
+    return {"Content-Security-Policy": f"frame-ancestors {ancestors}",
             "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
             "Cache-Control": "no-store"}
 
 
 async def handle(request: Request) -> Response:
-    slug, token = parse_host(request.headers.get("host", ""))
+    slug, token, pub = _who(request)
     if not slug or not projects.exists(slug):
         return _page("No existe ese proyecto", "Revisá el nombre o abrilo desde el HMI.", 404)
     path = request.url.path
+    given = request.query_params.get("hmi_pv") if pub else None
+    if given:
+        # Primera entrada desde el HMI: la sesión pasa a una cookie de este puerto y se saca de la dirección.
+        sess = sessions.get(given, slug)
+        if not sess or sess.get("v", "") != (leases.get(pub) or {}).get("v"):
+            return _page("Abrilo desde el HMI", "Esta dirección ya no vale: volvé a tocar «Abrir» en el proyecto.", 401)
+        query = "&".join(f"{k}={v}" for k, v in request.query_params.multi_items() if k != "hmi_pv")
+        r = Response(status_code=303, headers={"Location": path + (f"?{query}" if query else ""), **_headers(request.headers.get("host", ""))})
+        r.set_cookie(PORT_COOKIE.format(port=pub), given, max_age=SESSION_TTL, httponly=True, secure=True,
+                     samesite="strict", path="/")
+        return r
     sess = sessions.get(token, slug)
+    if pub and sess and sess.get("v", "") != (leases.get(pub) or {}).get("v"):
+        sess = None
     if not sess:
         return _page("Abrilo desde el HMI", "Esta vista previa solo se ve con tu sesión de la HMI: entrá al proyecto y tocá «Abrir».", 401)
     version = sess.get("v") or ""
@@ -483,17 +584,17 @@ async def handle(request: Request) -> Response:
         if not runner.running(slug):
             return _page("La app está apagada", "Prendela desde la ficha del proyecto en el HMI.", 503)
         runner.touch(slug)
-        return await _proxy(request, runner.apps[slug]["port"], runner.apps[slug].get("host", "127.0.0.1"))
+        return await _proxy(request, runner.apps[slug]["port"], runner.apps[slug].get("host", "127.0.0.1"), pub)
     base = version_dir(slug, version) if version else projects.path_of(slug)
     if base is None:
         return _page("Esa versión no existe", "Elegí otra desde el HMI.", 404)
     root = static_root(base, cfg) or (base.resolve() if version else None)
     if root is None:
         return _page("Sin vista previa", "Este proyecto no tiene index.html ni hmi-preview.json.", 404)
-    return _static(root, path)
+    return _static(root, path, request.headers.get("host", ""))
 
 
-def _static(root: Path, path: str) -> Response:
+def _static(root: Path, path: str, host: str = "") -> Response:
     rel = path.lstrip("/")
     if HIDDEN.search(rel):
         return _page("No disponible", "Ese archivo no se muestra.", 404)
@@ -505,17 +606,38 @@ def _static(root: Path, path: str) -> Response:
     if not target.is_file():
         return _page("No encontrado", f"/{rel}", 404)
     mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-    return FileResponse(target, media_type=mime, headers=_headers())
+    return FileResponse(target, media_type=mime, headers=_headers(host))
 
 
 _client: httpx.AsyncClient | None = None
 
 
-async def _proxy(request: Request, port: int, host: str = "127.0.0.1") -> Response:
+def _app_cookies(header: str, pub: int) -> str:
+    """Con puertos, las cookies son de toda la máquina (el navegador no las separa por puerto): a la app solo le
+    llegan las suyas (guardadas con el prefijo de su puerto), nunca la de la HMI ni las de otros proyectos."""
+    pre = f"pv{pub}_"
+    out = []
+    for part in (header or "").split(";"):
+        name, _, value = part.strip().partition("=")
+        if name.startswith(pre):
+            out.append(f"{name[len(pre):]}={value}")
+    return "; ".join(out)
+
+
+def _own_cookie(value: str, pub: int) -> str:
+    """Set-Cookie de la app → con el prefijo de su puerto (y sin Domain: queda solo para esta máquina)."""
+    head, sep, rest = value.partition(";")
+    attrs = [a for a in rest.split(";") if a.strip() and not a.strip().lower().startswith("domain=")] if sep else []
+    return ";".join([f"pv{pub}_{head.strip()}", *attrs])
+
+
+async def _proxy(request: Request, port: int, host: str = "127.0.0.1", pub: int = 0) -> Response:
     global _client
     if _client is None:
         _client = httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=300, write=60, pool=10))
-    headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP]
+    headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP and not (pub and k.lower() == "cookie")]
+    if pub and (jar := _app_cookies(request.headers.get("cookie", ""), pub)):
+        headers.append(("cookie", jar))
     headers += [("host", f"127.0.0.1:{port}"), ("x-forwarded-proto", "https"),
                 ("x-forwarded-host", request.headers.get("host", ""))]
     url = f"http://{host}:{port}{request.url.path}" + (f"?{request.url.query}" if request.url.query else "")
@@ -527,7 +649,9 @@ async def _proxy(request: Request, port: int, host: str = "127.0.0.1") -> Respon
         return _page("La app no responde", f"{type(e).__name__}. Mirá los logs en el HMI.", 502)
     out = [(k, v) for k, v in resp.headers.multi_items() if k.lower() not in HOP]
     out = [(k, v) for k, v in out if k.lower() not in ("content-security-policy", "x-frame-options")]
-    extra = _headers()
+    if pub:
+        out = [(k, _own_cookie(v, pub) if k.lower() == "set-cookie" else v) for k, v in out]
+    extra = _headers(request.headers.get("host", ""))
     extra.pop("Cache-Control")
 
     async def body():
@@ -547,8 +671,10 @@ async def _proxy(request: Request, port: int, host: str = "127.0.0.1") -> Respon
 async def ws_handle(ws: WebSocket) -> None:
     """WebSocket de la app (misma sesión que las páginas): se conecta a la app y pasa los mensajes."""
     import websockets
-    slug, token = parse_host(ws.headers.get("host", ""))
+    slug, token, pub = _who(ws)
     sess = sessions.get(token, slug) if slug and projects.exists(slug) else None
+    if pub and sess and sess.get("v", "") != (leases.get(pub) or {}).get("v"):
+        sess = None
     if not sess or sess.get("v") or not runner.running(slug):
         await ws.close(code=4404)
         return
@@ -607,15 +733,40 @@ class _Server:
             def capture_signals(self):
                 yield
 
-        self.server = Quiet(uvicorn.Config(app, host="127.0.0.1", port=settings.preview_port, log_level="warning",
-                                           proxy_headers=False, lifespan="off"))
+        self.sockets: list[socket.socket] | None = None
+        if port_mode():
+            # Sin dominio: HTTPS propio en cada puerto público (mismo certificado que la HMI).
+            tls = {"ssl_certfile": str(settings.cert_file), "ssl_keyfile": str(settings.key_file)} if settings.tls else {}
+            self.server = Quiet(uvicorn.Config(app, log_level="warning", proxy_headers=False, lifespan="off", **tls))
+        else:
+            self.server = Quiet(uvicorn.Config(app, host="127.0.0.1", port=settings.preview_port, log_level="warning",
+                                               proxy_headers=False, lifespan="off"))
         self.task: asyncio.Task | None = None
         self.reaper: asyncio.Task | None = None
 
+    def _bind(self) -> list[socket.socket]:
+        out = []
+        for port in public_ports():
+            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                s.bind((settings.host, port))
+            except OSError as e:
+                s.close()
+                log.warning("vista previa: no pude abrir el puerto %d: %s", port, e)
+                continue
+            out.append(s)
+        return out
+
     def start(self) -> None:
-        self.task = asyncio.create_task(self.server.serve())
+        if port_mode():
+            self.sockets = self._bind()
+            self.task = asyncio.create_task(self.server.serve(sockets=self.sockets))
+            log.info("vista previa en los puertos %s", settings.preview_public)
+        else:
+            self.task = asyncio.create_task(self.server.serve())
+            log.info("vista previa en 127.0.0.1:%d (https://p-<proyecto>.%s)", settings.preview_port, settings.preview_domain)
         self.reaper = asyncio.create_task(self._reap())
-        log.info("vista previa en 127.0.0.1:%d (https://p-<proyecto>.%s)", settings.preview_port, settings.preview_domain)
 
     async def _reap(self) -> None:
         while True:

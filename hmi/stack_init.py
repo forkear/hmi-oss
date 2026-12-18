@@ -172,7 +172,7 @@ def password(home: Path, pw: str, username: str = "dueno", name: str = "") -> No
 def compose_env(deploy_dir: Path, home: Path, *, port: int = 8443, image: str = "hmi:latest",
                 subnet: str = "172.31.250.0/24", model_hosts: str = "") -> Path:
     env = {"HMI_HOME": str(home), "HMI_UID": str(os.getuid()), "HMI_GID": str(os.getgid()), "HMI_PORT": str(port),
-           "HMI_IMAGE": image, "HMI_SANDBOX_SUBNET": subnet, "MODEL_HOSTS": model_hosts}
+           "HMI_PREVIEW_PORTS": "8450-8469", "HMI_IMAGE": image, "HMI_SANDBOX_SUBNET": subnet, "MODEL_HOSTS": model_hosts}
     path = deploy_dir / ".env"
     _write(path, "".join(f"{k}={v}\n" for k, v in env.items()))
     return path

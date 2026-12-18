@@ -126,7 +126,8 @@ async def security_headers(request: Request, call_next):
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; "
         f"media-src 'self' blob: data:; connect-src 'self' wss://{host}; font-src 'self'; "
         "manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; "
-        + (f"frame-src https://*.{settings.preview_domain}; " if settings.preview_domain else "frame-src 'none'; ")
+        + (f"frame-src https://*.{settings.preview_domain}; " if settings.preview_domain
+           else f"frame-src https://{host.rsplit(':', 1)[0]}:*; " if preview.port_mode() and host else "frame-src 'none'; ")
         + "frame-ancestors 'none'; form-action 'self'")
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
@@ -933,7 +934,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                 message = await project_action(s("slug", 60), s("action", 20), msg)
             elif kind == "team_project":
                 try:
-                    r = await asyncio.to_thread(projects.create, s("name", 80), s("description", 1000), s("kind", 20) or "static")
+                    r = await asyncio.to_thread(projects.create, s("name", 80), s("description", 1000), s("kind", 20))
                 except projects.ProjectError as e:
                     raise team_actions.TeamError(str(e)) from None
                 # quiénes trabajan en él: los que eligió el usuario al crearlo
@@ -1445,10 +1446,10 @@ async def project_view(client: Client, kind: str, msg: dict) -> None:
         if not projects.exists(slug):
             raise projects.ProjectError("ese proyecto no existe")
         if kind == "preview_open":
-            out["url"] = preview.open_url(slug, str(msg.get("version") or "")[:40])
+            out["url"] = preview.open_url(slug, str(msg.get("version") or "")[:40], client.ws.headers.get("host", ""))
         elif kind == "preview_start":
             out["status"] = await preview.runner.start(slug)
-            out["url"] = preview.open_url(slug)
+            out["url"] = preview.open_url(slug, host=client.ws.headers.get("host", ""))
         elif kind == "preview_stop":
             await preview.runner.stop(slug)
         elif kind == "preview_logs":

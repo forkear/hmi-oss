@@ -83,7 +83,9 @@ KINDS = {
                         "- La vista previa del HMI prepara sola el entorno (venv, dependencias y migraciones) y arranca "
                         "`manage.py runserver` en el puerto que le da: no cambies hmi-preview.json."},
     "flask": {"label": "Flask + SQLite", "requirements": "Flask>=3.0,<4\n",
-              "preview": {"setup": f"{VENV} && {PIP}", "command": ".venv/bin/python app.py", "ready_timeout": 90},
+              "preview": {"setup": f"{VENV} && {PIP}",
+                          "command": ".venv/bin/python -m flask --app app run --host 127.0.0.1 --port $PORT",
+                          "ready_timeout": 90},
               "rules": "- Es una app Flask con base SQLite. Punto de entrada: `app.py` en la raíz, que escucha en "
                        "`host='127.0.0.1'` y `port=int(os.environ['PORT'])`.\n"
                        "- Entorno: `.venv` en la raíz y TODAS las dependencias en requirements.txt.\n"
@@ -100,6 +102,28 @@ KINDS = {
                          "SQLModel; las tablas se crean solas al arrancar. Los datos del usuario se guardan en la base.\n"
                          "- La vista previa del HMI prepara sola el entorno e instala las dependencias: no cambies hmi-preview.json."},
 }
+
+
+def guess_kind(text: str) -> str:
+    """El tipo que pide una descripción ("una app en Flask…"); "static" si no nombra ningún framework."""
+    t = (text or "").lower()
+    for kind in ("django", "fastapi", "flask"):
+        if re.search(rf"\b{kind}\b", t):
+            return kind
+    return "static"
+
+
+def detect_kind(base: Path) -> str | None:
+    """El tipo que muestran los archivos de un proyecto (para los que se crearon con otro tipo)."""
+    if (base / "manage.py").is_file():
+        return "django"
+    for name, kind, mark in (("main.py", "fastapi", "FastAPI("), ("app.py", "flask", "Flask(")):
+        try:
+            if mark in (base / name).read_text(errors="replace"):
+                return kind
+        except OSError:
+            pass
+    return None
 
 
 class ProjectError(Exception):
@@ -337,8 +361,9 @@ def diff(slug: str, rev: str) -> dict:
             "patch": patch[:MAX_FILE], "truncated": len(patch) > MAX_FILE}
 
 
-def create(name: str, description: str = "", kind: str = "static") -> dict:
+def create(name: str, description: str = "", kind: str = "") -> dict:
     name = re.sub(r"\s+", " ", name or "").strip()[:80]
+    kind = kind or guess_kind(f"{name} {description}")
     if kind not in KINDS:
         raise ProjectError("tipo de proyecto desconocido")
     slug = slugify(name)

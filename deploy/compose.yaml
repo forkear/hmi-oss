@@ -3,6 +3,7 @@
 #              así las carpetas que Hermes le pasa a Docker para los contenedores de trabajo existen en la máquina.
 #   HMI_UID / HMI_GID   el usuario de la máquina (los archivos quedan a su nombre)
 #   HMI_PORT   puerto HTTPS (por defecto 8443)
+#   HMI_PREVIEW_PORTS   puertos de las vistas previas, uno por vista previa abierta (por defecto 8450-8469)
 #   HMI_IMAGE  imagen del stack (hmi:<versión>)
 #
 #   docker compose -f deploy/compose.yaml --env-file deploy/.env up -d
@@ -27,6 +28,7 @@ x-common: &common
     HMI_HERMES_RESTART: docker restart hmi-hermes
     HMI_PORT: "8443"
     HMI_PREVIEW_DOMAIN: ${HMI_PREVIEW_DOMAIN:-}
+    HMI_PREVIEW_PUBLIC: ${HMI_PREVIEW_PORTS:-8450-8469}
     HMI_STT_URL: ${HMI_STT_URL:-}
     HMI_SANDBOX_SUBNET: ${HMI_SANDBOX_SUBNET:-172.31.250.0/24}
   volumes:
@@ -77,7 +79,8 @@ services:
     container_name: hmi-app
     command: ["hmi"]
     depends_on: [hermes, guard]
-    ports: ["${HMI_PORT:-8443}:8443"]
+    # la vista previa usa los mismos números adentro y afuera: la dirección que arma la HMI lleva el puerto
+    ports: ["${HMI_PORT:-8443}:8443", "${HMI_PREVIEW_PORTS:-8450-8469}:${HMI_PREVIEW_PORTS:-8450-8469}"]
     # sandbox: para ver las vistas previas de los proyectos (la app rechaza pedidos que vengan de esa red)
     networks: [interna, egress, sandbox]
     mem_limit: 3g

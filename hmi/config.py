@@ -110,6 +110,9 @@ class Settings:
     # Vista previa de los proyectos del equipo: https://p-<proyecto>.<preview_domain> (nginx → preview_port).
     preview_domain: str = _env("HMI_PREVIEW_DOMAIN", "")
     preview_port: int = int(_env("HMI_PREVIEW_PORT", "8210"))
+    # Sin dominio (se entra por IP): cada vista previa abierta usa uno de estos puertos públicos, con su
+    # propia sesión y sus cookies, separada de la HMI y de las otras. Vacío y sin dominio: no hay vista previa.
+    preview_public: str = _env("HMI_PREVIEW_PUBLIC", "")
     preview_ports: str = _env("HMI_PREVIEW_APP_PORTS", "9100-9199")      # puertos internos para apps con servidor
 
     # Entorno aislado (sandbox/): el código de los proyectos corre en contenedores, nunca en esta máquina.

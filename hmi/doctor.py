@@ -111,7 +111,7 @@ def check_sandbox() -> list[Check]:
     # Desde un contenedor de trabajo: la máquina y la red de la casa NO, internet por el proxy SÍ
     import ipaddress
     gw = ipaddress.ip_network(os.environ.get("HMI_SANDBOX_SUBNET", "172.31.250.0/24")).network_address + 1
-    script = (f"for p in 22 80 443 8443 8642; do timeout 3 bash -c 'exec 3<>/dev/tcp/{gw}/'$p 2>/dev/null "
+    script = (f"for p in 22 80 443 8443 8450 8642; do timeout 3 bash -c 'exec 3<>/dev/tcp/{gw}/'$p 2>/dev/null "
               "&& echo ABIERTO:$p; done; "
               "curl -s -o /dev/null -m 10 -w 'WEB:%{http_code}' https://example.com || echo WEB:fallo")
     r = _docker("run", "--rm", "--label", "hmi-sandbox=1", "--network", settings.sandbox_network,

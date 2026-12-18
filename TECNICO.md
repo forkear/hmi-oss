@@ -1028,6 +1028,19 @@ oficial, fijado por commit + la HMI) para cuatro servicios, más el proxy y Post
 - **Reinicio de Hermes**: `HMI_HERMES_RESTART=docker restart hmi-hermes` (el guardián lo permite para servicios
   con `hmi.stack=1`).
 - **Al arrancar**, la app aísla a todo subagente (`team_actions.isolate_profile`), incluidos los importados.
+- **Vista previa entrando por IP** (`HMI_PREVIEW_PORTS`, por defecto `8450-8469`, publicados con el mismo número
+  adentro y afuera): sin `HMI_PREVIEW_DOMAIN`, cada vista previa abierta toma un puerto (`preview.Leases`, 12 h; si no
+  hay libres se reusa el más viejo). Un puerto es un origen propio para el navegador. "Abrir" da
+  `https://<host>:<puerto>/?hmi_pv=<sesión>`: la primera petición pasa la sesión a una cookie `hmi_pv_<puerto>`
+  (HttpOnly, Secure, SameSite=Strict) y redirige sin el parámetro. Las cookies no se separan por puerto, así que el
+  proxy solo le pasa a la app las suyas: las guarda con el prefijo `pv<puerto>_` (renombra los `Set-Cookie`, sin
+  `Domain`) y nunca le llega la de la HMI. La HMI, a su vez, rechaza POST y WebSocket con otro `Origin` (el puerto
+  cuenta), así que el código de un proyecto no puede actuar sobre ella.
+- **Tipo de proyecto**: si no se elige, sale del objetivo (`projects.guess_kind`: "Flask", "Django", "FastAPI").
+  Un proyecto sin `hmi-preview.json` ni `index.html` igual se ve si sus archivos lo dicen
+  (`projects.detect_kind`: `manage.py`, `Flask(` en `app.py`, `FastAPI(` en `main.py`); la preparación instala
+  `requirements.txt` o, si falta, el framework. Flask arranca con `flask --app app run --port $PORT`, así anda aunque
+  `app.py` no lea `PORT`.
 - `hmi/stack_init.py` prepara `HMI_HOME` (Hermes: modelo, API en `0.0.0.0:8642` con clave al azar,
   `kanban.auto_decompose: false`, `agent.reasoning_effort: false`, `security.allow_private_urls: false`,
   `display_name`; skills con la ruta de `equipo`; OpenCode del equipo; CA y certificado; cuenta del Dueño). Se
