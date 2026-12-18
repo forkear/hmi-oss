@@ -13,6 +13,7 @@ def test_import_plan_and_copy(tmp_path):
     (old_hmi / "data" / "auth.json").write_text("{}")                         # clave: no se copia
     (old_hmi / "data" / "team-watch.json").write_text(json.dumps({"notify": "selene", "x": ["Selene", 1]}))
     (old_hermes / "memories").mkdir(parents=True)
+    (old_hermes / "profile.yaml").write_text("display_name: Selene\n")
     (old_hermes / "memories" / "MEMORY.md").write_text("wallet privada")      # memoria del principal: no se copia
     prof = old_hermes / "profiles" / "dev"
     (prof / "memories").mkdir(parents=True)

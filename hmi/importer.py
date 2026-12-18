@@ -17,8 +17,8 @@ Qué NO copia:
   - claves, sesiones, certificados, tokens ni configuraciones de servidores (cada instalación tiene los suyos);
   - el tablero de tareas de Hermes (sus rutas y estados son de la otra instalación).
 
-Valores de versiones viejas que tenían el nombre del agente personal como modo ("selene") se traducen a
-"principal".
+Valores de versiones viejas que usaban el nombre del agente principal anterior como modo (por ejemplo, en los
+avisos) se traducen a "principal". Ese nombre se lee del Hermes de origen (su display_name).
 """
 
 from __future__ import annotations
@@ -33,7 +33,15 @@ DATA_FILES = ["agent-roles.json", "project-members.json", "meeting-schedules.jso
               "flows.json", "team-watch.json"]
 DATA_DIRS = ["meetings", "team-requests"]
 PROFILE_FILES = ["SOUL.md", "profile.yaml", "memories/MEMORY.md", "memories/USER.md", "hmi-role"]
-LEGACY = {"selene": "principal"}
+LEGACY: dict[str, str] = {}             # {"<nombre del agente principal anterior>": "principal"} (ver main)
+
+
+def old_main_name(src_hermes: Path) -> str:
+    import yaml
+    try:
+        return str((yaml.safe_load((src_hermes / "profile.yaml").read_text()) or {}).get("display_name") or "").strip()
+    except (OSError, ValueError):
+        return ""
 
 
 def _legacy(value):
@@ -114,6 +122,9 @@ def main(argv: list[str] | None = None) -> int:
     if not (dst / "hermes").is_dir():
         print("El destino no es una instalación nueva preparada (falta hermes/): corré ./instalar primero.")
         return 2
+    name = old_main_name(src_hermes)
+    if name:
+        LEGACY[name.lower()] = "principal"
     items = plan(src_hmi, src_hermes, src_team, dst)
     if not items:
         print("No hay nada para importar (o ya estaba todo).")
