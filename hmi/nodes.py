@@ -11,7 +11,8 @@ API, así que cada tipo de servidor tiene un adaptador que lo averigua a su mane
   | mlx       | /v1/models con owned_by mlx | declarado                      | declarado     | estimado      |
   | openai    | solo /v1/models             | declarado                      | declarado     | estimado      |
 
-"Declarado" = lo pone el usuario al sumar el nodo (o lo propone el perfil de hardware): `data/nodes.json`.
+"Declarado" = lo pone el usuario al sumar el nodo: `data/nodes.json`. La HMI solo lee lo que informa cada
+servidor: nunca instala, configura ni cambia un servidor de modelos (eso es del usuario).
 La lista de nodos junta los guardados con los que ya usan Hermes (agente principal y subagentes) y OpenCode.
 """
 
