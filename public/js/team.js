@@ -303,6 +303,15 @@ export class TeamView {
     else { this.ctx = m; this.ctxDraft.clear(); if (m.message) this.d.toast?.(m.message); }
     if (this.screen.kind === "settings") this._soft();
   }
+  setUsers(m) {
+    if (m.error) { this.d.toast?.(`No se pudo: ${m.error}`); }
+    else {
+      this.accounts = m;
+      if (m.message) { this.d.toast?.(m.message); this.userForm = null; this.pwForm = null; this.userEdit = null; }
+    }
+    if (this.screen.kind === "settings") this._soft();
+  }
+
   setNodes(m) {
     this.nodesBusy = false;
     if (m.error) { this.d.toast?.(`No se pudo: ${m.error}`); }
@@ -1511,6 +1520,82 @@ export class TeamView {
     ];
   }
 
+  // ------------------------------------------------------------ Cuentas y permisos (users.py)
+  usersSection() {
+    const a = this.accounts;
+    if (!a) {
+      if (!this._usersAsked) { this._usersAsked = true; this.d.send({ type: "users" }); }
+      return [h("p.tv-hint", "Consultando…")];
+    }
+    const roles = a.roles || {};
+    const ROLE_HINT = {
+      dueno: "todo: ajustes, servidores de modelos, agentes, cuentas",
+      lider: "rumbo de los proyectos, reuniones, aprobar trabajo, asignar tareas",
+      dev: "hablar con el agente principal, pedir tareas, comentar, ver proyectos",
+      observador: "solo mirar",
+    };
+    const pwInputs = (labels) => labels.map((l) => h("input.tv-input", { type: "password", autocomplete: "new-password", placeholder: l, "aria-label": l }));
+    const me = a.me || {};
+    const mine = this.pwForm ? (() => {
+      const [cur, nw, rep] = pwInputs(["Contraseña actual", "Nueva (mínimo 8)", "Repetila"]);
+      return h("div.tv-card.tv-node",
+        cur, nw, rep,
+        h("div.tv-actions",
+          this.btn("Cambiar", "tv-btn--primary tv-btn--sm", () => {
+            if (nw.value !== rep.value) { this.d.toast?.("No coinciden."); return; }
+            this.d.send({ type: "me_password", current: cur.value, password: nw.value });
+          }),
+          this.btn("Cancelar", "tv-btn--sm", () => { this.pwForm = null; this.render(); })));
+    })() : this.btn("Cambiar mi contraseña", "tv-btn--sm", () => { this.pwForm = true; this.render(); });
+    const out = [
+      this.section("Mi cuenta",
+        h("p", h("b", me.name || me.username || "—"), " · ", h("span.tv-user__role", me.role_label || "")),
+        h("p.tv-hint", ROLE_HINT[me.role] || ""),
+        mine),
+    ];
+    if (me.role !== "dueno") return out;
+    const row = (u) => {
+      const editing = this.userEdit === u.username;
+      const roleSel = h("select.tv-input", { "aria-label": `Rol de ${u.name}`,
+        on: { change: (e) => this.d.send({ type: "user_role", username: u.username, role: e.target.value }) } },
+        Object.entries(roles).map(([k, v]) => h("option", { value: k, selected: k === u.role }, v)));
+      return h("div.tv-card.tv-user",
+        h("div.tv-node__head", h("b", u.name), h("span.tv-node__kind", u.username)),
+        u.username === me.username ? h("p.tv-hint", `${u.role_label} · sos vos`) : roleSel,
+        editing ? (() => {
+          const [nw] = pwInputs(["Contraseña nueva (mínimo 8)"]);
+          return h("div.tv-actions", nw,
+            this.btn("Guardar", "tv-btn--primary tv-btn--sm", () => this.d.send({ type: "user_password", username: u.username, password: nw.value })),
+            this.btn("Cancelar", "tv-btn--sm", () => { this.userEdit = null; this.render(); }));
+        })() : u.username === me.username ? null : h("div.tv-actions",
+          this.btn("Nueva contraseña", "tv-btn--sm", () => { this.userEdit = u.username; this.render(); }),
+          this.btn("Dar de baja", "tv-btn--sm tv-btn--danger", (e) => {
+            const b = e.currentTarget;
+            if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = "¿Seguro? Tocá de nuevo"; return; }
+            this.d.send({ type: "user_remove", username: u.username });
+          })));
+    };
+    const f = this.userForm;
+    const form = f ? (() => {
+      const user = h("input.tv-input", { autocapitalize: "none", spellcheck: "false", placeholder: "usuario (ej. juan)", "aria-label": "Usuario" });
+      const name = h("input.tv-input", { placeholder: "nombre (ej. Juan Pérez)", "aria-label": "Nombre" });
+      const role = h("select.tv-input", { "aria-label": "Rol" }, Object.entries(roles).map(([k, v]) => h("option", { value: k, selected: k === "dev" }, v)));
+      const [pw] = pwInputs(["contraseña inicial (mínimo 8)"]);
+      return h("div.tv-card.tv-node", user, name, role, pw,
+        h("p.tv-hint", "Pasale el usuario y la contraseña; la puede cambiar desde Cuentas."),
+        h("div.tv-actions",
+          this.btn("Crear", "tv-btn--primary", () => this.d.send({ type: "user_add", username: user.value.trim().toLowerCase(), name: name.value, role: role.value, password: pw.value })),
+          this.btn("Cancelar", "", () => { this.userForm = null; this.render(); })));
+    })() : this.btn(h("span", { html: `${svg("plus")} Sumar a alguien` }), "tv-btn--add tv-btn--wide", () => { this.userForm = {}; this.render(); });
+    out.push(this.section(`Equipo humano · ${(a.users || []).length}`,
+      h("p.tv-hint", "Todos le hablan al mismo agente principal, con una sola memoria; cada uno en su charla. Lo que puede "
+        + "hacer cada rol lo controla el sistema, no el agente."),
+      h("ul.tv-cap__list", Object.entries(roles).map(([k, v]) => h("li", h("b", v), ` · ${ROLE_HINT[k]}`))),
+      h("div.tv-list", (a.users || []).map(row)),
+      form));
+    return out;
+  }
+
   // ------------------------------------------------------------ Servidores de modelos (nodes.py)
   nodesSection() {
     if (!this.nodes) {
@@ -2000,6 +2085,7 @@ export class TeamView {
     if (page === "notify") return { title: "Avisos de tareas", body: [notify] };
     if (page === "memory") return { title: "Memoria de trabajo", body: [this.memorySection()].flat() };
     if (page === "stats") return { title: "Estadísticas del equipo", body: [this.statsSection()].flat() };
+    if (page === "users") return { title: "Cuentas y permisos", body: [this.usersSection()].flat() };
     if (page === "nodes") return { title: "Servidores de modelos", body: [this.nodesSection()].flat(),
       action: h("button.tv-icon", { type: "button", "aria-label": "Volver a consultar los servidores",
         on: { click: () => { this.nodesBusy = true; this.d.send({ type: "nodes", refresh: true }); this.render(); } } }, "↻") };

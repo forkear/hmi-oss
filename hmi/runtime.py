@@ -10,7 +10,10 @@ from dataclasses import dataclass, field
 
 from fastapi import WebSocket
 
+import contextvars
+
 from .auth import LoginLimiter, PasswordStore, SessionStore
+from .users import UserStore
 from .config import settings
 from .hermes import Hermes
 from .forget import Forgetter
@@ -22,6 +25,27 @@ from .voice import STT, TTS
 passwords = PasswordStore(settings.data_dir / "auth.json")
 sessions = SessionStore(settings.data_dir / "sessions.json", settings.session_days)
 limiter = LoginLimiter()
+users = UserStore(settings.data_dir / "users.json")
+
+# Quién está usando la app en esta tarea (lo pone el WebSocket de cada persona; las tareas que se crean desde ahí lo
+# heredan). Sin persona (tareas de fondo): los avisos van a todos.
+current_user: contextvars.ContextVar[str | None] = contextvars.ContextVar("hmi_user", default=None)
+
+
+def owner_name() -> str:
+    """El usuario de las sesiones y la charla de antes de que hubiera cuentas: el primer Dueño."""
+    for u in users.listing():
+        if u["role"] == "dueno":
+            return u["username"]
+    return "dueno"
+
+
+def who() -> dict:
+    """{username, name, role} de quien está usando la app en esta tarea."""
+    name = current_user.get()
+    if not name:
+        return {"username": "", "name": "", "role": "dueno"}
+    return users.get(name) or {"username": name, "name": name, "role": "dueno" if name == owner_name() else "observador"}
 hermes = Hermes(settings.hermes_url, settings.hermes_key)
 tts = TTS(settings.piper_voice)
 stt = STT(settings.stt_url, settings.stt_language)
@@ -32,15 +56,32 @@ forgetter = Forgetter(settings.hermes_home, settings.data_dir / "memory-trash")
 
 
 class State:
-    """Sesión de Hermes que usa la HMI (persistida para sobrevivir reinicios)."""
+    """La charla de cada persona con el agente principal: su sesión de Hermes y su contexto (persistido para
+    sobrevivir reinicios). Cada uno tiene la suya; el agente es el mismo (una sola memoria)."""
 
     path = settings.data_dir / "state.json"
 
     def __init__(self):
         try:
-            self.data = json.loads(self.path.read_text())
+            raw = json.loads(self.path.read_text())
         except (OSError, ValueError):
-            self.data = {"session_id": "hmi", "context": 0}
+            raw = {}
+        if "people" not in raw:                  # formato de antes: una sola charla, la del Dueño
+            raw = {"people": {"": {"session_id": raw.get("session_id", "hmi"), "context": raw.get("context", 0),
+                                   **{k: v for k, v in raw.items() if k not in ("session_id", "context")}}}}
+        self._all = raw
+
+    def _key(self) -> str:
+        user = current_user.get() or ""
+        return "" if user == owner_name() else user
+
+    @property
+    def data(self) -> dict:
+        key = self._key()
+        people = self._all["people"]
+        if key not in people:
+            people[key] = {"session_id": f"hmi-{key}" if key else "hmi", "context": 0}
+        return people[key]
 
     @property
     def session_id(self) -> str:
@@ -50,7 +91,7 @@ class State:
         self.data.update(kw)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data))
+        tmp.write_text(json.dumps(self._all))
         tmp.replace(self.path)
 
 
@@ -63,6 +104,8 @@ class Client:
     ws: WebSocket
     tts: bool = False
     id: str = field(default_factory=lambda: secrets.token_hex(4))
+    user: str = ""
+    role: str = "dueno"
 
     async def send(self, msg: dict) -> None:
         try:
@@ -82,18 +125,65 @@ class Turn:
     stopped: bool = False
 
 
-class Hub:
-    """Todos los dispositivos conectados ven la misma conversación en vivo.
-    El audio solo suena en el dispositivo que habló."""
+class Room:
+    """Los dispositivos de UNA persona: ven su charla en vivo. El audio solo suena en el dispositivo que habló."""
 
     def __init__(self):
         self.clients: set[Client] = set()
         self.turn: Turn | None = None
         self.active: Client | None = None       # el último dispositivo que hizo algo (avisos con voz)
 
+
+class Hub:
+    """Una sala por persona. Desde la tarea de una persona, `hub.turn`, `hub.clients` y `hub.broadcast` son los de
+    su sala; desde una tarea de fondo (sin persona), `broadcast` llega a todos y `turn` es cualquiera en curso."""
+
+    def __init__(self):
+        self.rooms: dict[str, Room] = {}
+
+    def room(self, user: str | None = None) -> Room | None:
+        user = current_user.get() if user is None else user
+        if user is None:
+            return None
+        return self.rooms.setdefault(user, Room())
+
+    @property
+    def clients(self) -> set[Client]:
+        r = self.room()
+        return r.clients if r else {c for room in self.rooms.values() for c in room.clients}
+
+    @clients.setter
+    def clients(self, value: set[Client]) -> None:
+        (self.room() or self.room(""))
+        self.rooms[current_user.get() or ""].clients = value
+
+    @property
+    def turn(self) -> Turn | None:
+        r = self.room()
+        if r:
+            return r.turn
+        return next((room.turn for room in self.rooms.values() if room.turn), None)
+
+    @turn.setter
+    def turn(self, value: Turn | None) -> None:
+        (self.room() or self.room("")).turn = value
+
+    @property
+    def active(self) -> Client | None:
+        r = self.room()
+        if r:
+            return r.active
+        return next((room.active for room in self.rooms.values() if room.active), None)
+
+    @active.setter
+    def active(self, value: Client | None) -> None:
+        (self.room() or self.room("")).active = value
+
     async def broadcast(self, msg: dict) -> None:
         await asyncio.gather(*(c.send(msg) for c in list(self.clients)))
 
+    async def broadcast_all(self, msg: dict) -> None:
+        await asyncio.gather(*(c.send(msg) for room in self.rooms.values() for c in list(room.clients)))
 
 
 hub = Hub()

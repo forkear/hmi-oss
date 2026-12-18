@@ -28,6 +28,17 @@ log = logging.getLogger("hmi")
 
 LOOP_REPEATS = 6           # el mismo paso, idéntico, tantas veces seguidas = está trabado
 
+def speaker_tag() -> str:
+    """Con varias cuentas, el agente principal sabe quién le habla (y con qué rol) en cada mensaje: así atribuye
+    decisiones y responde según lo que esa persona puede pedir. Con una sola persona no agrega nada."""
+    from .runtime import users, who
+    if len(users.listing()) < 2:
+        return ""
+    w = who()
+    from .users import ROLES
+    return f"[Habla {w['name']} · {ROLES.get(w['role'], w['role'])}]\n" if w["name"] else ""
+
+
 
 class LoopGuard:
     """Detecta al agente repitiendo exactamente el mismo paso (misma herramienta y misma etiqueta) sin avanzar.
@@ -112,6 +123,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             user_text = photo_message(summary, user_text)
         if prefix:
             user_text = f"{prefix}\n\n{user_text}"
+        user_text = speaker_tag() + user_text
         t_start = time.monotonic()
         guard = LoopGuard()
         async for ev in hermes.stream_chat(state.session_id, user_text):

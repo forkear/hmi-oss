@@ -284,6 +284,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4M7 12l3-3 2 2 4-4" fill="none"/></svg>
         Sistema: Hermes y modelos
       </button>
+      <button type="button" class="more__item" id="openAccounts">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 5.5a3 3 0 0 1 0 6M18 14.8c1.9.7 3 2.3 3.5 5.2" fill="none"/></svg>
+        Cuentas y permisos
+      </button>
       <a class="more__item" href="/licencias.html">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z" fill="none"/><path d="M14 3v4h4M10 12h5M10 16h5" fill="none"/></svg>
         Licencias (software libre)
@@ -303,7 +307,11 @@
     <form class="login__card" id="loginForm" autocomplete="on">
       <h1 class="login__title" id="loginTitle">HMI</h1>
       <p class="login__subtitle">Interfaz humano-máquina</p>
-      <input type="text" name="username" value="hmi" autocomplete="username" hidden>
+      <input type="text" name="username" value="hmi" autocomplete="username" hidden id="usernameHidden">
+      <label class="login__field" id="usernameField" hidden>
+        <span class="sr-only">Usuario</span>
+        <input id="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Usuario">
+      </label>
       <label class="login__field">
         <span class="sr-only">Contraseña</span>
         <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Contraseña" required>

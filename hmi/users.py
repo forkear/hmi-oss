@@ -1,0 +1,196 @@
+"""Usuarios, roles y permisos. Los permisos los controla el sistema (cada mensaje de la app se revisa acá antes de
+hacer nada), no el agente: a un modelo se lo puede convencer, a esta tabla no.
+
+    Dueño        todo: ajustes, servidores de modelos, altas y bajas de agentes y de usuarios, el sistema
+    Líder        rumbo de los proyectos, reuniones, aprobar o rechazar trabajo, asignar y ordenar tareas
+    Desarrollador  hablar con el agente principal, pedir tareas, comentar, ver los proyectos y sus vistas previas
+    Observador   solo mirar
+
+Todos le hablan al mismo agente principal (una sola memoria: el "CEO" del equipo), cada uno en su propia charla.
+Usuarios en `data/users.json` (contraseñas con scrypt, como auth.py).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import threading
+import time
+from pathlib import Path
+
+from .auth import _SCRYPT, _write_private
+
+ROLES = {"dueno": "Dueño", "lider": "Líder", "dev": "Desarrollador", "observador": "Observador"}
+RANK = {"observador": 0, "dev": 1, "lider": 2, "dueno": 3}
+NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,30}$")
+
+# Lo mínimo que hace falta para cada mensaje de la app. Lo que no está acá es solo del Dueño.
+VIEW = {
+    "hello", "ping", "agents", "agent", "sessions", "open_session", "team", "team_watch", "team_queue",
+    "team_project", "team_project_detail", "team_task_detail", "team_context", "team_powers", "nodes", "opencode",
+    "voices", "voice_demo", "settings", "system", "pulse_watch", "project_tree", "project_file", "project_diff",
+    "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
+    "meeting_get", "meeting_listen", "meeting_minutes", "users", "me_password",
+}
+DEV = {
+    "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
+    "summarize_session", "clear_session", "delete_inactive", "task_draft", "team_task", "team_request", "job",
+    "approve", "approved", "retry", "preview_start", "preview_stop", "opencode_test", "opencode_probe", "team_notify",
+    "speedtest",
+}
+LEAD = {
+    "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",
+    "meeting_start", "meeting_stop", "meeting_close", "meeting_proposal", "meeting_schedule",
+    "meeting_schedule_draft", "meeting_schedule_set", "meeting_forget", "agent_voice", "agent_opencode",
+}
+
+
+def required(kind: str) -> str:
+    if kind in VIEW:
+        return "observador"
+    if kind in DEV:
+        return "dev"
+    if kind in LEAD:
+        return "lider"
+    return "dueno"
+
+
+def allowed(role: str, kind: str) -> bool:
+    return RANK.get(role, -1) >= RANK[required(kind)]
+
+
+class UserError(Exception):
+    pass
+
+
+class UserStore:
+    def __init__(self, path: Path):
+        self.path = path
+
+    _cache: tuple[tuple, dict] = ((), {})
+    _lock = threading.RLock()            # altas y cambios de a uno (cada uno lee, cambia y guarda el archivo)
+
+    def _load(self) -> dict:
+        try:
+            st = self.path.stat()
+        except OSError:
+            return {}
+        mtime = (st.st_mtime_ns, st.st_size, st.st_ino)
+        if self._cache[0] != mtime:
+            try:
+                data = json.loads(self.path.read_text())
+                if not isinstance(data, dict):
+                    raise ValueError("no es un objeto")
+            except (OSError, ValueError) as e:
+                # nunca tomarlo como "no hay cuentas": se guardaría encima y se perderían todas
+                raise UserError(f"el archivo de cuentas está dañado ({e}); hay una copia en {self.path.name}.bak") from None
+            self._cache = (mtime, data)
+        return json.loads(json.dumps(self._cache[1]))          # copia: quien la cambia no toca la memoria
+
+    def _save(self, data: dict) -> None:
+        if self.path.exists():                                  # copia de lo anterior, por las dudas
+            _write_private(self.path.with_suffix(".json.bak"), json.loads(self.path.read_text()))
+        _write_private(self.path, data)
+        self._cache = ((), {})
+
+    def any(self) -> bool:
+        try:
+            return bool(self._load())
+        except UserError:
+            return True                     # dañado: hay cuentas (no volver al modo de una sola contraseña)
+
+    def get(self, username: str) -> dict | None:
+        try:
+            u = self._load().get(username)
+        except UserError:
+            return None
+        return {"username": username, "name": u.get("name") or username, "role": u.get("role", "observador")} if u else None
+
+    def listing(self) -> list[dict]:
+        return [{"username": k, "name": v.get("name") or k, "role": v.get("role"), "role_label": ROLES.get(v.get("role"), "?"),
+                 "created": v.get("created")} for k, v in sorted(self._load().items())]
+
+    @staticmethod
+    def _hash(password: str) -> dict:
+        if len(password) < 8:
+            raise UserError("la contraseña tiene que tener al menos 8 caracteres")
+        salt = secrets.token_bytes(16)
+        digest = hashlib.scrypt(password.encode(), salt=salt, **_SCRYPT)
+        return {"salt": salt.hex(), "hash": digest.hex(), **{k: v for k, v in _SCRYPT.items() if k != "maxmem"}}
+
+    def add(self, *args, **kw) -> dict:
+        with self._lock:
+            return self._add(*args, **kw)
+
+    def _add(self, username: str, password: str, role: str, name: str = "") -> dict:
+        username = (username or "").strip().lower()
+        if not NAME.match(username):
+            raise UserError("usuario: 2 a 31 letras minúsculas, números, punto, guion")
+        if role not in ROLES:
+            raise UserError("rol desconocido")
+        data = self._load()
+        if username in data:
+            raise UserError(f"ya existe «{username}»")
+        data[username] = {"name": (name or username).strip()[:40], "role": role, "created": int(time.time()),
+                          **self._hash(password)}
+        self._save(data)
+        return self.get(username)
+
+    def set_password(self, *args, **kw) -> None:
+        with self._lock:
+            return self._set_password(*args, **kw)
+
+    def _set_password(self, username: str, password: str) -> None:
+        data = self._load()
+        if username not in data:
+            raise UserError("no existe ese usuario")
+        data[username].update(self._hash(password))
+        self._save(data)
+
+    def set_role(self, *args, **kw) -> None:
+        with self._lock:
+            return self._set_role(*args, **kw)
+
+    def _set_role(self, username: str, role: str) -> None:
+        data = self._load()
+        if username not in data or role not in ROLES:
+            raise UserError("usuario o rol inválido")
+        if data[username]["role"] == "dueno" and role != "dueno" and self._owners(data) == 1:
+            raise UserError("tiene que quedar al menos un Dueño")
+        data[username]["role"] = role
+        self._save(data)
+
+    def remove(self, *args, **kw) -> None:
+        with self._lock:
+            return self._remove(*args, **kw)
+
+    def _remove(self, username: str) -> None:
+        data = self._load()
+        if username not in data:
+            raise UserError("no existe ese usuario")
+        if data[username]["role"] == "dueno" and self._owners(data) == 1:
+            raise UserError("tiene que quedar al menos un Dueño")
+        del data[username]
+        self._save(data)
+
+    @staticmethod
+    def _owners(data: dict) -> int:
+        return sum(1 for v in data.values() if v.get("role") == "dueno")
+
+    def verify(self, username: str, password: str) -> dict | None:
+        try:
+            u = self._load().get((username or "").strip().lower())
+        except UserError:
+            u = None
+        if not u:
+            hashlib.scrypt(password.encode(), salt=b"0" * 16, **_SCRYPT)       # mismo tiempo exista o no
+            return None
+        try:
+            expected = bytes.fromhex(u["hash"])
+            digest = hashlib.scrypt(password.encode(), salt=bytes.fromhex(u["salt"]), n=u["n"], r=u["r"], p=u["p"],
+                                    maxmem=_SCRYPT["maxmem"], dklen=len(expected))
+        except (KeyError, ValueError):
+            return None
+        return self.get(username.strip().lower()) if secrets.compare_digest(digest, expected) else None

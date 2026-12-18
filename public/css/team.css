@@ -1112,3 +1112,5 @@ i.is-mem { background: #a78bfa; }
 .tv-cap__list li { margin: 2px 0; }
 .tv-cap__note { margin: 0; color: var(--gold); }
 .tv-cap__restart { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.tv-user { display: flex; flex-direction: column; gap: 6px; }
+.tv-user__role { font: 600 12px var(--mono); color: var(--cyan-2); letter-spacing: .06em; }

@@ -1921,7 +1921,7 @@ const teamView = new TeamView($("teamApp"), {
   },
 });
 // Ajustes del equipo, una pantalla por tema (Más → Equipo)
-for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamNodes", "nodes"], ["openTeamSettings", "models"]]) {
+for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamNodes", "nodes"], ["openTeamSettings", "models"], ["openAccounts", "users"]]) {
   $(id).addEventListener("click", () => setSection("more", `team-settings:${page}`));
 }
 $("openAvatarBtn").addEventListener("click", () => { setSection("chat"); if (el.app.dataset.stage === "mini") setStage("normal", true); openMenu(true); });
@@ -2096,6 +2096,7 @@ handlers.opencode = (m) => teamView.setOpenCode(m);
 handlers.team_powers = (m) => teamView.setPowers(m);
 handlers.team_context = (m) => teamView.setContext(m);
 handlers.nodes = (m) => teamView.setNodes(m);
+handlers.users = (m) => teamView.setUsers(m);
 handlers.opencode_saved = (m) => { toast(`OpenCode ahora usa ${m.model}.`); send({ type: "opencode" }); };
 handlers.opencode_test = (m) => teamView.ocTested(m);
 handlers.opencode_probe = (m) => teamView.onProbe(m);
@@ -2862,7 +2863,7 @@ el.loginForm.addEventListener("submit", async (e) => {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: el.password.value }),
+      body: JSON.stringify({ password: el.password.value, username: $("username").value.trim().toLowerCase() }),
     });
     if (r.ok) {
       el.password.value = "";
@@ -2871,13 +2872,17 @@ el.loginForm.addEventListener("submit", async (e) => {
       setTimeout(() => (el.login.hidden = true), 600);
       avatar.setActivity("idle");
       state.greeted = false;
+      fetch("/api/me", { credentials: "same-origin" }).then((x) => x.json()).then((me) => {
+        state.me = me.user || null;
+        document.body.dataset.role = me.user?.role || "dueno";
+      }).catch(() => {});
       connect();
       return;
     }
     const body = await r.json().catch(() => ({}));
     el.loginError.textContent = r.status === 429
       ? `Demasiados intentos. Probá en ${Math.ceil((body.retry_after || 60) / 60)} min.`
-      : "Contraseña incorrecta.";
+      : (state.accounts ? "Usuario o contraseña incorrectos." : "Contraseña incorrecta.");
     el.loginForm.classList.remove("is-shaking");
     void el.loginForm.offsetWidth;
     el.loginForm.classList.add("is-shaking");
@@ -2941,6 +2946,14 @@ async function init() {
   try {
     const r = await fetch("/api/me", { credentials: "same-origin" });
     const me = await r.json();
+    state.accounts = !!me.accounts;
+    state.me = me.user || null;
+    document.body.dataset.role = me.user?.role || "dueno";       // la app oculta lo que el rol no puede (el servidor igual lo frena)
+    if (me.accounts) {                       // con cuentas: usuario y contraseña (el campo oculto ya no hace falta)
+      $("usernameField").hidden = false;
+      $("username").required = true;
+      $("usernameHidden").remove();
+    }
     if (me.authenticated) connect();
     else showLogin();
     if (!me.configured) el.loginError.textContent = "Falta configurar la contraseña en el servidor.";

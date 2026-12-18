@@ -33,8 +33,9 @@ from urllib.parse import quote
 from .forget import ForgetError
 from .memory import MemoryUnavailable, start_context
 from .media import serve_headers
-from .runtime import (Client, context_info, forgetter, health, hermes, hub, limiter, media, memory, passwords, sessions, state, stt,
-                      tts, vision, watch_health)
+from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
+                      passwords, sessions, state, stt, tts, users, vision, watch_health)
+from .users import ROLES, UserError, allowed as users_allowed
 from . import agents, flows, identity, live, members, merit, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_memory, projects, system, team, team_actions, team_requests, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
@@ -53,6 +54,12 @@ async def lifespan(_app: FastAPI):
     if not settings.hermes_key:
         log.warning("Sin HERMES_API_KEY: el agente no va a poder responder.")
     await restore_agent()                     # agente con el que se hablaba, su cliente y su voz
+    if settings.stack:                        # en el stack, todo subagente trabaja aislado (también los importados)
+        for name in sorted(team_actions.existing_profiles()):
+            try:
+                await asyncio.to_thread(team_actions.isolate_profile, name)
+            except Exception:  # noqa: BLE001 — un perfil roto no frena el arranque
+                log.exception("no pude aislar a %s", name)
     asyncio.create_task(tts.warm_up())
     status = await health()
     log.info("arranque: %s", status)
@@ -92,8 +99,24 @@ def _same_origin(origin: str | None, host: str | None) -> bool:
     return bool(origin and host and origin == f"https://{host}")
 
 
+import ipaddress as _ip
+
+# la red de los contenedores de trabajo (deploy/compose.yaml)
+_SANDBOX_NET = _ip.ip_network(os.environ.get("HMI_SANDBOX_SUBNET", "172.31.250.0/24"))
+
+
+def _from_sandbox(host: str | None) -> bool:
+    """La app está en la red de los talleres para ver las vistas previas: nada que venga de ahí entra."""
+    try:
+        return bool(host) and _ip.ip_address(host) in _SANDBOX_NET
+    except ValueError:
+        return False
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    if _from_sandbox(request.client.host if request.client else None):
+        return JSONResponse({"error": "no"}, status_code=403)
     if request.method not in ("GET", "HEAD") and not _same_origin(
             request.headers.get("origin"), request.headers.get("host")):
         return JSONResponse({"error": "origen no permitido"}, status_code=403)
@@ -166,8 +189,14 @@ async def api_health():
 
 @app.get("/api/me")
 async def me(request: Request):
-    return {"authenticated": sessions.valid(request.cookies.get(COOKIE_NAME)),
-            "configured": passwords.is_set()}
+    token = request.cookies.get(COOKIE_NAME)
+    ok = sessions.valid(token)
+    out = {"authenticated": ok, "configured": passwords.is_set() or users.any(), "accounts": users.any()}
+    if ok:
+        u = users.get(sessions.user_of(token) or owner_name())
+        if u:
+            out["user"] = {**u, "role_label": ROLES.get(u["role"], "")}
+    return out
 
 
 @app.post("/api/login")
@@ -179,9 +208,16 @@ async def login(request: Request):
     try:
         body = await request.json()
         password = str(body.get("password", ""))[:256]
+        username = str(body.get("username", ""))[:40].strip().lower()
     except ValueError:
         return JSONResponse({"error": "bad_request"}, status_code=400)
-    ok = passwords.is_set() and await asyncio.to_thread(passwords.verify, password)
+    if users.any():
+        user = await asyncio.to_thread(users.verify, username, password)
+        ok = user is not None
+        username = user["username"] if user else ""
+    else:                       # instalación de antes de las cuentas: una sola contraseña, la del Dueño
+        ok = passwords.is_set() and await asyncio.to_thread(passwords.verify, password)
+        username = ""
     if not ok:
         limiter.failure(ip)
         log.warning("login fallido desde %s", ip)
@@ -191,7 +227,7 @@ async def login(request: Request):
             return JSONResponse({"error": "locked", "retry_after": wait}, status_code=429)
         return JSONResponse({"error": "invalid"}, status_code=401)
     limiter.success(ip)
-    token = sessions.create(request.headers.get("user-agent", ""))
+    token = sessions.create(request.headers.get("user-agent", ""), username)
     resp = JSONResponse({"ok": True})
     resp.set_cookie(COOKIE_NAME, token, max_age=settings.session_days * 86400, httponly=True,
                     secure=True, samesite="strict", path="/")
@@ -232,6 +268,9 @@ def parse_frame(frame: dict) -> dict | None:
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
+    if _from_sandbox(ws.client.host if ws.client else None):
+        await ws.close(code=4403)
+        return
     await ws.accept()
     if not _same_origin(ws.headers.get("origin"), ws.headers.get("host")):
         await ws.close(code=4403)
@@ -240,7 +279,13 @@ async def ws_endpoint(ws: WebSocket):
         await ws.close(code=4401)
         return
 
-    client = Client(ws)
+    me = sessions.user_of(ws.cookies.get(COOKIE_NAME)) or owner_name()
+    info = users.get(me) or {"username": me, "name": me, "role": "dueno"}
+    if users.any() and users.get(me) is None:          # la cuenta se borró: afuera
+        await ws.close(code=4401)
+        return
+    current_user.set(me)
+    client = Client(ws, user=me, role=info["role"])
     hub.clients.add(client)
     log.info("dispositivo conectado (%d en total)", len(hub.clients))
     try:
@@ -258,6 +303,13 @@ async def ws_endpoint(ws: WebSocket):
             kind = msg.get("type")
             if kind != "ping":
                 hub.active = client
+            if not users_allowed(client.role, str(kind)):
+                await client.send({"type": "error", "message": f"Tu rol ({ROLES.get(client.role, client.role)}) no "
+                                   "permite eso. Pedíselo a un Dueño o a un Líder."})
+                continue
+            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password"):
+                asyncio.create_task(users_action(client, kind, msg))
+                continue
 
             if kind == "hello":
                 client.tts = bool(msg.get("tts"))
@@ -716,6 +768,43 @@ async def draft_task(client: Client, msg: dict) -> None:
         await client.send({"type": "task_draft", "text": text, "error": str(e)})
         return
     await client.send({"type": "task_draft", "text": text, "draft": draft})
+
+
+async def users_action(client: Client, kind: str, msg: dict) -> None:
+    """Cuentas: el Dueño da de alta, cambia roles, resetea claves y da de baja; cada uno cambia su contraseña."""
+    s = lambda k, n=60: str(msg.get(k) or "")[:n]           # noqa: E731
+    note = ""
+    try:
+        if kind == "me_password":
+            if not users.any():
+                raise UserError("primero creá tu cuenta de Dueño")
+            if not await asyncio.to_thread(users.verify, client.user, s("current", 256)):
+                raise UserError("la contraseña actual no es esa")
+            await asyncio.to_thread(users.set_password, client.user, s("password", 256))
+            note = "Contraseña cambiada."
+        elif kind == "user_add":
+            u = await asyncio.to_thread(users.add, s("username"), s("password", 256), s("role", 12), s("name"))
+            note = f"Listo: {u['name']} ({ROLES[u['role']]}). Pasale su usuario y la contraseña para que entre."
+        elif kind == "user_role":
+            await asyncio.to_thread(users.set_role, s("username"), s("role", 12))
+            note = "Rol cambiado (vale desde que vuelva a abrir la app)."
+            sessions.revoke_user(s("username"))
+        elif kind == "user_password":
+            await asyncio.to_thread(users.set_password, s("username"), s("password", 256))
+            sessions.revoke_user(s("username"))
+            note = "Contraseña nueva: se cerraron sus sesiones abiertas."
+        elif kind == "user_remove":
+            if s("username") == client.user:
+                raise UserError("no te podés dar de baja a vos mismo")
+            await asyncio.to_thread(users.remove, s("username"))
+            sessions.revoke_user(s("username"))
+            note = "Dado de baja: se cerraron sus sesiones."
+        me = users.get(client.user) or {"username": client.user, "name": client.user, "role": client.role}
+        await client.send({"type": "users", "me": {**me, "role_label": ROLES.get(me["role"], "")},
+                           "users": users.listing() if client.role == "dueno" else [],
+                           "roles": ROLES, "message": note})
+    except UserError as e:
+        await client.send({"type": "users", "error": str(e)})
 
 
 async def nodes_action(client: Client, kind: str, msg: dict) -> None:

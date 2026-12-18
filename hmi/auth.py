@@ -18,7 +18,7 @@ _SCRYPT = {"n": 2**15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024, "dklen": 32}
 def _write_private(path: Path, data: dict) -> None:
     """Escribir JSON de forma atómica y legible solo por el usuario."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_suffix(f".{secrets.token_hex(4)}.tmp")       # nombre propio: dos escrituras a la vez no chocan
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(data, f)
@@ -78,12 +78,23 @@ class SessionStore:
         if expired:
             self._save()
 
-    def create(self, user_agent: str) -> str:
+    def create(self, user_agent: str, user: str = "") -> str:
         token = secrets.token_urlsafe(32)
         now = time.time()
-        self.sessions[self._key(token)] = {"created": now, "seen": now, "ua": user_agent[:200]}
+        self.sessions[self._key(token)] = {"created": now, "seen": now, "ua": user_agent[:200], "user": user}
         self._save()
         return token
+
+    def user_of(self, token: str | None) -> str:
+        """El usuario de una sesión válida ("" en las de antes de que hubiera usuarios: son del Dueño)."""
+        s = self.sessions.get(self._key(token)) if token else None
+        return str((s or {}).get("user") or "")
+
+    def revoke_user(self, user: str) -> None:
+        before = len(self.sessions)
+        self.sessions = {k: v for k, v in self.sessions.items() if v.get("user") != user}
+        if len(self.sessions) != before:
+            self._save()
 
     def valid(self, token: str | None) -> bool:
         if not token:
