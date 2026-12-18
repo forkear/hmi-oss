@@ -109,12 +109,50 @@ def model_server() -> tuple[str, str, str, str]:
         return n.url, key, n.models[i], n.kind
 
 
+def from_answers(home: Path, path: Path) -> int:
+    """Modo sin preguntas (./instalar --respuestas archivo.yaml), por ejemplo para que instale un agente de IA:
+
+        nombre: Aurora
+        modelos: http://192.168.1.30:8080/v1     # tu servidor de modelos (no se instala ninguno)
+        clave: ""                                 # si el servidor la pide
+        modelo: ""                                # vacío: el primero que ofrezca
+        entrar_por: [miservidor.lan, 192.168.1.10]
+        usuario: ana
+        tu_nombre: Ana
+        contrasena: "..."                         # el archivo se puede borrar después
+    """
+    import yaml
+    from . import nodes, stack_init
+    a = yaml.safe_load(path.read_text()) or {}
+    url = str(a.get("modelos") or "")
+    key = str(a.get("clave") or "")
+    n = nodes.probe(nodes.Node(id="x", url=nodes.norm_url(url), key=key))
+    if not n.ok:
+        bad(f"el servidor de modelos {n.url} {n.error}")
+        return 1
+    model = str(a.get("modelo") or (n.models[0] if n.models else ""))
+    if model not in n.models:
+        bad(f"el servidor no tiene el modelo «{model}» (tiene: {', '.join(n.models[:5])})")
+        return 1
+    stack_init.init(home, name=str(a.get("nombre") or "Aurora"), url=n.url, model=model, key=key,
+                    hosts=[str(h) for h in a.get("entrar_por") or ["localhost"]], pw=str(a.get("contrasena") or ""),
+                    owner=str(a.get("usuario") or "dueno"), owner_name=str(a.get("tu_nombre") or ""))
+    ok(f"preparada en {home} (modelo {nodes.short_model(model)})")
+    return 0
+
+
 def main() -> int:
     from . import stack_init
     home = Path(os.environ.get("HMI_HOME") or "")
     if not home.is_absolute():
         print("Falta HMI_HOME (lo pasa ./instalar).")
         return 2
+    if os.environ.get("HMI_SETUP_FILE"):
+        try:
+            return from_answers(home, Path(os.environ["HMI_SETUP_FILE"]))
+        except (stack_init.InitError, OSError, ValueError) as e:
+            bad(str(e))
+            return 1
     total = 5
     print(c(CYAN, "\n  ╔══════════════════════════════════════════════════════════╗"))
     print(c(CYAN, "  ║") + c(BOLD + MAG, "   HMI ") + c(DIM, "· tu equipo de agentes, en tu hardware               ") + c(CYAN, "║"))

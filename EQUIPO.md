@@ -24,6 +24,7 @@ falta para instalarlo en otra máquina.
 12. [Dónde queda cada cosa](#12-dónde-queda-cada-cosa)
 13. [Reuniones: equilibrio de las propuestas](#13-reuniones-equilibrio-de-las-propuestas)
 14. [Servidores de modelos (nodos)](#14-servidores-de-modelos-nodos)
+15. [El guardián de Docker](#15-el-guardián-de-docker)
 
 ---
 
@@ -32,8 +33,8 @@ falta para instalarlo en otra máquina.
 | Pieza | Qué es | Qué hace |
 |---|---|---|
 | **Agente principal** | El perfil principal de Hermes | Habla con vos, reparte tareas, sigue el avance y te cuenta. |
-| **Subagentes** | Perfiles de Hermes (`~/.hermes/profiles/<nombre>`), cada uno con su rol (desarrollo, seguridad, investigación, redacción) | Toman tareas del tablero, las entienden, deciden los pasos y entregan un resumen. |
-| **Kanban de Hermes** | El tablero de tareas (`~/.hermes/kanban.db`) | Cola, dependencias, quién trabaja en qué. Su despachador lanza al subagente cuando le toca. |
+| **Subagentes** | Perfiles del Hermes de la HMI (`~/hmi/hermes/profiles/<nombre>`), cada uno con su rol (desarrollo, seguridad, investigación, redacción) | Toman tareas del tablero, las entienden, deciden los pasos y entregan un resumen. |
+| **Kanban de Hermes** | El tablero de tareas (`~/hmi/hermes/kanban.db`) | Cola, dependencias, quién trabaja en qué. Su despachador lanza al subagente cuando le toca. |
 | **OpenCode** | Un agente especializado en código | Escribe y lee el código de los proyectos, a pedido de los subagentes. |
 | **HMI** | Esta app | Te muestra todo, vigila que nadie quede trabado y hace de puente entre los subagentes y OpenCode. |
 | **Servidor de modelos** | llama.cpp (u otro compatible con OpenAI), puede estar en otra máquina | El "cerebro" de todos: principal, subagentes y OpenCode usan el mismo modelo. |
@@ -138,7 +139,7 @@ coordinador y, pasado cierto punto, empieza a repetir el mismo comando.
 
 ## 5. Por turnos: una GPU, un subagente a la vez
 
-Hermes está configurado con `kanban.max_in_progress: 1` en `~/.hermes/config.yaml`: **trabaja un subagente por
+Con un solo servidor de 2 sesiones, `kanban.max_in_progress` queda en 1 (lo calcula la HMI, sección 14): **trabaja un subagente por
 vez**. El agente principal, los subagentes y OpenCode comparten la misma GPU; si trabajaran varios a la vez, todos
 irían mucho más lento o se quedarían sin memoria. Las tareas hacen fila y, cuando una termina, arranca la siguiente.
 
@@ -286,30 +287,19 @@ deshacerlo: `sudo systemctl disable --now hmi-sandbox-firewall` y quitar la regl
 
 ## 11. Qué hace falta para instalarlo
 
-Además de lo de la [guía general](GUIA.md):
+Lo instala `./instalar` con el resto de la HMI (ver [README.md](README.md#instalación)): la imagen de trabajo con
+OpenCode, la red interna, el proxy, el guardián de Docker, el comando `equipo` para el agente principal, y en Linux
+la regla de firewall (pide `sudo` una vez). Los subagentes que se crean después ya nacen aislados.
+
+Lo que pone cada uno:
 
 | Qué | Para qué | Cómo |
 |---|---|---|
-| **Docker** (con tu usuario en el grupo `docker`) | el entorno aislado | `docker info` tiene que andar sin `sudo` |
-| **Servidor de modelos** con contexto por sesión de 64K o más y 2 sesiones | subagentes y OpenCode | llama.cpp: `-c <2 × contexto> -np 2` (opcional `--kv-unified`) |
-| **GPU** | el modelo | con un modelo tipo 35B-A3B cuantizado a 4 bits, una GPU de 24 GB alcanza |
-| **OpenCode** | programar y revisar | `npm i -g opencode-ai` y un provider en `~/.config/opencode/opencode.json` con el mismo modelo |
-| **`sudo` una vez** | el firewall | `sudo sandbox/install-firewall.sh` |
-| **nginx** (opcional) | vistas previas por subdominio | ver `deploy/` |
+| **Servidor de modelos** con contexto por sesión de 64K o más | subagentes y OpenCode | el tuyo (llama.cpp, Ollama, LM Studio, MLX, la nube); con 2 sesiones o más, la charla no espera detrás de una tarea |
+| **Más servidores** (opcional) | varios agentes a la vez | Más → Equipo → Servidores de modelos, y en la ficha de cada agente, "Dónde piensa" |
 
-Pasos, en orden:
-
-```bash
-sandbox/setup.sh                 # imagen, red interna, proxy y servicio del equipo
-sudo sandbox/install-firewall.sh # los contenedores no pueden conectarse a esta máquina
-scripts/install-skills.sh        # el comando `equipo` para el agente principal
-# con subagentes ya creados:
-sandbox/setup.sh --aislar        # su terminal pasa al entorno aislado
-systemctl --user restart hermes-gateway
-```
-
-En `~/.hermes/config.yaml`: `kanban.max_in_progress: 1` con una sola GPU, y `kanban.auto_decompose: false` (si no,
-Hermes divide solo las tareas que se traban en subtareas sin las reglas del equipo).
+El tablero se configura solo: `kanban.max_in_progress` según las sesiones de los servidores (sección 14) y
+`kanban.auto_decompose: false` (si no, Hermes divide solo las tareas que se traban, sin las reglas del equipo).
 
 Después, en Más → Equipo → Memoria de trabajo, elegí la memoria (64K es un buen comienzo) y revisá los poderes de cada
 agente.
@@ -318,7 +308,7 @@ agente.
 
 | Archivo | Qué guarda |
 |---|---|
-| `~/.hermes/profiles/<agente>/config.yaml` | modelo, memoria (`model.context_length`), skills apagadas, herramientas, terminal aislada |
+| `~/hmi/hermes/profiles/<agente>/config.yaml` | modelo, memoria (`model.context_length`), skills apagadas, herramientas, terminal aislada |
 | `data/context-limits.json` | memoria elegida por modelo y el historial de cambios (para las estadísticas) |
 | `data/opencode-team.json` | la copia de la configuración de OpenCode para el equipo |
 | `data/prereview.json` | revisiones previas: en espera, en curso, hechas o fallidas |
@@ -390,5 +380,23 @@ en la API compatible con OpenAI, así que cada tipo de servidor tiene su **adapt
   estén trabajando, así que conviene hacerlo con el equipo quieto).
 - **Estadísticas por servidor**: con más de un servidor en uso, Estadísticas muestra minutos por tarea y cuántas
   terminaron bien en cada servidor + modelo, para comparar hardware.
-- El reinicio usa `HMI_HERMES_RESTART` (por defecto `systemctl --user restart hmi-hermes.service`): siempre el
+- El reinicio usa `HMI_HERMES_RESTART` (en el stack, `docker restart hmi-hermes`, a través del guardián): siempre el
   Hermes de la HMI, nunca uno que el usuario tenga para él.
+
+## 15. El guardián de Docker
+
+En el stack, ni la app ni Hermes tienen el Docker de la máquina: tener ese acceso equivale a tener la máquina entera
+(se puede crear un contenedor privilegiado o montar `/`). Le piden los contenedores de trabajo al **guardián**
+(`hmi/docker_guard.py`, servicio `guard`), que atiende la API de Docker y deja pasar solo esto:
+
+- consultar (contenedores, imágenes, redes, eventos);
+- crear contenedores **de trabajo**: imagen `hmi-sandbox`, etiqueta `hmi-sandbox=1`, en la red aislada o sin red, sin
+  privilegios, sin dispositivos, sin compartir procesos, red ni IPC con la máquina, sin publicar puertos, y montando
+  solo carpetas de la HMI: escribibles `equipo/`, `sandbox/` y las carpetas de trabajo que arma Hermes; el resto, de
+  solo lectura; `data/` y `certs/`, nunca. Un enlace simbólico que lleve afuera se rechaza;
+- manejar (arrancar, ejecutar, copiar, borrar) solo contenedores de trabajo;
+- reiniciar servicios del stack y ejecutar `psql` en la base de los proyectos.
+
+Todo lo demás (construir imágenes, crear redes, bajar imágenes, `docker run` de cualquier cosa) vuelve con 403 y queda
+en `./hmictl logs guard`. `./hmictl doctor` prueba que rechace un contenedor privilegiado. Como cada conexión lleva un
+solo pedido revisado, no se puede "colar" un segundo pedido en la misma conexión.

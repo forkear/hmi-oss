@@ -91,23 +91,23 @@ voices/                       voz Piper .onnx + .onnx.json
 | public_dir | — | `ROOT/public` |
 | data_dir | `HMI_DATA` | `ROOT/data` |
 | hermes_url | `HERMES_URL` | `http://127.0.0.1:8642` |
-| hermes_key | `HERMES_API_KEY`, si no `API_SERVER_KEY=` de `~/.hermes/.env` | — |
+| hermes_key | `HERMES_API_KEY`, si no `API_SERVER_KEY=` de `$HERMES_HOME/.env` | — |
 | context_window | `HMI_CONTEXT_WINDOW` | `120064` |
-| vision | `HMI_VISION_URL/_MODEL/_KEY`, si no `auxiliary.vision` de `~/.hermes/config.yaml` | dict `{url, model, key}` |
+| vision | `HMI_VISION_URL/_MODEL/_KEY`, si no `auxiliary.vision` de `$HERMES_HOME/config.yaml` | dict `{url, model, key}` |
 | stt_url | `HMI_STT_URL` | `http://192.168.1.20:8001/v1/audio/transcriptions` |
 | stt_language | `HMI_STT_LANGUAGE` | `es` |
 | piper_voice | `HMI_PIPER_VOICE` | `voices/<voz>.onnx` (voz por defecto) |
 | voices_dir | `HMI_VOICES` | `ROOT/voices` (voces descargadas) |
 | voice_langs | `HMI_VOICE_LANGS` | `es` (idiomas del catálogo, separados por coma) |
-| screenshots_dir | `HMI_SCREENSHOTS` | `~/.hermes/cache/screenshots` |
-| hermes_home | `HMI_HERMES_HOME` | `~/.hermes` (lee `memories/` y `lancedb/`) |
-| embeddings | `HMI_EMBEDDINGS_URL/_MODEL/_KEY`, si no `plugins.lancedb.embedding` de `~/.hermes/config.yaml` (la clave sale de la variable `api_key_env`) | dict `{url, model, key}`; por defecto `http://127.0.0.1:8300/v1` |
+| screenshots_dir | `HMI_SCREENSHOTS` | `$HERMES_HOME/cache/screenshots` |
+| hermes_home | `HMI_HERMES_HOME` | `~/.local/share/hmi/hermes`; en el stack `$HMI_HOME/hermes` (nunca el `~/.hermes` del usuario) |
+| embeddings | `HMI_EMBEDDINGS_URL/_MODEL/_KEY`, si no `plugins.lancedb.embedding` de `$HERMES_HOME/config.yaml` (la clave sale de la variable `api_key_env`) | dict `{url, model, key}`; por defecto `http://127.0.0.1:8300/v1` |
 | session_days | `HMI_SESSION_DAYS` | `30` |
 | max_audio_bytes | — | `8 MiB` |
 | max_image_bytes | — | `6 MiB` |
 | max_text_chars | `HMI_MAX_TEXT` | `12000` (largo máximo de un mensaje; el textarea usa el mismo `maxlength`) |
 
-Lectura de `~/.hermes/.env`: líneas `K=V`, ignorar `#`, quitar comillas. Valores `${VAR}` en el YAML se resuelven contra `os.environ` y luego contra ese `.env`. Si no hay PyYAML o no existe el archivo, solo variables de entorno (no fallar).
+Lectura de `$HERMES_HOME/.env`: líneas `K=V`, ignorar `#`, quitar comillas. Valores `${VAR}` en el YAML se resuelven contra `os.environ` y luego contra ese `.env`. Si no hay PyYAML o no existe el archivo, solo variables de entorno (no fallar).
 
 ---
 
@@ -124,9 +124,11 @@ Lectura de `~/.hermes/.env`: líneas `K=V`, ignorar `#`, quitar comillas. Valore
 
 ## 4. Autenticación (`hmi/auth.py`)
 
-- Escritura de JSON privada y atómica: `os.open(tmp, O_WRONLY|O_CREAT|O_TRUNC, 0o600)` → `json.dump` → `os.replace(tmp, path)`.
-- **PasswordStore** (`data/auth.json`): `salt = token_bytes(16)`; `hashlib.scrypt(pw, salt, n=2**15, r=8, p=1, maxmem=64 MiB, dklen=32)`. Guarda `{salt, hash, n, r, p, dklen}` en hex. `verify` recalcula con los parámetros guardados y compara con `hmac.compare_digest`. Se ejecuta en `asyncio.to_thread` (es lento a propósito).
-- **SessionStore** (`data/sessions.json`): token = `secrets.token_urlsafe(32)` va en la cookie; en disco la clave es `sha256(token)` → `{created, seen, ua[:200]}`. TTL = `session_days`. Vencimiento deslizante: si `now - seen > 3600`, actualiza `seen` y guarda (no escribe en cada request). `_prune()` al cargar. `revoke`, `revoke_all`.
+- Escritura de JSON privada y atómica: `os.open(tmp, O_WRONLY|O_CREAT|O_TRUNC, 0o600)` → `json.dump` → `os.replace(tmp, path)`. El temporal lleva un nombre al azar (`<archivo>.<hex>.tmp`): dos escrituras a la vez no chocan.
+- **UserStore** (`hmi/users.py`, `data/users.json`): `{usuario: {name, role, created, salt, hash, n, r, p, dklen}}`, mismo scrypt. Usuario `^[a-z0-9][a-z0-9._-]{1,30}$`; roles `dueno`, `lider`, `dev`, `observador`; siempre queda al menos un Dueño. Altas y cambios bajo un `RLock` (leer, cambiar y guardar es de a uno), copia `users.json.bak` antes de cada cambio, y si el archivo no se puede leer **no** se lo toma como vacío (se rechaza el cambio: nunca se pisan todas las cuentas). `verify` tarda lo mismo exista o no el usuario.
+- **Permisos** (`users.required(kind)` / `allowed(role, kind)`): cada mensaje del WebSocket se revisa contra su rol antes de hacer nada. Conjuntos `VIEW` (observador), `DEV`, `LEAD`; **lo que no está en ninguno es solo del Dueño** (un mensaje nuevo nace restringido).
+- **PasswordStore** (`data/auth.json`): la contraseña única de las instalaciones de antes de las cuentas; solo se usa mientras no haya ninguna cuenta. `salt = token_bytes(16)`; `hashlib.scrypt(pw, salt, n=2**15, r=8, p=1, maxmem=64 MiB, dklen=32)`. Guarda `{salt, hash, n, r, p, dklen}` en hex. `verify` recalcula con los parámetros guardados y compara con `hmac.compare_digest`. Se ejecuta en `asyncio.to_thread` (es lento a propósito).
+- **SessionStore** (`data/sessions.json`): token = `secrets.token_urlsafe(32)` va en la cookie; en disco la clave es `sha256(token)` → `{created, seen, ua[:200], user}` (`user` vacío = sesión de antes de las cuentas, del primer Dueño). `revoke_user(u)` cierra todas las de una persona (cambio de rol o de contraseña, baja). TTL = `session_days`. Vencimiento deslizante: si `now - seen > 3600`, actualiza `seen` y guarda (no escribe en cada request). `_prune()` al cargar. `revoke`, `revoke_all`.
 - **LoginLimiter** (en memoria, por IP): 5 intentos libres; desde el 5.º fallo, bloqueo `min(3600, 60 * 2**(fails-5))` segundos. `success()` limpia.
 - Cookie: nombre `hmi_session`, `HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`, `max_age = session_days*86400`.
 
@@ -161,8 +163,8 @@ Stream SSE de `/v1/chat/completions`:
 - `data: [DONE]` termina.
 
 Otros hechos de Hermes que condicionan el diseño:
-- Memoria del agente = `~/.hermes/memories/MEMORY.md` + `USER.md` (con límites de caracteres configurables). Borrar sesiones **no** la toca.
-- Si el modelo principal no tiene visión y se le mandan imágenes, Hermes las re-describe con el modelo auxiliar en **cada turno** (repite las últimas 3) y las cachea 24 h en `~/.hermes/cache/images/` (retención fija en su código). Por eso la HMI describe y descarta (§10).
+- Memoria del agente = `$HERMES_HOME/memories/MEMORY.md` + `USER.md` (con límites de caracteres configurables). Borrar sesiones **no** la toca.
+- Si el modelo principal no tiene visión y se le mandan imágenes, Hermes las re-describe con el modelo auxiliar en **cada turno** (repite las últimas 3) y las cachea 24 h en `$HERMES_HOME/cache/images/` (retención fija en su código). Por eso la HMI describe y descarta (§10).
 - Los cron jobs entregan solo a gateways (Telegram, etc.); por la API se ve `last_output`.
 - Al texto del usuario con imagen, Hermes le agrega `\n[Image attached at: <ruta>]` (+ `\n[screenshot]`); la HMI lo limpia al mostrar historial (regex `\n*\[Image attached at: [^\]\n]*\](?:\n\[screenshot\])?`).
 - Los mensajes de Telegram llegan con un encabezado `Gateway message origin (JSON data...}` + opcional `Do not guess...insufficient.`; los audios como `{"text": "..."}` (a veces entre comillas). Limpiar al mostrar.
@@ -302,10 +304,12 @@ En orden: quitar bloques ```` ``` ```` (también sin cerrar) → `[t](url)`→`t
 ## 9. Estado compartido (`hmi/runtime.py`)
 
 - Instancias: `passwords`, `sessions`, `limiter`, `hermes`, `tts`, `stt`, `vision`.
-- `State` → `data/state.json` (`{session_id, context, pending_context, resume_title}`), escritura atómica con `.tmp` + `replace`. Default `{"session_id": "hmi", "context": 0}`.
-- `Client(ws, tts=False, id)`: `send(dict)` = `ws.send_text(json.dumps(msg, ensure_ascii=False))`, traga excepciones (cliente caído).
+- **Quién usa la app en esta tarea**: `current_user` (`ContextVar`). Lo fija el WebSocket de cada persona; las tareas que se crean desde ahí (`asyncio.create_task`) lo heredan. Sin persona (tareas de fondo) vale `None`. `who()` → `{username, name, role}`; `owner_name()` = el primer Dueño.
+- `State` → `data/state.json` = `{"people": {usuario: {session_id, context, pending_context, resume_title}}}`: **una charla por persona** con el mismo agente. `state.data` / `state.session_id` / `state.update()` son los de `current_user` (el primer Dueño usa la clave `""`, que es la charla de antes de las cuentas; los demás arrancan en `hmi-<usuario>`). El formato viejo (`{session_id, context}`) se lee como la charla del Dueño.
+- `Client(ws, tts=False, id, user, role)`: `send(dict)` = `ws.send_text(json.dumps(msg, ensure_ascii=False))`, traga excepciones (cliente caído).
 - `Turn(id, origin: Client, task, run_id, text, mood="neutral", stopped=False)`.
-- `Hub`: `clients: set[Client]`, `turn: Turn | None`, `broadcast(msg)` con `asyncio.gather`.
+- `Hub` = una `Room` por persona (`clients`, `turn`, `active`). Desde la tarea de una persona, `hub.clients`, `hub.turn`, `hub.active` y `hub.broadcast` son los de su sala: dos personas pueden estar en un turno al mismo tiempo. Sin persona, `broadcast` llega a todos y `turn` es cualquiera en curso (para lo que espera a que nadie esté hablando). `broadcast_all(msg)`: a todos siempre.
+- Con dos cuentas o más, cada mensaje a Hermes empieza con `[Habla <nombre> · <rol>]` (`turn.speaker_tag`): el agente sabe quién le habla.
 - `health()` → `{ok: hermes and (stt_remote or stt_local), hermes, voice, stt_remote, stt_local}` (solo booleanos: se expone sin sesión).
 - `watch_health(30 s)`: loguea cambios y, salvo el primero, hace `broadcast({"type":"health","hermes":ok})`.
 
@@ -450,7 +454,7 @@ Salida de herramienta: si es JSON, primer campo presente de `output, stdout, dif
 
 Solo lectura. Muestra la memoria de Hermes como una constelación 3D.
 
-- **Fuentes.** `core_entries()`: `~/.hermes/memories/MEMORY.md` y `USER.md`, separadas por líneas `§`; id estable `core-<memory|user>-<sha1[:12]>`. `lance_facts()`: tabla `memories` de `~/.hermes/lancedb/` (plugin LanceDB de Hermes), filas `kind == "fact"` del workspace `hermes` (o vacío), las 2000 más nuevas; las filas `turn` solo se cuentan.
+- **Fuentes.** `core_entries()`: `$HERMES_HOME/memories/MEMORY.md` y `USER.md`, separadas por líneas `§`; id estable `core-<memory|user>-<sha1[:12]>`. `lance_facts()`: tabla `memories` de `$HERMES_HOME/lancedb/` (plugin LanceDB de Hermes), filas `kind == "fact"` del workspace `hermes` (o vacío), las 2000 más nuevas; las filas `turn` solo se cuentan.
 - **Vectores.** Los recuerdos traen el suyo. Las entradas del núcleo se calculan con el **mismo** servicio de embeddings que usa el plugin (`settings.embeddings`, API OpenAI `/embeddings`), con caché por texto. Si el servicio no responde, el núcleo queda en un anillo, sin aristas, y `notice` lo explica.
 - **Layout.** `layout()`: vectores normalizados → PCA a 3D (SVD) → escala a radio 1 → repulsión corta para que no queden nodos encimados. Determinista.
 - **Aristas.** `links()`: cada nodo se une con su vecino más parecido si coseno ≥ 0,45, y con hasta 3 vecinos si están en el 15 % de pares más parecidos del grafo. Umbrales relativos: con EmbeddingGemma hasta textos sin relación dan ~0,4.
@@ -481,7 +485,7 @@ Solo lectura. Muestra la memoria de Hermes como una constelación 3D.
 - `models()` → `{main: {label:"Principal", url, model, key}, vision: {label:"Visión", ...}}` (de `model.base_url/default/api_key` y de `settings.vision`).
 - `status()` → `{ok, version, gateway, platforms:{nombre:estado}, disk:{used, free_gb}, checks:{nombre:status}, model, jobs:[{id,name,schedule (display),enabled,state,next,last,deliver,last_status}]}`. Los jobs vienen bajo `jobs` (aceptar lista directa o `data` por compatibilidad).
 - `job_action(id, action)`: `action ∈ {run,pause,resume}` y `id` que matchee `[\w.:-]{1,120}`; si no, False sin llamar.
-- `restart_gateway()`: `systemctl --user restart hermes-gateway.service` con `create_subprocess_exec` (sin shell). El servicio de la HMI tiene `XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS` por ser servicio de usuario.
+- `restart_gateway()`: `settings.hermes_restart` (`HMI_HERMES_RESTART`, partido con `shlex`) con `create_subprocess_exec` (sin shell). El servicio de la HMI tiene `XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS` por ser servicio de usuario.
 - `speed_test(target)`: POST stream directo al modelo (sin Hermes) con prompt fijo `"Contá en unas 120 palabras, en español, cómo funciona un faro. Texto corrido, sin listas."`, `max_tokens 300`, `temperature 0.3`, `stream_options: {include_usage: true}`. Si responde 400 → reintentar **sin** `stream_options` (LM Studio no lo acepta). Mide `ttft`, `tokens` (de `usage.completion_tokens`, o cantidad de chunks con contenido/razonamiento → `estimated: true`), `tps` (si la generación duró > 0,05 s) y `total`. Errores: `HTTP <code>: <error.message del cuerpo>` o `sin conexión (<Excepción>)`. Timeout `connect 5, read 120`.
 
 ---
@@ -998,29 +1002,45 @@ Alternativa con nginx delante: HMI en `HMI_TLS=0 HMI_HOST=127.0.0.1 HMI_TRUSTED_
 
 ---
 
-## 26. Despliegue
+## 26. Despliegue (stack de contenedores)
 
-Unidad systemd de usuario:
-```ini
-[Unit]
-Description=HMI (web + WebSocket)
-After=network-online.target hermes-gateway.service
-[Service]
-WorkingDirectory=%h/hmi
-ExecStart=%h/hmi/.venv/bin/python server.py
-Environment=HMI_PIPER_VOICE=%h/hmi/voices/<voz>.onnx
-Restart=on-failure
-RestartSec=3
-NoNewPrivileges=yes
-PrivateTmp=yes
-[Install]
-WantedBy=default.target
-```
-`loginctl enable-linger <usuario>`. venv: `pip install torch --index-url https://download.pytorch.org/whl/cpu` (Whisper local sin CUDA) y luego `requirements.txt`.
+`deploy/compose.yaml`, una sola imagen (`deploy/Dockerfile`: Python 3.13 slim + Hermes Agent con su instalador
+oficial, fijado por commit + la HMI) para cuatro servicios, más el proxy y Postgres:
 
-`scripts/restart.sh [-y]`: `pyflakes hmi server.py tests` → `pytest -q` → `python -c "import hmi.app"`; si algo falla, **no** reinicia. Cuenta conexiones (`ss -Htn state established "( sport = :PORT )"`) y pregunta si hay (salvo `-y`). Reinicia, espera hasta 15 s a `/api/me` (https o http) y muestra `/api/health` y los últimos logs.
+| Servicio | Comando (`deploy/entry.sh`) | Redes | Notas |
+|---|---|---|---|
+| `guard` | `python -m hmi.docker_guard` | ninguna | root, único con `/var/run/docker.sock`; `HMI_HOME` de solo lectura para resolver enlaces |
+| `hermes` | `hermes gateway run` | interna + salida | `HERMES_HOME=$HMI_HOME/hermes`; API en `:8642` para la app |
+| `hmi` | `python server.py` | interna + salida + sandbox | publica `:8443`; rechaza pedidos desde la red sandbox |
+| `equipo` | `python -m hmi.equipo_gateway` | ninguna | socket en el volumen `hmi-run` (`/run/hmi`), que ven los talleres |
+| `proxy` | squid | sandbox + salida | la única salida de los talleres (`MODEL_HOSTS` permitidos) |
+| `postgres` | postgres:17-alpine | sandbox | clave en `sandbox/pg-admin-password` (secreto de Compose), etiqueta `hmi.exec=1` |
 
-Reglas operativas: cambios en `public/` se sirven sin reiniciar (`no-cache`); en Python, reiniciar (corta WebSockets y el turno en curso: avisar). No editar `data/*.json` con el servicio corriendo. Instancia de prueba: `HMI_DATA=<copia> HMI_PORT=8299 python server.py` (comparte Hermes: borrar ahí borra de verdad).
+- **Misma ruta adentro y afuera**: `HMI_HOME` se monta en la misma ruta en todos los servicios y `HOME=$HMI_HOME`.
+  Las carpetas que Hermes le pasa a Docker para los talleres son rutas que existen en la máquina.
+- **`HMI_STACK=1`**: OpenCode y `equipo` vienen en la imagen de trabajo (no se montan de la máquina) y el socket del
+  equipo va en el volumen `hmi-run` (`settings.run_volume`): un socket unix sobre una carpeta compartida de macOS no
+  anda; sobre un volumen de Docker, sí.
+- **Hermes en la imagen**: se instala por etapas (`prerequisites venv python-deps products complete`, sin
+  `repository`: no se baja la historia) con el mismo usuario que lo corre (`ARG HMI_UID/HMI_GID`: escribe bloqueos
+  en su estado). Su entorno de dependencias queda en `/opt/hermes/seed/installs` y `entry.sh` lo enlaza en
+  `$HERMES_HOME/installs`. PyTorch en su versión CPU y sin Triton (~1 GB que solo sirve con NVIDIA).
+- **Reinicio de Hermes**: `HMI_HERMES_RESTART=docker restart hmi-hermes` (el guardián lo permite para servicios
+  con `hmi.stack=1`).
+- **Al arrancar**, la app aísla a todo subagente (`team_actions.isolate_profile`), incluidos los importados.
+- `hmi/stack_init.py` prepara `HMI_HOME` (Hermes: modelo, API en `0.0.0.0:8642` con clave al azar,
+  `kanban.auto_decompose: false`, `agent.reasoning_effort: false`, `security.allow_private_urls: false`,
+  `display_name`; skills con la ruta de `equipo`; OpenCode del equipo; CA y certificado; cuenta del Dueño). Se
+  puede correr de nuevo: no pisa claves, certificados ni cuentas.
+- `./instalar` (sistema → Docker → imágenes → `hmi.installer` → `compose up` → firewall en Linux → doctor) y
+  `./hmictl` (estado, arrancar, parar, reiniciar, logs, doctor, actualizar). `hmi/doctor.py`: carpeta y disco,
+  Hermes, cada servidor de modelos, guardián (y que rechace un contenedor privilegiado), imagen de trabajo,
+  aislamiento probado desde un taller contra la puerta de la red sandbox (22, 80, 443, 8443, 8642), salida por el
+  proxy y vencimiento del certificado.
+- `hmi/importer.py`: trae proyectos, subagentes (SOUL, memoria, rol) y datos de una instalación anterior; solo
+  copia, nunca pisa, no trae la memoria del agente principal ni claves.
+
+Para desarrollar sin contenedores: `python server.py` con un venv, como antes (`HMI_STACK=0`, por defecto).
 
 ---
 

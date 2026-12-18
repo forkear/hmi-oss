@@ -1,6 +1,6 @@
 # Asistente de IA local con cara y voz: guía completa
 
-Cómo armar una app web (PWA) para hablar con un agente de IA que corre **en tu propia red**: chat por texto y voz, avatar animado que reacciona, fotos desde la cámara del celular, panel de sistema y conversaciones compartidas con Telegram. Todo local: los modelos, la voz y los datos quedan en tus máquinas.
+Una app web (PWA) para hablar con un agente de IA y su equipo de subagentes, **en tu propio hardware**: chat por texto y voz, avatar animado que reacciona, fotos desde la cámara del celular, un equipo que programa tus proyectos, y varias personas con su cuenta y su rol. Los modelos, la voz y los datos quedan en tus máquinas.
 
 > En los ejemplos uso nombres genéricos: `miservidor.lan` para la máquina donde corre todo, `192.168.1.20` para la máquina con GPU que corre el LLM, `192.168.1.30` para la de visión. Cambialos por los tuyos.
 
@@ -10,13 +10,13 @@ Cómo armar una app web (PWA) para hablar con un agente de IA que corre **en tu 
 
 1. [Qué es y cómo se ve](#1-qué-es-y-cómo-se-ve)
 2. [Arquitectura](#2-arquitectura)
-3. [Hardware y requisitos](#3-hardware-y-requisitos)
-4. [Paso 1: los modelos (LLM, visión, transcripción)](#4-paso-1-los-modelos)
-5. [Paso 2: Hermes Agent (el cerebro)](#5-paso-2-hermes-agent)
-6. [Paso 3: la HMI (servidor web)](#6-paso-3-la-hmi)
-7. [Paso 4: HTTPS y certificados (obligatorio para el micrófono)](#7-paso-4-https-y-certificados)
-8. [Paso 5: servicio systemd](#8-paso-5-servicio-systemd)
-9. [Paso 6: instalarla en el celular](#9-paso-6-instalarla-en-el-celular)
+3. [Requisitos](#3-requisitos)
+4. [Los modelos (tu parte)](#4-los-modelos-tu-parte)
+5. [Instalación](#5-instalación)
+6. [Cuentas y roles](#6-cuentas-y-roles)
+7. [HTTPS y certificados](#7-https-y-certificados)
+8. [El equipo de agentes, aislado](#8-el-equipo-de-agentes-aislado)
+9. [Paso final: instalarla en el celular](#9-paso-final-instalarla-en-el-celular)
 10. [Cómo funciona por dentro](#10-cómo-funciona-por-dentro)
 11. [Funciones, una por una](#11-funciones-una-por-una)
 12. [Seguridad](#12-seguridad)
@@ -43,284 +43,131 @@ El agente detrás es **Hermes Agent**, que ya trae memoria, herramientas, tareas
 
 ```
  Celular / PC (PWA)
-   │  HTTPS + WebSocket (wss)
+   │  HTTPS + WebSocket (wss), puerto 8443
    ▼
- HMI  (Python, FastAPI + Uvicorn)            ← en miservidor.lan
-   ├─ Hermes Agent API (127.0.0.1:8642)      ← mismo servidor, streaming SSE
-   │     └─ LLM principal (llama.cpp / LM Studio / Ollama, API OpenAI)  ← máquina con GPU
-   ├─ Piper TTS (en el mismo proceso, CPU)   ← la voz
-   ├─ Whisper (STT) remoto en la máquina con GPU, con Whisper local de respaldo
-   └─ Modelo de visión (API OpenAI, ej. Qwen-VL en LM Studio)   ← describe las fotos
+ Stack de la HMI (Docker)                     ← en miservidor.lan (Linux o Mac)
+   ├─ hmi      la app (FastAPI): charla, voz, fotos, equipo, proyectos, cuentas
+   ├─ hermes   su propio Hermes Agent (versión fija; nunca el que tengas para vos)
+   ├─ equipo   el comando `equipo` de los agentes
+   ├─ guard    el único con el Docker de la máquina: solo crea contenedores de trabajo aislados
+   ├─ proxy    la única salida a internet de esos contenedores
+   └─ postgres bases de datos para los proyectos
+        │
+        ▼  API compatible con OpenAI
+ Tus servidores de modelos (uno o varios)     ← la misma máquina, otra de la red, la nube
+   LLM principal · visión (opcional) · transcripción (opcional, si no hay usa Whisper local)
 ```
 
 Principios del diseño:
 
-- **Hermes no se expone a la red.** Escucha solo en `127.0.0.1`. La HMI es la única puerta, con contraseña.
-- **La HMI no guarda conversaciones.** Todo el historial vive en Hermes (sesiones). La HMI solo guarda: hash de la contraseña, hashes de las cookies de sesión y cuál es la conversación actual.
-- **Un solo turno a la vez**, compartido entre dispositivos: si abrís la app en el celular y en la compu, ven la misma charla en vivo. El audio va solo al dispositivo que habló.
+- **Los modelos son tuyos.** La HMI no instala ni configura servidores de modelos: le das la dirección de uno que
+  ya ande y lo usa. Con varios, cada agente trabaja en el que le asignes.
+- **Hermes no se expone a la red.** Vive en una red interna del stack; la HMI es la única puerta, con usuario y
+  contraseña.
+- **La HMI no guarda conversaciones.** El historial vive en Hermes (sesiones). La HMI guarda cuentas (hash de la
+  contraseña), sesiones del navegador y el estado de la app.
+- **Una charla por persona, un mismo agente**: cada uno ve su charla en vivo en todos sus dispositivos (el audio va
+  solo al que habló); el agente principal es uno solo, con una memoria compartida.
 - **Sin frameworks en el frontend**: HTML + CSS + JavaScript con módulos ES, sin build. Fácil de tocar.
 
 ---
 
-## 3. Hardware y requisitos
+## 3. Requisitos
 
 | Pieza | Mínimo razonable | Comentario |
 |---|---|---|
-| Servidor de la HMI + Hermes | Cualquier Linux (Debian/Ubuntu), 4 núcleos, 8 GB RAM | Piper corre bien en CPU. Whisper local (respaldo) usa CPU también. |
-| LLM principal | GPU con 16–24 GB de VRAM | Un modelo MoE tipo 30–35B cuantizado (IQ4/Q4) da ~100 tokens/s. |
-| Modelo de visión | GPU con ~8 GB libres | Un VL de 7–8B (Qwen-VL) alcanza. Puede ser la misma máquina si hay VRAM. |
-| STT (Whisper) | La misma GPU, o CPU | Con GPU es casi instantáneo. |
-| Celular | iPhone con iOS 16.4+ o Android con Chrome | En iPhone hay que instalar el certificado (ver paso 4). |
+| Máquina de la HMI | Linux (Debian, Ubuntu, Fedora, Arch) o macOS; 4 núcleos, 8 GB RAM, ~10 GB de disco | La voz (Piper) y el Whisper local de respaldo corren en CPU. En Windows: WSL2 con Ubuntu. |
+| Servidor del LLM principal | El que tengas | GPU NVIDIA con 16–24 GB (llama.cpp, Ollama, LM Studio…), una Mac con Apple Silicon (MLX, LM Studio, Ollama) o una API en la nube. Que maneje bien *tool calling* y tenga contexto amplio (≥ 64K). |
+| Visión, transcripción | Opcionales | Cualquier servidor con API compatible con OpenAI. |
+| Celular | iPhone con iOS 16.4+ o Android con Chrome | Hay que instalar el certificado una vez (sección 9). |
 
-Software en el servidor: Python 3.11+, `ffmpeg`, `openssl`, `git`, systemd de usuario.
-
----
-
-## 4. Paso 1: los modelos
-
-Todos los modelos se usan con **API compatible con OpenAI** (`/v1/chat/completions`, `/v1/audio/transcriptions`). Cualquier servidor que la ofrezca sirve.
-
-**LLM principal** (en la máquina con GPU), por ejemplo con llama.cpp:
-
-```bash
-llama-server -m modelo.gguf --host 0.0.0.0 --port 11434 -c 120000 -ngl 99 --api-key TU_CLAVE
-```
-
-Tips:
-- Contexto grande (≥ 64k): el agente manda muchas herramientas y el historial.
-- Que el modelo soporte **tool calling** bien. Los Qwen recientes andan muy bien.
-- Ponele clave aunque sea red local.
-
-**Visión**: LM Studio con un modelo `*-vl-*` cargado, servidor en un puerto (ej. 1235), con clave. Ojo: LM Studio descarga modelos inactivos; si la GPU está ocupada por otra cosa, después no puede volver a cargarlo ("Failed to load model"). Dejalo con "keep loaded" o asegurate de que haya VRAM.
-
-**Transcripción (STT)**: cualquier servidor Whisper con API OpenAI (`faster-whisper-server`, `speaches`, etc.) en `/v1/audio/transcriptions`. Si se cae, la HMI usa Whisper local "base" en CPU.
-
-Probá cada uno con `curl` antes de seguir:
-
-```bash
-curl http://192.168.1.20:11434/v1/models -H "Authorization: Bearer TU_CLAVE"
-```
+Docker con Compose lo instala el instalador si falta.
 
 ---
 
-## 5. Paso 2: Hermes Agent
+## 4. Los modelos (tu parte)
 
-Hermes Agent es el agente: personalidad, memoria, herramientas (terminal, web, archivos), tareas programadas (cron) y gateways (Telegram, etc.). Instalalo siguiendo su documentación oficial y después:
+Levantá el servidor que quieras y anotá su dirección (`http://IP:puerto/v1`) y su clave, si tiene. Probalo antes:
 
-**`~/.hermes/config.yaml`** (lo importante):
-
-```yaml
-model:
-  default: nombre-del-modelo.gguf
-  provider: custom
-  base_url: http://192.168.1.20:11434/v1
-  api_key: ${MI_CLAVE_LLM}          # la clave va en ~/.hermes/.env, no acá
-
-auxiliary:
-  vision:                           # la HMI lee este bloque para describir fotos
-    base_url: http://192.168.1.30:1235/v1
-    api_key: ${MI_CLAVE_VISION}
-    model: qwen3-vl-8b-instruct
-
-memory:
-  memory_enabled: true
-  user_profile_enabled: true
+```bash
+curl http://192.168.1.20:8080/v1/models -H "Authorization: Bearer TU_CLAVE"
 ```
 
-**`~/.hermes/.env`**:
-
-```
-API_SERVER_ENABLED=true
-API_SERVER_KEY=una-clave-larga-y-aleatoria
-MI_CLAVE_LLM=...
-MI_CLAVE_VISION=...
-```
-
-Con eso Hermes levanta su **API server** en `127.0.0.1:8642` (compatible OpenAI + extras: sesiones, jobs, health). Corrélo como servicio de usuario (`hermes-gateway.service`) para que arranque solo.
-
-Cosas a saber de Hermes (versión 0.23):
-- La **memoria** son dos archivos: `~/.hermes/memories/MEMORY.md` (lo que aprende) y `USER.md` (tu perfil). Tienen límite de caracteres. **Borrar conversaciones no borra la memoria.**
-- Las conversaciones son **sesiones**. Para chatear por la API con una sesión, primero hay que crearla: `POST /api/sessions {"id": "...", "source": "api_server"}`. Un id borrado no se puede reusar nunca (409 `session_deleted`).
-- Las tareas programadas solo entregan resultados a los gateways (Telegram). Por la API se ve su `last_output` en `/api/jobs`.
-- Endpoints útiles: `/health/detailed`, `/api/jobs`, `/api/jobs/{id}/run|pause|resume`, `/api/sessions`, `/v1/chat/completions` con el header `X-Hermes-Session-Id`.
+- **En la misma máquina que la HMI**: para la HMI la dirección es `http://host.docker.internal:<puerto>/v1`. En
+  Linux, el servidor tiene que escuchar en la red (`--host 0.0.0.0` o la IP de la máquina), no solo en `127.0.0.1`.
+- **En una Mac**: ningún motor de contenedores usa la GPU de Apple, así que el modelo corre directo en la Mac y la
+  HMI se conecta a él.
+- **Contexto y sesiones**: la HMI los lee del servidor cuando los informa (llama.cpp, Ollama, LM Studio); si no,
+  los anotás en Más → Equipo → Servidores de modelos. Ahí también sumás más servidores.
 
 ---
 
-## 6. Paso 3: la HMI
-
-### Estructura del proyecto
-
-```
-hmi/
-├── server.py              # arranque (uvicorn con TLS) y comando set-password
-├── requirements.txt
-├── hmi/
-│   ├── config.py          # todo configurable por variables HMI_* / HERMES_*
-│   ├── app.py             # FastAPI: rutas, login, WebSocket, CSP/CSRF
-│   ├── auth.py            # contraseña (scrypt), cookies de sesión, límite de intentos
-│   ├── hermes.py          # cliente de Hermes (streaming SSE, sesiones, aprobaciones)
-│   ├── turn.py            # un turno: Hermes → texto en vivo → voz → gestos
-│   ├── speech.py          # notas de voz y modo conversación (decide si responder)
-│   ├── voice.py           # Piper (TTS), Whisper (STT), limpieza de texto para voz
-│   ├── vision.py          # describe fotos y las descarta
-│   ├── mood.py            # etiquetas de ánimo y gestos ([alegria], [saludar]…)
-│   ├── monitor.py         # convierte herramientas de Hermes en vistas de "terminal"
-│   ├── conversations.py   # listado, historial, borrar, retomar charlas de Telegram
-│   ├── system.py          # panel Sistema: estado, jobs, config, velocidad, reinicio
-│   └── runtime.py         # estado compartido, dispositivos conectados, salud
-├── public/                # frontend estático
-│   ├── index.html, manifest.webmanifest, ca.html
-│   ├── css/app.css
-│   ├── img/               # imagen del avatar, íconos
-│   └── js/
-│       ├── main.js        # la app: WebSocket, chat, menú, conversaciones, sistema
-│       ├── audio.js       # reproducir voz, grabar, forma de la boca
-│       ├── conversation.js# modo conversación: detector de voz continuo
-│       ├── avatar.js      # avatar fotográfico WebGL (+ selector de estilos)
-│       ├── avatar-lite.js # modo ahorro: ojitos / onda / núcleo
-│       ├── avatar-svg.js  # respaldo vectorial si no hay WebGL
-│       ├── camera.js      # cámara en vivo y capturas
-│       ├── monitor.js     # pestaña terminal
-│       ├── gallery.js     # ventanas de imágenes/videos
-│       └── markdown.js    # markdown seguro
-├── scripts/               # make-certs.sh, restart.sh, unidad systemd
-├── tests/                 # pytest, con Hermes simulado
-├── certs/                 # certificados (no se versionan)
-├── voices/                # modelo de voz de Piper (.onnx + .json)
-└── data/                  # contraseña, sesiones, estado (no se versiona, permisos 600)
-```
-
-### Instalación
+## 5. Instalación
 
 ```bash
-git clone <tu-repo> ~/hmi && cd ~/hmi
-python3 -m venv .venv
-.venv/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu   # para Whisper local, sin CUDA
-.venv/bin/pip install -r requirements.txt
-sudo apt install ffmpeg
+git clone <este-repo> hmi && cd hmi
+./instalar
 ```
 
-`requirements.txt`:
+Paso a paso, preguntando antes de cada comando con permisos:
 
-```
-fastapi>=0.115
-uvicorn[standard]>=0.30
-httpx>=0.27
-pyyaml>=6
-piper-tts>=1.3
-openai-whisper>=20240930
-```
+1. **Sistema y Docker**: en Linux lo instala con el gestor de tu distribución; en Mac usa el motor que tengas
+   (Docker Desktop, OrbStack, Colima, Podman, Rancher Desktop) o instala Colima con Homebrew.
+2. **Imágenes**: la de la app con su propio Hermes, y la de trabajo de los agentes (con OpenCode).
+3. **El asistente** (menús con flechas): nombre del agente principal, dirección del servidor de modelos (la prueba
+   y te deja elegir el modelo), nombres o IPs para el certificado, y tu cuenta de Dueño.
+4. **Arranque**: levanta el stack; en Linux ofrece la regla de firewall que cierra la máquina a los contenedores
+   de los agentes.
+5. **`./hmictl doctor`**: revisa todo y dice cómo arreglar lo que falle.
 
-### Voz (Piper)
+Todo lo tuyo queda en `~/hmi`: `hermes/` (el Hermes de la HMI), `equipo/proyectos/`, `data/`, `certs/`, `voices/`.
 
-Bajá una voz en español de Piper (archivos `.onnx` + `.onnx.json`, ej. `es_MX-…-high`) y apuntala con `HMI_PIPER_VOICE`. Se puede entrenar/afinar una voz propia, pero no hace falta.
+**Sin preguntas** (por ejemplo, para que lo instale un agente de IA): `./instalar --respuestas archivo.yaml`
+(ver [INSTALAR-CON-IA.md](INSTALAR-CON-IA.md)).
 
-### Configuración (variables de entorno)
-
-| Variable | Por defecto | Qué es |
-|---|---|---|
-| `HMI_HOST` / `HMI_PORT` | `0.0.0.0` / `8200` | Dónde escucha |
-| `HMI_TLS` | `1` | HTTPS propio. `0` si va detrás de nginx |
-| `HMI_TRUSTED_PROXIES` | vacío | IP del proxy (ej. `127.0.0.1`) para confiar en `X-Forwarded-*` |
-| `HMI_CERT` / `HMI_KEY` | `certs/server.crt/.key` | Certificado |
-| `HMI_DATA` | `data/` | Datos de la HMI |
-| `HERMES_URL` | `http://127.0.0.1:8642` | API de Hermes |
-| `HERMES_API_KEY` | se lee de `~/.hermes/.env` | Clave de la API de Hermes |
-| `HMI_STT_URL` | (tu servidor Whisper) | Transcripción remota |
-| `HMI_PIPER_VOICE` | `voices/….onnx` | Voz |
-| `HMI_VISION_URL/_MODEL/_KEY` | se lee de `auxiliary.vision` | Modelo de visión |
-| `HMI_CONTEXT_WINDOW` | `120064` | Para mostrar el % de contexto usado |
-
-### Contraseña
-
-```bash
-.venv/bin/python server.py set-password     # pide la contraseña; revoca todas las sesiones
-```
+**Voces**: se descargan desde la app (Menú → Voz).
 
 ---
 
-## 7. Paso 4: HTTPS y certificados
+## 6. Cuentas y roles
 
-**Sin HTTPS el navegador no da micrófono ni cámara.** Y en el iPhone el certificado tiene que ser de confianza. La solución: una **CA propia** que instalás una vez en cada dispositivo.
+El Dueño suma personas en **Más → Cuentas y permisos**, cada una con su rol:
 
-`scripts/make-certs.sh` hace:
+| Rol | Puede |
+|---|---|
+| **Dueño** | todo: ajustes, servidores de modelos, agentes, cuentas, el sistema |
+| **Líder** | rumbo de los proyectos, reuniones, aprobar o rechazar trabajo, asignar y ordenar tareas |
+| **Desarrollador** | hablar con el agente principal, pedir tareas, comentar, ver proyectos y vistas previas |
+| **Observador** | solo mirar |
 
-1. Crea una CA (`certs/ca.crt` + `ca.key`) **restringida con nameConstraints** a `.lan`, `.local`, `localhost` e IPs privadas. Así, aunque alguien robara la clave de la CA, no podría falsificar sitios de internet.
-2. Firma el certificado del servidor con:
-   - SAN con todos los nombres e IPs por los que vas a entrar,
-   - validez ≤ 825 días (iOS rechaza más),
-   - `extendedKeyUsage=serverAuth` (iOS lo exige).
-
-```bash
-scripts/make-certs.sh server "DNS:miservidor.lan,DNS:miservidor.local,DNS:localhost,IP:192.168.1.10,IP:127.0.0.1"
-```
-
-La HMI sirve `/ca.crt` y una página `/ca.html` con instrucciones, enlazada desde el login.
-
-**Opcional, nginx delante**: si ya tenés nginx con tu certificado, poné la HMI en `HMI_TLS=0`, `HMI_HOST=127.0.0.1`, `HMI_TRUSTED_PROXIES=127.0.0.1` y:
-
-```nginx
-map $http_upgrade $connection_upgrade { default upgrade; '' close; }
-server {
-    listen 443 ssl; http2 on;
-    server_name asistente.miservidor.lan;
-    ssl_certificate     /ruta/server.crt;
-    ssl_certificate_key /ruta/server.key;
-    client_max_body_size 16m;                      # audio e imágenes
-    location / {
-        proxy_pass http://127.0.0.1:8200;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $remote_addr;   # reemplaza, no agrega
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-        proxy_buffering off;                       # streaming sin demoras
-        proxy_read_timeout 1h; proxy_send_timeout 1h;   # WebSocket largos
-    }
-}
-```
+Los permisos los controla el sistema: cada pedido de la app se revisa antes de hacer nada, así que convencer al
+agente no sirve para saltearlos. Todos le hablan al mismo agente principal (que sabe quién le habla), cada uno en
+su charla.
 
 ---
 
-## 8. Paso 5: servicio systemd
+## 7. HTTPS y certificados
 
-`~/.config/systemd/user/asistente-hmi.service`:
-
-```ini
-[Unit]
-Description=HMI del asistente (web + WebSocket)
-After=network-online.target hermes-gateway.service
-
-[Service]
-WorkingDirectory=%h/hmi
-ExecStart=%h/hmi/.venv/bin/python server.py
-Environment=HMI_PIPER_VOICE=%h/hmi/voices/mi-voz.onnx
-Restart=on-failure
-RestartSec=3
-NoNewPrivileges=yes
-PrivateTmp=yes
-
-[Install]
-WantedBy=default.target
-```
-
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now asistente-hmi
-sudo loginctl enable-linger $USER          # que arranque sin iniciar sesión
-journalctl --user -u asistente-hmi -f      # logs
-curl -sk https://127.0.0.1:8200/api/health # {"ok":true,"hermes":true,"voice":true,...}
-```
-
-Un `scripts/restart.sh` que primero corre lint + tests y recién después reinicia evita tirar el servicio con un error de sintaxis.
+El navegador solo deja usar el micrófono y la cámara sobre HTTPS de confianza. El instalador crea una **autoridad
+certificante propia**, limitada a nombres y redes locales (aunque se filtrara su clave, no sirve para hacerse pasar
+por otros sitios), y el certificado del servidor para los nombres e IPs que elegiste. Lo único que hacés vos es
+instalar la CA una vez en cada dispositivo (sección 9).
 
 ---
 
-## 9. Paso 6: instalarla en el celular
+## 8. El equipo de agentes, aislado
+
+Cada subagente trabaja en su propio contenedor (terminal, OpenCode, tests, vistas previas), con solo las carpetas
+de los proyectos y la suya, sin acceso a tu máquina ni a tu red (sale a internet por el proxy). Los crea el
+**guardián**, que rechaza cualquier contenedor con privilegios, dispositivos o carpetas fuera de la HMI.
+Detalles en [EQUIPO.md](EQUIPO.md).
+
+---
+
+## 9. Paso final: instalarla en el celular
 
 **iPhone:**
-1. Abrí `https://miservidor.lan:8200/ca.html` en Safari, bajá el certificado e instalá el perfil (Ajustes → General → VPN y gestión de dispositivos).
+1. Abrí `https://miservidor.lan:8443/ca.html` en Safari, bajá el certificado e instalá el perfil (Ajustes → General → VPN y gestión de dispositivos).
 2. **Importante:** Ajustes → General → Información → Ajustes de confianza de certificados → activá la CA. Sin esto el micrófono y el WebSocket fallan.
 3. Entrá a la HMI, iniciá sesión, Compartir → **Agregar a pantalla de inicio**.
 
@@ -341,7 +188,7 @@ y respetar `env(safe-area-inset-top/bottom)` en el CSS (ver problemas comunes).
 ## 10. Cómo funciona por dentro
 
 ### Login y sesión
-- Contraseña con **scrypt** (n=2¹⁵) en `data/auth.json`.
+- Una cuenta por persona: usuario y contraseña con **scrypt** (n=2¹⁵) en `data/users.json`, con su rol.
 - Cookie `HttpOnly`, `Secure`, `SameSite=Strict`, 30 días deslizantes. En disco solo se guarda el **SHA-256** del token.
 - 5 intentos fallidos por IP → bloqueo de 60 s que se duplica hasta 1 h.
 
@@ -457,7 +304,7 @@ Menú → "Equipo de Aurora". Aurora puede tener subagentes: perfiles de Hermes 
 
 ### Panel Sistema
 - **Estado de Hermes**: ok/caído, gateway, plataformas conectadas (Telegram, API), modelo, disco, versión. Se refresca cada 15 s.
-- **Reiniciar gateway** (con confirmación, nunca en medio de una respuesta): `systemctl --user restart hermes-gateway.service`.
+- **Reiniciar Hermes** (con confirmación, nunca en medio de una respuesta): reinicia el Hermes de la HMI (`HMI_HERMES_RESTART`; en el stack, su contenedor).
 - **Velocidad de los modelos**: botón "Medir" que manda un prompt fijo directo al modelo y mide tiempo al primer token y tokens/s.
 - **Tareas programadas**: lista de jobs de Hermes con próxima/última ejecución y botones ejecutar ahora / pausar / reanudar.
 - **Configuración de Hermes**: el `config.yaml` en solo lectura, con todo valor cuyo nombre contenga key/token/secret/passw/credential/auth reemplazado por `•••`.
@@ -494,17 +341,18 @@ En el teléfono el menú es una hoja a **media altura** que empieza justo debajo
 ## 13. Operación diaria
 
 ```bash
-systemctl --user status asistente-hmi
-journalctl --user -u asistente-hmi -f
-scripts/restart.sh            # lint + tests + reinicio + salud (-y para no preguntar)
-.venv/bin/python -m pytest -q # tests (Hermes simulado, no toca nada real)
+./hmictl estado          # qué está corriendo
+./hmictl doctor          # revisa todo (Hermes, modelos, guardián, aislamiento, certificado)
+./hmictl logs hmi        # mensajes de un servicio: hmi, hermes, equipo, guard, proxy, postgres
+./hmictl reiniciar       # todo; o un servicio: ./hmictl reiniciar hermes
+./hmictl actualizar      # trae la versión nueva y reinstala (tus datos en ~/hmi quedan)
 ```
 
-- Los cambios en `public/` (HTML/CSS/JS) se ven sin reiniciar (se sirven con `Cache-Control: no-cache`). En el iPhone, cerrá la app del todo y abrila.
-- Los cambios en Python requieren reinicio. **Reiniciar corta los WebSocket y cualquier respuesta en curso**: avisá si hay alguien usándola (`ss -Htn state established '( sport = :8200 )'`).
-- No edites `data/*.json` con el servicio corriendo.
-- Para probar sin tocar producción: copiá `data/` a una carpeta temporal y levantá otra instancia con `HMI_DATA=/tmp/prueba HMI_PORT=8299 .venv/bin/python server.py`. Ojo: comparte el mismo Hermes, así que borrar conversaciones ahí las borra de verdad.
-- Pruebas visuales: Chromium headless por el protocolo DevTools (CDP), con una cookie de prueba y viewport de iPhone (390×844), sacando capturas de cada pantalla.
+- **Reiniciar corta las respuestas en curso** y, si es Hermes, las tareas que estén trabajando: hacelo con el
+  equipo quieto. Cuando cambia cuántos agentes trabajan a la vez, la app ofrece reiniciar Hermes.
+- **Copia de seguridad**: alcanza con copiar `~/hmi` con el stack parado (`./hmictl parar`).
+- **Desarrollo**: `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt` y
+  `.venv/bin/python -m pytest -q` (Hermes simulado, no toca nada real).
 
 ---
 
@@ -513,7 +361,7 @@ scripts/restart.sh            # lint + tests + reinicio + salud (-y para no preg
 | Síntoma | Causa | Solución |
 |---|---|---|
 | El micrófono o la cámara no piden permiso | No es HTTPS de confianza | Instalar la CA y, en iPhone, activarla en "Ajustes de confianza de certificados" |
-| iPhone: el certificado no se acepta | Validez > 825 días o falta `serverAuth`/SAN | Regenerar con `make-certs.sh` |
+| iPhone: el certificado no se acepta | Validez > 825 días o falta `serverAuth`/SAN | Volver a correr `./instalar` (regenera el del servidor con la misma CA) |
 | iPhone: franja vacía abajo en la app instalada | `visualViewport.height` viene más chico que la pantalla en modo app | Sin teclado, `.app` con `position: fixed; top: 0; bottom: 0`. Medir con `visualViewport` solo cuando el teclado está abierto |
 | iPhone: con el teclado abierto se esconde el campo de texto | iOS no achica la página con el teclado | Ajustar la altura de la app a `visualViewport.height` + `offsetTop` mientras hay un campo enfocado, y `scrollTo(0,0)` al cerrar |
 | iPhone: no suena la voz | El AudioContext se creó antes de un toque | Crearlo en el primer `pointerdown`; `navigator.audioSession.type = "playback"` |
@@ -526,7 +374,7 @@ scripts/restart.sh            # lint + tests + reinicio + salud (-y para no preg
 | La cámara deja un hueco negro sobre el avatar WebGL | Un `<video>` encima de un canvas WebGL | Dibujar el video en un `<canvas>` con `requestVideoFrameCallback`, el `<video>` invisible |
 | Brillo con manchas oscuras en los ojitos | `destination-out` recorta también el glow | Dibujar los ojos en un canvas aparte y aplicar el brillo al copiarlos |
 | LM Studio da 400 en streaming | No acepta `stream_options` | Reintentar sin `stream_options` |
-| Borré la conversación pero recuerda cosas | La memoria es aparte | Editar `~/.hermes/memories/MEMORY.md` / `USER.md` o pedirle que lo olvide |
+| Borré la conversación pero recuerda cosas | La memoria es aparte | Pedirle que lo olvide, o editar `~/hmi/hermes/memories/MEMORY.md` / `USER.md` |
 
 ---
 
