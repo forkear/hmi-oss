@@ -133,7 +133,7 @@ que hoy en la máquina (dos procesos sobre el mismo `HERMES_HOME`, SQLite en mod
   | MLX / oMLX | según su API; si no, declarado | declarada | estimado | `/v1/models` |
   | Compatible OpenAI / nube | declarado o del catálogo | sin límite práctico (tope de gasto) | estimado | `/v1/models` |
 
-  Lo que un servidor no informa se **declara** al sumar el nodo (con valores sugeridos por el perfil de hardware).
+  Lo que un servidor no informa se **declara** al sumar el nodo.
 - **La memoria de trabajo se guarda por nodo + modelo** (hoy por nombre de modelo: dos nodos con el mismo modelo se
   pisarían).
 - **Asignación**: el CEO, cada subagente, OpenCode y las reuniones eligen nodo (o "el que tenga lugar").
@@ -141,14 +141,11 @@ que hoy en la máquina (dos procesos sobre el mismo `HERMES_HOME`, SQLite en mod
   (`max_in_progress`): la HMI lo ajusta a las sesiones disponibles para agentes y evita que dos agentes caigan en un
   nodo sin lugar (verificar cómo reparte Hermes con varios en paralelo).
 - **Estadísticas por nodo**: tiempo, bucles y resultado por hardware.
-- **Perfiles de hardware sugeridos** (el instalador los propone):
-
-  | Hardware | Sugerencia inicial |
-  |---|---|
-  | NVIDIA 24 GB (3090/4090) | modelo ~30–35B MoE en 4 bits, `-np 2`, 80K por sesión, K a 8 bits, 1 agente a la vez |
-  | Apple Silicon 36 GB | ~30B MoE en 4 bits (MLX o llama.cpp Metal), 32–64K, 1 agente, charlas en paralelo |
-  | Apple Silicon 96 GB+ | modelo más grande o el mismo con 2–3 agentes a la vez; la lectura de contexto largo es más lenta que en NVIDIA |
-  | Nube | sin límite práctico de concurrencia; tope de gasto y memoria de trabajo para controlar el costo |
+- **Los servidores de modelos son del usuario (límite del proyecto).** La HMI **no instala, no configura ni
+  administra** llama.cpp, Ollama, LM Studio, MLX ni ningún otro: cada uno los levanta por su cuenta (en la misma
+  máquina, en otra de la casa, en un servidor de la empresa o en la nube). La HMI solo se conecta por la **API
+  estándar compatible con OpenAI**: una dirección (`http://IP:puerto/v1`) y, si hace falta, una clave. Los
+  adaptadores solo **leen** lo que el servidor informa (contexto, sesiones); nunca le cambian nada.
 
 ## 6. Red y seguridad
 
@@ -157,7 +154,10 @@ que hoy en la máquina (dos procesos sobre el mismo `HERMES_HOME`, SQLite en mod
 - El proxy deja salir HTTP/HTTPS a internet y a los **nodos registrados** (se actualiza solo al sumar un nodo).
 - **Linux**: sigue haciendo falta la regla de firewall (los contenedores ven la máquina por la IP del puente). El
   instalador la ofrece y la explica; pide `sudo` una vez.
-- **macOS / Windows (Docker Desktop)**: los contenedores corren en una máquina virtual; `host.docker.internal` llega a
+- **macOS**: el instalador usa el motor de contenedores que ya haya (Docker Desktop, OrbStack, Colima, Podman,
+  Rancher Desktop); si no hay ninguno, instala **Colima** (MIT) con Homebrew, con permiso. **Linux**: Docker Engine
+  con el gestor de la distribución (apt, dnf, pacman).
+- **macOS / Windows**: los contenedores corren en una máquina virtual; `host.docker.internal` llega a
   la máquina. Las redes internas sin salida + el proxy lo cubren; `hmi doctor` lo verifica desde un taller.
 - Lo que ya existe y se mantiene: contenedores sin privilegios y con límites, git sin hooks, secretos tapados en
   pantalla, skills privadas apagadas en los subagentes, vistas previas en direcciones propias.
@@ -168,11 +168,11 @@ que hoy en la máquina (dos procesos sobre el mismo `HERMES_HOME`, SQLite en mod
 ./instalar
   1. detecta sistema, memoria, GPU / Apple Silicon, Docker
   2. Hermes: siempre uno propio, en el stack (si la máquina ya tiene uno, no se toca)
-  3. nodos de modelos: busca en la máquina y la red (llama.cpp, Ollama, LM Studio, MLX); si no hay, ofrece la nube
-  4. propone el perfil de hardware (modelo, contexto, sesiones, concurrencia)
-  5. crea el usuario Dueño, certificados y claves
-  6. docker compose up, instala las skills, configura el CEO
-  7. hmi doctor
+  3. servidor de modelos: pide la dirección (http://IP:puerto/v1) y la clave si hace falta, y la prueba;
+     no instala ni configura ningún servidor de modelos (eso es del usuario)
+  4. crea el usuario Dueño, certificados y claves
+  5. docker compose up, instala las skills, configura el CEO
+  6. hmi doctor
 ```
 - `hmi doctor`: versión de Hermes, nodos alcanzables, contexto real, aislamiento verificado desde un taller, firewall,
   certificados, espacio en disco. Se puede correr cuando algo deja de andar.
@@ -207,7 +207,7 @@ Hermes viejo, con su agente personal, queda intacto. Antes de importar se hace u
 | 3 | Nodos y adaptadores; memoria de trabajo por nodo + modelo | contra tus dos 3090 y, cuando esté, oMLX |
 | 4 | Stack en contenedores: imagen `hmi` sobre la de Hermes, runner, talleres por SSH | stack de prueba aislado de punta a punta |
 | 5 | Usuarios, roles, permisos en el servidor, turnos por persona, CEO compartido | tests de permisos + dos usuarios de prueba |
-| 6 | Instalador + `hmi doctor` + perfiles de hardware | instalación de cero en una máquina virtual y en la MacBook |
+| 6 | Instalador + `hmi doctor` | instalación de cero en una máquina virtual y en la MacBook |
 | 7 | Importador opcional desde la versión anterior (copia, con respaldo) | importar una copia de una instalación real en un stack de prueba |
 | 8 | Documentación por plataforma y el PDF actualizado | — |
 
