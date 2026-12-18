@@ -75,7 +75,9 @@ def profiles(home: Path | None = None) -> list[dict]:
                     "name": main_label(home) if name == "default" else name,
                     "description": str(meta.get("description") or "").strip()
                     or ("Agente principal: coordina al equipo." if name == "default" else ""),
-                    "model": _model_label(_yaml(path / "config.yaml")),
+                    "model": _model_label(cfg := _yaml(path / "config.yaml")),
+                    "node": {"url": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("base_url") or ""),
+                             "model": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("default") or "")},
                     "soul": soul[:200]})
     return out
 

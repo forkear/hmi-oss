@@ -308,9 +308,11 @@ export class TeamView {
     if (m.error) { this.d.toast?.(`No se pudo: ${m.error}`); }
     else {
       this.nodes = m.nodes || [];
+      this.nodesCap = m.capacity || this.nodesCap;
+      if (m.restart) this.restartPending = true;
       if (m.message) { this.d.toast?.(m.message); this.nodeForm = null; this.nodeEdit = null; }
     }
-    if (this.screen.kind === "settings") this._soft();
+    if (this.screen.kind === "settings" || this.screen.kind === "agent") this._soft();
   }
   setPowers(m) {
     const st = this.powers.get(m.agent) || {};
@@ -1460,7 +1462,7 @@ export class TeamView {
     } else if (tab === "powers") {
       content = this.powersBody(p);
     } else {
-      content = [this.agentModel(p), voice, this.dangerZone(p)];
+      content = [this.agentServer(p), this.agentModel(p), voice, this.dangerZone(p)];
     }
     return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
   }
@@ -1580,9 +1582,38 @@ export class TeamView {
         + "Aparecen solas las que usan Hermes y OpenCode; se pueden sumar otras de la red o de la nube."),
       this.nodes.length ? h("div.tv-nodes__sum", `${ok.length} de ${this.nodes.length} ${this.nodes.length === 1 ? "responde" : "responden"}`
         + (sessions ? ` · ${sessions} ${sessions === 1 ? "sesión" : "sesiones"} en total` : "")) : null,
+      this.capacityCard(),
       h("div.tv-list", this.nodes.map(card)),
       form,
     ];
+  }
+
+  // Por servidor + modelo: para comparar hardware (solo si hay más de uno)
+  nodeStats() {
+    const rows = this.ctx?.by_node || [];
+    if (rows.length < 2) return null;
+    const top = Math.max(...rows.map((r) => r.minutes || 0), 1);
+    return h("div.tv-chart",
+      h("h4.tv-sublabel", "Por servidor"),
+      h("p.tv-hint", "Minutos por tarea en cada servidor y modelo (y cuántas terminaron bien)."),
+      rows.map((r) => h("div.tv-hbar",
+        h("span.tv-hbar__name", `${r.node} · ${r.model}`),
+        h("span.tv-hbar__track", h("i.is-ok", { style: `width:${Math.max(1.5, ((r.minutes || 0) / top) * 100)}%` })),
+        h("span.tv-hbar__val", `${String(r.minutes).replace(".", ",")} min · ${Math.round((r.ok / r.runs) * 100)} % de ${r.runs}`))));
+  }
+
+  capacityCard() {
+    const c = this.nodesCap;
+    if (!c || !c.by_node?.length) return null;
+    return h("div.tv-card.tv-cap",
+      h("div.tv-cap__head", h("b", `${c.total}`), h("span", c.total === 1 ? "subagente trabaja a la vez" : "subagentes trabajan a la vez")),
+      h("ul.tv-cap__list", c.by_node.map((n) => h("li",
+        h("b", n.name), ` · ${n.agents.join(", ")} · `,
+        n.sessions ? `${n.usable} de ${n.sessions} ${n.sessions === 1 ? "sesión" : "sesiones"}${n.reserved ? " (1 queda para la charla)" : ""}` : "no responde"))),
+      ...(c.notes || []).map((t) => h("p.tv-hint.tv-cap__note", t)),
+      this.restartPending ? h("div.tv-cap__restart",
+        h("p.tv-hint", "Cambió cuántos trabajan a la vez: se aplica al reiniciar Hermes (las tareas que estén trabajando se cortan)."),
+        this.btn("Reiniciar Hermes ahora", "tv-btn--sm", () => { this.restartPending = false; this.d.send({ type: "restart_gateway" }); this.render(); })) : null);
   }
 
   // ------------------------------------------------------------ Estadísticas: cómo anduvieron las tareas por período
@@ -1642,6 +1673,7 @@ export class TeamView {
       now,
       h("p.tv-hint", "Cada cambio de memoria o del servidor abre un período nuevo; cada tarea cuenta en el período en que empezó."),
       ...charts,
+      this.nodeStats(),
       h("h4.tv-sublabel", "Cada tarea"), legend,
       ...list.map(strip),
     ];
@@ -1810,6 +1842,35 @@ export class TeamView {
           h("span.tv-row__main",
             h("span.tv-row__title", `${e.label} · ${pts(e.points)}`),
             h("span.tv-row__meta", [e.note, ago(e.ts)].filter(Boolean).join(" · "))))))) : null));
+  }
+
+  // En qué servidor de modelos piensa este subagente (nodes.assign)
+  agentServer(p) {
+    if (!this.nodes) {
+      if (!this._nodesAsked) { this._nodesAsked = true; this.d.send({ type: "nodes" }); }
+      return this.section("Dónde piensa", h("p.tv-hint", "Consultando los servidores…"));
+    }
+    const short = (m) => (m || "").split("/").pop().replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
+    const cur = p.node || {}, key = `agentnode:${p.id}`;
+    const opts = this.nodes.filter((n) => n.ok).flatMap((n) => n.models.map((m) => ({ v: `${n.url}|${m}`, label: `${n.name} · ${short(m)}` })));
+    const now = `${cur.url}|${cur.model}`;
+    if (!opts.some((o) => o.v === now)) opts.unshift({ v: now, label: `${(cur.url || "?").replace(/^https?:\/\//, "")} · ${short(cur.model)} (no responde)` });
+    const chosen = this.drafts.get(key) ?? now;
+    const sel = h("select.tv-input", { "aria-label": `Servidor de ${display(p)}`,
+      on: { change: (e) => { this.drafts.set(key, e.target.value); this.render(); } } },
+      opts.map((o) => h("option", { value: o.v, selected: o.v === chosen }, o.label)));
+    const cap = this.nodesCap;
+    return this.section("Dónde piensa",
+      h("p.tv-hint", "El servidor de modelos y el modelo con que trabaja. Con varios servidores, cada uno puede trabajar en uno distinto y al mismo tiempo."),
+      sel,
+      chosen !== now ? h("div.tv-actions",
+        this.btn("Guardar", "tv-btn--primary", () => {
+          const [url, ...rest] = chosen.split("|");
+          this.d.send({ type: "node_assign", agent: p.id, url, model: rest.join("|") });
+          this.drafts.delete(key);
+        }),
+        this.btn("Cancelar", "", () => { this.drafts.delete(key); this.render(); })) : null,
+      cap ? h("p.tv-hint", `Trabajan a la vez: ${cap.total} ${cap.total === 1 ? "subagente" : "subagentes"}.`) : null);
   }
 
   agentModel(p) {

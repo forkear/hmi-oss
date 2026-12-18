@@ -448,7 +448,7 @@ async def ws_endpoint(ws: WebSocket):
                 watch_task(client, str(msg.get("id") or "")[:60] if msg.get("on") else "")
             elif kind in ("team_powers", "team_power_set", "team_context", "team_context_set"):
                 asyncio.create_task(team_tuning(client, kind, msg))
-            elif kind in ("nodes", "node_add", "node_declare", "node_remove"):
+            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_assign"):
                 asyncio.create_task(nodes_action(client, kind, msg))
             elif kind == "team_task_detail":
                 tid = str(msg.get("id") or "")[:60]
@@ -737,8 +737,17 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
         elif kind == "node_remove":
             await asyncio.to_thread(nodes.remove, url)
             note = "Quitado de la lista (si lo usa Hermes u OpenCode, sigue apareciendo)."
+        elif kind == "node_assign":
+            note = await asyncio.to_thread(nodes.assign, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind != "nodes")
-        await client.send({"type": "nodes", "nodes": [n.public() for n in items], "message": note})
+        restart = False
+        if kind != "nodes":
+            _, restart = await asyncio.to_thread(nodes.apply_capacity)
+        cap = await asyncio.to_thread(nodes.capacity)
+        await client.send({"type": "nodes", "nodes": [n.public() for n in items], "capacity": cap, "message": note,
+                           "restart": restart})
+        if kind == "node_assign":
+            await send_team(client)
     except (nodes.NodeError, ValueError, TypeError) as e:
         await client.send({"type": "nodes", "error": str(e)})
 
@@ -767,7 +776,8 @@ async def team_tuning(client: Client, kind: str, msg: dict) -> None:
                                                    str(msg.get("model") or "")[:200], msg.get("value"))
             info = await asyncio.to_thread(context_limits.info)
             stats = await asyncio.to_thread(context_stats.summary)
-            await client.send({"type": "team_context", "message": note, **info, "stats": stats})
+            per_node = await asyncio.to_thread(context_stats.by_node)
+            await client.send({"type": "team_context", "message": note, **info, "stats": stats, "by_node": per_node})
     except (powers.PowersError, context_limits.ContextError, team_actions.TeamError) as e:
         await client.send({"type": "team_powers" if "power" in kind else "team_context", "agent": agent, "error": str(e)})
     except (OSError, ValueError) as e:

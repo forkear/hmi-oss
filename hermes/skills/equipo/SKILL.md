@@ -106,6 +106,7 @@ Cada subagente tiene un mérito que hace pesar un poco más (o menos) su voto en
 - Las tareas de análisis (revisar, auditar…) nacen "Preparando": la HMI le pide primero el análisis a OpenCode y le deja el informe al agente; después arrancan solas. Si el usuario pregunta por qué no empezó, es eso (y espera a que nadie esté trabajando).
 - `{{EQUIPO}} nodos` → los servidores de modelos (GPU, Mac, nube): si responden, contexto por sesión, sesiones y modelos. Si el usuario pregunta por qué algo anda lento o no responde, miralo primero.
 - `{{EQUIPO}} nodos --declarar URL --contexto 64K --sesiones 2` → **solo si el usuario te lo dice**: anota lo que un servidor no informa solo (MLX, Ollama, LM Studio o la nube).
+- `{{EQUIPO}} nodos --asignar AGENTE --servidor URL [--modelo M]` → **solo si el usuario te lo dice**: pasa un subagente a trabajar en otro servidor. Con varios servidores, trabajan varios a la vez.
 - `{{EQUIPO}} poderes AGENTE` → sus herramientas y skills prendidas y apagadas.
 - `{{EQUIPO}} poderes AGENTE --prender pdf --apagar browser` → **solo si el usuario lo pide**. Las skills privadas (cuentas, tus proyectos, la red de la casa) y las que chocan con las reglas vienen apagadas: antes de prender una, avisale qué va a poder ver o hacer el agente y esperá su sí. Terminal, archivos y skills no se apagan.
 

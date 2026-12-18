@@ -376,3 +376,19 @@ en la API compatible con OpenAI, así que cada tipo de servidor tiene su **adapt
 - Lo que usan la memoria de trabajo, el medidor de contexto de la charla y la medición de los poderes pasa por los
   adaptadores: ya no le hablan a llama.cpp directo.
 
+### Quién trabaja dónde, y cuántos a la vez
+
+- **Cada subagente elige su servidor y modelo** en su ficha (Ajustes → *Dónde piensa*), o por chat con
+  `equipo nodos --asignar AGENTE --servidor URL [--modelo M]`. Vale desde su próxima tarea, y se le aplica la
+  memoria de trabajo elegida para ese servidor + modelo.
+- **Cuántos trabajan a la vez** sale solo de las sesiones de los servidores que usan: en cada servidor, tantos
+  como sesiones tenga, **menos una en el servidor del agente principal**, para que la charla con las personas
+  no espere detrás de una tarea. Con una sola GPU de 2 sesiones: 1 subagente a la vez; con una segunda GPU y un
+  subagente en ella: 2.
+- La HMI lo anota en su Hermes (`kanban.max_in_progress`, y como máximo una tarea por agente). Hermes lo lee al
+  arrancar: cuando cambia, la pantalla de servidores ofrece **Reiniciar Hermes ahora** (corta las tareas que
+  estén trabajando, así que conviene hacerlo con el equipo quieto).
+- **Estadísticas por servidor**: con más de un servidor en uso, Estadísticas muestra minutos por tarea y cuántas
+  terminaron bien en cada servidor + modelo, para comparar hardware.
+- El reinicio usa `HMI_HERMES_RESTART` (por defecto `systemctl --user restart hmi-hermes.service`): siempre el
+  Hermes de la HMI, nunca uno que el usuario tenga para él.

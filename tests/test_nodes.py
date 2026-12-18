@@ -124,3 +124,68 @@ def test_discovers_hermes_and_opencode_servers(monkeypatch, tmp_path):
 def test_key_for_separates_nodes():
     assert N.key_for("http://gpu1:8080/v1", "qwen") != N.key_for("http://gpu2:8080/v1", "qwen")
     assert N.short_model("/models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf") == "Qwen4-35B-A3B-UD-IQ4_XS"
+
+
+@pytest.fixture
+def team(fake, monkeypatch, tmp_path):
+    """Hermes de la HMI con el principal en gpu1 y dos subagentes; gpu1 (2 sesiones) y gpu2 (1 sesión)."""
+    import dataclasses
+    from hmi import team_actions as A
+    home = tmp_path / "hermes"
+    for name in ("dev", "maria"):
+        (home / "profiles" / name).mkdir(parents=True)
+        (home / "profiles" / name / "config.yaml").write_text(yaml.safe_dump(
+            {"model": {"default": "qwen", "base_url": "http://gpu1:8080/v1", "context_length": 65536}}))
+    (home / "config.yaml").write_text(yaml.safe_dump({"model": {"base_url": "http://gpu1:8080/v1"}, "kanban": {"max_in_progress": 1}}))
+    monkeypatch.setattr(N, "settings", dataclasses.replace(N.settings, hermes_home=home))
+    monkeypatch.setattr(A, "profile_dir", lambda name: home / "profiles" / name)
+    monkeypatch.setattr(A, "existing_profiles", lambda: {"dev", "maria"})
+    from hmi import context_limits
+    monkeypatch.setattr(context_limits, "apply_profile", lambda name: None)
+
+    def slots(n):
+        return [{"id": i, "is_processing": False} for i in range(n)]
+    def handler(req):
+        host, path = req.url.host, req.url.path
+        if path == "/v1/models":
+            return httpx.Response(200, json={"data": [{"id": "qwen"}, {"id": "otro"}]})
+        if path == "/props":
+            return httpx.Response(200, json={"default_generation_settings": {"n_ctx": 65536}})
+        if path == "/slots":
+            return httpx.Response(200, json=slots(2 if host == "gpu1" else 1))
+        return httpx.Response(404)
+    fake({})
+    import hmi.nodes as mod
+    monkeypatch.setattr(mod, "_client", lambda key="": httpx.Client(transport=httpx.MockTransport(handler)))
+    N.add("http://gpu1:8080")
+    N.add("http://gpu2:8080")
+    return home
+
+
+def test_capacity_keeps_one_session_for_the_chat(team):
+    cap = N.capacity()
+    # gpu1: 2 sesiones, una queda para la charla con las personas → 1 subagente a la vez
+    assert cap["total"] == 1 and cap["by_node"][0]["reserved"] == 1
+
+
+def test_assign_spreads_agents_and_raises_capacity(team):
+    msg = N.assign("maria", "http://gpu2:8080", "otro")
+    assert "maria" in msg
+    cfg = yaml.safe_load((team / "profiles" / "maria" / "config.yaml").read_text())["model"]
+    assert cfg["base_url"] == "http://gpu2:8080/v1" and cfg["default"] == "otro"
+    assert "context_length" not in cfg                     # la memoria de trabajo del nodo nuevo, no la del viejo
+    assert N.agent_node("dev")["url"] == "http://gpu1:8080/v1"
+    assert N.capacity()["total"] == 2                        # uno en cada servidor
+    value, changed = N.apply_capacity()
+    k = yaml.safe_load((team / "config.yaml").read_text())["kanban"]
+    assert (value, changed) == (2, True) and k["max_in_progress"] == 2 and k["max_in_progress_per_profile"] == 1
+    assert N.apply_capacity() == (2, False)                  # sin cambios, no pide reiniciar
+
+
+def test_assign_rejects_unknown_model_or_server(team):
+    with pytest.raises(N.NodeError):
+        N.assign("dev", "http://gpu2:8080", "no-existe")
+    with pytest.raises(N.NodeError):
+        N.assign("dev", "http://nadie:1", "qwen")
+    with pytest.raises(N.NodeError):
+        N.assign("fantasma", "http://gpu2:8080", "qwen")

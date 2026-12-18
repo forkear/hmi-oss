@@ -385,3 +385,121 @@ def key_for(url: str, model: str) -> str:
         return f"{node_id(norm_url(url))}::{model}"
     except NodeError:
         return model
+
+
+# ---------------------------------------------------------------- en qué servidor trabaja cada subagente
+
+def _profile_cfg(agent: str) -> tuple[Path, dict]:
+    import yaml
+    from .team_actions import existing_profiles, profile_dir
+    if agent not in existing_profiles():
+        raise NodeError(f"no existe el subagente «{agent}»")
+    path = profile_dir(agent) / "config.yaml"
+    try:
+        return path, (yaml.safe_load(path.read_text()) or {})
+    except (OSError, yaml.YAMLError) as e:
+        raise NodeError(f"no pude leer la configuración de {agent}: {e}") from None
+
+
+def agent_node(agent: str) -> dict:
+    """{"url", "model"} con que trabaja un subagente."""
+    _, cfg = _profile_cfg(agent)
+    m = cfg.get("model") or {}
+    return {"url": str(m.get("base_url") or ""), "model": str(m.get("default") or "")}
+
+
+def assign(agent: str, url: str, model: str = "") -> str:
+    """Pasa un subagente a trabajar en otro servidor (y modelo). Vale desde su próxima tarea."""
+    import yaml
+    url = norm_url(url)
+    node = find(url)
+    if node is None or not node.ok:
+        raise NodeError("ese servidor no está en la lista o no responde")
+    model = model or (node.models[0] if node.models else "")
+    if model not in node.models:
+        raise NodeError(f"el servidor no tiene el modelo «{model}»")
+    path, cfg = _profile_cfg(agent)
+    m = dict(cfg.get("model") or {})
+    if m.get("base_url") == url and m.get("default") == model:
+        return f"{agent} ya trabaja en {node.name} con {short_model(model)}."
+    m.update({"base_url": url, "default": model, "provider": "custom"})
+    if node.key:
+        m["api_key"] = node.key
+    m.pop("context_length", None)         # la memoria de trabajo es por servidor + modelo: se aplica la del nuevo
+    m.pop("aliases", None)
+    cfg["model"] = m
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+    tmp.chmod(0o600)
+    tmp.replace(path)
+    from . import context_limits
+    context_limits.apply_profile(agent)
+    log.info("nodos: %s ahora trabaja en %s con %s", agent, url, model)
+    return f"{agent} trabaja ahora en {node.name} con {short_model(model)}. Vale desde su próxima tarea."
+
+
+# ---------------------------------------------------------------- cuántos trabajan a la vez
+
+def capacity() -> dict:
+    """Cuántos subagentes pueden trabajar a la vez sin hacerse esperar: las sesiones de los servidores que usan,
+    menos una en el servidor del agente principal (la charla con las personas no espera detrás de una tarea).
+
+    {"total": n, "by_node": [{"url","name","sessions","reserved","agents":[...]}], "notes": [...]}"""
+    from .team_actions import existing_profiles
+    import yaml
+    main_url = ""
+    try:
+        main_url = norm_url(str(((yaml.safe_load((settings.hermes_home / "config.yaml").read_text()) or {})
+                                 .get("model") or {}).get("base_url") or ""))
+    except (OSError, yaml.YAMLError, NodeError):
+        pass
+    agents: dict[str, list[str]] = {}
+    for a in sorted(existing_profiles()):
+        try:
+            url = norm_url(agent_node(a)["url"])
+        except NodeError:
+            continue
+        agents.setdefault(url, []).append(a)
+    by_node, total, notes = [], 0, []
+    for url, names in agents.items():
+        n = find(url)
+        name = n.name if n else url
+        if not n or not n.ok:
+            notes.append(f"{name} no responde: {', '.join(names)} no van a poder trabajar.")
+            by_node.append({"url": url, "name": name, "sessions": 0, "reserved": 0, "agents": names, "usable": 0})
+            continue
+        sessions = n.sessions or 1
+        reserved = 1 if url == main_url and sessions > 1 else 0
+        if url == main_url and sessions == 1:
+            notes.append(f"{name} tiene una sola sesión y la comparte con la charla: mientras un subagente trabaja, "
+                         "las respuestas esperan.")
+        usable = min(len(names), sessions - reserved)
+        total += usable
+        by_node.append({"url": url, "name": name, "sessions": sessions, "reserved": reserved, "agents": names,
+                        "usable": usable})
+        if n.sessions is None:
+            notes.append(f"{name} no informa cuántas sesiones atiende: cuento 1 (declaralo si son más).")
+    return {"total": max(total, 1) if agents else 0, "by_node": by_node, "notes": notes}
+
+
+def apply_capacity() -> tuple[int, bool]:
+    """Anota en el Hermes de la HMI cuántos subagentes trabajan a la vez (kanban.max_in_progress) y uno por
+    agente. Devuelve (valor, cambió). Hermes lo lee al arrancar: si cambió, hay que reiniciarlo."""
+    import yaml
+    want = capacity()["total"] or 1
+    path = settings.hermes_home / "config.yaml"
+    try:
+        cfg = yaml.safe_load(path.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return want, False
+    k = dict(cfg.get("kanban") or {})
+    if k.get("max_in_progress") == want and k.get("max_in_progress_per_profile") == 1:
+        return want, False
+    k.update({"max_in_progress": want, "max_in_progress_per_profile": 1})
+    cfg["kanban"] = k
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+    tmp.chmod(path.stat().st_mode & 0o777)
+    tmp.replace(path)
+    log.info("nodos: subagentes a la vez → %s", want)
+    return want, True

@@ -11,8 +11,8 @@
                               quiénes trabajan en el proyecto (solo ellos reciben sus tareas y van a sus reuniones)
     equipo memoria [--subagentes 64K] [--opencode 64K] [--modelo M]
                               memoria de trabajo (contexto) y cómo anduvieron las tareas con cada valor
-    equipo nodos [--declarar URL --contexto 64K --sesiones 2]
-                              servidores de modelos: si responden, contexto por sesión y sesiones
+    equipo nodos [--declarar URL --contexto 64K --sesiones 2] [--asignar AGENTE --servidor URL [--modelo M]]
+                              servidores de modelos: si responden, contexto por sesión, sesiones y quién trabaja dónde
     equipo poderes AGENTE [--prender a,b] [--apagar c]
                               skills y herramientas de un subagente
     equipo programar "INSTRUCCIONES" [--tarea ID] [--nueva]
@@ -280,6 +280,14 @@ def cmd_nodos(a) -> str:
     """Servidores de modelos: cuáles hay, si responden, contexto y sesiones; declarar lo que no informan."""
     from . import nodes as N
     try:
+        if a.asignar:
+            _main_only("los servidores de modelos")
+            if not a.servidor:
+                raise TeamError("falta --servidor URL")
+            msg = N.assign(a.asignar, a.servidor, a.modelo or "")
+            value, changed = N.apply_capacity()
+            return msg + (f" Ahora trabajan {value} a la vez: se aplica cuando el usuario reinicie Hermes desde la app."
+                          if changed else "")
         if a.declarar:
             _main_only("los servidores de modelos")
             ctx = int(float(a.contexto.lower().rstrip("k")) * 1024) if a.contexto and a.contexto.lower().endswith("k") \
@@ -300,6 +308,12 @@ def cmd_nodos(a) -> str:
             else "sesiones sin informar"
         models = ", ".join(N.short_model(m) for m in n.models[:4])
         lines.append(f"- {n.name} · {N.KINDS.get(n.kind, n.kind)} ({n.url}): {ctx}; {ses}; modelos: {models}.")
+    cap = N.capacity()
+    for g in cap["by_node"]:
+        lines.append(f"  En {g['name']} trabajan: {', '.join(g['agents'])}.")
+    if cap["by_node"]:
+        lines.append(f"Subagentes trabajando a la vez: {cap['total']}.")
+    lines += [f"Aviso: {t}" for t in cap["notes"]]
     return "\n".join(lines)
 
 
@@ -696,6 +710,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--declarar", help="dirección del servidor al que declararle datos que no informa (solo si el usuario lo pide)")
     p.add_argument("--contexto", help="contexto por sesión, p. ej. 64K")
     p.add_argument("--sesiones", help="cuántas sesiones atiende a la vez")
+    p.add_argument("--asignar", help="subagente a pasar a otro servidor (solo si el usuario lo pide)")
+    p.add_argument("--servidor", help="dirección del servidor para --asignar")
+    p.add_argument("--modelo", help="modelo del servidor (si no, el primero que tenga)")
     p.set_defaults(fn=cmd_nodos)
     p = sub.add_parser("poderes", help="skills y herramientas de un subagente; --prender/--apagar solo si el usuario lo pide")
     p.add_argument("agente")

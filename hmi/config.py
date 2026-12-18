@@ -103,6 +103,8 @@ class Settings:
     # El Hermes de la HMI (ver HERMES_HOME arriba): perfiles, kanban, memoria, sesiones.
     hermes_home: Path = HERMES_HOME
     hermes_bin: str = _env("HMI_HERMES_BIN", "")          # vacío: el `hermes` del PATH
+    # cómo se reinicia el Hermes de la HMI (nunca el que el usuario tenga para él)
+    hermes_restart: str = _env("HMI_HERMES_RESTART", "systemctl --user restart hmi-hermes.service")
     embeddings: dict = field(default_factory=_hermes_embeddings)
 
     # Vista previa de los proyectos del equipo: https://p-<proyecto>.<preview_domain> (nginx → preview_port).

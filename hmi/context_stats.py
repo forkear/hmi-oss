@@ -250,3 +250,23 @@ def summary(days: int = DAYS) -> list[dict]:
         })
     out.reverse()
     return out
+
+
+def by_node(days: int = DAYS) -> list[dict]:
+    """Cómo anduvieron las tareas en cada servidor + modelo: para comparar hardware (más tareas primero)."""
+    from .nodes import listing, node_id, short_model
+    names = {node_id(n.url): n.name for n in listing()}
+    groups: dict[str, list[dict]] = {}
+    for r in runs(days):
+        if r["result"] == "en curso" or not r.get("agent_model"):
+            continue
+        groups.setdefault(r["agent_model"], []).append(r)
+    out = []
+    for key, rs in groups.items():
+        node, _, model = key.partition("::") if "::" in key else ("", "", key)
+        n = len(rs)
+        out.append({"key": key, "node": names.get(node, node or "?"), "model": short_model(model), "runs": n,
+                    "ok": sum(r["result"] == "ok" for r in rs), "loops": sum(r["result"] == "bucle" for r in rs),
+                    "minutes": round(statistics.mean(r["minutes"] for r in rs), 1),
+                    "agents": sorted({r["agent"] for r in rs})})
+    return sorted(out, key=lambda g: -g["runs"])

@@ -1105,3 +1105,10 @@ i.is-mem { background: #a78bfa; }
 .tv-node__models { margin: 0; font: 12.5px var(--mono); color: var(--cyan-2); overflow-wrap: anywhere; }
 .tv-node__src { margin: 0; }
 .tv-node__edit { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.tv-cap { display: flex; flex-direction: column; gap: 6px; border-color: var(--line-2); }
+.tv-cap__head { display: flex; align-items: baseline; gap: 8px; }
+.tv-cap__head b { font: 700 26px var(--display, inherit); color: var(--cyan); text-shadow: 0 0 10px rgba(0, 240, 255, .45); }
+.tv-cap__list { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--text); }
+.tv-cap__list li { margin: 2px 0; }
+.tv-cap__note { margin: 0; color: var(--gold); }
+.tv-cap__restart { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }

@@ -128,9 +128,9 @@ async def job_action(job_id: str, action: str) -> bool:
 
 
 async def restart_gateway() -> tuple[bool, str]:
+    import shlex
     proc = await asyncio.create_subprocess_exec(
-        "systemctl", "--user", "restart", "hermes-gateway.service",
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
+        *shlex.split(settings.hermes_restart), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
     out, _ = await proc.communicate()
     msg = out.decode(errors="replace").strip()
     log.warning("reinicio del gateway de Hermes pedido desde la app: código %s %s", proc.returncode, msg)
