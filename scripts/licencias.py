@@ -154,7 +154,7 @@ def page(pkgs: list[dict], comps: list[dict]) -> str:
         ver = f' <span class="ver">{e(item["version"])}</span>' if item.get("version") else ""
         what = f'<p class="what">{e(item["what"])}</p>' if item.get("what") else ""
         texts = "".join(f'<details><summary>{e(f)}</summary><pre>{e(t.strip())}</pre></details>' for f, t in item["texts"])
-        return f'<li><div class="head">{name}{ver}<span class="lic">{e(item["license"])}</span></div>{what}{texts}</li>'
+        return f'<li><div class="head">{name}{ver}<span class="lic{' is-gpl' if 'GPL' in item['license'] else ''}">{e(item["license"])}</span></div>{what}{texts}</li>'
 
     intro = e(INTRO).replace("**Piper**", "<strong>Piper</strong>").replace("`scripts/licencias.py`", "<code>scripts/licencias.py</code>")
     return f"""<!DOCTYPE html>
@@ -164,8 +164,7 @@ def page(pkgs: list[dict], comps: list[dict]) -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
   <title>HMI — licencias</title>
-  <link rel="stylesheet" href="/css/ca.css">
-  <link rel="stylesheet" href="/css/licencias.css">
+  <link rel="stylesheet" href="/css/page.css">
 </head>
 <body>
   <main>

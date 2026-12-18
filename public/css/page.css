@@ -1,0 +1,55 @@
+/* Páginas sueltas (certificado, licencias): la misma estética "netrunner" de la app — negro azulado, neón
+   cian/magenta, Cinzel en los títulos y monoespaciada en los detalles. Sin scripts ni estilos en línea (CSP). */
+@font-face { font-family: "Cinzel"; src: url("/fonts/cinzel-latin.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+:root {
+  color-scheme: dark;
+  --bg: #05060b; --bg-2: #090c15; --panel-2: #111729;
+  --line: rgba(0, 240, 255, 0.14); --line-2: rgba(0, 240, 255, 0.36);
+  --cyan: #00f0ff; --cyan-2: #8cfbff; --mag: #ff2a6d; --mag-2: #ff7aa2; --yel: #fcee0a;
+  --text: #e4efff; --muted: #8796b0; --faint: #4b5873;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --display: "Cinzel", "Trajan Pro", Georgia, serif;
+}
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg); }
+body {
+  margin: 0; color: var(--text); font: 16px/1.55 var(--font);
+  background: radial-gradient(120% 60% at 85% -10%, rgba(0, 240, 255, 0.10), transparent 60%),
+              radial-gradient(90% 50% at -10% 110%, rgba(255, 42, 109, 0.10), transparent 60%), var(--bg);
+  min-height: 100vh;
+}
+main { max-width: 760px; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 20px 56px; }
+h1 { margin: 18px 0 14px; font: 700 30px/1.15 var(--display); letter-spacing: 0.05em; color: #fff;
+     text-shadow: 0 0 18px rgba(0, 240, 255, 0.35); }
+h1::after { content: ""; display: block; width: 72px; height: 2px; margin-top: 12px; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); }
+h2 { margin: 32px 0 10px; font: 600 12.5px/1.2 var(--mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--cyan); }
+h2::before { content: "// "; color: var(--mag); }
+p { margin: 0 0 12px; }
+strong { color: #fff; }
+em { color: var(--cyan-2); font-style: normal; }
+code { font: 13.5px var(--mono); color: var(--cyan-2); background: rgba(0, 240, 255, 0.08); padding: 1px 5px; }
+a { color: var(--cyan); }
+ol { padding-left: 22px; } li { margin: 8px 0; } li::marker { color: var(--cyan); }
+.back { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font: 600 13px var(--mono); letter-spacing: 0.08em;
+        text-transform: uppercase; color: var(--cyan); text-decoration: none; }
+.btn { display: block; margin: 22px 0 8px; padding: 14px; text-align: center; font: 700 15px var(--font); letter-spacing: 0.04em;
+       color: var(--bg); background: var(--cyan); text-decoration: none; box-shadow: 0 0 18px rgba(0, 240, 255, 0.35);
+       clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px)); }
+.note { margin-top: 26px; padding: 10px 14px; border-left: 2px solid var(--mag); background: rgba(255, 42, 109, 0.06);
+        color: var(--muted); font-size: 14px; }
+
+/* licencias */
+.lics { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
+.lics li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.lics .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.lics .head a { color: #fff; font-weight: 600; text-decoration: none; }
+.lics .ver { color: var(--muted); font: 12.5px var(--mono); }
+.lics .lic { margin-left: auto; padding: 1px 8px; font: 600 12px var(--mono); color: var(--cyan-2);
+             border: 1px solid var(--line-2); background: rgba(0, 240, 255, 0.06); }
+.lics .lic.is-gpl { color: var(--mag-2); border-color: rgba(255, 42, 109, 0.5); background: rgba(255, 42, 109, 0.08); }
+.lics .what { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
+.lics details { margin-top: 6px; }
+.lics summary { cursor: pointer; color: var(--cyan); font: 12.5px var(--mono); }
+.lics pre { white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; margin: 8px 0 0; padding: 10px 12px;
+            background: var(--bg-2); border: 1px solid var(--line); border-left: 2px solid var(--cyan); color: #cfe0ff;
+            font: 12px/1.45 var(--mono); }

@@ -47,7 +47,7 @@ hmi/voices.py                 voces de Piper: instaladas, catálogo oficial, mue
 hmi/app.py                    FastAPI: middleware, rutas HTTP, WebSocket
 public/index.html             una sola página; <script type="module" src="/js/main.js">
 public/manifest.webmanifest   PWA (display: standalone, theme #05060b)
-public/ca.html + css/ca.css   instrucciones para instalar la CA
+public/ca.html + css/page.css instrucciones para instalar la CA (page.css: páginas sueltas)
 public/css/app.css            ~970 líneas
 public/fonts/cinzel-latin.woff2
 public/img/avatar.jpg         retrato del personaje (ver §11.3) + íconos PWA
