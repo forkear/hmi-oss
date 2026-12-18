@@ -94,17 +94,19 @@ def test_set_power_skills_and_tools(env):
 
 
 def test_agent_context_limit(env):
+    from hmi.nodes import key_for
+    K = key_for("http://127.0.0.1:9/v1", "qwen.gguf")
     rows = C.agent_models()
     assert rows[0]["agents"] == ["dev"] and rows[0]["compact_at"] == int(131072 * 0.75)
-    C.set_limit("agents", "qwen.gguf", 65536)
+    C.set_limit("agents", K, 65536)
     assert _cfg(env["prof"])["model"]["context_length"] == 65536
-    assert C.agent_window("qwen.gguf") == 65536
+    assert C.agent_window(K) == 65536
     assert C.agent_models()[0]["compact_at"] == 49152
     with pytest.raises(C.ContextError):
-        C.set_limit("agents", "qwen.gguf", 8000)                         # menos del mínimo
+        C.set_limit("agents", K, 8000)                         # menos del mínimo
     with pytest.raises(C.ContextError):
-        C.set_limit("agents", "qwen.gguf", 300000)                       # más de lo que tiene el servidor
-    C.set_limit("agents", "qwen.gguf", None)
+        C.set_limit("agents", K, 300000)                       # más de lo que tiene el servidor
+    C.set_limit("agents", K, None)
     assert "context_length" not in _cfg(env["prof"])["model"]
     hist = C.load()["history"]
     assert [h["value"] for h in hist] == [65536, None]
@@ -112,9 +114,9 @@ def test_agent_context_limit(env):
     data["history"][1]["at"] += 3600
     C._save(data)
     t0 = hist[0]["at"]
-    assert C.value_at("agents", "qwen.gguf", t0 - 1) is None                 # antes del primer cambio
-    assert C.value_at("agents", "qwen.gguf", t0 + 60) == 65536
-    assert C.value_at("agents", "qwen.gguf", t0 + 7200) is None              # volvió a la del modelo
+    assert C.value_at("agents", K, t0 - 1) is None                 # antes del primer cambio
+    assert C.value_at("agents", K, t0 + 60) == 65536
+    assert C.value_at("agents", K, t0 + 7200) is None              # volvió a la del modelo
 
 
 def test_opencode_limit_uses_a_team_copy(env):
@@ -157,3 +159,19 @@ def test_stats_are_grouped_by_configuration_period(env, monkeypatch):
     assert g[1]["label"] == {"agents": "64K", "opencode": "64K", "server": "como venía"} and g[1]["loops"] == 1
     assert g[2]["label"]["agents"] == "la del modelo" and g[2]["runs"] == 1
     assert [x["r"] for x in g[0]["timeline"]] == ["ok", "ok"]
+
+
+def test_same_model_on_two_nodes_keeps_separate_memory(env, monkeypatch):
+    """Dos servidores con el mismo modelo (por ejemplo dos 3090 con Qwen): cada uno con su memoria de trabajo."""
+    import yaml as Y
+    from hmi.nodes import key_for
+    hermes = env["prof"].parent
+    other = hermes / "maria"
+    other.mkdir()
+    (other / "config.yaml").write_text(Y.safe_dump({"model": {"default": "qwen.gguf", "base_url": "http://10.0.0.2:8080/v1"}}))
+    rows = {r["key"]: r for r in C.agent_models()}
+    k1, k2 = key_for("http://127.0.0.1:9/v1", "qwen.gguf"), key_for("http://10.0.0.2:8080/v1", "qwen.gguf")
+    assert set(rows) == {k1, k2} and rows[k1]["agents"] == ["dev"] and rows[k2]["agents"] == ["maria"]
+    C.set_limit("agents", k2, 65536)
+    assert "context_length" not in _cfg(env["prof"])["model"]                   # dev, en el otro nodo, no cambia
+    assert Y.safe_load((other / "config.yaml").read_text())["model"]["context_length"] == 65536

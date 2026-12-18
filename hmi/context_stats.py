@@ -72,13 +72,18 @@ def _agent_peak(profile: str, session: str) -> int | None:
 
 
 def _agent_model(profile: str, session: str) -> str:
+    """Nodo + modelo con que trabajó el subagente en esa sesión (la clave de la memoria de trabajo, nodes.key_for)."""
     con = _ro(settings.hermes_home / "profiles" / profile / "state.db")
     if con is None or not session:
         return ""
     try:
-        r = con.execute("SELECT model FROM sessions WHERE id = ?", (session,)).fetchone()
-        return str(r["model"] or "") if r else ""
-    except sqlite3.Error:
+        r = con.execute("SELECT model, model_config FROM sessions WHERE id = ?", (session,)).fetchone()
+        if not r or not r["model"]:
+            return ""
+        route = (json.loads(r["model_config"] or "{}") or {}).get("_context_route") or {}
+        from .nodes import key_for
+        return key_for(str(route.get("base_url") or ""), str(r["model"]))
+    except (sqlite3.Error, ValueError):
         return ""
     finally:
         con.close()

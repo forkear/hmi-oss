@@ -17,7 +17,6 @@ import json
 import logging
 import re
 import time
-import urllib.request
 from pathlib import Path
 
 import yaml
@@ -145,25 +144,14 @@ def toolsets_of(cfg: dict) -> list[str]:
 
 # ---------------------------------------------------------------- costo en contexto
 
-def _tokenize_url(cfg: dict) -> str:
-    base = str((cfg.get("model") or {}).get("base_url") or "").rstrip("/")
-    return re.sub(r"/v1$", "", base) + "/tokenize" if base.startswith("http") else ""
+def _base_url(cfg: dict) -> str:
+    return str((cfg.get("model") or {}).get("base_url") or "")
 
 
 def count_tokens(texts: list[str], url: str = "") -> tuple[list[int], bool]:
-    """Tokens de cada texto con el tokenizador del servidor (exacto) o estimados. Devuelve (lista, exacto)."""
-    if url:
-        try:
-            out = []
-            for t in texts:
-                req = urllib.request.Request(url, data=json.dumps({"content": t}).encode(),
-                                             headers={"Content-Type": "application/json"})
-                with urllib.request.urlopen(req, timeout=15) as r:
-                    out.append(len(json.load(r)["tokens"]))
-            return out, True
-        except (OSError, ValueError, KeyError):
-            pass
-    return [round(len(t) / CHARS_PER_TOKEN) for t in texts], False
+    """Tokens de cada texto: exactos si el servidor sabe contarlos (ver nodes.py), si no estimados. (lista, exacto)."""
+    from .nodes import count_tokens as by_node
+    return by_node(url, texts)
 
 
 # Hermes arma las herramientas con su propio código: se le pide el JSON del conjunto actual y del conjunto sin cada
@@ -199,7 +187,7 @@ def tool_costs(prof: Path, cfg: dict, enabled: list[str]) -> dict:
         log.warning("poderes: no pude medir las herramientas de %s: %s", prof.name, e)
         return {"total": None, "save": {}, "exact": False}
     names = list(raw)
-    counts, exact = count_tokens([raw[n] for n in names], _tokenize_url(cfg))
+    counts, exact = count_tokens([raw[n] for n in names], _base_url(cfg))
     by = dict(zip(names, counts))
     total = by.pop("_all")
     res = {"total": total, "save": {k: max(0, total - v) for k, v in by.items()}, "exact": exact}
@@ -243,7 +231,7 @@ def view(name: str, measure: bool = True) -> dict:
                   "on": k in enabled_ts, "required": k in REQUIRED, "tokens": costs["save"].get(k)} for k in known]
     from . import context_limits
     model = str((cfg.get("model") or {}).get("default") or "")
-    window = context_limits.agent_window(model)
+    window = context_limits.agent_window(context_limits._agent_key(cfg))
     personal = _text_tokens(prof / "SOUL.md") + _text_tokens(prof / "memories" / "MEMORY.md") \
         + _text_tokens(prof / "memories" / "USER.md")
     on_skills = sum(r["tokens"] for r in skill_rows if r["on"])

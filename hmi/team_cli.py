@@ -11,6 +11,8 @@
                               quiénes trabajan en el proyecto (solo ellos reciben sus tareas y van a sus reuniones)
     equipo memoria [--subagentes 64K] [--opencode 64K] [--modelo M]
                               memoria de trabajo (contexto) y cómo anduvieron las tareas con cada valor
+    equipo nodos [--declarar URL --contexto 64K --sesiones 2]
+                              servidores de modelos: si responden, contexto por sesión y sesiones
     equipo poderes AGENTE [--prender a,b] [--apagar c]
                               skills y herramientas de un subagente
     equipo programar "INSTRUCCIONES" [--tarea ID] [--nueva]
@@ -240,7 +242,12 @@ def cmd_memoria(a) -> str:
         rows = C.agent_models() if kind == "agents" else C.opencode_models()
         if not rows:
             raise TeamError("no hay modelos para ajustar")
-        target = a.modelo or rows[0]["model"]
+        target = rows[0]["key"]
+        if a.modelo:                       # por nombre de modelo o por nodo::modelo
+            hit = next((r for r in rows if a.modelo in (r["key"], r["model"]) or a.modelo in r["key"]), None)
+            if not hit:
+                raise TeamError(f"no encontré «{a.modelo}» entre: " + ", ".join(r["key"] for r in rows))
+            target = hit["key"]
         try:
             msgs.append(C.set_limit(kind, target, v))
         except C.ContextError as e:
@@ -266,6 +273,33 @@ def cmd_memoria(a) -> str:
             lines.append(f"- {'AHORA: ' if g['current'] else ''}subagentes {lb['agents']}, OpenCode {lb['opencode']}, servidor "
                          f"{lb['server']}: {g['runs']} ejecuciones, {pct} bien, {g['loops']} en bucle, "
                          f"{g['minutes'] if g['minutes'] is not None else '–'} min de promedio.")
+    return "\n".join(lines)
+
+
+def cmd_nodos(a) -> str:
+    """Servidores de modelos: cuáles hay, si responden, contexto y sesiones; declarar lo que no informan."""
+    from . import nodes as N
+    try:
+        if a.declarar:
+            _main_only("los servidores de modelos")
+            ctx = int(float(a.contexto.lower().rstrip("k")) * 1024) if a.contexto and a.contexto.lower().endswith("k") \
+                else (int(a.contexto) if a.contexto else None)
+            N.declare(a.declarar, ctx, int(a.sesiones) if a.sesiones else None)
+        items = N.listing(refresh=bool(a.declarar))
+    except (N.NodeError, ValueError) as e:
+        raise TeamError(str(e)) from None
+    if not items:
+        return "No hay servidores de modelos configurados."
+    lines = ["Servidores de modelos:"]
+    for n in items:
+        if not n.ok:
+            lines.append(f"- {n.name} ({n.url}): NO RESPONDE — {n.error}")
+            continue
+        ctx = f"{round(n.context / 1024)}K por sesión" if n.context else "contexto sin informar (declaralo)"
+        ses = f"{n.sessions} sesiones" + (f", {n.busy} ocupadas" if n.busy is not None else "") if n.sessions \
+            else "sesiones sin informar"
+        models = ", ".join(N.short_model(m) for m in n.models[:4])
+        lines.append(f"- {n.name} · {N.KINDS.get(n.kind, n.kind)} ({n.url}): {ctx}; {ses}; modelos: {models}.")
     return "\n".join(lines)
 
 
@@ -658,6 +692,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--modelo", help="a qué modelo se aplica (si hay más de uno)")
     p.add_argument("--servidor", help="anotar un cambio en el servidor de modelos (las estadísticas empiezan un grupo nuevo)")
     p.set_defaults(fn=cmd_memoria)
+    p = sub.add_parser("nodos", help="servidores de modelos: si responden, contexto y sesiones")
+    p.add_argument("--declarar", help="dirección del servidor al que declararle datos que no informa (solo si el usuario lo pide)")
+    p.add_argument("--contexto", help="contexto por sesión, p. ej. 64K")
+    p.add_argument("--sesiones", help="cuántas sesiones atiende a la vez")
+    p.set_defaults(fn=cmd_nodos)
     p = sub.add_parser("poderes", help="skills y herramientas de un subagente; --prender/--apagar solo si el usuario lo pide")
     p.add_argument("agente")
     p.add_argument("--prender", help="skills o herramientas a prender, separadas por coma")

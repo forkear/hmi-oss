@@ -1921,7 +1921,7 @@ const teamView = new TeamView($("teamApp"), {
   },
 });
 // Ajustes del equipo, una pantalla por tema (Más → Equipo)
-for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamSettings", "models"]]) {
+for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamNodes", "nodes"], ["openTeamSettings", "models"]]) {
   $(id).addEventListener("click", () => setSection("more", `team-settings:${page}`));
 }
 $("openAvatarBtn").addEventListener("click", () => { setSection("chat"); if (el.app.dataset.stage === "mini") setStage("normal", true); openMenu(true); });
@@ -2095,6 +2095,7 @@ handlers.team_done = (m) => {
 handlers.opencode = (m) => teamView.setOpenCode(m);
 handlers.team_powers = (m) => teamView.setPowers(m);
 handlers.team_context = (m) => teamView.setContext(m);
+handlers.nodes = (m) => teamView.setNodes(m);
 handlers.opencode_saved = (m) => { toast(`OpenCode ahora usa ${m.model}.`); send({ type: "opencode" }); };
 handlers.opencode_test = (m) => teamView.ocTested(m);
 handlers.opencode_probe = (m) => teamView.onProbe(m);

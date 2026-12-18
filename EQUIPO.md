@@ -23,6 +23,7 @@ falta para instalarlo en otra máquina.
 11. [Qué hace falta para instalarlo](#11-qué-hace-falta-para-instalarlo)
 12. [Dónde queda cada cosa](#12-dónde-queda-cada-cosa)
 13. [Reuniones: equilibrio de las propuestas](#13-reuniones-equilibrio-de-las-propuestas)
+14. [Servidores de modelos (nodos)](#14-servidores-de-modelos-nodos)
 
 ---
 
@@ -349,4 +350,29 @@ confirmar". En un proyecto de prueba, de 26 tareas solo un tercio fue producto. 
   próxima charla (una pregunta) y guardarlas con `equipo rumbo-cambio`.
 - **Parecidas**: si una propuesta se parece a otra de la misma reunión o a una tarea del proyecto de los últimos 30
   días, queda marcada "parecida" con cuál. Al votar, una parecida vale 1 o 2.
+
+## 14. Servidores de modelos (nodos)
+
+La HMI no depende de un programa ni de un hardware en particular: cada máquina que corre modelos es un **nodo**
+(Más → Equipo → *Servidores de modelos*, o `equipo nodos` por chat). Aparecen solos los que usan Hermes (agente
+principal y subagentes) y OpenCode; se pueden sumar otros de la red o de la nube.
+
+Lo que la HMI necesita saber de un nodo (contexto por sesión, cuántas sesiones atiende, si sabe contar tokens) no está
+en la API compatible con OpenAI, así que cada tipo de servidor tiene su **adaptador** (`hmi/nodes.py`):
+
+| Servidor | Se reconoce por | Contexto por sesión | Sesiones | Contar tokens |
+|---|---|---|---|---|
+| **llama.cpp** | `/props` | lo informa (`n_ctx`) | lo informa (`/slots`, también cuántas están ocupadas) | exacto (`/tokenize`) |
+| **Ollama** | `/api/tags` | `num_ctx` del modelo (o su máximo) | declarado | estimado |
+| **LM Studio** | `/api/v0/models` | el contexto con que está cargado | declarado | estimado |
+| **MLX / oMLX** | `owned_by` mlx | declarado | declarado | estimado |
+| **Cualquier API compatible con OpenAI / nube** | `/v1/models` | declarado | declarado | estimado |
+
+- **Declarado**: lo que un servidor no informa se anota en su tarjeta ("Declarar contexto y sesiones") o con
+  `equipo nodos --declarar URL --contexto 64K --sesiones 2`. Queda en `data/nodes.json` (con permisos solo para el
+  dueño, porque puede tener claves; las claves nunca se muestran en la app).
+- **La memoria de trabajo va por nodo + modelo**: dos máquinas con el mismo modelo (por ejemplo, dos 3090 con Qwen)
+  tienen cada una su valor, y las estadísticas también los distinguen.
+- Lo que usan la memoria de trabajo, el medidor de contexto de la charla y la medición de los poderes pasa por los
+  adaptadores: ya no le hablan a llama.cpp directo.
 

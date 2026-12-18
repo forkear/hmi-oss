@@ -19,9 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
-import re
 import time
-import urllib.request
 from pathlib import Path
 
 import yaml
@@ -67,26 +65,12 @@ def _save(data: dict) -> None:
 
 # ---------------------------------------------------------------- lo que tiene el servidor
 
-_server_cache: dict[str, tuple[float, int | None]] = {}
-
-
 def server_window(base_url: str) -> int | None:
-    """Contexto por sesión que tiene cargado el servidor (llama.cpp: /props → n_ctx). None si no lo informa."""
-    base = re.sub(r"/v1/?$", "", (base_url or "").rstrip("/"))
-    if not base.startswith("http"):
+    """Contexto por sesión del servidor de esa dirección, sea del tipo que sea (ver nodes.py). None si no se sabe."""
+    if not str(base_url or "").startswith("http"):
         return None
-    hit = _server_cache.get(base)
-    if hit and time.time() - hit[0] < 600:
-        return hit[1]
-    n = None
-    try:
-        with urllib.request.urlopen(base + "/props", timeout=4) as r:
-            d = json.load(r)
-        n = int((d.get("default_generation_settings") or {}).get("n_ctx") or d.get("n_ctx") or 0) or None
-    except (OSError, ValueError, TypeError):
-        n = None
-    _server_cache[base] = (time.time(), n)
-    return n
+    from .nodes import context_for
+    return context_for(base_url)
 
 
 # ---------------------------------------------------------------- subagentes (Hermes)
@@ -104,31 +88,40 @@ def _subagents() -> list[tuple[str, Path, dict]]:
     return out
 
 
+def _agent_key(cfg: dict) -> str:
+    """Nodo + modelo de un subagente: dos nodos con el mismo modelo no comparten la memoria elegida."""
+    from .nodes import key_for
+    m = cfg.get("model") or {}
+    model = str(m.get("default") or "")
+    return key_for(str(m.get("base_url") or ""), model) if model else ""
+
+
 def agent_models() -> list[dict]:
-    """Un renglón por modelo que usan los subagentes."""
+    """Un renglón por nodo + modelo que usan los subagentes."""
     by: dict[str, dict] = {}
     for name, _, cfg in _subagents():
-        m = cfg.get("model") or {}
-        model = str(m.get("default") or "")
-        if not model:
+        key = _agent_key(cfg)
+        if not key:
             continue
-        row = by.setdefault(model, {"model": model, "base_url": str(m.get("base_url") or ""), "agents": []})
+        m = cfg.get("model") or {}
+        row = by.setdefault(key, {"key": key, "model": str(m.get("default") or ""), "base_url": str(m.get("base_url") or ""),
+                                  "agents": []})
         row["agents"].append(name)
     data = load()
     out = []
-    for model, row in by.items():
+    for key, row in by.items():
         server = server_window(row["base_url"])
-        value = data["agents"].get(model)
+        value = data["agents"].get(key)
         win = value or server
         out.append({**row, "server": server, "value": value, "max": server or UNKNOWN_MAX,
                     "compact_at": int(win * HERMES_COMPACT) if win and win < HERMES_SMALL else None})
     return out
 
 
-def agent_window(model: str) -> int | None:
-    """La memoria con la que trabaja un subagente con ese modelo (la elegida, o la del servidor)."""
+def agent_window(key: str) -> int | None:
+    """La memoria con la que trabaja un subagente en ese nodo + modelo (la elegida, o la del servidor)."""
     for row in agent_models():
-        if row["model"] == model:
+        if row["key"] == key:
             return row["value"] or row["server"]
     return None
 
@@ -155,8 +148,7 @@ def apply_profile(name: str) -> None:
     data = load()
     for n, prof, cfg in _subagents():
         if n == name:
-            model = str((cfg.get("model") or {}).get("default") or "")
-            _apply_agent(prof, cfg, data["agents"].get(model))
+            _apply_agent(prof, cfg, data["agents"].get(_agent_key(cfg)))
 
 
 # ---------------------------------------------------------------- OpenCode
@@ -187,7 +179,7 @@ def opencode_models() -> list[dict]:
             win = value or original
             reserve = int(lim.get("output") or 0) or OPENCODE_DEFAULT_OUTPUT
             output = _output_for(reserve, win)
-            out.append({"model": key, "name": str((m or {}).get("name") or mid), "base_url": base, "output": reserve,
+            out.append({"model": key, "key": key, "name": str((m or {}).get("name") or mid), "base_url": base, "output": reserve,
                         "original": original, "server": server, "value": value,
                         "max": server or original or UNKNOWN_MAX,
                         "compact_at": max(0, win - output) if win else None})
@@ -262,16 +254,17 @@ def _check(value, top: int) -> int | None:
 
 
 def set_limit(kind: str, model: str, value) -> str:
-    """kind "agents" (modelo de Hermes) u "opencode" ("proveedor/modelo"). value None = volver al del modelo."""
+    """kind "agents" (`model` = nodo::modelo, ver nodes.key_for) u "opencode" ("proveedor/modelo").
+    value None = volver al del modelo."""
     data = load()
     if kind == "agents":
-        row = next((r for r in agent_models() if r["model"] == model), None)
+        row = next((r for r in agent_models() if r["key"] == model), None)
         if not row:
-            raise ContextError("ningún subagente usa ese modelo")
+            raise ContextError("ningún subagente usa ese modelo en ese servidor")
         v = _check(value, row["max"])
         changed = 0
         for name, prof, cfg in _subagents():
-            if str((cfg.get("model") or {}).get("default") or "") == model:
+            if _agent_key(cfg) == model:
                 changed += _apply_agent(prof, cfg, v)
         who = ", ".join(row["agents"])
     elif kind == "opencode":

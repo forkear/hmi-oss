@@ -29,6 +29,7 @@ Los modelos locales a veces se pierden. La HMI vigila a cada subagente:
 - **Trabados:** tareas sin actividad por varios minutos o cuyo proceso ya no existe.
 - **Programación con OpenCode:** los subagentes programan a través de `equipo programar`, un puente que corre OpenCode, mira qué cambió, verifica (tests, sintaxis) y les dice cuál es el siguiente paso. Las revisiones y auditorías van por `equipo revisar` (OpenCode en solo lectura).
 - **Memoria de trabajo y poderes:** sliders por modelo para el contexto de los subagentes y de OpenCode, con estadísticas de cómo anduvieron las tareas; y en la ficha de cada agente, qué skills y herramientas tiene y cuánto le ocupan.
+- **Cualquier servidor de modelos:** llama.cpp, Ollama, LM Studio, MLX o cualquier API compatible con OpenAI (también en la nube), varios a la vez; cada uno con su contexto y sus sesiones.
 - **Entorno aislado:** el código de los proyectos (OpenCode, la terminal de los subagentes, las vistas previas) corre en contenedores Docker sin acceso a la máquina ni a la red local.
 
 Todo esto, explicado en detalle: [EQUIPO.md](EQUIPO.md).

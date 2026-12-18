@@ -17,7 +17,7 @@ import json
 import logging
 import time
 
-import httpx
+import asyncio
 
 from . import system
 from .config import settings
@@ -67,22 +67,15 @@ def _prompt_total(sess: dict) -> int:
 
 
 async def window() -> int:
-    """Tamaño de la ventana del modelo principal (llama.cpp /props → n_ctx), con 10 min de memoria."""
+    """Tamaño de la ventana del modelo principal (según su servidor, ver nodes.py), con 10 min de memoria."""
     global _window
     if _window and time.time() - _window[0] < 600:
         return _window[1]
     n = settings.context_window
     m = system.models().get("main")
     if m and m.get("url"):
-        base = m["url"].rstrip("/").removesuffix("/v1")
-        try:
-            async with httpx.AsyncClient(timeout=3) as c:
-                r = await c.get(f"{base}/props")
-            if r.status_code == 200:
-                d = r.json()
-                n = int((d.get("default_generation_settings") or {}).get("n_ctx") or d.get("n_ctx") or n)
-        except (httpx.HTTPError, ValueError, TypeError):
-            pass
+        from .nodes import context_for            # sea llama.cpp, Ollama, LM Studio… (o lo declarado)
+        n = await asyncio.to_thread(context_for, m["url"]) or n
     _window = (time.time(), n)
     return n
 

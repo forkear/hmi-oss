@@ -1,0 +1,387 @@
+"""Nodos de modelos: los servidores de inferencia que usa la HMI, sea cual sea el hardware o el programa.
+
+Cada nodo es un servidor con API compatible con OpenAI (`…/v1`). Lo que la HMI necesita saber de él no está en esa
+API, así que cada tipo de servidor tiene un adaptador que lo averigua a su manera:
+
+  | tipo      | cómo se reconoce            | contexto por sesión            | sesiones      | contar tokens |
+  |-----------|-----------------------------|--------------------------------|---------------|---------------|
+  | llamacpp  | GET /props                  | /props → n_ctx                 | /slots        | POST /tokenize|
+  | ollama    | GET /api/tags               | POST /api/show (num_ctx)       | declarado     | estimado      |
+  | lmstudio  | GET /api/v0/models          | loaded_context_length          | declarado     | estimado      |
+  | mlx       | /v1/models con owned_by mlx | declarado                      | declarado     | estimado      |
+  | openai    | solo /v1/models             | declarado                      | declarado     | estimado      |
+
+"Declarado" = lo pone el usuario al sumar el nodo (o lo propone el perfil de hardware): `data/nodes.json`.
+La lista de nodos junta los guardados con los que ya usan Hermes (agente principal y subagentes) y OpenCode.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import httpx
+
+from .config import settings
+
+log = logging.getLogger("hmi.nodes")
+
+KINDS = {"llamacpp": "llama.cpp", "ollama": "Ollama", "lmstudio": "LM Studio", "mlx": "MLX", "openai": "Compatible OpenAI"}
+CACHE_TTL = 60
+CHARS_PER_TOKEN = 3.4
+_URL = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~\-/]*)?$")
+
+
+class NodeError(Exception):
+    pass
+
+
+@dataclass
+class Node:
+    id: str
+    url: str                      # base de la API compatible OpenAI, termina en /v1
+    name: str = ""
+    kind: str = ""                # llamacpp · ollama · lmstudio · mlx · openai ("" = sin detectar todavía)
+    key: str = ""
+    source: str = "manual"        # manual · hermes · opencode
+    declared: dict = field(default_factory=dict)      # {"context": int, "sessions": int} cuando el servidor no lo dice
+    # lo que se averigua al consultarlo
+    ok: bool = False
+    error: str = ""
+    took: float | None = None
+    models: list = field(default_factory=list)
+    context: int | None = None    # contexto por sesión
+    sessions: int | None = None
+    busy: int | None = None       # sesiones procesando ahora (si el servidor lo informa)
+    tokenize: bool = False        # sabe contar tokens exacto
+
+    def public(self) -> dict:
+        d = asdict(self)
+        d.pop("key", None)
+        d["kind_label"] = KINDS.get(self.kind, "Sin detectar")
+        d["has_key"] = bool(self.key)
+        return d
+
+
+# ---------------------------------------------------------------- direcciones
+
+def norm_url(url: str) -> str:
+    url = (url or "").strip().rstrip("/")
+    if not _URL.match(url):
+        raise NodeError("la dirección tiene que ser como http://192.168.1.30:8080/v1")
+    return url if url.endswith("/v1") else f"{url}/v1"
+
+
+def base_of(url: str) -> str:
+    """La raíz del servidor (sin /v1): ahí están /props, /api/tags, etc."""
+    return re.sub(r"/v1/?$", "", (url or "").rstrip("/"))
+
+
+def node_id(url: str) -> str:
+    host = re.sub(r"^https?://", "", base_of(url)).lower()
+    return re.sub(r"[^a-z0-9]+", "-", host).strip("-")[:60] or "nodo"
+
+
+def short_model(model: str) -> str:
+    """Nombre corto de un modelo: sin carpeta, sin .gguf ni el sufijo de archivo partido."""
+    return re.sub(r"-0000\d-of-0000\d$", "", (model or "").rsplit("/", 1)[-1].removesuffix(".gguf"))
+
+
+# ---------------------------------------------------------------- HTTP (se reemplaza en los tests)
+
+def _client(key: str = "") -> httpx.Client:
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    return httpx.Client(timeout=httpx.Timeout(6, connect=3), headers=headers)
+
+
+def _get(c: httpx.Client, url: str) -> dict | None:
+    try:
+        r = c.get(url)
+        return r.json() if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+def _post(c: httpx.Client, url: str, body: dict) -> dict | None:
+    try:
+        r = c.post(url, json=body)
+        return r.json() if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+# ---------------------------------------------------------------- adaptadores
+
+def _detect(c: httpx.Client, node: Node, models_payload: dict) -> str:
+    base = base_of(node.url)
+    props = _get(c, f"{base}/props")
+    if isinstance(props, dict) and ("default_generation_settings" in props or "n_ctx" in props or "build_info" in props):
+        return "llamacpp"
+    tags = _get(c, f"{base}/api/tags")
+    if isinstance(tags, dict) and isinstance(tags.get("models"), list):
+        return "ollama"
+    lms = _get(c, f"{base}/api/v0/models")
+    if isinstance(lms, dict) and isinstance(lms.get("data"), list) and any(
+            isinstance(m, dict) and ("state" in m or "max_context_length" in m) for m in lms["data"]):
+        return "lmstudio"
+    owners = {str(m.get("owned_by") or "").lower() for m in (models_payload.get("data") or []) if isinstance(m, dict)}
+    if any("mlx" in o for o in owners):
+        return "mlx"
+    return "openai"
+
+
+def _llamacpp(c: httpx.Client, node: Node) -> None:
+    base = base_of(node.url)
+    props = _get(c, f"{base}/props") or {}
+    n = (props.get("default_generation_settings") or {}).get("n_ctx") or props.get("n_ctx")
+    node.context = int(n) if n else None
+    slots = _get(c, f"{base}/slots")
+    if isinstance(slots, list):
+        node.sessions = len(slots) or None
+        node.busy = sum(1 for s in slots if isinstance(s, dict) and s.get("is_processing"))
+    elif props.get("total_slots"):
+        node.sessions = int(props["total_slots"])
+    node.tokenize = True
+
+
+def _ollama(c: httpx.Client, node: Node) -> None:
+    base = base_of(node.url)
+    if not node.models:
+        return
+    show = _post(c, f"{base}/api/show", {"model": node.models[0]}) or {}
+    # num_ctx configurado en el modelo (parameters) manda; si no, el máximo del modelo (model_info)
+    params = str(show.get("parameters") or "")
+    m = re.search(r"num_ctx\s+(\d+)", params)
+    if m:
+        node.context = int(m.group(1))
+    else:
+        info = show.get("model_info") or {}
+        ctx = next((v for k, v in info.items() if k.endswith(".context_length")), None)
+        node.context = int(ctx) if ctx else None
+
+
+def _lmstudio(c: httpx.Client, node: Node) -> None:
+    lms = _get(c, f"{base_of(node.url)}/api/v0/models") or {}
+    for m in lms.get("data") or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("state") == "loaded" and m.get("loaded_context_length"):
+            node.context = int(m["loaded_context_length"])
+            return
+    first = next((m for m in lms.get("data") or [] if isinstance(m, dict) and m.get("max_context_length")), None)
+    node.context = int(first["max_context_length"]) if first else None
+
+
+ADAPTERS = {"llamacpp": _llamacpp, "ollama": _ollama, "lmstudio": _lmstudio}
+
+
+def probe(node: Node) -> Node:
+    """Consulta el nodo: si responde, qué modelos tiene, de qué tipo es, contexto y sesiones."""
+    t0 = time.monotonic()
+    with _client(node.key) as c:
+        payload = _get(c, f"{node.url}/models")
+        node.took = round(time.monotonic() - t0, 2)
+        if not isinstance(payload, dict):
+            node.ok, node.error = False, "no responde (o no es una API compatible con OpenAI)"
+            return node
+        node.ok, node.error = True, ""
+        node.models = sorted({str(m.get("id")) for m in payload.get("data") or [] if isinstance(m, dict) and m.get("id")})[:60]
+        if not node.kind:
+            node.kind = _detect(c, node, payload)
+        try:
+            ADAPTERS.get(node.kind, lambda c, n: None)(c, node)
+        except (ValueError, TypeError) as e:
+            log.info("nodos: %s no informó bien sus datos (%s)", node.url, e)
+    # lo declarado completa (o corrige) lo que el servidor no dice
+    if node.declared.get("context"):
+        node.context = node.context or int(node.declared["context"])
+    if node.declared.get("sessions"):
+        node.sessions = node.sessions or int(node.declared["sessions"])
+    return node
+
+
+# ---------------------------------------------------------------- la lista
+
+def _path() -> Path:
+    return settings.data_dir / "nodes.json"
+
+
+def _saved() -> list[dict]:
+    try:
+        return list((json.loads(_path().read_text()) or {}).get("nodes") or [])
+    except (OSError, ValueError):
+        return []
+
+
+def _save(nodes: list[dict]) -> None:
+    p = _path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"nodes": nodes}, ensure_ascii=False, indent=1))
+    tmp.chmod(0o600)                                  # puede tener claves
+    tmp.replace(p)
+
+
+def _discovered() -> list[Node]:
+    """Los servidores que ya usan Hermes (principal y subagentes) y OpenCode."""
+    import yaml
+    out: list[Node] = []
+    homes = [settings.hermes_home] + sorted((settings.hermes_home / "profiles").glob("*")) \
+        if (settings.hermes_home / "profiles").is_dir() else [settings.hermes_home]
+    for home in homes:
+        try:
+            m = (yaml.safe_load((home / "config.yaml").read_text()) or {}).get("model") or {}
+        except (OSError, yaml.YAMLError):
+            continue
+        if str(m.get("base_url") or "").startswith("http"):
+            try:
+                out.append(Node(id="", url=norm_url(str(m["base_url"])), source="hermes"))
+            except NodeError:
+                pass
+    try:
+        from .team import opencode_config
+        for pid, prov in ((opencode_config().get("provider") or {}).items()):
+            url = str(((prov or {}).get("options") or {}).get("baseURL") or "")
+            if url.startswith("http"):
+                try:
+                    out.append(Node(id="", url=norm_url(url), name=str((prov or {}).get("name") or pid), source="opencode",
+                                    key=str(((prov or {}).get("options") or {}).get("apiKey") or "")))
+                except NodeError:
+                    pass
+    except Exception:  # noqa: BLE001 — sin OpenCode, solo los de Hermes
+        pass
+    return out
+
+
+_cache: dict[str, tuple[float, Node]] = {}
+
+
+def listing(refresh: bool = False) -> list[Node]:
+    """Todos los nodos, consultados (cada uno con 60 s de memoria). Sin repetir la misma dirección."""
+    by_url: dict[str, Node] = {}
+    for d in _saved():
+        n = Node(**{k: v for k, v in d.items() if k in ("id", "url", "name", "kind", "key", "declared")}, source="manual")
+        by_url[n.url] = n
+    for n in _discovered():
+        if n.url not in by_url:
+            by_url[n.url] = n
+        elif not by_url[n.url].key and n.key:
+            by_url[n.url].key = n.key
+    out = []
+    for url, n in by_url.items():
+        n.id = n.id or node_id(url)
+        n.name = n.name or re.sub(r"^https?://", "", base_of(url))
+        hit = _cache.get(url)
+        if hit and not refresh and time.time() - hit[0] < CACHE_TTL and hit[1].declared == n.declared:
+            out.append(hit[1])
+            continue
+        probe(n)
+        _cache[url] = (time.time(), n)
+        out.append(n)
+    return out
+
+
+def find(url: str) -> Node | None:
+    try:
+        url = norm_url(url)
+    except NodeError:
+        return None
+    return next((n for n in listing() if n.url == url), None)
+
+
+def add(url: str, name: str = "", key: str = "", declared: dict | None = None) -> Node:
+    url = norm_url(url)
+    node = probe(Node(id=node_id(url), url=url, name=(name or "").strip()[:60], key=key, declared=_clean(declared)))
+    if not node.ok:
+        raise NodeError(f"el servidor {url} {node.error}")
+    saved = [d for d in _saved() if d.get("url") != url]
+    saved.append({"id": node.id, "url": url, "name": node.name, "kind": node.kind, "key": key, "declared": node.declared})
+    _save(saved)
+    _cache.pop(url, None)
+    log.info("nodos: sumé %s (%s, %s)", url, node.kind, ", ".join(node.models[:3]))
+    return node
+
+
+def declare(url: str, context: int | None = None, sessions: int | None = None) -> Node:
+    """Anota lo que el servidor no informa (contexto por sesión, sesiones)."""
+    url = norm_url(url)
+    saved = _saved()
+    entry = next((d for d in saved if d.get("url") == url), None)
+    if entry is None:
+        n = find(url)
+        if n is None:
+            raise NodeError("ese nodo no está en la lista")
+        entry = {"id": n.id, "url": url, "name": n.name, "kind": n.kind, "key": n.key, "declared": {}}
+        saved.append(entry)
+    decl = dict(entry.get("declared") or {})
+    for k, v in (("context", context), ("sessions", sessions)):
+        if v is None:
+            continue
+        if v:
+            decl[k] = v
+        else:
+            decl.pop(k, None)
+    entry["declared"] = _clean(decl)
+    _save(saved)
+    _cache.pop(url, None)
+    return find(url)
+
+
+def remove(url: str) -> None:
+    url = norm_url(url)
+    saved = [d for d in _saved() if d.get("url") != url]
+    _save(saved)
+    _cache.pop(url, None)
+
+
+def _clean(declared: dict | None) -> dict:
+    out = {}
+    for k, lo, hi in (("context", 2048, 4_194_304), ("sessions", 1, 64)):
+        v = (declared or {}).get(k)
+        if v in (None, "", 0):
+            continue
+        try:
+            v = int(v)
+        except (TypeError, ValueError):
+            raise NodeError(f"{k}: tiene que ser un número") from None
+        if not lo <= v <= hi:
+            raise NodeError(f"{k}: entre {lo} y {hi}")
+        out[k] = v
+    return out
+
+
+# ---------------------------------------------------------------- lo que usan los demás módulos
+
+def context_for(url: str) -> int | None:
+    """Contexto por sesión del nodo de esa dirección (lo que informa el servidor, o lo declarado)."""
+    n = find(url)
+    return n.context if n and n.ok else (n.declared.get("context") if n else None)
+
+
+def count_tokens(url: str, texts: list[str]) -> tuple[list[int], bool]:
+    """Tokens de cada texto: exacto si el nodo sabe contarlos (llama.cpp), si no estimado. (lista, exacto)."""
+    n = find(url) if url else None
+    if n and n.ok and n.tokenize:
+        try:
+            out = []
+            with _client(n.key) as c:
+                for t in texts:
+                    r = c.post(f"{base_of(n.url)}/tokenize", json={"content": t})
+                    r.raise_for_status()
+                    out.append(len(r.json()["tokens"]))
+            return out, True
+        except (httpx.HTTPError, ValueError, KeyError):
+            pass
+    return [round(len(t) / CHARS_PER_TOKEN) for t in texts], False
+
+
+def key_for(url: str, model: str) -> str:
+    """Clave de un modelo en un nodo: dos nodos con el mismo modelo no se pisan (memoria de trabajo, estadísticas)."""
+    try:
+        return f"{node_id(norm_url(url))}::{model}"
+    except NodeError:
+        return model

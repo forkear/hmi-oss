@@ -448,6 +448,8 @@ async def ws_endpoint(ws: WebSocket):
                 watch_task(client, str(msg.get("id") or "")[:60] if msg.get("on") else "")
             elif kind in ("team_powers", "team_power_set", "team_context", "team_context_set"):
                 asyncio.create_task(team_tuning(client, kind, msg))
+            elif kind in ("nodes", "node_add", "node_declare", "node_remove"):
+                asyncio.create_task(nodes_action(client, kind, msg))
             elif kind == "team_task_detail":
                 tid = str(msg.get("id") or "")[:60]
                 await client.send({"type": "team_task_detail", "id": tid,
@@ -714,6 +716,31 @@ async def draft_task(client: Client, msg: dict) -> None:
         await client.send({"type": "task_draft", "text": text, "error": str(e)})
         return
     await client.send({"type": "task_draft", "text": text, "draft": draft})
+
+
+async def nodes_action(client: Client, kind: str, msg: dict) -> None:
+    """Servidores de modelos (nodes.py): listar, sumar, declarar lo que no informan y quitar."""
+    from . import nodes
+    url = str(msg.get("url") or "")[:300]
+    note = ""
+    try:
+        if kind == "node_add":
+            n = await asyncio.to_thread(nodes.add, url, str(msg.get("name") or "")[:60], str(msg.get("key") or "")[:300],
+                                        msg.get("declared") if isinstance(msg.get("declared"), dict) else None)
+            note = f"Listo: {n.name} ({nodes.KINDS.get(n.kind, n.kind)}) con {len(n.models)} modelo(s)."
+        elif kind == "node_declare":
+            def num(k):
+                v = msg.get(k)
+                return None if v is None else int(v or 0)
+            await asyncio.to_thread(nodes.declare, url, num("context"), num("sessions"))
+            note = "Guardado."
+        elif kind == "node_remove":
+            await asyncio.to_thread(nodes.remove, url)
+            note = "Quitado de la lista (si lo usa Hermes u OpenCode, sigue apareciendo)."
+        items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind != "nodes")
+        await client.send({"type": "nodes", "nodes": [n.public() for n in items], "message": note})
+    except (nodes.NodeError, ValueError, TypeError) as e:
+        await client.send({"type": "nodes", "error": str(e)})
 
 
 async def team_tuning(client: Client, kind: str, msg: dict) -> None:

@@ -303,6 +303,15 @@ export class TeamView {
     else { this.ctx = m; this.ctxDraft.clear(); if (m.message) this.d.toast?.(m.message); }
     if (this.screen.kind === "settings") this._soft();
   }
+  setNodes(m) {
+    this.nodesBusy = false;
+    if (m.error) { this.d.toast?.(`No se pudo: ${m.error}`); }
+    else {
+      this.nodes = m.nodes || [];
+      if (m.message) { this.d.toast?.(m.message); this.nodeForm = null; this.nodeEdit = null; }
+    }
+    if (this.screen.kind === "settings") this._soft();
+  }
   setPowers(m) {
     const st = this.powers.get(m.agent) || {};
     if (m.error) { st.error = m.error; st.pending = null; this.d.toast?.(`No se pudo: ${m.error}`); }
@@ -1464,7 +1473,7 @@ export class TeamView {
       return [h("p.tv-hint", "Consultando…")];
     }
     const row = (kind, r, title, who) => {
-      const key = `${kind}:${r.model}`;
+      const key = `${kind}:${r.key}`;
       const base = r.value || (kind === "agents" ? r.server : r.original) || r.max;
       const v = this.ctxDraft.has(key) ? this.ctxDraft.get(key) : base;
       const compactOf = (x) => (kind === "agents" ? Math.round(x * c.compact_ratio) : Math.max(0, x - Math.min(r.output || 32000, Math.max(4096, Math.floor(x / 4)))));
@@ -1474,20 +1483,21 @@ export class TeamView {
         on: {
           // mientras se arrastra solo cambia el texto (redibujar cortaría el arrastre)
           input: (e) => { this.ctxDraft.set(key, Number(e.target.value)); out.replaceChildren(...label(Number(e.target.value), false)); },
-          change: (e) => this.d.send({ type: "team_context_set", kind, model: r.model, value: Number(e.target.value) }),
+          change: (e) => this.d.send({ type: "team_context_set", kind, model: r.key, value: Number(e.target.value) }),
         } });
       return h("div.tv-card.tv-mem",
         h("div.tv-server__head", h("b", title), h("small", who)),
         range, out,
         h("div.tv-mem__scale", h("span", kib(c.min)), r.server ? h("span", `el servidor: ${kib(r.server)} por sesión`) : h("span"), h("span", kib(r.max))),
-        r.value ? this.btn("Volver a la del modelo", "tv-btn--sm", () => this.d.send({ type: "team_context_set", kind, model: r.model, value: null })) : null);
+        r.value ? this.btn("Volver a la del modelo", "tv-btn--sm", () => this.d.send({ type: "team_context_set", kind, model: r.key, value: null })) : null);
     };
     const short = (m) => m.replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
     const cur = (c.stats || []).find((g) => g.current);
     return [
       h("p.tv-hint", "Cuánta conversación aguanta cada uno antes de resumirla. Con un modelo local chico, más no es mejor: "
         + "pasados los 50 a 90 mil tokens empieza a repetirse. Vale desde la próxima tarea."),
-      ...(c.agents || []).map((r) => row("agents", r, `Subagentes · ${short(r.model)}`, r.agents.join(", "))),
+      ...(c.agents || []).map((r) => row("agents", r, `Subagentes · ${short(r.model)}`,
+        `${r.agents.join(", ")} · en ${(r.base_url || "").replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "")}`)),
       ...(c.opencode || []).map((r) => row("opencode", r, `OpenCode · ${r.name}`, "programar y revisar")),
       cur ? h("div.tv-card.tv-nowcard",
         h("p.tv-nowcard__title", "Así está ahora"),
@@ -1496,6 +1506,82 @@ export class TeamView {
         this.btn("Ver estadísticas", "tv-btn--sm", () => { this.page = "stats"; this.render(true); })) : null,
       h("p.tv-hint", `Si cambiás algo del servidor de modelos (cuantización, temperatura…), contáselo a ${mainName()}: lo anota y las `
         + "estadísticas arrancan un período nuevo para comparar."),
+    ];
+  }
+
+  // ------------------------------------------------------------ Servidores de modelos (nodes.py)
+  nodesSection() {
+    if (!this.nodes) {
+      if (!this._nodesAsked) { this._nodesAsked = true; this.d.send({ type: "nodes" }); }
+      return [h("p.tv-hint", "Consultando los servidores…")];
+    }
+    const host = (u) => (u || "").replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
+    const short = (m) => m.split("/").pop().replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
+    const SOURCE = { hermes: "lo usa Hermes", opencode: "lo usa OpenCode", manual: "agregado acá" };
+    const card = (n) => {
+      const editing = this.nodeEdit === n.url;
+      const fact = (label, value, note) => h("div.tv-node__fact", h("small", label), h("b", value), note ? h("em", note) : null);
+      const ctx = n.context ? kib(n.context) : "no lo informa";
+      const ses = n.sessions ? `${n.sessions}${n.busy != null ? ` · ${n.busy} ocupada${n.busy === 1 ? "" : "s"}` : ""}` : "no lo informa";
+      const declared = n.declared || {};
+      const edit = editing ? (() => {
+        const ci = h("input.tv-input", { type: "number", min: 2, step: 1, value: declared.context ? Math.round(declared.context / 1024) : "", placeholder: "ej. 64", "aria-label": "Contexto por sesión en K" });
+        const si = h("input.tv-input", { type: "number", min: 1, max: 64, value: declared.sessions || "", placeholder: "ej. 2", "aria-label": "Sesiones" });
+        return h("div.tv-node__edit",
+          h("p.tv-hint", "Lo que el servidor no informa. Dejalo vacío para usar lo que diga el servidor."),
+          h("div.tv-row2", h("label.tv-field", h("span.tv-field__label", "Contexto por sesión (K)"), ci), h("label.tv-field", h("span.tv-field__label", "Sesiones"), si)),
+          h("div.tv-actions",
+            this.btn("Guardar", "tv-btn--primary tv-btn--sm", () => this.d.send({ type: "node_declare", url: n.url,
+              context: ci.value ? Math.round(Number(ci.value) * 1024) : 0, sessions: si.value ? Number(si.value) : 0 })),
+            this.btn("Cancelar", "tv-btn--sm", () => { this.nodeEdit = null; this.render(); })));
+      })() : null;
+      return h(`div.tv-card.tv-node${n.ok ? "" : ".is-down"}`,
+        h("div.tv-node__head", h("span.tv-node__dot", { "aria-hidden": "true" }), h("b", n.name),
+          h("span.tv-node__kind", n.kind_label)),
+        h("p.tv-node__url", host(n.url), " · ", n.ok ? `responde en ${String(n.took ?? "–").replace(".", ",")} s` : n.error),
+        n.ok ? h("div.tv-node__facts",
+          fact("Contexto por sesión", ctx, declared.context && n.context === declared.context ? "declarado" : null),
+          fact("Sesiones", ses, declared.sessions && n.sessions === declared.sessions ? "declarado" : null),
+          fact("Contar tokens", n.tokenize ? "exacto" : "estimado")) : null,
+        n.ok && n.models.length ? h("p.tv-node__models", n.models.slice(0, 6).map(short).join(" · ") + (n.models.length > 6 ? ` · y ${n.models.length - 6} más` : "")) : null,
+        h("p.tv-hint.tv-node__src", SOURCE[n.source] || n.source),
+        edit,
+        editing ? null : h("div.tv-actions",
+          // solo hace falta si el servidor no informa algo (o si ya se declaró y se quiere cambiar)
+          n.ok && (!n.context || !n.sessions || declared.context || declared.sessions)
+            ? this.btn("Declarar contexto y sesiones", "tv-btn--sm", () => { this.nodeEdit = n.url; this.render(); }) : null,
+          n.source === "manual" ? this.btn("Quitar", "tv-btn--sm tv-btn--danger", (e) => {
+            const b = e.currentTarget;
+            if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = "¿Quitar? Tocá de nuevo"; return; }
+            this.d.send({ type: "node_remove", url: n.url });
+          }) : null));
+    };
+    const f = this.nodeForm;
+    const form = f ? (() => {
+      const url = h("input.tv-input", { type: "url", inputmode: "url", autocapitalize: "none", autocomplete: "off", value: f.url || "", placeholder: "http://192.168.1.30:8080/v1", "aria-label": "Dirección" });
+      const name = h("input.tv-input", { value: f.name || "", maxLength: 60, placeholder: "ej. PC del taller", "aria-label": "Nombre" });
+      const key = h("input.tv-input", { type: "password", autocomplete: "off", value: f.key || "", placeholder: "solo si el servidor la pide", "aria-label": "Clave" });
+      return h("div.tv-card.tv-node",
+        h("label.tv-field", h("span.tv-field__label", "Dirección"), url),
+        h("label.tv-field", h("span.tv-field__label", "Nombre"), name),
+        h("label.tv-field", h("span.tv-field__label", "Clave (opcional)"), key),
+        h("div.tv-actions",
+          this.btn(this.nodesBusy ? "Probando…" : "Agregar", "tv-btn--primary", () => {
+            this.nodeForm = { url: url.value, name: name.value, key: key.value };
+            this.nodesBusy = true;
+            this.d.send({ type: "node_add", url: url.value, name: name.value, key: key.value });
+            this.render();
+          }, { disabled: !!this.nodesBusy }),
+          this.btn("Cancelar", "", () => { this.nodeForm = null; this.render(); })));
+    })() : this.btn(h("span", { html: `${svg("plus")} Agregar servidor` }), "tv-btn--add tv-btn--wide", () => { this.nodeForm = {}; this.render(); });
+    const ok = this.nodes.filter((n) => n.ok), sessions = ok.reduce((t, n) => t + (n.sessions || 0), 0);
+    return [
+      h("p.tv-hint", "Las máquinas que corren los modelos (llama.cpp, Ollama, LM Studio, MLX o cualquier API compatible con OpenAI). "
+        + "Aparecen solas las que usan Hermes y OpenCode; se pueden sumar otras de la red o de la nube."),
+      this.nodes.length ? h("div.tv-nodes__sum", `${ok.length} de ${this.nodes.length} ${this.nodes.length === 1 ? "responde" : "responden"}`
+        + (sessions ? ` · ${sessions} ${sessions === 1 ? "sesión" : "sesiones"} en total` : "")) : null,
+      h("div.tv-list", this.nodes.map(card)),
+      form,
     ];
   }
 
@@ -1853,6 +1939,9 @@ export class TeamView {
     if (page === "notify") return { title: "Avisos de tareas", body: [notify] };
     if (page === "memory") return { title: "Memoria de trabajo", body: [this.memorySection()].flat() };
     if (page === "stats") return { title: "Estadísticas del equipo", body: [this.statsSection()].flat() };
+    if (page === "nodes") return { title: "Servidores de modelos", body: [this.nodesSection()].flat(),
+      action: h("button.tv-icon", { type: "button", "aria-label": "Volver a consultar los servidores",
+        on: { click: () => { this.nodesBusy = true; this.d.send({ type: "nodes", refresh: true }); this.render(); } } }, "↻") };
     return { title: "Modelos para programar", body: [body].flat() };
   }
 

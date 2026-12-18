@@ -1,0 +1,126 @@
+"""Nodos de modelos: cada tipo de servidor se reconoce y se le saca lo que sabe (contexto, sesiones, tokens)."""
+
+import json
+
+import httpx
+import pytest
+import yaml
+
+from hmi import nodes as N
+
+
+def _server(routes: dict):
+    """Un servidor falso: {"GET /v1/models": respuesta, "POST /api/show": respuesta, …}; lo demás, 404."""
+    def handler(req: httpx.Request) -> httpx.Response:
+        key = f"{req.method} {req.url.path}"
+        if key not in routes:
+            return httpx.Response(404, json={"error": "no"})
+        body = routes[key]
+        return httpx.Response(200, json=body(req) if callable(body) else body)
+    return httpx.MockTransport(handler)
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    transports = {}
+
+    def client(key=""):
+        return httpx.Client(transport=transports["t"], headers={"Authorization": f"Bearer {key}"} if key else {})
+
+    monkeypatch.setattr(N, "_client", client)
+    monkeypatch.setattr(N, "_path", lambda: tmp_path / "nodes.json")
+    monkeypatch.setattr(N, "_discovered", lambda: [])
+    N._cache.clear()
+
+    def use(routes):
+        transports["t"] = _server(routes)
+    return use
+
+
+MODELS = {"GET /v1/models": {"data": [{"id": "qwen", "owned_by": "x"}]}}
+
+
+def test_llamacpp(fake):
+    fake({**MODELS, "GET /props": {"default_generation_settings": {"n_ctx": 81920}, "total_slots": 2},
+          "GET /slots": [{"id": 0, "is_processing": True}, {"id": 1, "is_processing": False}],
+          "POST /tokenize": lambda req: {"tokens": list(range(len(json.loads(req.content)["content"].split())))}})
+    n = N.probe(N.Node(id="a", url=N.norm_url("http://gpu:8080")))
+    assert (n.ok, n.kind, n.context, n.sessions, n.busy, n.tokenize) == (True, "llamacpp", 81920, 2, 1, True)
+    N.add("http://gpu:8080")
+    assert N.count_tokens("http://gpu:8080/v1", ["uno dos tres"]) == ([3], True)
+
+
+def test_ollama_reads_num_ctx(fake):
+    fake({**MODELS, "GET /api/tags": {"models": [{"name": "qwen"}]},
+          "POST /api/show": {"parameters": "num_ctx 32768\ntemperature 0.6", "model_info": {"qwen.context_length": 131072}}})
+    n = N.probe(N.Node(id="a", url=N.norm_url("http://mac:11434")))
+    assert (n.kind, n.context, n.sessions, n.tokenize) == ("ollama", 32768, None, False)
+
+
+def test_ollama_falls_back_to_model_max(fake):
+    fake({**MODELS, "GET /api/tags": {"models": []},
+          "POST /api/show": {"parameters": "", "model_info": {"llama.context_length": 131072}}})
+    assert N.probe(N.Node(id="a", url=N.norm_url("http://mac:11434"))).context == 131072
+
+
+def test_lmstudio_uses_the_loaded_context(fake):
+    fake({**MODELS, "GET /api/v0/models": {"data": [
+        {"id": "a", "state": "not-loaded", "max_context_length": 131072},
+        {"id": "qwen", "state": "loaded", "loaded_context_length": 40960, "max_context_length": 131072}]}})
+    n = N.probe(N.Node(id="a", url=N.norm_url("http://pc:1234")))
+    assert (n.kind, n.context) == ("lmstudio", 40960)
+
+
+def test_mlx_and_generic_need_declared_values(fake):
+    fake({"GET /v1/models": {"data": [{"id": "qwen-mlx", "owned_by": "mlx-community"}]}})
+    n = N.probe(N.Node(id="a", url=N.norm_url("http://mac:8080"), declared={"context": 65536, "sessions": 2}))
+    assert (n.kind, n.context, n.sessions) == ("mlx", 65536, 2)
+    fake({"GET /v1/models": {"data": [{"id": "gpt", "owned_by": "openai"}]}})
+    n = N.probe(N.Node(id="b", url=N.norm_url("https://api.example.com/v1")))
+    assert (n.kind, n.context, n.ok) == ("openai", None, True)
+    assert N.count_tokens("", ["x" * 34]) == ([10], False)                  # sin tokenizador: estimado
+
+
+def test_down_node(fake):
+    fake({})
+    n = N.probe(N.Node(id="a", url=N.norm_url("http://nadie:1")))
+    assert not n.ok and "no responde" in n.error
+    with pytest.raises(N.NodeError):
+        N.add("http://nadie:1")
+
+
+def test_add_declare_remove(fake):
+    fake({"GET /v1/models": {"data": [{"id": "m"}]}})
+    N.add("http://mac:8080", name="MacBook", declared={"context": 32768})
+    n = N.find("http://mac:8080")
+    assert n.name == "MacBook" and n.context == 32768
+    N.declare("http://mac:8080", sessions=2)
+    assert N.find("http://mac:8080").sessions == 2
+    with pytest.raises(N.NodeError):
+        N.declare("http://mac:8080", context=100)                          # fuera de rango
+    N.remove("http://mac:8080")
+    assert N.find("http://mac:8080") is None
+
+
+def test_keys_do_not_leak_to_the_ui(fake):
+    fake({"GET /v1/models": {"data": [{"id": "m"}]}})
+    n = N.add("http://nube:8080", key="sk-secreto")
+    assert "key" not in n.public() and n.public()["has_key"] is True
+
+
+def test_discovers_hermes_and_opencode_servers(monkeypatch, tmp_path):
+    home = tmp_path / "hermes"
+    (home / "profiles" / "dev").mkdir(parents=True)
+    (home / "config.yaml").write_text(yaml.safe_dump({"model": {"base_url": "http://gpu1:8080/v1", "default": "q"}}))
+    (home / "profiles" / "dev" / "config.yaml").write_text(yaml.safe_dump({"model": {"base_url": "http://gpu2:8080", "default": "q"}}))
+    import dataclasses
+    monkeypatch.setattr(N, "settings", dataclasses.replace(N.settings, hermes_home=home))
+    from hmi import team
+    monkeypatch.setattr(team, "opencode_config", lambda: {"provider": {"mac": {"name": "MacBook", "options": {"baseURL": "http://mac:1234/v1"}}}})
+    found = {(n.url, n.source) for n in N._discovered()}
+    assert found == {("http://gpu1:8080/v1", "hermes"), ("http://gpu2:8080/v1", "hermes"), ("http://mac:1234/v1", "opencode")}
+
+
+def test_key_for_separates_nodes():
+    assert N.key_for("http://gpu1:8080/v1", "qwen") != N.key_for("http://gpu2:8080/v1", "qwen")
+    assert N.short_model("/models/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf") == "Qwen4-35B-A3B-UD-IQ4_XS"
