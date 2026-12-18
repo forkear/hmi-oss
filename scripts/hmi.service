@@ -1,0 +1,19 @@
+[Unit]
+Description=HMI (web + WebSocket, puerto 8200)
+After=network-online.target hermes-gateway.service
+
+[Service]
+WorkingDirectory=%h/codigos/hmi
+ExecStart=%h/codigos/hmi/.venv/bin/python server.py
+Environment=HMI_PIPER_VOICE=%h/openclaw/piper-voice-models/es_MX-claude-high.onnx
+# Detrás de nginx (https://hmi.miservidor.lan): HTTP solo local, IP real desde el proxy
+Environment=HMI_HOST=127.0.0.1
+Environment=HMI_TLS=0
+Environment=HMI_TRUSTED_PROXIES=127.0.0.1
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=default.target

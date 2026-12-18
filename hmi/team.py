@@ -1,0 +1,525 @@
+"""Panel "Equipo": los subagentes del agente principal (perfiles de Hermes), sus tareas del kanban y OpenCode.
+
+Lectura
+  Perfiles: ~/.hermes (el agente principal) y ~/.hermes/profiles/<nombre>/ (profile.yaml con la
+  descripción, config.yaml con el modelo). Tareas: ~/.hermes/kanban.db en solo lectura (WAL de SQLite:
+  leer no bloquea al despachador de Hermes).
+
+OpenCode
+  ~/.config/opencode/opencode.json. Se cambia solo la clave "model" (validada contra `opencode models`),
+  con copia previa y escritura atómica; el resto del archivo queda igual.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import re
+import shutil
+import sqlite3
+import tempfile
+import time
+from pathlib import Path
+
+from .config import settings
+from .identity import main_label
+from .monitor import redact
+from .projects import listing as project_listing, project_of
+
+log = logging.getLogger("hmi.team")
+
+ACTIVE = ("running", "claimed", "ready", "todo", "triage", "review", "blocked", "scheduled")
+MAX_TEXT = 1500
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+_MODEL = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._:/@+-]+$")
+
+
+def _yaml(path: Path) -> dict:
+    try:
+        import yaml
+        return yaml.safe_load(path.read_text()) or {}
+    except Exception:  # noqa: BLE001 — archivo ausente o inválido: sin datos
+        return {}
+
+
+def _model_label(cfg: dict) -> str:
+    model = (cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {"default": cfg.get("model")}
+    name = str(model.get("default") or "")
+    name = re.sub(r"-0000\d-of-0000\d\.gguf$|\.gguf$", "", name)
+    return name or "?"
+
+
+def is_profile(path: Path) -> bool:
+    """Un perfil real: carpeta visible con config.yaml. Hermes guarda cosas internas (p. ej. ".deleted")
+    en la misma carpeta y no son subagentes."""
+    return path.is_dir() and not path.name.startswith(".") and (path / "config.yaml").is_file()
+
+
+def profiles(home: Path | None = None) -> list[dict]:
+    """El agente principal y cada subagente, con descripción, modelo y personalidad (primer renglón)."""
+    home = home or settings.hermes_home
+    out = []
+    entries = [("default", home)] + sorted((p.name, p) for p in (home / "profiles").glob("*") if is_profile(p)) \
+        if (home / "profiles").is_dir() else [("default", home)]
+    for name, path in entries:
+        meta = _yaml(path / "profile.yaml")
+        soul = ""
+        try:
+            soul = next((ln.strip("#_* ").strip() for ln in (path / "SOUL.md").read_text().splitlines()
+                         if ln.strip() and not ln.startswith("#")), "")
+        except OSError:
+            pass
+        out.append({"id": name, "main": name == "default",
+                    "name": main_label(home) if name == "default" else name,
+                    "description": str(meta.get("description") or "").strip()
+                    or ("Agente principal: coordina al equipo." if name == "default" else ""),
+                    "model": _model_label(_yaml(path / "config.yaml")),
+                    "soul": soul[:200]})
+    return out
+
+
+def _db(home: Path) -> sqlite3.Connection | None:
+    path = home / "kanban.db"
+    if not path.exists():
+        return None
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def is_paused(row) -> bool:
+    """Pausada = estacionada en "scheduled" sin fecha de despertar: el despachador no la toma hasta que
+    alguien la reanude (`hermes kanban unblock`). Con fecha es una tarea programada, no pausada."""
+    keys = row.keys() if hasattr(row, "keys") else row
+    return row["status"] == "scheduled" and not (row["scheduled_until"] if "scheduled_until" in keys else None)
+
+
+def _clip(text, n: int = MAX_TEXT) -> str:
+    text = redact(str(text or "")).strip()
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+FINISHED = ("done", "archived")
+
+
+def _has_links(con) -> bool:
+    return "child_id" in [c[1] for c in con.execute("PRAGMA table_info(task_links)")]
+
+
+def _related(con, task_id: str, side: str) -> list[dict]:
+    """Tareas unidas a esta por una dependencia: side="parents" (de las que depende) o "children" (las que la esperan)."""
+    if not _has_links(con):
+        return []
+    me, other = ("child_id", "parent_id") if side == "parents" else ("parent_id", "child_id")
+    rows = con.execute(f"SELECT t.* FROM task_links l JOIN tasks t ON t.id = l.{other} WHERE l.{me} = ? "
+                       "AND t.status != 'archived' ORDER BY t.created_at", (task_id,)).fetchall()
+    return [{"id": r["id"], "title": r["title"], "status": r["status"], "assignee": r["assignee"], "paused": is_paused(r),
+             "created": r["created_at"], "started": r["started_at"], "completed": r["completed_at"]} for r in rows]
+
+
+def dependents(ids: list[str], home: Path | None = None) -> list[dict]:
+    """Tareas sin terminar (fuera de `ids`) que esperan a alguna de `ids`."""
+    con = _db(home or settings.hermes_home)
+    if con is None or not ids:
+        return []
+    try:
+        if not _has_links(con):
+            return []
+        q = ",".join("?" * len(ids))
+        rows = con.execute(f"SELECT DISTINCT t.id, t.title, t.status FROM task_links l JOIN tasks t ON t.id = l.child_id "
+                           f"WHERE l.parent_id IN ({q}) AND t.id NOT IN ({q}) AND t.status NOT IN ('done', 'archived')",
+                           (*ids, *ids)).fetchall()
+        return [{"id": r["id"], "title": r["title"], "status": r["status"]} for r in rows]
+    except sqlite3.Error as e:
+        log.warning("kanban: %s", e)
+        return []
+    finally:
+        con.close()
+
+
+def tasks(home: Path | None = None, limit: int = 40) -> list[dict]:
+    """Tareas recientes del tablero (las activas primero), con su última ejecución."""
+    con = _db(home or settings.hermes_home)
+    if con is None:
+        return []
+    try:
+        until = "scheduled_until" if "scheduled_until" in [c[1] for c in con.execute("PRAGMA table_info(tasks)")] \
+            else "NULL AS scheduled_until"
+        rows = con.execute(
+            "SELECT id, title, body, assignee, status, created_by, created_at, started_at, completed_at, "
+            f"workspace_kind, workspace_path, result, last_failure_error, {until} FROM tasks WHERE status != 'archived' "
+            "ORDER BY COALESCE(completed_at, started_at, created_at) DESC LIMIT ?", (limit,)).fetchall()
+        # dependencias sin terminar: a cuántas espera cada tarea y cuántas la esperan
+        waits, needed, after = {}, {}, {}
+        if rows and _has_links(con):
+            q = ",".join("?" * len(rows))
+            ids = [r["id"] for r in rows]
+            for child, parent in con.execute(f"SELECT l.child_id, l.parent_id FROM task_links l JOIN tasks p ON p.id = l.parent_id "
+                                             f"WHERE l.child_id IN ({q}) AND p.status NOT IN ('done', 'archived')", ids):
+                after.setdefault(child, []).append(parent)       # la lista las dibuja debajo de la que esperan
+            waits = {k: len(v) for k, v in after.items()}
+            for parent, n in con.execute(f"SELECT l.parent_id, COUNT(*) FROM task_links l JOIN tasks c ON c.id = l.child_id "
+                                         f"WHERE l.parent_id IN ({q}) AND c.status NOT IN ('done', 'archived') GROUP BY l.parent_id", ids):
+                needed[parent] = n
+        out = []
+        for r in rows:
+            run = con.execute("SELECT status, outcome, started_at, ended_at, summary, error FROM task_runs "
+                              "WHERE task_id = ? ORDER BY id DESC LIMIT 1", (r["id"],)).fetchone()
+            runs = con.execute("SELECT COUNT(*) FROM task_runs WHERE task_id = ?", (r["id"],)).fetchone()[0]
+            comments = con.execute("SELECT author, body, created_at FROM task_comments WHERE task_id = ? "
+                                   "ORDER BY id DESC LIMIT 3", (r["id"],)).fetchall()
+            took = None
+            if run and run["started_at"] and run["ended_at"]:
+                took = int(run["ended_at"]) - int(run["started_at"])
+            out.append({
+                "id": r["id"], "title": r["title"], "body": _clip(r["body"], 800), "assignee": r["assignee"],
+                "status": r["status"], "paused": is_paused(r), "created_by": r["created_by"], "created": r["created_at"],
+                "started": r["started_at"], "completed": r["completed_at"],
+                "workspace": r["workspace_path"] if r["workspace_kind"] == "dir" else (r["workspace_kind"] or ""),
+                "project": project_of(r["workspace_path"]) if r["workspace_kind"] == "dir" else None,
+                "summary": _clip((run["summary"] if run else None) or r["result"] or ""),
+                "error": _clip((run["error"] if run else None) or r["last_failure_error"] or "", 400),
+                "outcome": run["outcome"] if run else None, "took": took, "runs": runs,
+                "waits": waits.get(r["id"], 0), "needed": needed.get(r["id"], 0), "after": after.get(r["id"], []),
+                "comments": [{"author": c["author"], "body": _clip(c["body"], 300), "at": c["created_at"]}
+                             for c in comments]})
+        out.sort(key=lambda t: (t["status"] not in ACTIVE[:2], 0))
+        from . import prereview                    # las de análisis que OpenCode está revisando antes de que arranquen
+        prep = prereview.active()
+        for t in out:
+            t["prep"] = prep.get(t["id"]) if t["status"] in ("blocked", "triage", "todo", "ready") else None
+        return out
+    except sqlite3.Error as e:
+        log.warning("kanban: %s", e)
+        return []
+    finally:
+        con.close()
+
+
+def task_detail(task_id: str, home: Path | None = None) -> dict | None:
+    """Una tarea completa: pedido, resultado, todos los comentarios y sus ejecuciones."""
+    if not re.match(r"^t_[A-Za-z0-9]{4,40}$", task_id or ""):
+        return None
+    con = _db(home or settings.hermes_home)
+    if con is None:
+        return None
+    try:
+        r = con.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        if not r:
+            return None
+        runs = con.execute("SELECT id, status, outcome, profile, started_at, ended_at, summary, error FROM task_runs "
+                           "WHERE task_id = ? ORDER BY id DESC LIMIT 20", (task_id,)).fetchall() \
+            if "profile" in [c[1] for c in con.execute("PRAGMA table_info(task_runs)")] else \
+            con.execute("SELECT id, status, outcome, NULL AS profile, started_at, ended_at, summary, error FROM task_runs "
+                        "WHERE task_id = ? ORDER BY id DESC LIMIT 20", (task_id,)).fetchall()
+        comments = con.execute("SELECT author, body, created_at FROM task_comments WHERE task_id = ? ORDER BY id",
+                               (task_id,)).fetchall()
+        parents, children = _related(con, task_id, "parents"), _related(con, task_id, "children")
+        last = runs[0] if runs else None
+        return {
+            "id": r["id"], "title": r["title"], "body": _clip(r["body"], 8000), "assignee": r["assignee"],
+            "status": r["status"], "paused": is_paused(r), "created_by": r["created_by"], "created": r["created_at"],
+            "started": r["started_at"], "completed": r["completed_at"],
+            "workspace": r["workspace_path"] if r["workspace_kind"] == "dir" else (r["workspace_kind"] or ""),
+            "project": project_of(r["workspace_path"]) if r["workspace_kind"] == "dir" else None,
+            "summary": _clip((last["summary"] if last else None) or r["result"] or "", 6000),
+            "error": _clip((last["error"] if last else None) or r["last_failure_error"] or "", 2000),
+            "comments": [{"author": c["author"], "body": _clip(c["body"], 2000), "at": c["created_at"]} for c in comments],
+            "runs": [{"id": x["id"], "status": x["status"], "outcome": x["outcome"], "started": x["started_at"],
+                      "ended": x["ended_at"], "summary": _clip(x["summary"], 400), "error": _clip(x["error"], 300)}
+                     for x in runs],
+            "parents": parents, "children": children,
+        }
+    except sqlite3.Error as e:
+        log.warning("kanban: %s", e)
+        return None
+    finally:
+        con.close()
+
+
+def _notify_mode() -> str:
+    from .runtime import state           # import tardío: runtime importa casi todo
+    return state.data.get("team_notify") or "principal"
+
+
+TEAM_LIMIT = 250            # tareas que viajan en el panel (la lista las muestra de a 20)
+
+
+def team(home: Path | None = None) -> dict:
+    """Todo el panel en una llamada: perfiles con su trabajo actual y estadísticas, y tareas recientes."""
+    home = home or settings.hermes_home
+    from .team_actions import agent_opencode
+    items = tasks(home, limit=TEAM_LIMIT)
+    # La lista solo muestra título y estado: los textos largos viajan recortados (el detalle de una
+    # tarea los pide enteros). Así se pueden mandar muchas tareas sin que el sondeo pese.
+    for t in items:
+        t["body"] = _clip(t["body"], 240)
+        t["summary"] = _clip(t["summary"], 300)
+        if t["status"] == "done":
+            t["comments"] = []
+    people = profiles(home)
+    done_all = done_counts(home)
+    from . import merit, voices
+    have = voices.installed()
+    for p in people:
+        mine = [t for t in items if t["assignee"] == p["id"]]
+        p["current"] = next(({"id": t["id"], "title": t["title"], "status": t["status"]}
+                             for t in mine if t["status"] in ("running", "claimed")), None)
+        p["pending"] = sum(t["status"] in ("ready", "todo", "triage", "blocked", "review", "scheduled") for t in mine)
+        p["done"] = sum(t["status"] == "done" for t in mine)
+        last = next((t for t in mine if t["completed"]), None)
+        p["last"] = {"title": last["title"], "at": last["completed"]} if last else None
+        p["voice"] = voices.current(p["id"])["key"]
+        p["opencode"] = agent_opencode(p["id"]) if not p["main"] else ""
+        p["merit"] = merit.summary(p["id"]) if not p["main"] else None
+        p["level"] = merit.level(done_all.get(p["id"], 0), merit.counts(p["id"])) if not p["main"] else None
+        p["class"] = role_of(p)
+        p["waiting"] = sum(t["status"] in ("blocked", "review", "triage") and not t.get("prep") for t in mine)  # espera una decisión tuya
+    from .team_actions import ROLES, trash_listing
+    return {"profiles": people, "tasks": items, "updated": int(time.time()),
+            "roles": [{"id": k, "label": v["label"], "description": v["description"], "soul": v["soul"]}
+                      for k, v in ROLES.items()],
+            "trash": trash_listing(), "projects": project_listing(),
+            "notify": _notify_mode(),
+            "voices": [{"key": k, "label": voice_label(k)} for k in sorted(have)]}
+
+
+def done_counts(home: Path | None = None) -> dict[str, int]:
+    """Tareas terminadas de cada agente, todas (no solo las recientes que viajan al panel)."""
+    con = _db(home or settings.hermes_home)
+    if con is None:
+        return {}
+    try:
+        return {r[0]: r[1] for r in con.execute("SELECT assignee, COUNT(*) FROM tasks WHERE status = 'done' GROUP BY assignee")}
+    except sqlite3.Error:
+        return {}
+    finally:
+        con.close()
+
+
+# La "clase" de cada agente (color de su ficha): el rol con que se lo dio de alta, guardado por la HMI; para los
+# creados antes, se deduce de su descripción.
+# el orden importa: el alma del desarrollador dice "nunca escribas código a mano", así que "dev" va antes que "writer"
+_CLASS_HINTS = [("security", r"seguridad|vulnerab|auditor"), ("research", r"investig|busca.*informaci|fuentes"),
+                ("dev", r"desarroll|program|opencode|código"), ("writer", r"redact|textos|escrib")]
+
+
+def role_of(p: dict) -> str:
+    if p.get("main"):
+        return "lead"
+    from .team_actions import stored_role
+    r = stored_role(p["id"])
+    if r:
+        return r
+    text = f"{p.get('description') or ''} {p.get('soul') or ''}".lower()
+    return next((k for k, rx in _CLASS_HINTS if re.search(rx, text)), "custom")
+
+
+def voice_label(key: str) -> str:
+    """es_AR-daniela-high → "Daniela (Argentina)"."""
+    m = re.match(r"^([a-z]{2})_([A-Z]{2})-([^-]+)-(\w+)$", key)
+    if not m:
+        return key
+    country = {"AR": "Argentina", "MX": "México", "ES": "España", "US": "EE. UU.", "CO": "Colombia",
+               "CL": "Chile", "UY": "Uruguay", "PE": "Perú"}.get(m[2], m[2])
+    return f"{m[3].replace('_', ' ').title()} ({country})"
+
+
+# ---------------------------------------------------------------- OpenCode
+
+def opencode_path() -> Path:
+    return Path(os.environ.get("HMI_OPENCODE_CONFIG", str(Path.home() / ".config" / "opencode" / "opencode.json")))
+
+
+def _opencode_bin() -> str | None:
+    return shutil.which("opencode") or next((str(p) for p in [Path.home() / ".npm-global" / "bin" / "opencode"]
+                                             if p.exists()), None)
+
+
+def opencode_config() -> dict:
+    path = opencode_path()
+    try:
+        cfg = json.loads(path.read_text())
+    except (OSError, ValueError) as e:
+        return {"available": bool(_opencode_bin()), "error": f"no pude leer {path.name}: {type(e).__name__}"}
+    providers = []
+    for pid, p in (cfg.get("provider") or {}).items():
+        if not isinstance(p, dict):
+            continue
+        providers.append({"id": pid, "name": p.get("name") or pid, "key": bool((p.get("options") or {}).get("apiKey")),
+                          "url": (p.get("options") or {}).get("baseURL") or "",
+                          "models": [{"id": f"{pid}/{mid}", "name": (m or {}).get("name") or mid,
+                                      "context": ((m or {}).get("limit") or {}).get("context")}
+                                     for mid, m in (p.get("models") or {}).items()]})
+    return {"available": bool(_opencode_bin()), "model": cfg.get("model") or "", "providers": providers}
+
+
+_models_cache: tuple[float, list[str]] = (0.0, [])
+
+
+async def opencode_models(refresh: bool = False) -> list[str]:
+    """`opencode models` (proveedor/modelo), con caché de 10 minutos."""
+    global _models_cache
+    if not refresh and _models_cache[1] and time.time() - _models_cache[0] < 600:
+        return _models_cache[1]
+    exe = _opencode_bin()
+    if not exe:
+        return []
+    proc = await asyncio.create_subprocess_exec(exe, "models", stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.DEVNULL, cwd=tempfile.gettempdir())
+    try:
+        out, _ = await asyncio.wait_for(proc.communicate(), 60)
+    except asyncio.TimeoutError:
+        proc.kill()
+        return _models_cache[1]
+    models = [ln.strip() for ln in _ANSI.sub("", out.decode(errors="replace")).splitlines() if _MODEL.match(ln.strip())]
+    if models:
+        _models_cache = (time.time(), models)
+    return models
+
+
+class OpenCodeError(Exception):
+    pass
+
+
+def _write_opencode(cfg: dict, raw: str) -> str:
+    """Guarda opencode.json de forma atómica con copia previa (se guardan las últimas 10)."""
+    path = opencode_path()
+    backup = path.with_name(f"{path.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
+    backup.write_text(raw)
+    fd, tmp = tempfile.mkstemp(prefix=".opencode-", dir=path.parent)
+    with os.fdopen(fd, "w") as f:
+        json.dump(cfg, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    os.chmod(tmp, path.stat().st_mode & 0o777)
+    os.replace(tmp, path)
+    for old in sorted(path.parent.glob(f"{path.name}.bak-*"))[:-10]:      # se guardan las últimas 10
+        old.unlink(missing_ok=True)
+    return backup.name
+
+
+async def set_opencode_model(model: str) -> str:
+    """Cambia el modelo por defecto de OpenCode. Devuelve el anterior."""
+    if not _MODEL.match(model or "") or model not in await opencode_models():
+        raise OpenCodeError("ese modelo no está en la lista de OpenCode")
+    raw = opencode_path().read_text()
+    cfg = json.loads(raw)
+    before = cfg.get("model") or ""
+    if before == model:
+        return before
+    cfg["model"] = model
+    backup = _write_opencode(cfg, raw)
+    log.info("OpenCode: modelo por defecto %s → %s (copia %s)", before, model, backup)
+    return before
+
+
+# ---------------------------------------------------------------- servidores de modelos de la red
+
+_URL = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~\-/]*)?$")
+
+
+def _norm_url(url: str) -> str:
+    url = (url or "").strip().rstrip("/")
+    if not _URL.match(url):
+        raise OpenCodeError("la dirección tiene que ser como http://192.168.1.30:8080/v1")
+    return url if url.endswith("/v1") else f"{url}/v1"
+
+
+async def probe_server(url: str, key: str = "") -> dict:
+    """¿Responde ese servidor (llama.cpp, Ollama, LM Studio, vLLM…) y qué modelos tiene? GET <url>/models."""
+    import httpx
+    url = _norm_url(url)
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    t0 = time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(8, connect=4)) as c:
+            r = await c.get(f"{url}/models", headers=headers)
+    except httpx.HTTPError as e:
+        return {"ok": False, "url": url, "error": f"no responde ({type(e).__name__})"}
+    took = round(time.monotonic() - t0, 2)
+    if r.status_code != 200:
+        return {"ok": False, "url": url, "error": f"respondió {r.status_code}", "took": took}
+    try:
+        data = r.json().get("data") or []
+        models = [str(m.get("id")) for m in data if isinstance(m, dict) and m.get("id")]
+    except (ValueError, AttributeError):
+        return {"ok": False, "url": url, "error": "no parece una API compatible con OpenAI", "took": took}
+    clean = [re.sub(r"-0000\d-of-0000\d$", "", m.rsplit("/", 1)[-1].removesuffix(".gguf")) for m in models]
+    return {"ok": True, "url": url, "models": sorted(set(clean))[:40], "took": took}
+
+
+def _provider_id(name: str) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:30]
+    return s or "servidor"
+
+
+async def add_server(name: str, url: str, key: str = "", models: list[str] | None = None) -> dict:
+    """Suma un servidor de la red a OpenCode (como proveedor compatible con OpenAI) con sus modelos."""
+    name = re.sub(r"\s+", " ", name or "").strip()[:60]
+    if len(name) < 2:
+        raise OpenCodeError("poné un nombre para el servidor")
+    probe = await probe_server(url, key)
+    if not probe["ok"]:
+        raise OpenCodeError(f"el servidor {probe['url']} {probe['error']}")
+    chosen = [m for m in (models or probe["models"]) if re.fullmatch(r"[A-Za-z0-9._:@+-]{1,120}", m)]
+    if not chosen:
+        raise OpenCodeError("ese servidor no ofrece ningún modelo")
+    raw = opencode_path().read_text()
+    cfg = json.loads(raw)
+    providers = cfg.setdefault("provider", {})
+    pid = _provider_id(name)
+    if pid in ("opencode", "local") or (pid in providers and (providers[pid].get("options") or {}).get("baseURL") != probe["url"]):
+        pid = f"{pid}-{len(providers) + 1}"
+    entry = {"npm": "@ai-sdk/openai-compatible", "name": name, "options": {"baseURL": probe["url"]},
+             "models": {m: {"name": m} for m in chosen}}
+    if key:
+        entry["options"]["apiKey"] = key
+    providers[pid] = entry
+    backup = _write_opencode(cfg, raw)
+    global _models_cache
+    _models_cache = (0.0, [])
+    log.info("OpenCode: servidor %s (%s) agregado con %d modelos (copia %s)", pid, probe["url"], len(chosen), backup)
+    return {"id": pid, "models": [f"{pid}/{m}" for m in chosen]}
+
+
+def remove_server(pid: str) -> None:
+    raw = opencode_path().read_text()
+    cfg = json.loads(raw)
+    providers = cfg.get("provider") or {}
+    if pid not in providers:
+        raise OpenCodeError("ese servidor no existe")
+    if str(cfg.get("model") or "").startswith(f"{pid}/"):
+        raise OpenCodeError("es el modelo predeterminado: elegí otro antes de quitarlo")
+    del providers[pid]
+    backup = _write_opencode(cfg, raw)
+    global _models_cache
+    _models_cache = (0.0, [])
+    log.info("OpenCode: servidor %s quitado (copia %s)", pid, backup)
+
+
+async def test_opencode_model(model: str, timeout: float = 180) -> dict:
+    """Le pide al modelo una respuesta mínima con `opencode run` en una carpeta vacía: ¿responde, en cuánto?"""
+    if not _MODEL.match(model or "") or model not in await opencode_models():
+        return {"ok": False, "error": "ese modelo no está en la lista de OpenCode"}
+    exe = _opencode_bin()
+    if not exe:
+        return {"ok": False, "error": "OpenCode no está instalado"}
+    with tempfile.TemporaryDirectory(prefix="hmi-opencode-") as d:
+        t0 = time.monotonic()
+        proc = await asyncio.create_subprocess_exec(
+            exe, "run", "--dir", d, "-m", model, "Respondé solamente con la palabra: LISTO",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, cwd=d)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            return {"ok": False, "error": f"no respondió en {int(timeout)} s"}
+        took = round(time.monotonic() - t0, 1)
+    text = _ANSI.sub("", out.decode(errors="replace")).strip()
+    ok = proc.returncode == 0 and "LISTO" in text.upper()
+    return {"ok": ok, "took": took, "output": _clip(text, 400),
+            "error": None if ok else (f"salió con código {proc.returncode}" if proc.returncode else "respuesta inesperada")}

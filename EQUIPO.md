@@ -1,0 +1,352 @@
+# Cómo trabaja el equipo de subagentes
+
+Qué pasa por dentro cuando el agente principal (en los ejemplos, Aurora) le pasa trabajo a un subagente: quién hace
+qué, cómo se cuida la memoria de trabajo de un modelo local, qué puede y qué no puede tocar cada uno, y qué hace
+falta para instalarlo en otra máquina.
+
+> Resumen: los subagentes **coordinan** y **OpenCode hace el trabajo pesado** (escribir y leer código), cada uno con
+> su propia memoria. Trabajan **de a uno por vez** sobre una sola GPU. Todo el código de los proyectos corre
+> **dentro de contenedores Docker**, sin acceso a tu máquina ni a tu red.
+
+## Índice
+
+1. [Las piezas](#1-las-piezas)
+2. [Una tarea, paso a paso](#2-una-tarea-paso-a-paso)
+3. [Estados de una tarea y el flujo](#3-estados-de-una-tarea-y-el-flujo)
+4. [`equipo programar` y `equipo revisar`](#4-equipo-programar-y-equipo-revisar)
+5. [Por turnos: una GPU, un subagente a la vez](#5-por-turnos-una-gpu-un-subagente-a-la-vez)
+6. [Memoria de trabajo (contexto)](#6-memoria-de-trabajo-contexto)
+7. [Poderes: skills y herramientas de cada agente](#7-poderes-skills-y-herramientas-de-cada-agente)
+8. [Bucles y tareas trabadas](#8-bucles-y-tareas-trabadas)
+9. [Tareas que dependen de otras](#9-tareas-que-dependen-de-otras)
+10. [Entorno aislado (Docker) y firewall](#10-entorno-aislado-docker-y-firewall)
+11. [Qué hace falta para instalarlo](#11-qué-hace-falta-para-instalarlo)
+12. [Dónde queda cada cosa](#12-dónde-queda-cada-cosa)
+13. [Reuniones: equilibrio de las propuestas](#13-reuniones-equilibrio-de-las-propuestas)
+
+---
+
+## 1. Las piezas
+
+| Pieza | Qué es | Qué hace |
+|---|---|---|
+| **Agente principal** | El perfil principal de Hermes | Habla con vos, reparte tareas, sigue el avance y te cuenta. |
+| **Subagentes** | Perfiles de Hermes (`~/.hermes/profiles/<nombre>`), cada uno con su rol (desarrollo, seguridad, investigación, redacción) | Toman tareas del tablero, las entienden, deciden los pasos y entregan un resumen. |
+| **Kanban de Hermes** | El tablero de tareas (`~/.hermes/kanban.db`) | Cola, dependencias, quién trabaja en qué. Su despachador lanza al subagente cuando le toca. |
+| **OpenCode** | Un agente especializado en código | Escribe y lee el código de los proyectos, a pedido de los subagentes. |
+| **HMI** | Esta app | Te muestra todo, vigila que nadie quede trabado y hace de puente entre los subagentes y OpenCode. |
+| **Servidor de modelos** | llama.cpp (u otro compatible con OpenAI), puede estar en otra máquina | El "cerebro" de todos: principal, subagentes y OpenCode usan el mismo modelo. |
+
+## 2. Una tarea, paso a paso
+
+1. **Alguien la crea**: vos desde la HMI, el agente principal por chat, o una reunión del equipo. La HMI le agrega al
+   pedido las **reglas** de cómo trabajar (ver 4) y la carpeta donde trabaja (la del proyecto, con su git).
+2. **Hace cola** en el kanban. Si depende de otra, espera a que esa termine.
+3. **El despachador de Hermes la toma** cuando no hay nadie trabajando y lanza al subagente con una sesión nueva.
+4. **El subagente** lee el pedido y las notas del proyecto (`AGENTS.md`, `NOTAS.md`) y llama a
+   `equipo programar` o `equipo revisar` las veces que haga falta.
+5. **Termina**: completa la tarea con un resumen (o la bloquea con una pregunta concreta). La HMI hace un commit en el
+   repositorio del proyecto y te avisa.
+
+Mientras tanto, la HMI mira cada paso: si el subagente repite lo mismo, lo frena (ver 8).
+
+## 3. Estados de una tarea y el flujo
+
+| Estado | Qué significa | ¿Tenés que hacer algo? |
+|---|---|---|
+| **En cola** | Espera su turno, o que termine otra tarea de la que depende. | No |
+| **Preparando** | Es de análisis: OpenCode está leyendo el código y armando el informe para el agente (ver 4). Arranca cuando nadie trabaja. | No: se libera sola |
+| **Trabajando** | Un agente la está haciendo. | No |
+| **Bloqueada** | Se frenó: el agente preguntó algo, o la HMI lo detuvo por un bucle (ver 8). | Si la detuvo la HMI por primera vez, no: la reintenta sola una vez. Si el agente preguntó algo, sí: respondé y desbloqueá. |
+| **Por definir** | Se trabó **dos veces** por el mismo motivo y Hermes la apartó (`triage`). Ni ella ni las que dependen de ella avanzan. | **Sí**: «Volver a la cola», con una nota si querés |
+| **A revisar** | El agente terminó y pide tu aprobación. | Sí: aprobar o pedir cambios |
+| **Hecha** | Terminada (la HMI hace el commit en el proyecto). | No |
+
+```
+Se crea la tarea
+   ├─ ¿es de análisis? ──► Preparando (OpenCode revisa) ──┐
+   └─ si no ──────────────────────────────────────────────┤
+                                                           ▼
+                                          En cola ──► Trabajando ──► Hecha
+                                                           │
+                                         se traba o repite │
+                                                           ▼
+                                                      Bloqueada
+                                     1.ª vez: la HMI la reintenta sola
+                                     (si es de análisis, pasa por Preparando)
+                                                           │
+                                          2.ª vez por lo mismo
+                                                           ▼
+                                                     Por definir ──► vos: «Volver a la cola»
+                                                                     (si es de análisis, pasa por Preparando)
+```
+
+**Un caso real** (busco-techo, 18/12): dos auditorías de Darkbit llevaban horas trabadas porque leía el código a mano.
+Con la revisión previa, cada una terminó en 1 o 2 minutos, y la cadena que dependía de ellas (consolidar el informe,
+las correcciones de Dev, actualizar NOTAS.md) siguió sola. La última auditoría era vieja, creada antes de la revisión
+previa: arrancó sin informe, volvió a leer a mano, la detección de relecturas la frenó a los 6 minutos (antes eran 25 o
+más), y como ya se había trabado el día anterior quedó "Por definir". Al volverla a la cola pasó por "Preparando" y
+terminó en 5 minutos.
+
+## 4. `equipo programar` y `equipo revisar`
+
+Son dos comandos de la HMI (`scripts/equipo`) que **llaman a OpenCode**. Son el intermediario: arman el pedido para
+OpenCode, lo corren y le devuelven al subagente una respuesta corta con el **SIGUIENTE PASO**, así el subagente nunca
+tiene que leerse todo el código.
+
+| | `equipo programar` | `equipo revisar` |
+|---|---|---|
+| Modo de OpenCode | escritura (agente `build`) | solo lectura (agente `plan`) |
+| Para qué | crear o cambiar código, estilos, configuración, tests | entender, revisar o auditar código |
+| Qué devuelve | qué archivos cambiaron, la verificación (sintaxis, tests) y el siguiente paso | un INFORME y el siguiente paso |
+
+**Cómo corre OpenCode:**
+
+- **Cada llamada abre un proceso nuevo** (un contenedor que se borra al terminar). OpenCode no queda corriendo de fondo.
+- **La conversación se guarda por tarea.** La segunda llamada en la misma tarea retoma la sesión anterior, así
+  recuerda lo que hizo. Programar y revisar llevan conversaciones separadas. Una tarea nueva empieza de cero.
+- El subagente espera la respuesta: no es una charla en vivo, es pedido → resultado.
+
+**Las reglas que lleva cada tarea:**
+
+- Toda tarea lleva la *Regla obligatoria*: el código lo escribe OpenCode con `equipo programar`; nada de escribir
+  código a mano ni llamar a `opencode` directo.
+- Las **tareas de análisis** (las que empiezan con revisar, auditar, analizar, inventariar…, y las del agente de
+  seguridad que no son de programar) llevan **primero** otra regla: el código lo lee OpenCode con `equipo revisar`;
+  nada de leer el proyecto archivo por archivo ni de probar cosas con scripts de Python a mano.
+- Si una tarea vieja no trae las reglas (por ejemplo, la armó Hermes al dividir otra), la HMI se las agrega al
+  desbloquearla o reencolarla.
+
+**Revisión previa automática (tareas de análisis):** con un modelo local, la regla escrita no alcanza: el agente de
+seguridad la ignoraba y volvía a leer el código a mano. Por eso el primer paso no se le deja al agente:
+
+1. La tarea de análisis nace frenada y aparece como **"Preparando"** (no cuenta como algo que espera tu decisión).
+2. Cuando nadie está trabajando (es la misma GPU) y lo que espera ya terminó, la HMI le pide a OpenCode, con
+   `equipo revisar`, el análisis completo que pide la tarea.
+3. El INFORME queda como comentario («REVISIÓN PREVIA») y el pedido suma una nota: *escribí el entregable con ese
+   informe; si falta algo puntual, `equipo revisar` solo eso*. La sesión de OpenCode es la misma, así que recuerda lo
+   que leyó.
+4. La tarea vuelve sola a la cola. Si la revisión falla, vuelve igual, con su regla de siempre.
+
+Pasa al crearla, al desbloquearla o volverla a la cola, y antes del reintento automático después de un bucle. Una
+revisión a la vez; el estado queda en `data/prereview.json`.
+
+**Por qué importa:** en los datos reales, el subagente de desarrollo (que siempre usaba `equipo programar`) se trabó
+1 vez en 109 ejecuciones; el de seguridad, que leía todo a mano, 10 de 19. Leer a mano llena la memoria del modelo
+coordinador y, pasado cierto punto, empieza a repetir el mismo comando.
+
+## 5. Por turnos: una GPU, un subagente a la vez
+
+Hermes está configurado con `kanban.max_in_progress: 1` en `~/.hermes/config.yaml`: **trabaja un subagente por
+vez**. El agente principal, los subagentes y OpenCode comparten la misma GPU; si trabajaran varios a la vez, todos
+irían mucho más lento o se quedarían sin memoria. Las tareas hacen fila y, cuando una termina, arranca la siguiente.
+
+Con más GPU (o un modelo en la nube) se puede subir ese número.
+
+**Ajustes del servidor que recomendamos** (llama.cpp, una GPU de 24 GB, modelo tipo 35B-A3B en 4 bits):
+`-c 163840 -np 2 -fa on --cache-type-k q8_0 --cache-type-v q4_0 --temp 0.6 --top-p 0.95 --top-k 20 --min-p 0
+--presence-penalty 0.5`. La parte K de la memoria de contexto a 4 bits hace que el modelo "recuerde peor" en charlas
+largas; a 8 bits es más fiel, y bajando el contexto total a 2 × 80K ocupa menos que 2 × 128K en 4 bits. Medido: la
+lectura de contexto no cambia y la respuesta es ~15-20 % más lenta (la penalización de repetición baja los aciertos de
+la predicción anticipada).
+
+**Sesiones del servidor (llama.cpp):** aunque trabajen por turnos, conviene que el servidor tenga **2 sesiones**
+(`-np 2`), no una sola más grande:
+
+- Mientras OpenCode trabaja, el subagente espera. Con 2 sesiones, la conversación del subagente queda cargada en una y
+  sigue al instante cuando OpenCode termina. Con 1 sola, OpenCode la desplaza y el servidor tiene que releer toda la
+  conversación del subagente (decenas de segundos por cada llamada).
+- El agente principal (cuando le hablás), las reuniones y los resúmenes de Hermes también usan el servidor.
+- Más contexto por sesión no ayuda: un modelo local chico se degrada mucho antes de llenarlo (ver 6).
+- Opcional: con `--kv-unified` (llama.cpp reciente) las sesiones comparten un solo bolsillo de memoria en vez de
+  tener mitades fijas.
+
+## 6. Memoria de trabajo (contexto)
+
+Cada uno tiene su propia memoria de trabajo: no se suman ni compiten, porque no corren al mismo tiempo.
+
+| | Qué ocupa al arrancar (medido) | Qué la llena después |
+|---|---|---|
+| **Subagente** (Hermes) | ~21K tokens: herramientas ~15K (6,6K son las del kanban), instrucciones de Hermes ~4K, skills ~2K, personalidad y memoria ~1K | el pedido, los comandos y sus salidas, las respuestas de OpenCode |
+| **OpenCode** | ~7,5K tokens (sus instrucciones y herramientas) | el código que lee, los comandos y los cambios |
+
+**Resumir (compactar):** cuando la conversación se acerca al límite, cada uno la reemplaza por un resumen y sigue.
+Se pierde detalle, pero no se corta.
+
+- **Hermes** compacta al **75 %** de la memoria que cree tener (con modelos de menos de 512K no deja hacerlo antes,
+  aunque la configuración diga 50 %).
+- **OpenCode** compacta cuando lo que le queda libre es menos que su reserva para responder (`limit.output`).
+
+**Por qué no conviene mucha memoria con un modelo local:** los bucles aparecieron entre los **50 y 90 mil tokens**,
+con lugar de sobra. Si el subagente cree tener 128K, recién resume a los ~96K: ya adentro de la zona donde el modelo
+repite.
+
+**Los sliders** (Más → Equipo → *Memoria de trabajo*):
+
+- Uno por cada modelo que usan los subagentes y uno por cada modelo de OpenCode. El límite va **por modelo**: un modelo
+  de afuera con 1M de contexto tiene el suyo (ahí el límite sirve para gastar menos, porque cada token releído se paga).
+- Debajo de cada slider: cuánto es y a cuántos tokens resume.
+- **Subagentes:** se guarda como `model.context_length` en el `config.yaml` de cada subagente que usa ese modelo.
+- **OpenCode:** se guarda en una **copia de la configuración de OpenCode solo para el equipo**
+  (`data/opencode-team.json`, con `limit.context`). Tu `~/.config/opencode/opencode.json` no se toca: la copia se le
+  monta a OpenCode adentro del contenedor (sin contenedor, va por `OPENCODE_CONFIG`). Con poca memoria, la reserva para
+  responder se achica sola (a lo sumo un cuarto de la memoria, mínimo 4K).
+- Vale desde la próxima tarea.
+
+**Cambios en el servidor de modelos** (cuantización de la memoria de contexto, temperatura…): anotalos con
+`equipo memoria --servidor "qué cambiaste"` y las estadísticas arrancan un grupo nuevo con esa nota, así se compara
+antes y después aunque el slider no se mueva.
+
+**Estadísticas** (Más → Equipo → *Estadísticas del equipo*): arriba, la configuración de **ahora** con sus números; debajo, gráficos que comparan cada período (cada cambio de memoria o del servidor abre uno) y una tira con un cuadradito de color por tarea. En detalle: por cada combinación de valores, cuántas ejecuciones hubo, qué porcentaje
+terminó bien, cuántas se cortaron por bucle o fallaron, el tiempo promedio y hasta dónde llegó la conversación del
+subagente y la de OpenCode. Cada cambio arranca un grupo nuevo: para comparar bien, dejá cada valor unas 20 tareas.
+
+**Para empezar:** 64K deja al subagente unos 27K libres para la tarea antes de resumir (resume a los 48K). Si ves que
+resume demasiado y pierde el hilo, probá 80K (resume a los 60K); si sigue habiendo bucles, bajalo.
+
+Por chat: `equipo memoria` (ver) y `equipo memoria --subagentes 80K --opencode 64K` (cambiar, solo el principal).
+
+## 7. Poderes: skills y herramientas de cada agente
+
+Cada subagente es un perfil clonado del principal, así que nace con **todas** sus skills y herramientas. En la ficha
+de cada agente (Equipo → el agente → *Poderes*) se prende y apaga cada una, con lo que ocupa y qué deja de poder hacer.
+
+- **Herramientas** (navegador, buscar en internet, ejecutar Python, control de escritorio…): son lo que más pesa en la
+  memoria al arrancar. Cada una muestra cuánto se ahorra al apagarla (medido con el tokenizador del servidor).
+  Terminal, archivos y skills no se pueden apagar: sin eso no puede trabajar. Se guardan en
+  `platform_toolsets.cli` del perfil.
+- **Skills**: de cada una, Hermes pone solo una línea en el índice (nombre y descripción); la lee entera si la usa.
+  Apagarlas ahorra poco, pero el agente se confunde menos y no ve lo que no le corresponde. Se guardan en
+  `skills.disabled`.
+- **Privadas, apagadas por defecto** en cada subagente nuevo (y una vez en los que ya existían): cuentas (mail,
+  redes, Google), proyectos propios del principal, la red de la casa, contraseñas. Se detectan por categoría y por la
+  descripción (rutas `~/`, "Use when <nombre> asks…", wallet, wifi, inbox…). Para prenderlas pide confirmación.
+- **Las que chocan con las reglas**, también apagadas: las que enseñan a llamar a OpenCode, Claude Code o Codex
+  directo, a configurar Hermes, o la de coordinar el equipo (eso es del principal).
+- **De su clase**: las recomendadas para el rol aparecen marcadas; apagarlas pide confirmación.
+- Para un especialista (por ejemplo, un programador de otro lenguaje), da de alta otro agente y sumale skills de
+  catálogo solo a ese perfil: `hermes -p <nombre> skills install …`.
+
+Por chat: `equipo poderes <agente>` (ver) y `equipo poderes <agente> --apagar browser --prender pdf`.
+
+## 8. Bucles y tareas trabadas
+
+- **La HMI vigila** cada paso del subagente. La misma acción repetida: aviso a las 5, corte a las 8. La misma
+  secuencia de 2 a 6 pasos en círculo: aviso a las 3 vueltas, corte a las 5.
+- **Relecturas**: el bucle largo de las tareas de análisis. El agente lee 15 o 20 archivos o fragmentos, la charla se
+  llena, se resume, se olvida de lo leído y vuelve a leer lo mismo. Cada vuelta es larga y no es idéntica, así que lo
+  anterior no la ve. La HMI cuenta cuántas lecturas distintas se repiten en lo último que hizo: con 6 leídas 2 veces,
+  aviso; con 6 leídas 3 veces, corte. (Repasado sobre las sesiones reales: habría frenado a Darkbit en el paso 57 de
+  204, y no habría cortado ninguna de las 112 sesiones de Dev.)
+- **Primer corte**: la tarea vuelve a la cola **una vez**, con una sesión nueva y una nota de qué no repetir. Si es de
+  análisis, antes pasa por la revisión previa.
+- **Segundo corte**: Hermes aparta la tarea como **"por definir"** (`triage`). Lo hace con toda tarea que se bloquea
+  dos veces por el mismo motivo. Ahí nadie la toma sola, ni las que dependen de ella.
+- **"Volver a la cola"**: el botón de una tarea "por definir". Si antes escribís un comentario, queda como nota para el
+  agente. (Hermes no tiene comando para esto sin pasar la tarea por un LLM que la reescribe; la HMI usa la misma
+  función interna sin cambiar nada.)
+- En la ficha del agente, una tarea "por definir" cuenta como algo que **espera tu decisión** (globito **!**), no como
+  "en cola".
+
+## 9. Tareas que dependen de otras
+
+En Tareas (y en las activas de cada proyecto) las tareas se agrupan en **flujos**: la que va primero arriba y, debajo
+y con sangría, las que la esperan, unidas por una línea. Si un flujo tiene algo que espera tu decisión, va entero
+arriba, en "Esperan tu decisión", para que veas qué está frenando.
+
+## 10. Entorno aislado (Docker) y firewall
+
+El miedo concreto: un paquete de npm o pip con código malicioso, o un comando que un agente corre porque lo leyó en
+una página. Corriendo con tu usuario, llegaría a tus claves, a la memoria de Hermes, a `~/.ssh` y a tu red.
+
+**Qué corre en contenedores** (imagen `hmi-sandbox:1`, sin privilegios, con límites de memoria, CPU y procesos):
+
+- **OpenCode** (`equipo programar` y `equipo revisar`) y sus verificaciones: un contenedor por llamada, que se borra al
+  terminar. Solo ve la carpeta de ese proyecto.
+- **La terminal de los subagentes**: terminal, archivos y `execute_code` de Hermes corren en un contenedor por
+  subagente, con las carpetas del equipo.
+- **Las vistas previas con servidor** (Django, Flask, Node…), su instalación de dependencias y sus migraciones. Se
+  apagan solas tras 30 minutos sin uso.
+- **Las vistas previas estáticas** no ejecutan nada en el servidor: la HMI entrega los archivos y el JavaScript corre en
+  tu navegador, en una **dirección propia** (`p-<proyecto>--<sesión>.<dominio>`), así no ve tu sesión de la HMI ni otros
+  proyectos.
+- **PostgreSQL** (si un proyecto lo pide con `equipo base-de-datos`): una base y un usuario por proyecto.
+
+**La red:** los contenedores están en una red interna sin salida propia. Todo sale por `hmi-proxy`, que deja ir a
+internet (HTTP/HTTPS) y a los servidores de modelos de tu red, y corta el resto de la red local.
+
+**El firewall** (`sudo sandbox/install-firewall.sh`, una sola vez): desde la red interna, la máquina se ve por la IP del
+puente de Docker, y por ahí un contenedor podía conectarse a su SSH o a la HMI. El script instala una regla:
+*cualquier conexión nueva que venga de la red de los contenedores hacia esta máquina se descarta*. Lo que la máquina le
+pide a un contenedor (la vista previa) sigue andando, porque son respuestas. Además deja un servicio
+(`hmi-sandbox-firewall`) que la vuelve a aplicar en cada arranque. Necesita `sudo` porque toca el firewall. Para
+deshacerlo: `sudo systemctl disable --now hmi-sandbox-firewall` y quitar la regla
+(`sudo iptables -D INPUT -s 172.31.250.0/24 -m conntrack --ctstate NEW -j DROP`).
+
+## 11. Qué hace falta para instalarlo
+
+Además de lo de la [guía general](GUIA.md):
+
+| Qué | Para qué | Cómo |
+|---|---|---|
+| **Docker** (con tu usuario en el grupo `docker`) | el entorno aislado | `docker info` tiene que andar sin `sudo` |
+| **Servidor de modelos** con contexto por sesión de 64K o más y 2 sesiones | subagentes y OpenCode | llama.cpp: `-c <2 × contexto> -np 2` (opcional `--kv-unified`) |
+| **GPU** | el modelo | con un modelo tipo 35B-A3B cuantizado a 4 bits, una GPU de 24 GB alcanza |
+| **OpenCode** | programar y revisar | `npm i -g opencode-ai` y un provider en `~/.config/opencode/opencode.json` con el mismo modelo |
+| **`sudo` una vez** | el firewall | `sudo sandbox/install-firewall.sh` |
+| **nginx** (opcional) | vistas previas por subdominio | ver `deploy/` |
+
+Pasos, en orden:
+
+```bash
+sandbox/setup.sh                 # imagen, red interna, proxy y servicio del equipo
+sudo sandbox/install-firewall.sh # los contenedores no pueden conectarse a esta máquina
+scripts/install-skills.sh        # el comando `equipo` para el agente principal
+# con subagentes ya creados:
+sandbox/setup.sh --aislar        # su terminal pasa al entorno aislado
+systemctl --user restart hermes-gateway
+```
+
+En `~/.hermes/config.yaml`: `kanban.max_in_progress: 1` con una sola GPU, y `kanban.auto_decompose: false` (si no,
+Hermes divide solo las tareas que se traban en subtareas sin las reglas del equipo).
+
+Después, en Más → Equipo → Memoria de trabajo, elegí la memoria (64K es un buen comienzo) y revisá los poderes de cada
+agente.
+
+## 12. Dónde queda cada cosa
+
+| Archivo | Qué guarda |
+|---|---|
+| `~/.hermes/profiles/<agente>/config.yaml` | modelo, memoria (`model.context_length`), skills apagadas, herramientas, terminal aislada |
+| `data/context-limits.json` | memoria elegida por modelo y el historial de cambios (para las estadísticas) |
+| `data/opencode-team.json` | la copia de la configuración de OpenCode para el equipo |
+| `data/prereview.json` | revisiones previas: en espera, en curso, hechas o fallidas |
+| `data/agent-roles.json` | el rol con que se dio de alta cada agente |
+| `data/project-members.json` | quién trabaja en cada proyecto |
+| `~/.local/share/hmi-sandbox/` | sesiones de OpenCode del equipo, cachés de npm/pip, socket del comando `equipo` |
+| `data/backups/` | copias de la configuración de los perfiles antes de cambios masivos |
+
+Código: `hmi/opencode_bridge.py` (programar y revisar), `hmi/sandbox.py` (contenedores), `hmi/context_limits.py` y
+`hmi/context_stats.py` (memoria y estadísticas), `hmi/powers.py` (poderes), `hmi/team_actions.py` (altas, reglas de
+las tareas, "por definir"), `hmi/live.py` y `hmi/app.py` (bucles).
+
+## 13. Reuniones: equilibrio de las propuestas
+
+En una reunión, cada agente propone ideas desde su especialidad. Con dos agentes que revisan (seguridad, calidad) y uno
+que programa, las reuniones proponían sobre todo auditar; cada auditoría traía arreglos y después "re-auditar para
+confirmar". En un proyecto de prueba, de 26 tareas solo un tercio fue producto. Por eso las reuniones tienen reglas
+(`hmi/proposals.py`), para cualquier proyecto:
+
+- **Como máximo una revisión o auditoría por reunión** (dos si las prioridades del rumbo hablan de seguridad, calidad
+  o revisión), y **ninguna si desde la reunión anterior no hubo código nuevo** (commits que no vengan de una revisión).
+  Se le avisa a cada agente antes de proponer; si igual propone una de más, queda fuera y se ve abajo, en "Quedaron
+  fuera por el equilibrio", con el motivo. Primero van las funcionalidades que acercan el objetivo.
+- **Tipo de cada propuesta**: Funcionalidad, Calidad o Seguridad. Lo decide el título (revisar, auditar, tests,
+  documentar…); lo que dice el agente solo desempata, porque los modelos tienden a llamar "funcionalidad" a una
+  auditoría. Arriba de las propuestas, el contador de la reunión.
+- **A qué prioridad sirve**: cada propuesta lo dice ("Sirve a: …"). Si el rumbo no tiene prioridades, el agente
+  principal lo dice al abrir, la pantalla lo avisa, y al terminar le queda una novedad para preguntártelas en la
+  próxima charla (una pregunta) y guardarlas con `equipo rumbo-cambio`.
+- **Parecidas**: si una propuesta se parece a otra de la misma reunión o a una tarea del proyecto de los últimos 30
+  días, queda marcada "parecida" con cuál. Al votar, una parecida vale 1 o 2.
+

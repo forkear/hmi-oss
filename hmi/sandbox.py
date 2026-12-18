@@ -1,0 +1,325 @@
+"""Entorno aislado: TODO el código de los proyectos corre en contenedores, nunca en esta máquina.
+
+Por qué: un paquete de npm/pip con malware (o un comando que un agente ejecuta porque lo leyó en una página)
+corriendo con el usuario de la máquina llega a ~/.hermes (claves, memoria), ~/.ssh, la HMI y la red de la casa.
+
+Cómo (ver sandbox/ y memorias/arquitectura.md, "Sandbox"):
+  - Imagen `hmi-sandbox` (Python + Node + git, OpenCode montado de solo lectura), con el mismo usuario y las
+    mismas rutas que la máquina: la carpeta del proyecto se ve igual adentro y afuera.
+  - Red interna `hmi-sandbox`, sin salida propia: solo el proxy (`hmi-proxy`) sale a internet y corta la
+    red local, salvo el servidor del modelo. Sin capacidades, sin escalar privilegios, límites de memoria/CPU/PIDs.
+  - Se monta SOLO la carpeta del proyecto (más los cachés de npm/pip y, para OpenCode, su configuración y su base).
+  - Nunca se monta el socket de Docker.
+
+Quién lo usa: opencode_bridge (OpenCode y las verificaciones), preview (preparación y servidor de la vista
+previa) y la terminal de los subagentes (Hermes con `terminal.backend: docker`, ver agent_terminal_config()).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import settings
+
+SHIM = Path(__file__).resolve().parent.parent / "sandbox" / "equipo-shim.py"
+MEMORY = "2g"
+CPUS = "2"
+PIDS = "512"
+LABEL = "hmi-sandbox=1"
+
+
+class SandboxError(RuntimeError):
+    pass
+
+
+def enabled() -> bool:
+    return settings.sandbox != "off"
+
+
+def _docker() -> str:
+    exe = shutil.which("docker")
+    if not exe:
+        raise SandboxError("Docker no está instalado: el código de los proyectos no se ejecuta sin el entorno aislado")
+    return exe
+
+
+_ready_at = 0.0
+
+
+def check() -> None:
+    """Imagen, red y proxy listos (se mira cada 60 s). Si falta algo, NO se corre en la máquina: error."""
+    global _ready_at
+    if time.time() - _ready_at < 60:
+        return
+    d = _docker()
+    img = subprocess.run([d, "image", "inspect", settings.sandbox_image], capture_output=True, timeout=20)
+    if img.returncode != 0:
+        raise SandboxError(f"falta la imagen {settings.sandbox_image}: corré sandbox/setup.sh")
+    net = subprocess.run([d, "network", "inspect", settings.sandbox_network], capture_output=True, timeout=20)
+    if net.returncode != 0:
+        raise SandboxError(f"falta la red {settings.sandbox_network}: corré sandbox/setup.sh")
+    px = subprocess.run([d, "inspect", "-f", "{{.State.Running}}", "hmi-proxy"], capture_output=True, text=True, timeout=20)
+    if px.stdout.strip() != "true":
+        up = subprocess.run([d, "start", "hmi-proxy"], capture_output=True, text=True, timeout=30)
+        if up.returncode != 0:
+            raise SandboxError("el proxy del entorno aislado (hmi-proxy) no está corriendo: corré sandbox/setup.sh")
+    _ready_at = time.time()
+
+
+def allowed_roots() -> list[Path]:
+    return [Path.home() / "equipo"]
+
+
+def _check_workdir(workdir: str | Path) -> Path:
+    p = Path(workdir).resolve()
+    if not any(p == r or r in p.parents for r in allowed_roots()):
+        raise SandboxError(f"{p} no está dentro de las carpetas del equipo: no se monta en el entorno aislado")
+    if not p.is_dir():
+        raise SandboxError(f"no existe la carpeta {p}")
+    return p
+
+
+def _state(*parts: str) -> Path:
+    p = settings.sandbox_state.joinpath(*parts)
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def opencode_data_dir() -> Path:
+    """Base de OpenCode del equipo (sesiones): separada de la de la máquina. La leen live.py y pulse.py."""
+    return _state("opencode")
+
+
+def opencode_bin() -> Path:
+    exe = shutil.which("opencode") or str(Path.home() / ".npm-global" / "bin" / "opencode")
+    return Path(exe).resolve()
+
+
+def safe_name(text: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_.-]+", "-", text).strip("-")[:60] or "x"
+
+
+def common_mounts() -> list[str]:
+    """Cachés compartidos (npm y pip descargan una vez). Ojo: un caché lo puede tocar cualquier proyecto."""
+    home = Path.home()
+    return ["-v", f"{_state('cache', 'npm')}:{home}/.npm",
+            "-v", f"{_state('cache', 'pip')}:{home}/.cache/pip"]
+
+
+def opencode_mounts() -> list[str]:
+    home = Path.home()
+    out = ["-v", f"{opencode_bin()}:/usr/local/bin/opencode:ro",
+           "-v", f"{opencode_data_dir()}:{home}/.local/share/opencode",
+           "-v", f"{_state('opencode-cache')}:{home}/.cache/opencode"]
+    # la copia del equipo (con la memoria elegida en Ajustes del equipo); sin ella, la de la máquina
+    from .context_limits import team_opencode_config
+    cfg = team_opencode_config() or home / ".config" / "opencode" / "opencode.json"
+    if cfg.is_file():
+        out += ["-v", f"{cfg}:{home}/.config/opencode/opencode.json:ro"]
+    return out
+
+
+_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,60}")
+
+
+def run_args(workdir: str | Path, *, name: str = "", env: dict | None = None, opencode: bool = False,
+             detach: bool = False, memory: str = MEMORY) -> list[str]:
+    """Argumentos de `docker run` para correr algo en la carpeta de un proyecto, aislado."""
+    work = _check_workdir(workdir)
+    args = [_docker(), "run", "--rm", "--init", "--network", settings.sandbox_network,
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--memory", memory, "--cpus", CPUS, "--pids-limit", PIDS, "--label", LABEL,
+            "-v", f"{work}:{work}", "-w", str(work), *common_mounts()]
+    if opencode:
+        args += opencode_mounts()
+    if name:
+        args += ["--name", name]
+    if detach:
+        args.append("-d")
+    for k, v in (env or {}).items():
+        if _ENV_NAME.fullmatch(str(k)):
+            args += ["-e", f"{k}={v}"]
+    return args + [settings.sandbox_image]
+
+
+@dataclass
+class Result:
+    returncode: int
+    stdout: str
+    stderr: str
+    timed_out: bool = False
+
+
+def kill(name: str) -> None:
+    with _quiet():
+        subprocess.run([_docker(), "kill", name], capture_output=True, timeout=20)
+
+
+def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict | None = None,
+        opencode: bool = False, name: str = "") -> Result:
+    """Corre `cmd` en la carpeta, aislado, y espera. Con el entorno apagado (HMI_SANDBOX=off) corre acá."""
+    if not enabled():
+        try:
+            r = subprocess.run(cmd, cwd=str(workdir), capture_output=True, text=True, timeout=timeout,
+                               stdin=subprocess.DEVNULL, env={**os.environ, **(env or {})})
+            return Result(r.returncode, r.stdout, r.stderr)
+        except subprocess.TimeoutExpired as e:
+            return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
+    check()
+    name = name or f"hmi-run-{os.getpid()}-{int(time.time() * 1000) % 10**9}"
+    full = run_args(workdir, name=name, env=env, opencode=opencode) + list(cmd)
+    try:
+        r = subprocess.run(full, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        return Result(r.returncode, r.stdout, r.stderr)
+    except subprocess.TimeoutExpired as e:
+        kill(name)
+        return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
+
+
+def _txt(b) -> str:
+    if b is None:
+        return ""
+    return b.decode(errors="replace") if isinstance(b, bytes) else b
+
+
+def container_ip(name: str) -> str:
+    r = subprocess.run([_docker(), "inspect", "-f",
+                        "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", name],
+                       capture_output=True, text=True, timeout=20)
+    return (r.stdout.split() or [""])[0]
+
+
+class _quiet:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return exc[0] is not None and issubclass(exc[0], (OSError, subprocess.SubprocessError))
+
+
+# ---------------------------------------------------------------- terminal de los subagentes (Hermes)
+
+def agent_terminal_config(profile: str, token: str) -> dict:
+    """`terminal:` de un subagente: su terminal, sus archivos y su execute_code corren en un contenedor
+    (Hermes `backend: docker`) con las carpetas de proyectos y la suya, nada más."""
+    home = Path.home()
+    eq = home / "equipo"
+    (eq / "proyectos").mkdir(parents=True, exist_ok=True)
+    (eq / profile).mkdir(parents=True, exist_ok=True)
+    run_dir = _state("run")
+    return {
+        "backend": "docker",
+        "docker_image": settings.sandbox_image,
+        "docker_run_as_host_user": True,
+        "docker_mount_cwd_to_workspace": False,
+        "container_persistent": True,
+        "container_cpu": 2,
+        "container_memory": 2048,
+        "docker_network": True,
+        "docker_extra_args": ["--network", settings.sandbox_network, "--pids-limit", PIDS, "--label", LABEL],
+        # Hermes monta su propio "home" sobre el del contenedor: el `equipo` de las instrucciones
+        # (~/codigos/hmi/scripts/equipo) se monta encima, de solo lectura.
+        "docker_volumes": [f"{eq / 'proyectos'}:{eq / 'proyectos'}", f"{eq / profile}:{eq / profile}",
+                           f"{run_dir}:/run/hmi",
+                           f"{SHIM}:{Path(__file__).resolve().parent.parent / 'scripts' / 'equipo'}:ro",
+                           f"{_state('cache', 'npm')}:{home}/.npm", f"{_state('cache', 'pip')}:{home}/.cache/pip"],
+        "docker_env": {"EQUIPO_TOKEN": token, "EQUIPO_SOCKET": "/run/hmi/equipo.sock", "HOME": str(home)},
+        "cwd": str(eq / profile),
+    }
+
+
+# ---------------------------------------------------------------- bases de datos de los proyectos
+
+COMPOSE = Path(__file__).resolve().parent.parent / "sandbox" / "compose.yaml"
+PG = "hmi-postgres"
+
+
+def _pg_admin_password() -> str:
+    import secrets
+    p = _state() / "pg-admin"
+    if not p.is_file():
+        p.write_text(secrets.token_urlsafe(24))
+        p.chmod(0o600)
+    return p.read_text().strip()
+
+
+def _psql(sql: str, db: str = "postgres", tries: int = 30) -> subprocess.CompletedProcess:
+    """psql como administrador. Reintenta si el servidor no atiende (la primera vez se reinicia al inicializarse)."""
+    for _ in range(tries):
+        r = subprocess.run([_docker(), "exec", "-i", PG, "psql", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1",
+                            "-qAt"], input=sql, capture_output=True, text=True, timeout=60)
+        if r.returncode == 0 or not re.search(r"connection to server|is not running|starting up|shutting down", r.stderr):
+            return r
+        time.sleep(1)
+    return r
+
+
+def ensure_postgres() -> None:
+    """Levanta el Postgres compartido si no está (la primera vez crea su volumen)."""
+    d = _docker()
+    st = subprocess.run([d, "inspect", "-f", "{{.State.Running}}", PG], capture_output=True, text=True, timeout=20)
+    if st.stdout.strip() != "true":
+        env = {**os.environ, "PG_ADMIN_PASSWORD": _pg_admin_password()}
+        r = subprocess.run([d, "compose", "-f", str(COMPOSE), "--profile", "db", "up", "-d", "postgres"],
+                           capture_output=True, text=True, timeout=300, env=env)
+        if r.returncode != 0:
+            raise SandboxError(f"no pude levantar Postgres: {(r.stderr or r.stdout).strip()[-300:]}")
+    if _psql("SELECT 1", tries=60).returncode != 0:
+        raise SandboxError("Postgres no respondió en 60 s")
+
+
+def db_name(slug: str) -> str:
+    return "p_" + re.sub(r"[^a-z0-9_]", "_", slug.lower())[:40]
+
+
+def ensure_database(slug: str) -> str:
+    """Base y usuario propios del proyecto (nadie más puede entrar). Devuelve DATABASE_URL (red del equipo).
+    Cada llamada le pone una contraseña nueva al usuario: la URL vigente es la última que se escribió en .env."""
+    import secrets
+    ensure_postgres()
+    name = db_name(slug)
+    pw = secrets.token_urlsafe(18)
+    sql = (f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{name}') THEN "
+           f"CREATE ROLE {name} LOGIN; END IF; END $$;\n"
+           f"ALTER ROLE {name} WITH LOGIN PASSWORD '{pw}' NOSUPERUSER NOCREATEDB NOCREATEROLE;\n"
+           "REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;\nREVOKE CONNECT ON DATABASE template1 FROM PUBLIC;\n")
+    r = _psql(sql)
+    if r.returncode != 0:
+        raise SandboxError(f"no pude crear el usuario de la base: {r.stderr.strip()[-300:]}")
+    exists = _psql(f"SELECT 1 FROM pg_database WHERE datname = '{name}'").stdout.strip() == "1"
+    if not exists:
+        r = _psql(f"CREATE DATABASE {name} OWNER {name};\nREVOKE CONNECT, TEMPORARY ON DATABASE {name} FROM PUBLIC;\n")
+        if r.returncode != 0:
+            raise SandboxError(f"no pude crear la base: {r.stderr.strip()[-300:]}")
+    return f"postgres://{name}:{pw}@postgres:5432/{name}"
+
+
+def write_env_var(project: Path, key: str, value: str) -> None:
+    """Pone KEY=valor en el .env del proyecto (que no va a git) sin tocar las otras líneas."""
+    env = project / ".env"
+    lines = env.read_text().splitlines() if env.is_file() else []
+    lines = [ln for ln in lines if not ln.startswith(f"{key}=")] + [f"{key}={value}"]
+    env.write_text("\n".join(lines) + "\n")
+    env.chmod(0o600)
+    gi = project / ".gitignore"
+    have = gi.read_text().splitlines() if gi.is_file() else []
+    if ".env" not in [h.strip() for h in have]:
+        gi.write_text("\n".join(have + [".env"]) + "\n")
+
+
+def env_file_vars(project: Path, keys: tuple[str, ...] = ("DATABASE_URL",)) -> dict:
+    out = {}
+    try:
+        for ln in (project / ".env").read_text().splitlines():
+            k, sep, v = ln.partition("=")
+            if sep and k.strip() in keys:
+                out[k.strip()] = v.strip().strip("'\"")
+    except OSError:
+        pass
+    return out

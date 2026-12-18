@@ -1,0 +1,53 @@
+# Infraestructura del equipo aislado (ver memorias/arquitectura.md, "Sandbox").
+#   docker compose -f sandbox/compose.yaml up -d proxy        (lo hace sandbox/setup.sh)
+# La red "hmi-sandbox" es interna: los contenedores de trabajo no tienen salida propia, solo el proxy.
+name: hmi-sandbox
+
+networks:
+  sandbox:
+    name: hmi-sandbox
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24      # fija: la usa sandbox/host-firewall.sh
+  egress:
+    name: hmi-egress
+
+volumes:
+  pgdata:
+    name: hmi-pgdata
+
+services:
+  proxy:
+    build: ./proxy
+    image: hmi-sandbox-proxy:1
+    container_name: hmi-proxy
+    restart: unless-stopped
+    environment:
+      MODEL_HOSTS: ${MODEL_HOSTS:-}
+    networks:
+      sandbox:
+        aliases: [proxy]
+      egress: {}
+    mem_limit: 128m
+    ulimits:
+      nofile: 4096
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: [no-new-privileges]
+
+  # Una sola base Postgres para todos los proyectos; cada proyecto tiene SU base y SU usuario
+  # (`equipo base-de-datos` la crea). Arranca recién cuando un proyecto la pide.
+  postgres:
+    image: postgres:17-alpine
+    container_name: hmi-postgres
+    restart: unless-stopped
+    profiles: [db]
+    environment:
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD:-}      # la pone hmi/sandbox.py al levantarla
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      sandbox:
+        aliases: [postgres]
+    mem_limit: 384m

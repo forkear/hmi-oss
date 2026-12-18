@@ -1,0 +1,242 @@
+"""Voz: Piper (TTS, en proceso) y Whisper (STT, local o servidor OpenAI-compatible)."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import logging
+import re
+import tempfile
+import wave
+from collections import OrderedDict
+from pathlib import Path
+
+import httpx
+
+log = logging.getLogger("hmi.voice")
+
+
+def _piper():
+    try:
+        import piper_tts as mod               # piper-tts >= 1.4
+    except ImportError:
+        import piper as mod
+    return mod
+
+
+class TTS:
+    KEEP = 2   # voces cargadas en memoria (~100 MB cada una): la actual y la última probada
+
+    def __init__(self, voice_path: Path, speaker: int | None = None):
+        self.voice_path = voice_path
+        self.speaker = speaker
+        self._voices: OrderedDict[Path, object] = OrderedDict()
+        self._lock = asyncio.Lock()  # Piper no es reentrante; una frase a la vez
+
+    @property
+    def available(self) -> bool:
+        return self.voice_path.exists()
+
+    def use(self, voice_path: Path, speaker: int | None = None) -> None:
+        """Cambiar la voz del agente principal (vale desde la próxima frase)."""
+        self.voice_path, self.speaker = voice_path, speaker
+
+    def _load(self, path: Path | None = None):
+        path = path or self.voice_path
+        voice = self._voices.pop(path, None)
+        if voice is None:
+            voice = _piper().PiperVoice.load(str(path))
+            log.info("voz Piper cargada: %s", path.name)
+        self._voices[path] = voice
+        while len(self._voices) > self.KEEP:
+            self._voices.popitem(last=False)
+        return voice
+
+    def _synth(self, text: str, path: Path | None = None, speaker: int | None = None) -> bytes:
+        voice = self._load(path)
+        cfg = _piper().SynthesisConfig(speaker_id=speaker) if speaker is not None else None
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            voice.synthesize_wav(text, w, syn_config=cfg)
+        return buf.getvalue()
+
+    async def synth(self, text: str, path: Path | None = None, speaker: int | None = None) -> bytes | None:
+        """Sin `path`: la voz actual. Con `path`: otra voz (para escuchar cómo suena)."""
+        text = speakable(text)
+        if path is None:
+            path, speaker = self.voice_path, self.speaker
+        if not text or not path.exists():
+            return None
+        async with self._lock:
+            try:
+                return await asyncio.to_thread(self._synth, text, path, speaker)
+            except Exception as e:  # noqa: BLE001 — la voz nunca debe tirar el turno
+                log.error("Piper: %s", e)
+                return None
+
+    async def warm_up(self) -> None:
+        if self.available:
+            async with self._lock:
+                await asyncio.to_thread(self._load)
+
+
+class STT:
+    def __init__(self, url: str, language: str):
+        self.url = url
+        self.language = language
+        # Si el servidor remoto se cuelga, pasar rápido al Whisper local.
+        self.client = httpx.AsyncClient(timeout=httpx.Timeout(15, connect=3))
+        self._local_model = None
+        self._local_lock = asyncio.Lock()
+
+    @property
+    def local_available(self) -> bool:
+        import importlib.util
+        import shutil
+        return importlib.util.find_spec("whisper") is not None and shutil.which("ffmpeg") is not None
+
+    async def remote_ok(self) -> bool:
+        """El servidor remoto contesta (cualquier respuesta HTTP sirve: solo vemos que esté vivo)."""
+        if not self.url:
+            return False
+        try:
+            await self.client.get(self.url, timeout=3)
+            return True
+        except httpx.HTTPError:
+            return False
+
+    async def transcribe(self, audio: bytes, mime: str) -> str:
+        # Intentar servidor remoto primero (si hay uno configurado); si falla, usar Whisper local.
+        if self.url:
+            try:
+                return await self._transcribe_remote(audio, mime)
+            except Exception as e:
+                log.warning("STT remoto falló (%s), usando Whisper local", e)
+        return await self._transcribe_local(audio, mime)
+
+    async def _transcribe_remote(self, audio: bytes, mime: str) -> str:
+        ext = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a",
+               "audio/mpeg": "mp3", "audio/wav": "wav"}.get(mime.split(";")[0], "webm")
+        r = await self.client.post(
+            self.url,
+            files={"file": (f"voz.{ext}", audio, mime.split(";")[0] or "application/octet-stream")},
+            data={"model": "whisper-1", "language": self.language},
+        )
+        r.raise_for_status()
+        return (r.json().get("text") or "").strip()
+
+    def _load_local_model(self):
+        if self._local_model is None:
+            import whisper
+            self._local_model = whisper.load_model("base")
+            log.info("Whisper local cargado (base)")
+        return self._local_model
+
+    def _transcribe_local_sync(self, audio: bytes, mime: str) -> str:
+        model = self._load_local_model()
+        ext = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a",
+               "audio/mpeg": "mp3", "audio/wav": "wav"}.get(mime.split(";")[0], "webm")
+        with tempfile.NamedTemporaryFile(suffix=f".{ext}", delete=False) as f:
+            f.write(audio)
+            path = f.name
+        try:
+            result = model.transcribe(path, language=self.language, fp16=False)
+            return (result.get("text") or "").strip()
+        finally:
+            import os
+            os.unlink(path)
+
+    async def _transcribe_local(self, audio: bytes, mime: str) -> str:
+        async with self._local_lock:
+            return await asyncio.to_thread(self._transcribe_local_sync, audio, mime)
+
+    async def close(self) -> None:
+        await self.client.aclose()
+
+
+# ------------------------------------------------------------------ texto → voz
+
+_CODE_BLOCK = re.compile(r"```.*?(```|$)", re.DOTALL)
+_INLINE_CODE = re.compile(r"`([^`]*)`")
+_URL = re.compile(r"https?://\S+")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_MD_MARKS = re.compile(r"[*_#>|~]+")
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF☀-➿️‍]")
+
+
+_MEDIA_LINE = re.compile(r"^[ \t]*[`*_]*MEDIA:\S*.*$", re.MULTILINE | re.IGNORECASE)
+
+
+def speakable(text: str) -> str:
+    text = _MEDIA_LINE.sub(" ", text)      # adjuntos ("MEDIA:/ruta"): se muestran, no se leen
+    text = _CODE_BLOCK.sub(" ", text)
+    text = _MD_LINK.sub(r"\1", text)
+    text = _URL.sub("el enlace", text)
+    text = _INLINE_CODE.sub(r"\1", text)
+    text = _MD_MARKS.sub(" ", text)
+    text = _EMOJI.sub("", text)
+    text = re.sub(r"^\s*[-•]\s+", "", text, flags=re.MULTILINE)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+class SentenceSplitter:
+    """Junta el texto que llega en streaming y entrega frases completas para Piper."""
+
+    _END = re.compile(r"(.+?[.!?…:;](?=\s)|.+?\n)", re.DOTALL)
+
+    def __init__(self, min_chars: int = 24, first_min_chars: int = 4):
+        self.buf = ""
+        self.min_chars = min_chars
+        # La primera frase sale apenas termina ("¡Hola!"): el agente principal empieza a hablar antes.
+        self.first_min_chars = first_min_chars
+        self.emitted = False
+        self.in_code = False
+
+    def feed(self, chunk: str) -> list[str]:
+        self.buf += chunk
+        out = []
+        while True:
+            # No leer bloques de código en voz alta: esperar a que cierren.
+            fence = self.buf.find("```")
+            if fence != -1 and not self.in_code:
+                before, self.buf = self.buf[:fence], self.buf[fence + 3:]
+                out += self._flush_text(before, final=True)
+                self.in_code = True
+                continue
+            if self.in_code:
+                end = self.buf.find("```")
+                if end == -1:
+                    return out
+                self.buf = self.buf[end + 3:]
+                self.in_code = False
+                continue
+            break
+        out += self._flush_text(self.buf, final=False)
+        return out
+
+    def _flush_text(self, text: str, final: bool) -> list[str]:
+        out = []
+        pos = 0
+        pending = ""
+        for m in self._END.finditer(text):
+            pending += m.group(0)
+            pos = m.end()
+            if len(pending.strip()) >= (self.min_chars if self.emitted else self.first_min_chars):
+                out.append(pending.strip())
+                self.emitted = True
+                pending = ""
+        rest = pending + text[pos:]
+        if final:
+            if rest.strip():
+                out.append(rest.strip())
+                self.emitted = True
+            rest = ""
+        if not final:
+            self.buf = rest
+        return out
+
+    def flush(self) -> list[str]:
+        if self.in_code:
+            self.buf, self.in_code = "", False
+        rest, self.buf = self.buf.strip(), ""
+        return [rest] if rest else []

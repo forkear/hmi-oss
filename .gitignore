@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+# Secretos y datos en vivo: nunca a git
+certs/*.key
+certs/*.srl
+data/
+*.tmp
+# Enlaces a modelos locales
+voices/
+certs/*.crt
+certs/*.csr
+.pytest_cache/

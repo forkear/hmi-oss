@@ -1,0 +1,789 @@
+"""Proyectos del equipo: una carpeta con git por proyecto, compartida por todas sus tareas.
+
+    ~/equipo/proyectos/<slug>/
+        AGENTS.md    lo fijo del proyecto: objetivo, estructura, convenciones. OpenCode y Hermes lo leen
+                     solos al trabajar en la carpeta. Los agentes NO lo modifican: Hermes trata AGENTS.md
+                     como archivo de instrucciones protegido y pide permiso humano para escribirlo (un
+                     subagente trabajando solo se quedaría esperando).
+        NOTAS.md     estado y avances: lo actualiza cada agente al terminar su tarea.
+        .git/        un commit por tarea (lo hace el HMI cuando la tarea termina, se bloquea o pide
+                     revisión), con el id de la tarea en el mensaje: se ve qué cambió en cada pedido
+                     y se puede volver atrás.
+
+Las tareas de un proyecto usan la carpeta del proyecto como workspace (kanban `dir:`), no una copia.
+Como el despachador corre una tarea a la vez, no se pisan.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import subprocess
+import time
+import unicodedata
+from pathlib import Path
+
+log = logging.getLogger("hmi.team")
+
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+AUTHOR = ["-c", "user.name=Equipo HMI", "-c", "user.email=equipo@localhost", "-c", "commit.gpgsign=false"]
+AGENTS = "AGENTS.md"
+NOTES = "NOTAS.md"
+
+TEMPLATE = """# {name}
+
+{description}
+
+## Para el equipo
+- Esta carpeta es un repositorio git compartido: trabajá sobre los archivos que ya están, no hagas copias.
+- El estado, los avances y cómo se prueba están en NOTAS.md: leelo antes de empezar y actualizalo al terminar.
+- No modifiques este archivo (AGENTS.md): lo mantiene el usuario.
+- No hace falta hacer commits: el sistema hace uno al cerrar cada tarea.
+
+## Tipo: {kind}
+{rules}
+"""
+
+NOTES_TEMPLATE = """# Notas de {name}
+
+## Estado
+Proyecto nuevo: todavía no hay nada hecho.
+
+## Cómo se prueba
+(Completar cuando haya algo que probar.)
+
+## Avances
+"""
+
+GITIGNORE = "node_modules/\n__pycache__/\n*.pyc\n.venv/\n.env\n.DS_Store\n"
+# Datos locales que nunca van a git (base de datos, archivos subidos, estáticos generados).
+GITIGNORE_BACKEND = "db.sqlite3\n*.sqlite3\n*.sqlite3-journal\nmedia/\nstaticfiles/\n"
+
+# Tipos de proyecto: con qué se construye, cómo se prepara y cómo arranca la vista previa.
+# Los de servidor guardan sus datos en SQLite (persistentes, fuera de git).
+VENV = "[ -x .venv/bin/python ] || python3 -m venv .venv"
+PIP = "if [ -f requirements.txt ]; then .venv/bin/pip install -q --disable-pip-version-check -r requirements.txt; fi"
+KINDS = {
+    "static": {"label": "Web estática", "preview": None, "requirements": "",
+               "rules": "- Es una web estática (HTML, CSS y JavaScript), sin servidor: dejá el index.html en la raíz.\n"
+                        "- Si necesita guardar datos entre visitas, usá localStorage o IndexedDB (no hay base de datos)."},
+    "django": {"label": "Django + SQLite", "requirements": "Django>=5.0,<6\n",
+               "preview": {"setup": f"{VENV} && {PIP} && if [ -f manage.py ]; then .venv/bin/python manage.py migrate --noinput; fi",
+                           "command": ".venv/bin/python manage.py runserver 127.0.0.1:$PORT", "ready_timeout": 120},
+               "rules": "- Es una app Django con base SQLite. Estructura: proyecto en la raíz (`django-admin startproject config .`, "
+                        "con manage.py en la raíz) y una app por área (`python manage.py startapp …`).\n"
+                        "- Entorno: `.venv` en la raíz (`python3 -m venv .venv`) y TODAS las dependencias en requirements.txt.\n"
+                        "- Base de datos: SQLite en `db.sqlite3` (en la raíz, ya está en .gitignore: nunca la commitees). Los datos "
+                        "que carga el usuario se guardan en la base con modelos y migraciones: nada en memoria ni en archivos sueltos.\n"
+                        "- Cada cambio de modelos lleva su migración (`makemigrations`), y las migraciones sí van a git.\n"
+                        "- settings: `ALLOWED_HOSTS = ['127.0.0.1', 'localhost', '.{domain}']` y "
+                        "`CSRF_TRUSTED_ORIGINS = ['https://*.{domain}']` (la vista previa del HMI entra por https://p-<proyecto>.{domain}). "
+                        "Secretos (SECRET_KEY) desde variables de entorno con un valor de desarrollo por defecto.\n"
+                        "- La vista previa del HMI prepara sola el entorno (venv, dependencias y migraciones) y arranca "
+                        "`manage.py runserver` en el puerto que le da: no cambies hmi-preview.json."},
+    "flask": {"label": "Flask + SQLite", "requirements": "Flask>=3.0,<4\n",
+              "preview": {"setup": f"{VENV} && {PIP}", "command": ".venv/bin/python app.py", "ready_timeout": 90},
+              "rules": "- Es una app Flask con base SQLite. Punto de entrada: `app.py` en la raíz, que escucha en "
+                       "`host='127.0.0.1'` y `port=int(os.environ['PORT'])`.\n"
+                       "- Entorno: `.venv` en la raíz y TODAS las dependencias en requirements.txt.\n"
+                       "- Base de datos: SQLite en `db.sqlite3` (ya está en .gitignore: nunca la commitees), creada sola al "
+                       "arrancar si no existe (o con Flask-SQLAlchemy y migraciones). Los datos del usuario se guardan en la base.\n"
+                       "- La vista previa del HMI prepara sola el entorno e instala las dependencias: no cambies hmi-preview.json."},
+    "fastapi": {"label": "FastAPI + SQLite", "requirements": "fastapi>=0.110\nuvicorn[standard]>=0.29\n",
+                "preview": {"setup": f"{VENV} && {PIP}", "command": ".venv/bin/uvicorn main:app --host 127.0.0.1 --port $PORT",
+                            "ready_timeout": 90},
+                "rules": "- Es una API/app FastAPI con base SQLite. Punto de entrada: `main.py` en la raíz con `app = FastAPI()`; "
+                         "si tiene interfaz web, servila desde la misma app.\n"
+                         "- Entorno: `.venv` en la raíz y TODAS las dependencias en requirements.txt.\n"
+                         "- Base de datos: SQLite en `db.sqlite3` (ya está en .gitignore: nunca la commitees), con SQLAlchemy o "
+                         "SQLModel; las tablas se crean solas al arrancar. Los datos del usuario se guardan en la base.\n"
+                         "- La vista previa del HMI prepara sola el entorno e instala las dependencias: no cambies hmi-preview.json."},
+}
+
+
+class ProjectError(Exception):
+    pass
+
+
+def root() -> Path:
+    return Path.home() / "equipo" / "proyectos"
+
+
+def slugify(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:40].strip("-")
+
+
+def path_of(slug: str) -> Path:
+    if not SLUG.match(slug or ""):
+        raise ProjectError("nombre de proyecto inválido")
+    return root() / slug
+
+
+def _gitcmd(path: Path, *args: str) -> list[str]:
+    """git seguro sobre un proyecto (ver gitsafe): sin hooks ni nada que el proyecto pueda hacer ejecutar acá."""
+    from . import gitsafe
+    try:
+        return gitsafe.cmd(path, *args, extra=AUTHOR)
+    except gitsafe.UnsafeRepo as e:
+        raise ProjectError(str(e)) from None
+
+
+def _git(path: Path, *args: str, check: bool = True) -> str:
+    r = subprocess.run(_gitcmd(path, *args), capture_output=True, text=True, timeout=60)
+    if check and r.returncode != 0:
+        raise ProjectError((r.stderr or r.stdout).strip().splitlines()[-1][:300] if (r.stderr or r.stdout) else "git falló")
+    return r.stdout
+
+
+def exists(slug: str) -> bool:
+    try:
+        return (path_of(slug) / ".git").is_dir()
+    except ProjectError:
+        return False
+
+
+def project_of(workspace: str | None) -> str | None:
+    """El proyecto al que pertenece una carpeta de trabajo de una tarea, o None."""
+    if not workspace:
+        return None
+    try:
+        rel = Path(workspace).resolve().relative_to(root().resolve())
+    except ValueError:
+        return None
+    return rel.parts[0] if rel.parts and exists(rel.parts[0]) else None
+
+
+def _title_and_description(path: Path) -> tuple[str, str]:
+    try:
+        lines = (path / AGENTS).read_text(errors="replace").splitlines()
+    except OSError:
+        return path.name, ""
+    title = next((ln.lstrip("# ").strip() for ln in lines if ln.startswith("# ")), path.name)
+    desc = []
+    started = False
+    for ln in lines:
+        if ln.startswith("# ") and not started:
+            started = True
+            continue
+        if started:
+            if ln.startswith("#"):
+                break
+            if ln.strip():
+                desc.append(ln.strip())
+            elif desc:
+                break
+    return title, " ".join(desc)[:300]
+
+
+def name_of(slug: str) -> str:
+    try:
+        return _title_and_description(path_of(slug))[0]
+    except ProjectError:
+        return slug
+
+
+def history(slug: str, limit: int = 15) -> list[dict]:
+    path = path_of(slug)
+    out = _git(path, "log", f"-{limit}", "--format=%h%x1f%ct%x1f%s", check=False)
+    items = []
+    for ln in out.splitlines():
+        h, ts, subject = (ln.split("\x1f") + ["", ""])[:3]
+        items.append({"hash": h, "ts": int(ts or 0), "subject": subject,
+                      "task": (re.match(r"^(t_[A-Za-z0-9]+)", subject) or [None, None])[1] if subject else None})
+    return items
+
+
+def listing() -> list[dict]:
+    if not root().is_dir():
+        return []
+    out = []
+    for path in sorted(root().iterdir()):
+        if not (path / ".git").is_dir() or not SLUG.match(path.name):
+            continue
+        title, desc = _title_and_description(path)
+        log_ = history(path.name, 8)
+        count = _git(path, "rev-list", "--count", "HEAD", check=False).strip()
+        from .preview import describe
+        out.append({"slug": path.name, "name": title, "description": desc, "path": str(path),
+                    "preview": describe(path.name).get("kind"),
+                    "commits": int(count) if count.isdigit() else 0, "history": log_,
+                    "archived": _cfg(path, "archived") == "true", "kind": _cfg(path, "kind"),
+                    "remote": bool(_git(path, "remote", check=False).strip()),
+                    "members": _members(path.name),
+                    "updated": log_[0]["ts"] if log_ else int(path.stat().st_mtime)})
+    out.sort(key=lambda p: -p["updated"])
+    return out
+
+
+def detail(slug: str) -> dict | None:
+    """Un proyecto completo: notas, archivos de primer nivel e historial."""
+    if not exists(slug):
+        return None
+    path = path_of(slug)
+    title, desc = _title_and_description(path)
+
+    def read(name: str, n: int = 12000) -> str:
+        try:
+            text = (path / name).read_text(errors="replace")
+        except OSError:
+            return ""
+        return text if len(text) <= n else text[:n] + "\n…"
+    files = []
+    for f in sorted(path.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
+        if f.name.startswith("."):
+            continue
+        files.append({"name": f.name, "dir": f.is_dir(),
+                      "size": f.stat().st_size if f.is_file() else None})
+    from .preview import describe
+    return {"slug": slug, "name": title, "description": desc, "path": str(path),
+            "notes": read(NOTES), "agents": read(AGENTS, 6000), "files": files[:60],
+            "history": history(slug, 40), "preview": describe(slug),
+            "archived": is_archived(slug), "repo": repo_info(slug), "flow": _flow(slug), "kind": _cfg(path, "kind"),
+            "git": git_state(slug), "rumbo": _rumbo(path), "rumbo_history": _rumbo_history(slug),
+            "members": _members(slug)}
+
+
+def _members(slug: str) -> list[str]:
+    from .members import of
+    return of(slug)
+
+
+def _rumbo_history(slug: str) -> list[dict]:
+    from .rumbo import history
+    return history(slug, 15)
+
+
+def _rumbo(path: Path) -> dict:
+    from .rumbo import parse
+    try:
+        return parse((path / AGENTS).read_text(errors="replace"))
+    except OSError:
+        return {}
+
+
+# ---------------------------------------------------------------- visor de código (solo lectura)
+
+_SKIP = re.compile(r"^(\.git|\.venv|venv|node_modules|__pycache__|\.cache|dist|build)$")
+_SECRET = re.compile(r"(^\.env|\.pem$|\.key$|id_rsa|id_ed25519|credentials|secret)", re.I)
+MAX_FILE = 300_000
+
+
+def _inside(base: Path, rel: str) -> Path:
+    target = (base / (rel or "").strip("/")).resolve()
+    if base.resolve() not in (target, *target.parents):
+        raise ProjectError("fuera del proyecto")
+    return target
+
+
+def tree(slug: str, rel: str = "") -> list[dict]:
+    """Lo que hay en una carpeta del proyecto (sin .git, entornos ni dependencias)."""
+    base = path_of(slug)
+    target = _inside(base, rel)
+    if not target.is_dir():
+        raise ProjectError("esa carpeta no existe")
+    out = []
+    for f in sorted(target.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
+        if _SKIP.match(f.name) or (f.name.startswith(".") and f.name not in (".gitignore",)):
+            continue
+        out.append({"name": f.name, "path": str(f.relative_to(base.resolve())), "dir": f.is_dir(),
+                    "size": f.stat().st_size if f.is_file() else None})
+    return out[:300]
+
+
+def read_file(slug: str, rel: str, rev: str = "") -> dict:
+    """Contenido de un archivo de texto (actual o de un commit). Los que parecen secretos no se muestran."""
+    base = path_of(slug)
+    name = Path(rel).name
+    if _SECRET.search(name):
+        return {"path": rel, "blocked": "parece un archivo con claves: no se muestra"}
+    if rev:
+        if not re.fullmatch(r"[0-9a-f]{4,40}", rev):
+            raise ProjectError("versión inválida")
+        _inside(base, rel)
+        r = subprocess.run(_gitcmd(base, "show", f"{rev}:{rel.strip('/')}"), capture_output=True, timeout=20)
+        if r.returncode != 0:
+            raise ProjectError("ese archivo no existía en esa versión")
+        data = r.stdout
+    else:
+        target = _inside(base, rel)
+        if not target.is_file():
+            raise ProjectError("ese archivo no existe")
+        with open(target, "rb") as f:
+            data = f.read(MAX_FILE + 1)
+    if b"\0" in data[:8000]:
+        return {"path": rel, "binary": True, "size": len(data)}
+    text = data[:MAX_FILE].decode("utf-8", errors="replace")
+    return {"path": rel, "text": text, "truncated": len(data) > MAX_FILE}
+
+
+def diff(slug: str, rev: str) -> dict:
+    """Qué cambió en un commit: archivos con líneas agregadas/quitadas y el parche."""
+    if not re.fullmatch(r"[0-9a-f]{4,40}", rev or ""):
+        raise ProjectError("versión inválida")
+    base = path_of(slug)
+    meta = _git(base, "show", "-s", "--format=%h%x1f%ct%x1f%s%x1f%b", rev).split("\x1f")
+    stat = _git(base, "show", "--format=", "--numstat", "-M", rev)
+    files = []
+    for ln in stat.splitlines():
+        parts = ln.split("\t")
+        if len(parts) == 3:
+            files.append({"add": None if parts[0] == "-" else int(parts[0]),
+                          "del": None if parts[1] == "-" else int(parts[1]), "path": parts[2]})
+    patch = _git(base, "show", "--format=", "--patch", "-M", "--no-color", rev)
+    return {"hash": meta[0], "ts": int(meta[1] or 0), "subject": meta[2] if len(meta) > 2 else "",
+            "body": (meta[3] if len(meta) > 3 else "").strip()[:2000], "files": files,
+            "patch": patch[:MAX_FILE], "truncated": len(patch) > MAX_FILE}
+
+
+def create(name: str, description: str = "", kind: str = "static") -> dict:
+    name = re.sub(r"\s+", " ", name or "").strip()[:80]
+    if kind not in KINDS:
+        raise ProjectError("tipo de proyecto desconocido")
+    slug = slugify(name)
+    if len(slug) < 2:
+        raise ProjectError("poné un nombre de proyecto (letras o números)")
+    path = path_of(slug)
+    if path.exists():
+        raise ProjectError(f"ya existe el proyecto «{slug}»")
+    description = (description or "").strip()[:1000] or "(Describir el objetivo del proyecto.)"
+    path.mkdir(parents=True)
+    try:
+        from .config import settings
+        k = KINDS[kind]
+        rules = k["rules"].replace("{domain}", settings.preview_domain)
+        (path / AGENTS).write_text(TEMPLATE.format(name=name, description=description, kind=k["label"], rules=rules))
+        (path / NOTES).write_text(NOTES_TEMPLATE.format(name=name))
+        (path / ".gitignore").write_text(GITIGNORE + (GITIGNORE_BACKEND if k["preview"] else ""))
+        if k["preview"]:
+            (path / "hmi-preview.json").write_text(json.dumps(k["preview"], indent=2, ensure_ascii=False) + "\n")
+            (path / "requirements.txt").write_text(k["requirements"])
+        _git(path, "init", "-q", "-b", "main")
+        _git(path, "add", "-A")
+        _git(path, "commit", "-q", "-m", "Proyecto creado")
+        _set_cfg(path, "kind", kind)
+    except Exception:
+        import shutil
+        shutil.rmtree(path, ignore_errors=True)
+        raise
+    log.info("equipo: proyecto %s creado (%s)", slug, kind)
+    return {"slug": slug, "name": name, "path": str(path), "kind": kind}
+
+
+def commit_files(slug: str, rev: str) -> list[str]:
+    """Archivos que cambió un commit."""
+    out = _git(path_of(slug), "show", "--name-only", "--format=", rev, check=False)
+    return [ln for ln in out.splitlines() if ln.strip()]
+
+
+CODE_FREE = {NOTES, AGENTS, ".gitignore"}
+
+
+def commit_task(task: dict) -> str | None:
+    """Commit con lo que dejó una tarea en su proyecto. Devuelve el hash, o None si no había cambios
+    o la tarea no es de un proyecto."""
+    slug = project_of(task.get("workspace"))
+    if not slug:
+        return None
+    path = path_of(slug)
+    if not _git(path, "status", "--porcelain", check=False).strip():
+        return None
+    state = {"done": "hecha", "review": "a revisar", "blocked": "bloqueada"}.get(task.get("status"), task.get("status"))
+    title = re.sub(r"\s+", " ", task.get("title") or "")[:90]
+    body = re.sub(r"\s+", " ", task.get("summary") or "")[:600]
+    msg = f"{task['id']}: {title} ({task.get('assignee')}, {state})" + (f"\n\n{body}" if body else "")
+    _git(path, "add", "-A")
+    _git(path, "commit", "-q", "-m", msg)
+    h = _git(path, "rev-parse", "--short", "HEAD").strip()
+    log.info("equipo: commit %s en %s por %s", h, slug, task["id"])
+    return h
+
+
+def task_preamble(slug: str) -> str:
+    path = path_of(slug)
+    title, _ = _title_and_description(path)
+    return (f"Proyecto: {title}. Carpeta de trabajo: {path} (repositorio git compartido del proyecto).\n"
+            f"- Antes de empezar leé {AGENTS} y {NOTES} y mirá los archivos que ya existen: trabajá sobre ellos, "
+            "no crees copias ni carpetas nuevas para la misma cosa.\n"
+            f"- Al terminar actualizá {NOTES}: estado, cómo se prueba y una línea en Avances con lo que hiciste. "
+            f"No modifiques {AGENTS} (está protegido: pedirías un permiso que nadie va a dar).\n"
+            "- No hace falta hacer commits: el sistema hace uno al cerrar la tarea.\n\n")
+
+
+def snapshot(slug: str, src: Path, message: str, when: float | None = None) -> str | None:
+    """Copia el contenido de una carpeta sobre el proyecto y lo commitea (sirve para importar versiones
+    viejas en orden). No borra lo que ya hay salvo que la carpeta lo reemplace."""
+    import shutil
+    path = path_of(slug)
+    for item in src.iterdir():
+        if item.name in (".git",):
+            continue
+        dest = path / item.name
+        if item.is_dir():
+            shutil.copytree(item, dest, dirs_exist_ok=True)
+        else:
+            shutil.copy2(item, dest)
+    if not _git(path, "status", "--porcelain", check=False).strip():
+        return None
+    _git(path, "add", "-A")
+    env_date = []
+    if when:
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(when))
+        env_date = ["--date", stamp]
+    _git(path, "commit", "-q", *env_date, "-m", message)
+    return _git(path, "rev-parse", "--short", "HEAD").strip()
+
+
+# ---------------------------------------------------------------- archivar, eliminar y repositorio remoto
+# Los datos del HMI sobre cada proyecto viven en su propio .git/config (sección [hmi]): no se commitean
+# y se van con el proyecto si se borra.
+
+REMOTE_URL = re.compile(r"^(https://[\w.-]+(:\d+)?/[\w./~-]+|ssh://[\w.@-]+(:\d+)?/[\w./~-]+|[\w.-]+@[\w.-]+:[\w./~-]+)$")
+LOCAL_REMOTE = re.compile(r"^(/|~/)[\w./~-]+$")
+
+
+def _cfg(path: Path, key: str) -> str:
+    return _git(path, "config", "--get", f"hmi.{key}", check=False).strip()
+
+
+def _set_cfg(path: Path, key: str, value: str | None) -> None:
+    if value is None:
+        _git(path, "config", "--unset", f"hmi.{key}", check=False)
+    else:
+        _git(path, "config", f"hmi.{key}", value)
+
+
+def _flow(slug: str) -> dict:
+    from .flows import get_flow
+    return get_flow(slug)
+
+
+def repo_info(slug: str) -> dict:
+    """Repositorio remoto (origin), si se sube solo después de cada tarea y el último envío."""
+    path = path_of(slug)
+    url = _git(path, "remote", "get-url", "origin", check=False).strip()
+    kind = "" if not url else "local" if url.startswith("/") or url.startswith("file://") else \
+        "github" if "github.com" in url else "remoto"
+    return {"url": url, "kind": kind, "autopush": _cfg(path, "autopush") == "true",
+            "service": service_of(url), "public_key": public_key(slug), "token": has_token(slug),
+            "branch": _git(path, "rev-parse", "--abbrev-ref", "HEAD", check=False).strip() or "main",
+            "pushed": int(_cfg(path, "pushed") or 0), "push_error": _cfg(path, "pusherror")}
+
+
+def is_archived(slug: str) -> bool:
+    return _cfg(path_of(slug), "archived") == "true"
+
+
+def set_archived(slug: str, on: bool) -> None:
+    if not exists(slug):
+        raise ProjectError("ese proyecto ya no existe")
+    _set_cfg(path_of(slug), "archived", "true" if on else None)
+    log.info("equipo: proyecto %s %s", slug, "archivado" if on else "desarchivado")
+
+
+def delete(slug: str) -> None:
+    """Borra la carpeta del proyecto entera (código, notas e historial de git). No tiene vuelta atrás."""
+    import shutil
+    if not exists(slug):
+        raise ProjectError("ese proyecto ya no existe")
+    path = path_of(slug)
+    if path.resolve().parent != root().resolve():
+        raise ProjectError("ruta de proyecto inesperada: no se borró nada")
+    shutil.rmtree(path)
+    shutil.rmtree(keys_dir(slug), ignore_errors=True)        # sus claves y token también
+    from .members import forget_project
+    forget_project(slug)
+    log.info("equipo: proyecto %s eliminado", slug)
+
+
+def set_remote(slug: str, url: str, autopush: bool) -> dict:
+    """Define a dónde se sube el proyecto. `url`: GitHub u otro servidor (https / ssh) o una carpeta de
+    esta máquina (se crea un repositorio "bare" si no existe). Vacío = sin repositorio remoto."""
+    if not exists(slug):
+        raise ProjectError("ese proyecto ya no existe")
+    path = path_of(slug)
+    url = (url or "").strip()
+    if not url:
+        _git(path, "remote", "remove", "origin", check=False)
+        _set_cfg(path, "autopush", None)
+        return repo_info(slug)
+    if LOCAL_REMOTE.match(url):
+        target = Path(url).expanduser()
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            r = subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(target)], capture_output=True, text=True, timeout=30)
+            if r.returncode != 0:
+                raise ProjectError(f"no pude crear el repositorio en {target}")
+            log.info("equipo: repositorio local creado en %s", target)
+        elif not ((target / "HEAD").is_file() or (target / ".git").is_dir()):
+            raise ProjectError("esa carpeta existe pero no es un repositorio git")
+        url = str(target)
+    elif not REMOTE_URL.match(url):
+        raise ProjectError("no reconozco esa dirección: usá https://github.com/usuario/repo.git, git@github.com:usuario/repo.git o una carpeta como ~/git/proyecto.git")
+    if _git(path, "remote", "get-url", "origin", check=False).strip():
+        _git(path, "remote", "set-url", "origin", url)
+    else:
+        _git(path, "remote", "add", "origin", url)
+    _set_cfg(path, "autopush", "true" if autopush else None)
+    log.info("equipo: proyecto %s → %s", slug, url)
+    return repo_info(slug)
+
+
+# ---------------------------------------------------------------- credenciales por proyecto
+# Cada proyecto puede tener su propia clave SSH (clave de despliegue: da acceso a un solo repositorio) o
+# un token para direcciones https. Viven en data/project-keys/<slug>/ (permisos 600), fuera del proyecto y
+# de git; al cliente solo le llega la parte pública de la clave y si hay token o no.
+
+def keys_dir(slug: str) -> Path:
+    from .config import settings
+    path_of(slug)                                    # valida el slug
+    return settings.data_dir / "project-keys" / slug
+
+
+def public_key(slug: str) -> str:
+    try:
+        return (keys_dir(slug) / "id_ed25519.pub").read_text().strip()
+    except OSError:
+        return ""
+
+
+def generate_key(slug: str) -> str:
+    """Crea (o reemplaza) la clave SSH del proyecto. Devuelve la parte pública para cargar en el servidor."""
+    if not exists(slug):
+        raise ProjectError("ese proyecto ya no existe")
+    d = keys_dir(slug)
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for f in ("id_ed25519", "id_ed25519.pub"):
+        (d / f).unlink(missing_ok=True)
+    r = subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"hmi-{slug}", "-f", str(d / "id_ed25519")],
+                       capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        raise ProjectError("no pude generar la clave")
+    (d / "id_ed25519").chmod(0o600)
+    log.info("equipo: clave SSH nueva para %s", slug)
+    return public_key(slug)
+
+
+def delete_key(slug: str) -> None:
+    d = keys_dir(slug)
+    for f in ("id_ed25519", "id_ed25519.pub"):
+        (d / f).unlink(missing_ok=True)
+
+
+def set_token(slug: str, token: str) -> None:
+    """Token para https (GitHub, GitLab, Gitea…). Vacío = quitarlo."""
+    if not exists(slug):
+        raise ProjectError("ese proyecto ya no existe")
+    token = (token or "").strip()
+    d = keys_dir(slug)
+    if not token:
+        (d / "token").unlink(missing_ok=True)
+        return
+    if len(token) > 400 or not re.match(r"^[\w.~+/=-]+$", token):
+        raise ProjectError("ese token no parece válido (tiene espacios o caracteres raros)")
+    d.mkdir(mode=0o700, parents=True, exist_ok=True)
+    f = d / "token"
+    f.touch(mode=0o600)
+    f.chmod(0o600)
+    f.write_text(token)
+
+
+def has_token(slug: str) -> bool:
+    return (keys_dir(slug) / "token").is_file()
+
+
+def _askpass() -> Path:
+    """Script que le da a git el usuario y el token (salen de variables de entorno, nunca del disco del proyecto)."""
+    from .config import settings
+    f = settings.data_dir / "project-keys" / "askpass.sh"
+    if not f.is_file():
+        f.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        f.write_text('#!/bin/sh\ncase "$1" in\n  *[Uu]sername*) printf "%s" "$HMI_GIT_USER" ;;\n  *) printf "%s" "$HMI_GIT_TOKEN" ;;\nesac\n')
+        f.chmod(0o700)
+    return f
+
+
+def _token_user(url: str) -> str:
+    if "github.com" in url:
+        return "x-access-token"
+    if "gitlab" in url:
+        return "oauth2"
+    return ""          # Gitea, Forgejo y otros aceptan el token también como usuario
+
+
+def _remote_git(path: Path, *args: str, timeout: int = 90) -> subprocess.CompletedProcess:
+    import os
+    from .config import settings
+    slug = path.name
+    ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=accept-new"]
+    key = keys_dir(slug) / "id_ed25519"
+    if key.is_file():                                # la clave del proyecto, y solo esa
+        known = settings.data_dir / "project-keys" / "known_hosts"
+        ssh += ["-i", str(key), "-o", "IdentitiesOnly=yes", "-o", f"UserKnownHostsFile={known}"]
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": " ".join(ssh)}
+    url = _git(path, "remote", "get-url", "origin", check=False).strip()
+    tok = keys_dir(slug) / "token"
+    if url.startswith("https://") and tok.is_file():
+        token = tok.read_text().strip()
+        env.update(GIT_ASKPASS=str(_askpass()), HMI_GIT_TOKEN=token, HMI_GIT_USER=_token_user(url) or token)
+    return subprocess.run(["git", "-c", "credential.helper=", *_gitcmd(path, *args)[1:]], capture_output=True, text=True,
+                          timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+
+
+def service_of(url: str) -> str:
+    """Para la ayuda de la pantalla: dónde se carga la clave en cada servicio."""
+    url = (url or "").lower()
+    for name in ("github", "gitlab", "bitbucket", "codeberg"):
+        if name in url:
+            return name
+    if "gitea" in url or "forgejo" in url:
+        return "gitea"
+    if url.startswith("/") or url.startswith("file://"):
+        return "local"
+    return "otro"
+
+
+def _remote_error(r: subprocess.CompletedProcess) -> str:
+    text = (r.stderr or r.stdout or "").strip()
+    if "Permission denied (publickey)" in text:
+        return "el servidor no aceptó la clave: cargá la clave del proyecto en el repositorio, con permiso de escritura"
+    if "Authentication failed" in text or "could not read Username" in text or "returned error: 401" in text:
+        return "el servidor no aceptó el token (¿venció o le falta permiso?), o falta cargar uno"
+    if "returned error: 403" in text or "denied to" in text or "not allowed to push" in text or "read only" in text.lower():
+        return "hay acceso pero sin permiso para subir: la clave o el token tiene que tener permiso de escritura"
+    if "Repository not found" in text or "does not appear to be a git repository" in text:
+        return "no encontré ese repositorio (¿existe y tenés acceso?)"
+    if "Could not resolve host" in text or "Connection timed out" in text:
+        return "no hay conexión con ese servidor"
+    if "rejected" in text and "fetch first" in text:
+        return "el repositorio remoto tiene cambios que este no tiene (no se pisó nada)"
+    return (text.splitlines() or ["git falló"])[-1][:300]
+
+
+def push(slug: str) -> str:
+    """Sube la rama actual a origin. Devuelve un resumen o ProjectError con el motivo."""
+    path = path_of(slug)
+    if not _git(path, "remote", "get-url", "origin", check=False).strip():
+        raise ProjectError("este proyecto no tiene repositorio remoto")
+    try:
+        r = _remote_git(path, "push", "-u", "origin", "HEAD")
+    except subprocess.TimeoutExpired:
+        _set_cfg(path, "pusherror", "tardó demasiado")
+        raise ProjectError("el servidor tardó demasiado en responder") from None
+    if r.returncode != 0:
+        err = _remote_error(r)
+        _set_cfg(path, "pusherror", err[:200])
+        raise ProjectError(err)
+    _set_cfg(path, "pushed", str(int(time.time())))
+    _set_cfg(path, "pusherror", None)
+    log.info("equipo: proyecto %s subido", slug)
+    return "subido"
+
+
+def test_remote(slug: str) -> str:
+    path = path_of(slug)
+    if not _git(path, "remote", "get-url", "origin", check=False).strip():
+        raise ProjectError("este proyecto no tiene repositorio remoto")
+    try:
+        r = _remote_git(path, "ls-remote", "--heads", "origin", timeout=40)
+    except subprocess.TimeoutExpired:
+        raise ProjectError("el servidor tardó demasiado en responder") from None
+    if r.returncode != 0:
+        raise ProjectError(_remote_error(r))
+    n = len([ln for ln in r.stdout.splitlines() if ln.strip()])
+    return "conexión ok: repositorio vacío" if not n else f"conexión ok: {n} {'rama' if n == 1 else 'ramas'}"
+
+
+def autopush(slug: str) -> str | None:
+    """Después de un commit de tarea: sube si el proyecto lo tiene activado. Nunca lanza."""
+    try:
+        if _cfg(path_of(slug), "autopush") != "true":
+            return None
+        return push(slug)
+    except (ProjectError, OSError, subprocess.SubprocessError) as e:
+        log.warning("equipo: no pude subir %s: %s", slug, e)
+        return None
+
+
+# ---------------------------------------------------------------- sincronizar y ramas
+
+BRANCH = re.compile(r"^(?!.*\.\.)(?!.*//)[A-Za-z0-9][A-Za-z0-9._/-]{0,60}(?<![./])$")
+
+
+def git_state(slug: str, fetch: bool = False) -> dict:
+    """Rama actual, ramas, cambios sin guardar y cuánto difiere del remoto (con la última info traída;
+    con `fetch` primero la actualiza)."""
+    path = path_of(slug)
+    out = {"branch": _git(path, "rev-parse", "--abbrev-ref", "HEAD", check=False).strip() or "main",
+           "branches": [b for b in _git(path, "for-each-ref", "--format=%(refname:short)", "refs/heads", check=False).split() if b],
+           "dirty": [ln[3:] for ln in _git(path, "status", "--porcelain", check=False).splitlines() if ln.strip()][:20],
+           "ahead": 0, "behind": 0, "upstream": False, "fetched": int(_cfg(path, "fetched") or 0), "fetch_error": ""}
+    if not _git(path, "remote", "get-url", "origin", check=False).strip():
+        return out
+    if fetch:
+        try:
+            r = _remote_git(path, "fetch", "--prune", "origin", timeout=60)
+            if r.returncode != 0:
+                out["fetch_error"] = _remote_error(r)
+            else:
+                _set_cfg(path, "fetched", str(int(time.time())))
+                out["fetched"] = int(time.time())
+        except subprocess.TimeoutExpired:
+            out["fetch_error"] = "el servidor tardó demasiado en responder"
+    up = f"origin/{out['branch']}"
+    if _git(path, "rev-parse", "--verify", "--quiet", up, check=False).strip():
+        out["upstream"] = True
+        counts = _git(path, "rev-list", "--left-right", "--count", f"HEAD...{up}", check=False).split()
+        if len(counts) == 2:
+            out["ahead"], out["behind"] = int(counts[0]), int(counts[1])
+    return out
+
+
+def pull(slug: str) -> str:
+    """Trae lo nuevo del remoto a la rama actual. Si hay conflicto no deja nada a medias: cancela y avisa."""
+    path = path_of(slug)
+    st = git_state(slug, fetch=True)
+    if st["fetch_error"]:
+        raise ProjectError(st["fetch_error"])
+    if not st["upstream"]:
+        return "el remoto todavía no tiene esta rama: no hay nada para traer"
+    if st["dirty"]:
+        raise ProjectError("hay cambios sin guardar en la carpeta (¿una tarea trabajando?): probá cuando termine")
+    if not st["behind"]:
+        return "ya estaba al día"
+    up = f"origin/{st['branch']}"
+    if not st["ahead"]:
+        _git(path, "merge", "--ff-only", up)
+        return f"traje {st['behind']} cambio{'s' if st['behind'] != 1 else ''}"
+    r = subprocess.run(_gitcmd(path, "rebase", up), capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        files = _git(path, "diff", "--name-only", "--diff-filter=U", check=False).split()
+        _git(path, "rebase", "--abort", check=False)
+        raise ProjectError("los cambios de acá y los del remoto chocan en " + (", ".join(files[:6]) or "algunos archivos")
+                           + ": no se tocó nada. Hay que resolverlo con una tarea o a mano")
+    return f"traje {st['behind']} cambio{'s' if st['behind'] != 1 else ''} y los tuyos quedaron encima"
+
+
+def create_branch(slug: str, name: str) -> str:
+    name = (name or "").strip()
+    if not BRANCH.match(name):
+        raise ProjectError("nombre de rama inválido (letras, números, - _ . /)")
+    path = path_of(slug)
+    if name in git_state(slug)["branches"]:
+        raise ProjectError("ya existe esa rama")
+    _git(path, "switch", "-c", name)
+    log.info("equipo: %s: rama nueva %s", slug, name)
+    return name
+
+
+def switch_branch(slug: str, name: str) -> str:
+    path = path_of(slug)
+    st = git_state(slug)
+    if name not in st["branches"]:
+        raise ProjectError("esa rama no existe")
+    if st["dirty"]:
+        raise ProjectError("hay cambios sin guardar en la carpeta: probá cuando termine la tarea")
+    _git(path, "switch", name)
+    log.info("equipo: %s: ahora en la rama %s", slug, name)
+    return name

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>HMI — instalar certificado</title>
+  <link rel="stylesheet" href="/css/ca.css">
+</head>
+<body>
+  <main>
+    <h1>Instalar el certificado</h1>
+    <p>La HMI usa una conexión segura propia de la casa. Para que el navegador confíe en ella
+      (y deje usar el micrófono) hay que instalar el certificado <strong>una sola vez por dispositivo</strong>.</p>
+
+    <a class="btn" href="/ca.crt" download="casa-agent-lan-ca.crt">Descargar certificado</a>
+
+    <h2>iPhone / iPad</h2>
+    <ol>
+      <li>Abrí esta página en <strong>Safari</strong> y tocá <em>Descargar certificado</em> → <em>Permitir</em>.</li>
+      <li>Andá a <strong>Ajustes → General → VPN y gestión de dispositivos</strong> (o “Perfil descargado” arriba de todo en Ajustes) e <strong>instalalo</strong>.</li>
+      <li>Muy importante: <strong>Ajustes → General → Información → Ajustes de confianza de certificados</strong> y activá <em>HMI CA</em> (el nombre de tu certificado).</li>
+      <li>Cerrá Safari del todo y volvé a abrir la HMI.</li>
+    </ol>
+
+    <h2>Android</h2>
+    <ol>
+      <li>Descargá el certificado.</li>
+      <li><strong>Ajustes → Seguridad → Más ajustes → Instalar desde almacenamiento → Certificado de CA</strong> (el camino exacto cambia según la marca).</li>
+    </ol>
+
+    <h2>PC / Mac</h2>
+    <ol>
+      <li>Mac: abrí el archivo, se agrega a <em>Acceso a Llaveros</em>; doble clic en “HMI CA” → Confiar → <em>Confiar siempre</em>.</li>
+      <li>Windows: doble clic → Instalar certificado → <em>Entidades de certificación raíz de confianza</em>.</li>
+      <li>Firefox usa su propio almacén: Ajustes → Certificados → Importar.</li>
+    </ol>
+
+    <p class="note">El certificado solo sirve para direcciones de la red de la casa (.lan, .local, 192.168.x.x):
+      aunque alguien lo copiara, no se puede usar para hacerse pasar por otros sitios.</p>
+    <a class="back" href="/">← Volver a la HMI</a>
+  </main>
+</body>
+</html>

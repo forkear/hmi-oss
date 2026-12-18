@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# El equipo del agente principal desde la terminal (lo usa la skill "equipo" de Hermes). Ver hmi/team_cli.py.
+# EQUIPO_CWD: la carpeta desde donde se llamó (el cd de abajo la pierde; `equipo programar` la usa).
+export EQUIPO_CWD="${EQUIPO_CWD:-$PWD}"
+# Quien lo llama (Hermes y sus agentes) puede traer PYTHONPATH/PYTHONHOME de SU Python (otra versión): con eso,
+# el Python de la HMI cargaba librerías compiladas para otra versión y se rompía ("cannot import name 'ArgsKwargs'"),
+# y el agente reintentaba en bucle. -E ignora todas las variables PYTHON*; se sacan también las del venv ajeno.
+unset PYTHONPATH PYTHONHOME VIRTUAL_ENV PYTHONSTARTUP
+cd "$(dirname "$(readlink -f "$0")")/.." && exec .venv/bin/python -E -m hmi.team_cli "$@"

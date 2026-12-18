@@ -1,0 +1,303 @@
+"""Estado del sistema: quién trabaja, en qué, si avanza de verdad, y cómo están los servicios.
+
+Lo usa el panel "Estado" (mapa 3D) mientras alguien lo mira (`pulse_watch`). Todo es de solo lectura.
+
+Para cada tarea en curso se cruza:
+  - kanban.db → la ejecución actual (pid del trabajador, último latido de Hermes, cuándo empezó);
+  - <perfil>/state.db → la sesión del agente (pasos, llamadas al modelo, última actividad, última herramienta);
+  - opencode.db → si OpenCode está trabajando ahora en la carpeta de la tarea;
+  - live.loop_info → si repite lo mismo (posible bucle).
+
+Con eso cada tarea en curso tiene un "pulso":
+  ok        hizo algo hace poco (o OpenCode está trabajando)
+  quieto    no hace nada hace QUIET s: puede estar pensando una respuesta larga
+  trabado   no hace nada hace STALL s, o su proceso ya no existe
+  bucle     repite la misma acción (live.LOOP veces o más)
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+import httpx
+
+from . import live
+from .config import settings
+
+log = logging.getLogger("hmi.pulse")
+
+QUIET = 120          # s sin actividad → "quieto"
+STALL = 600          # s sin actividad → "trabado"
+OPEN = ("running", "claimed", "ready", "todo", "triage", "blocked", "review", "scheduled")
+RECENT_DONE = 30 * 60
+EVENT_KINDS = {     # eventos del tablero que valen la pena (el latido no)
+    "created": "creada", "claimed": "tomada", "spawned": "arrancó", "completed": "terminada",
+    "blocked": "bloqueada", "unblocked": "desbloqueada", "commented": "comentario", "timed_out": "se pasó de tiempo",
+    "gave_up": "se rindió", "crashed": "se cayó", "block_loop_detected": "bucle de bloqueos",
+    "terminal_worker_reaped": "proceso terminado", "archived": "archivada", "promoted": "lista para tomar",
+    "linked": "encadenada", "decomposed": "dividida",
+}
+ALARM = ("timed_out", "gave_up", "crashed", "block_loop_detected", "terminal_worker_reaped")
+
+
+def _ro(path: Path) -> sqlite3.Connection | None:
+    if not path.exists():
+        return None
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=2)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def _alive(pid) -> bool | None:
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _clip(text, n: int = 160) -> str:
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def _session_stats(profile: str, session: str | None, home: Path) -> dict:
+    """Pasos y última actividad de la sesión del agente."""
+    if not session:
+        return {}
+    con = _ro(live._state_db(profile, home))
+    if con is None:
+        return {}
+    try:
+        s = con.execute("SELECT message_count, tool_call_count, api_call_count, last_activity_at, "
+                        "last_activity_description, started_at FROM sessions WHERE id = ?", (session,)).fetchone()
+        last = con.execute("SELECT tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' "
+                           "AND tool_calls IS NOT NULL ORDER BY id DESC LIMIT 1", (session,)).fetchone()
+        newest = con.execute("SELECT MAX(timestamp) FROM messages WHERE session_id = ?", (session,)).fetchone()[0]
+    except sqlite3.Error as e:
+        log.debug("estado: sesión %s: %s", session, e)
+        return {}
+    finally:
+        con.close()
+    out: dict = {}
+    if s:
+        out = {"messages": s["message_count"] or 0, "tools": s["tool_call_count"] or 0, "calls": s["api_call_count"] or 0,
+               "activity": _clip(s["last_activity_description"], 120)}
+        stamps = [x for x in (s["last_activity_at"], newest) if isinstance(x, (int, float))]
+        if stamps:
+            out["last_at"] = max(stamps)
+    if last:
+        try:
+            calls = json.loads(last["tool_calls"] or "[]") or []
+            fn = (calls[-1].get("function") or {}) if calls and isinstance(calls[-1], dict) else {}
+            summary, _ = live._args(fn.get("arguments"))
+            out["tool"] = fn.get("name") or ""
+            out["tool_args"] = _clip(summary, 140)
+        except (ValueError, AttributeError, IndexError):
+            pass
+    return out
+
+
+def _opencode_active(workspace: str | None, window: float = 45) -> bool:
+    """OpenCode escribió algo en la carpeta en los últimos `window` segundos."""
+    if not workspace:
+        return False
+    con = _ro(live.opencode_db())
+    if con is None:
+        return False
+    try:
+        row = con.execute("SELECT MAX(time_updated) FROM session WHERE directory = ?", (workspace,)).fetchone()
+        return bool(row and row[0] and time.time() - row[0] / 1000 < window)
+    except sqlite3.Error:
+        return False
+    finally:
+        con.close()
+
+
+def classify(now: float, run: dict) -> str:
+    if run.get("loop"):
+        return "bucle"
+    if run.get("alive") is False:
+        return "trabado"
+    if run.get("opencode"):
+        return "ok"
+    last = max([x for x in (run.get("last_at"), run.get("heartbeat"), run.get("started")) if x] or [now])
+    idle = now - last
+    if idle >= STALL:
+        return "trabado"
+    if idle >= QUIET:
+        return "quieto"
+    return "ok"
+
+
+def board(home: Path | None = None) -> dict:
+    """Agentes, tareas abiertas (y las terminadas hace poco), su pulso y los últimos eventos del tablero."""
+    from .team import is_paused, profiles, project_of
+    home = home or settings.hermes_home
+    now = time.time()
+    people = [{"id": p["id"], "name": p["name"], "main": p["main"], "model": p["model"],
+               "description": p["description"]} for p in profiles(home)]
+    out = {"at": now, "agents": people, "tasks": [], "links": [], "events": []}
+    con = _ro(home / "kanban.db")
+    if con is None:
+        return out
+    try:
+        q = ",".join("?" * len(OPEN))
+        until = "scheduled_until" if "scheduled_until" in [c[1] for c in con.execute("PRAGMA table_info(tasks)")] \
+            else "NULL AS scheduled_until"
+        rows = con.execute(
+            f"SELECT id, title, assignee, status, created_at, started_at, completed_at, workspace_kind, workspace_path, "
+            f"worker_pid, last_heartbeat_at, current_run_id, consecutive_failures, block_kind, {until} FROM tasks "
+            f"WHERE status IN ({q}) OR (status = 'done' AND completed_at >= ?) "
+            f"ORDER BY COALESCE(started_at, created_at) DESC LIMIT 60", (*OPEN, now - RECENT_DONE)).fetchall()
+        ids = [r["id"] for r in rows]
+        if ids:
+            qi = ",".join("?" * len(ids))
+            out["links"] = [{"from": r["parent_id"], "to": r["child_id"]} for r in con.execute(
+                f"SELECT parent_id, child_id FROM task_links WHERE parent_id IN ({qi}) AND child_id IN ({qi})", (*ids, *ids))]
+        runs = {}
+        for r in rows:
+            if r["status"] in ("running", "claimed") and r["current_run_id"]:
+                run = con.execute("SELECT profile, started_at, worker_pid, last_heartbeat_at FROM task_runs WHERE id = ?",
+                                  (r["current_run_id"],)).fetchone()
+                if run:
+                    runs[r["id"]] = run
+        titles = {r["id"]: r["title"] for r in rows}
+        ev = con.execute(
+            "SELECT e.task_id, e.kind, e.payload, e.created_at, t.title, t.assignee FROM task_events e "
+            "LEFT JOIN tasks t ON t.id = e.task_id WHERE e.kind != 'heartbeat' AND e.kind IN (%s) "
+            "ORDER BY e.id DESC LIMIT 40" % ",".join("?" * len(EVENT_KINDS)), tuple(EVENT_KINDS)).fetchall()
+    except sqlite3.Error as e:
+        log.warning("estado: kanban: %s", e)
+        return out
+    finally:
+        con.close()
+
+    for r in rows:
+        ws = r["workspace_path"] if r["workspace_kind"] == "dir" else None
+        t = {"id": r["id"], "title": _clip(r["title"], 120), "agent": r["assignee"], "status": r["status"],
+             "project": project_of(ws) if ws else None, "created": r["created_at"], "started": r["started_at"],
+             "completed": r["completed_at"], "failures": r["consecutive_failures"] or 0, "block": r["block_kind"],
+             "paused": is_paused(r)}
+        run = runs.get(r["id"])
+        if run:
+            info = live.run_info(r["id"], home) or {}
+            profile = run["profile"] or r["assignee"]
+            stats = _session_stats(profile, info.get("session"), home)
+            pid = run["worker_pid"] or r["worker_pid"]
+            rd = {"started": run["started_at"], "heartbeat": run["last_heartbeat_at"] or r["last_heartbeat_at"],
+                  "pid": pid, "alive": _alive(pid), "session": bool(info.get("session")),
+                  "opencode": _opencode_active(ws), **stats}
+            loop = live.loop_info(r["id"]) if home == settings.hermes_home else None
+            if loop:
+                rd["loop"] = {"tool": loop["tool"], "args": _clip(loop["args"], 140), "times": loop["times"],
+                              "period": loop.get("period", 1), "done": loop.get("done", False)}
+            rd["pulse"] = classify(now, rd)
+            rd["idle"] = int(now - max([x for x in (rd.get("last_at"), rd.get("heartbeat"), rd.get("started")) if x] or [now]))
+            t["run"] = rd
+        out["tasks"].append(t)
+
+    by_agent = {}
+    for t in out["tasks"]:
+        by_agent.setdefault(t["agent"], []).append(t)
+    for p in people:
+        mine = by_agent.get(p["id"], [])
+        cur = next((t for t in mine if t["status"] in ("running", "claimed")), None)
+        p["task"] = cur["id"] if cur else None
+        p["queued"] = sum(t["status"] in ("ready", "todo", "triage", "scheduled") and not t["paused"] for t in mine)
+        p["paused"] = sum(t["paused"] for t in mine)
+        p["blocked"] = sum(t["status"] == "blocked" for t in mine)
+        p["review"] = sum(t["status"] == "review" for t in mine)
+        if cur and cur.get("run"):
+            p["state"] = {"ok": "trabajando", "quieto": "quieto", "trabado": "trabado", "bucle": "bucle"}[cur["run"]["pulse"]]
+        elif cur:
+            p["state"] = "arrancando"
+        elif p["blocked"]:
+            p["state"] = "bloqueado"
+        else:
+            p["state"] = "libre"
+
+    for e in ev:
+        try:
+            payload = json.loads(e["payload"] or "{}") or {}
+        except ValueError:
+            payload = {}
+        detail = payload.get("reason") or payload.get("summary") or payload.get("error") or ""
+        out["events"].append({"task": e["task_id"], "kind": e["kind"], "label": EVENT_KINDS.get(e["kind"], e["kind"]),
+                              "title": _clip(e["title"] or titles.get(e["task_id"]) or e["task_id"], 90),
+                              "agent": e["assignee"], "at": e["created_at"], "alarm": e["kind"] in ALARM,
+                              "detail": _clip(detail, 200)})
+    return out
+
+
+def alerts(data: dict) -> int:
+    """Cuántas cosas andan mal ahora: tareas trabadas o en bucle."""
+    return sum(1 for t in data.get("tasks", []) if (t.get("run") or {}).get("pulse") in ("trabado", "bucle"))
+
+
+# ---------------------------------------------------------------- servicios (con caché: son llamadas de red)
+_services: tuple[float, list[dict]] | None = None
+SERVICES_TTL = 20
+
+
+async def _get_ok(url: str, headers: dict | None = None, timeout: float = 2.5) -> bool:
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as c:
+            r = await c.get(url, headers=headers or {})
+            return r.status_code < 500
+    except httpx.HTTPError:
+        return False
+
+
+async def services(force: bool = False) -> list[dict]:
+    """Hermes, los modelos, la memoria, la voz y OpenCode: si contestan."""
+    global _services
+    if not force and _services and time.time() - _services[0] < SERVICES_TTL:
+        return _services[1]
+    from . import project_memory, system, team
+    from .runtime import stt, tts
+    out: list[dict] = []
+    try:
+        st = await system.status()
+    except Exception:  # noqa: BLE001
+        st = {"ok": False}
+    plats = st.get("platforms") or {}
+    out.append({"id": "hermes", "label": "Hermes", "ok": bool(st.get("ok")),
+                "detail": st.get("error") or f"gateway {st.get('gateway') or '?'}" + (f" · v{st['version']}" if st.get("version") else "")})
+    if "telegram" in plats:
+        out.append({"id": "telegram", "label": "Telegram", "ok": plats["telegram"] == "connected", "detail": plats["telegram"] or ""})
+    checks = []
+    for key, m in system.models().items():
+        hdr = {"Authorization": f"Bearer {m['key']}"} if m.get("key") else {}
+        checks.append((key, m, _get_ok(f"{m['url']}/models", hdr)))
+    emb = project_memory._embedding_cfg()
+    emb_url = str(emb.get("base_url") or "").rstrip("/")
+    results = await asyncio.gather(*(c[2] for c in checks), _get_ok(f"{emb_url}/models") if emb_url else asyncio.sleep(0),
+                                   stt.remote_ok(), return_exceptions=True)
+    for (key, m, _), ok in zip(checks, results):
+        out.append({"id": f"model-{key}", "label": "Modelo principal" if key == "main" else "Visión",
+                    "ok": ok is True, "detail": m["model"]})
+    if emb_url:
+        out.append({"id": "embeddings", "label": "Memoria (embeddings)", "ok": results[len(checks)] is True,
+                    "detail": str(emb.get("model") or "")})
+    remote = results[len(checks) + 1] is True
+    out.append({"id": "stt", "label": "Oído (STT)", "ok": remote or stt.local_available,
+                "detail": "remoto" if remote else ("Whisper local" if stt.local_available else "sin STT")})
+    out.append({"id": "tts", "label": "Voz (Piper)", "ok": bool(tts.available), "detail": ""})
+    out.append({"id": "opencode", "label": "OpenCode", "ok": bool(team._opencode_bin()), "detail": ""})
+    _services = (time.time(), out)
+    return out

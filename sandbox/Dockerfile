@@ -1,0 +1,54 @@
+# Imagen de trabajo del equipo (hmi-sandbox): acá adentro corre todo el código de los proyectos
+# (la terminal de los subagentes, OpenCode, los tests, los servidores de vista previa, npm/pip).
+#
+# Se construye en cada máquina con su usuario y sus rutas (sandbox/setup.sh), para que las carpetas de los
+# proyectos tengan la MISMA ruta adentro y afuera: las tareas, los comandos y los mensajes no se traducen.
+FROM nikolaik/python-nodejs:python3.13-nodejs22-slim
+
+ARG HOST_HOME=/home/agente
+ARG HOST_UID=1000
+ARG HOST_GID=1000
+ARG HMI_DIR=/home/agente/codigos/hmi
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git curl ca-certificates build-essential sqlite3 postgresql-client \
+      ripgrep jq procps less \
+ && rm -rf /var/lib/apt/lists/*
+
+# Usuario igual al de la máquina (los archivos que crea quedan a su nombre). La imagen base trae "pn" con uid 1000.
+RUN set -e; \
+    if getent passwd "$HOST_UID" >/dev/null; then \
+      old="$(getent passwd "$HOST_UID" | cut -d: -f1)"; usermod -d "$HOST_HOME" -l agente "$old"; \
+    else useradd -u "$HOST_UID" -o -d "$HOST_HOME" -s /bin/bash agente; fi; \
+    mkdir -p "$HOST_HOME/equipo/proyectos" "$HOST_HOME/.cache" "$HOST_HOME/.config/opencode" "$HOST_HOME/.local/share/opencode"; \
+    chown -R "$HOST_UID:$HOST_GID" "$HOST_HOME"; \
+    # Hermes arranca la terminal en /root cuando la carpeta de la tarea es "de la máquina" (/home/...): que /root
+    # sea el home del agente y no una carpeta sin permisos (las reglas de cada tarea igual hacen `cd <carpeta>`).
+    rm -rf /root && ln -s "$HOST_HOME" /root
+
+# Los .venv creados antes en la máquina apuntan a /usr/bin/python3.13: que también exista acá (misma versión).
+RUN for n in python3.13 python3; do [ -e /usr/bin/$n ] || ln -s /usr/local/bin/python3.13 /usr/bin/$n; done
+
+# npm: no correr los scripts de instalación de los paquetes (por ahí entra casi todo el malware de npm).
+# Si un paquete de verdad lo necesita: `npm rebuild <paquete>` (queda a la vista en la terminal).
+# pytest para las verificaciones de `equipo programar` en proyectos sin .venv propio.
+RUN pip install --no-cache-dir pytest
+
+RUN printf 'ignore-scripts=true\naudit=true\nfund=false\nupdate-notifier=false\n' > /usr/local/etc/npmrc \
+ && git config --system init.defaultBranch main \
+ && git config --system safe.directory '*'
+
+# `equipo` adentro del contenedor: habla con el servicio del equipo por un socket (no hay HMI acá adentro).
+COPY equipo-shim.py /usr/local/bin/equipo
+COPY forward.py /usr/local/bin/sandbox-forward
+RUN chmod 755 /usr/local/bin/equipo /usr/local/bin/sandbox-forward && mkdir -p "$HMI_DIR/scripts" && ln -s /usr/local/bin/equipo "$HMI_DIR/scripts/equipo"
+
+ENV HOME=$HOST_HOME \
+    HTTP_PROXY=http://proxy:3128 HTTPS_PROXY=http://proxy:3128 \
+    http_proxy=http://proxy:3128 https_proxy=http://proxy:3128 \
+    NO_PROXY=localhost,127.0.0.1,proxy,postgres no_proxy=localhost,127.0.0.1,proxy,postgres \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 \
+    HMI_IN_SANDBOX=1
+USER $HOST_UID:$HOST_GID
+WORKDIR $HOST_HOME
+CMD ["sleep", "infinity"]

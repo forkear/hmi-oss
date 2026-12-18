@@ -1,0 +1,2109 @@
+/* ============================================================
+   EQUIPO — pantalla propia (pensada para el celular)
+   Inicio · Proyectos · Tareas · Agentes, con detalle a pantalla completa y formularios grandes.
+   Navegación por pila: las pestañas son raíces; un detalle o un formulario se apila encima
+   (sin barra de pestañas, con la acción principal fija abajo).
+   Los datos llegan del servidor por WebSocket ("team", detalles bajo pedido); solo se dibuja
+   la pantalla visible, y nunca mientras se está escribiendo.
+   ============================================================ */
+
+import { renderMarkdown, renderMarkdownDoc } from "./markdown.js";
+import { toolName } from "./monitor.js";
+import { mainName } from "./names.js";
+import { installMeeting, installProjectAuto } from "./meeting.js";
+
+const STATUS = {
+  running: ["Trabajando", "run"], claimed: ["Arrancando", "run"], ready: ["En cola", "wait"], todo: ["En cola", "wait"],
+  triage: ["Por definir", "bad"], scheduled: ["Programada", "wait"], review: ["A revisar", "review"],
+  blocked: ["Bloqueada", "bad"], paused: ["Pausada", "muted"], prep: ["Preparando", "run"], done: ["Hecha", "ok"], archived: ["Archivada", "muted"], failed: ["Falló", "bad"],
+};
+const ACTIVE = new Set(["running", "claimed", "ready", "todo", "triage", "scheduled", "review", "blocked"]);
+const WORKING = new Set(["running", "claimed"]);
+/** Esperan una decisión tuya. "triage" = Hermes la apartó porque se bloqueó dos veces por lo mismo. */
+const NEEDS_YOU = new Set(["review", "blocked", "triage"]);
+/** Espera una decisión tuya (las que OpenCode está revisando antes de arrancar, no: se liberan solas). */
+const needsYou = (t) => NEEDS_YOU.has(t.status) && !t.prep;
+/** Qué pastilla lleva una tarea. */
+const pillOf = (t) => (t.paused ? "paused" : t.prep ? "prep" : t.status);
+/** Clase de cada agente (el rol con que se lo dio de alta): color de su ficha, como las clases de un juego. */
+const CLASSES = {
+  lead: { color: "#e3be6a", label: "Líder" },
+  dev: { color: "#3fc7eb", label: "Desarrollo" },
+  security: { color: "#e0455f", label: "Seguridad" },
+  research: { color: "#aad372", label: "Investigación" },
+  writer: { color: "#a78bfa", label: "Redacción" },
+  custom: { color: "#9fb0cc", label: "Especial" },
+};
+/** Agrupa las tareas en flujos: cada una que espera a otra de la lista va debajo de ella (si espera a varias, debajo
+ *  de la que está más abajo en la cadena, para que no se repita). Devuelve [[{t, level, last}], …] en orden. */
+function taskChains(list) {
+  const byId = new Map(list.map((t) => [t.id, t]));
+  const ups = (t) => (t.after || []).filter((id) => id !== t.id && byId.has(id));
+  const memo = new Map();
+  const depth = (t, seen = new Set()) => {
+    if (memo.has(t.id)) return memo.get(t.id);
+    if (seen.has(t.id)) return 0;                       // ciclo: lo corta
+    seen.add(t.id);
+    const ps = ups(t);
+    const d = ps.length ? 1 + Math.max(...ps.map((id) => depth(byId.get(id), seen))) : 0;
+    memo.set(t.id, d);
+    return d;
+  };
+  const kids = new Map(), roots = [];
+  for (const t of list) {
+    const ps = ups(t);
+    if (!ps.length) { roots.push(t); continue; }
+    const up = ps.reduce((a, b) => (depth(byId.get(b)) > depth(byId.get(a)) ? b : a));
+    if (!kids.has(up)) kids.set(up, []);
+    kids.get(up).push(t);
+  }
+  const done = new Set(), groups = [];
+  const walk = (t, level, last, out) => {
+    if (done.has(t.id)) return;
+    done.add(t.id);
+    out.push({ t, level, last });
+    const ks = kids.get(t.id) || [];
+    ks.forEach((k, i) => walk(k, level + 1, i === ks.length - 1, out));
+  };
+  for (const t of [...roots, ...list]) {                 // las de un ciclo (sin raíz) salen sueltas al final
+    if (done.has(t.id)) continue;
+    const out = [];
+    walk(t, 0, true, out);
+    groups.push(out);
+  }
+  return groups;
+}
+
+/** Acciones de tarea que se muestran hechas al tocar (Hermes tarda unos segundos en confirmarlas). */
+const OPTIMISTIC = {
+  unblock: { msg: "Desbloqueada: vuelve a la cola.", patch: () => ({ status: "ready", error: null }) },
+  approve: { msg: "Tarea aprobada.", patch: (now) => ({ status: "done", completed: now }) },
+  changes: { msg: "Se la devolviste con los cambios pedidos.", patch: () => ({ status: "ready" }) },
+  pause: { msg: "Pausada.", patch: () => ({ paused: true }) },
+  resume: { msg: "Reanudada: vuelve a la cola.", patch: () => ({ paused: false, status: "ready" }) },
+  comment: { msg: "Comentario agregado.", patch: null },
+};
+// Nombres cortos de lo que hace el agente (en vivo)
+const LIVE_TOOLS = { read_file: "Lee", write_file: "Escribe", patch: "Edita", search_files: "Busca", terminal: "Terminal",
+  execute_code: "Código", browser_exec: "Navegador", web_extract: "Web", web_search: "Busca en la web",
+  kanban_show: "Tablero", kanban_complete: "Termina", kanban_comment: "Comenta", kanban_block: "Se bloquea", todo_list: "Tareas" };
+const OC_TOOLS = { bash: "Terminal", read: "Lee", write: "Escribe", edit: "Edita", grep: "Busca", glob: "Busca", list: "Carpeta",
+  todowrite: "Plan", webfetch: "Web", task: "Subtarea" };
+const OC_GROUPS = [["local", "Local (esta red)"], ["opencode", "Gratis de OpenCode"]];
+
+const ICON = {
+  home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  folder: '<path d="M3 6h7l2 2h9v11H3z"/>',
+  tasks: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
+  people: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2A5 5 0 0 1 21 19"/>',
+  back: '<path d="M15 5l-7 7 7 7"/>',
+  chevron: '<path d="M9 5l7 7-7 7"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  computers: '<rect x="2.5" y="8" width="13" height="9" rx="1"/><path d="M6.5 8V4.5h15v9h-6"/><path d="M9 17v3M6 20.5h6"/>',
+  sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  play: '<path d="M8 5l11 7-11 7z"/>',
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  reload: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
+  ext: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
+  power: '<path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>',
+  upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+  box: '<path d="M3 7h18v4H3z"/><path d="M5 11v9h14v-9M10 15h4"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
+  dir: '<path d="M3 6h7l2 2h9v11H3z"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  sound: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/>',
+  mute: '<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/>',
+};
+const svg = (name, cls = "") => `<svg class="tv-i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICON[name]}</svg>`;
+
+/** Crea un elemento: h("div.clase.otra", {atributos, on: {click}}, hijos…). */
+function h(sel, attrs, ...kids) {
+  const [tag, ...cls] = sel.split(".");
+  const n = document.createElement(tag || "div");
+  if (cls.length) n.className = cls.join(" ");
+  if (attrs && (typeof attrs !== "object" || attrs instanceof Node || Array.isArray(attrs))) { kids.unshift(attrs); attrs = null; }
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "on") for (const [ev, fn] of Object.entries(v)) n.addEventListener(ev, fn);
+    else if (k === "html") n.innerHTML = v;
+    else if (k in n && k !== "list" && k !== "form") n[k] = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat(Infinity)) if (k != null && k !== false) n.append(k instanceof Node ? k : String(k));
+  return n;
+}
+
+/** Identidad estable de un desplegable entre redibujos: su título sin los números (que cambian) y el de sus padres. */
+function foldKey(d) {
+  const own = (el) => (el.dataset.fold || el.querySelector(":scope > summary")?.textContent || "").replace(/[\d.,/·]+/g, "#").trim();
+  const path = [];
+  for (let el = d; el; el = el.parentElement?.closest("details")) path.unshift(own(el));
+  return path.join(" › ");
+}
+
+/** 65536 → "64K" */
+function kib(n) { return n == null ? "–" : n >= 1024 ? `${Math.round(n / 1024)}K` : String(n); }
+
+function ago(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return "recién";
+  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
+  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
+  if (s < 7 * 86400) return `hace ${Math.round(s / 86400)} d`;
+  return new Date(ts * 1000).toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+}
+const dur = (s) => s == null ? "" : s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+const when = (t) => WORKING.has(t.status) ? `desde ${ago(t.started)}` : t.status === "done" ? ago(t.completed) : ago(t.started || t.created);
+
+function hue(id) {
+  let x = 0;
+  for (const ch of id || "") x = (x * 31 + ch.charCodeAt(0)) % 360;
+  return 60 + (x % 240);
+}
+const creator = (c) => ({ hmi: "vos", user: "vos", usuario: "vos", default: mainName(), principal: mainName(), reunion: "una reunión (aprobada por vos)", "reunion-auto": "una reunión automática" })[c] || c;
+const display = (p) => p.main ? (p.name || mainName()) : p.id[0].toUpperCase() + p.id.slice(1);
+
+export class TeamView {
+  /** deps: { send, toast, onTalk(agentId), onClose() } */
+  constructor(root, deps) {
+    this.root = root;
+    this.d = deps;
+    this.data = null;
+    this.oc = null;
+    this.powers = new Map();         // agente → {data, error, asked}: poderes (skills y herramientas), bajo pedido
+    this.ctx = null;                 // memoria de trabajo por modelo + estadísticas (Ajustes del equipo)
+    this.ctxDraft = new Map();       // slider movido y todavía sin soltar
+    this.requests = [];
+    this.tab = "home";
+    this.stack = [];                 // pantallas apiladas sobre la pestaña: {kind, id, …}
+    this.tasks = new Map();          // detalle de tareas (bajo pedido)
+    this.optim = new Map();          // id → {patch, comment, draft, ok}: cambios mostrados antes de que Hermes los confirme
+    this.projects = new Map();       // detalle de proyectos
+    this.filter = { status: "active", agent: "" };
+    this.projectTab = new Map();     // pestaña elegida en cada proyecto
+    this.drafts = new Map();         // texto escrito (sobrevive a los refrescos)
+    this.scroll = new Map();
+    this.previews = new Map();       // slug → {url, version, at}
+    this.trees = new Map();          // `${slug}:${path}` → items
+    this.files = new Map();          // `${slug}:${path}@${version}` → file
+    this.diffs = new Map();          // `${slug}:${hash}` → diff
+    this.codePath = new Map();       // carpeta abierta en el visor de cada proyecto
+    this.mdRaw = false;              // archivos .md: ver el texto en vez del formateado
+    this.logs = new Map();           // slug → texto de logs de la app
+    this.pendingRender = false;
+    this.timer = 0;
+    this._build();
+  }
+
+  get isOpen() { return !this.root.hidden; }
+
+  // ------------------------------------------------------------ armazón
+  _build() {
+    this.head = h("header.tv-head");
+    this.body = h("main.tv-body");
+    this.bar = h("div.tv-bar");
+    this.tabs = h("nav.tv-tabs", { "aria-label": "Secciones del equipo" },
+      [["home", "Equipo", "computers"], ["projects", "Proyectos", "folder"], ["tasks", "Tareas", "tasks"], ["settings", "Ajustes", "sliders"]]
+        .map(([id, label, icon]) => h("button.tv-tab", { type: "button", "data-tab": id, html: `${svg(icon)}<span>${label}</span><b class="tv-tab__n" hidden></b>`,
+          on: { click: () => this.go(id) } })));
+    this.root.append(this.head, this.body, this.bar, this.tabs);
+    // Dentro de la app: la barra de navegación general reemplaza a las pestañas propias.
+    if (this.d.embedded) this.root.classList.add("tv--embedded");
+    this.root.addEventListener("focusout", () => setTimeout(() => { if (this.pendingRender && !this._typing()) this.render(); }, 60));
+    this.root.addEventListener("keydown", (e) => { if (e.key === "Escape") this.back(); });
+  }
+
+  open(tab) {
+    this.root.hidden = false;
+    document.body.classList.add("team-open");
+    if (tab) { this.tab = tab; this.stack = []; }
+    this.d.send({ type: "team" });
+    this.d.send({ type: "opencode" });
+    if (this.tab === "settings") this.d.send({ type: "team_context" });     // memoria y estadísticas al día
+    clearInterval(this.timer);
+    this.timer = setInterval(() => this.isOpen && this.d.send({ type: "team" }), 8000);
+    this.render();
+  }
+
+  close() {
+    if (this._watching) { this.d.send({ type: "team_watch", on: false }); this._watching = null; }
+    this._saveScroll();
+    this._lastKey = null;
+    this.root.hidden = true;
+    document.body.classList.remove("team-open");
+    clearInterval(this.timer);
+    this.d.onClose?.();
+  }
+
+  go(tab) {
+    this._saveScroll();
+    if (this.tab === tab && !this.stack.length) { this.body.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    this.tab = tab;
+    this.stack = [];
+    if (tab === "settings") { this.d.send({ type: "opencode" }); this.d.send({ type: "team_context" }); }
+    this.render(true);
+  }
+
+  push(screen) {
+    this._saveScroll();
+    this.delConfirm = null;
+    this.stack.push(screen);
+    if (screen.kind === "task") this.d.send({ type: "team_task_detail", id: screen.id });
+    if (screen.kind === "project") this.d.send({ type: "team_project_detail", slug: screen.id });
+    if (screen.kind === "preview") this.d.send({ type: "preview_open", slug: screen.id, version: screen.version || "" });
+    if (screen.kind === "file") this.d.send({ type: "project_file", slug: screen.id, path: screen.path, version: screen.version || "" });
+    if (screen.kind === "diff") this.d.send({ type: "project_diff", slug: screen.id, hash: screen.hash });
+    if (screen.kind === "logs") this.d.send({ type: "preview_logs", slug: screen.id });
+    this.render(true);
+  }
+
+  back() {
+    this.delConfirm = null;
+    if (!this.stack.length) return this.d.embedded ? this.d.onRootBack?.() : this.close();
+    if (this.screen.kind === "preview") this._frame = null;
+    this.stack.pop();
+    this.render();
+  }
+
+  get screen() { return this.stack[this.stack.length - 1] || { kind: this.tab }; }
+  _key() { const s = this.screen; return `${s.kind}:${s.id || ""}`; }
+  _saveScroll() { this.scroll.set(this._key(), this.body.scrollTop); }
+  _typing() {
+    const a = document.activeElement;
+    return this.root.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+  }
+
+  // ------------------------------------------------------------ datos del servidor
+  update(m) {
+    this.data = m;
+    // si se está mirando una tarea o un proyecto, pedir su detalle actualizado
+    const s = this.screen;
+    // ya vino el estado real: lo optimista se va (la tarea a la vista, cuando llegue su detalle nuevo)
+    for (const [id, o] of this.optim) {
+      if (!o.ok || (this.isOpen && s.kind === "task" && s.id === id)) continue;
+      this.optim.delete(id);
+      this.tasks.delete(id);
+    }
+    if (this.isOpen && s.kind === "task") this.d.send({ type: "team_task_detail", id: s.id });
+    if (this.isOpen && s.kind === "project") this.d.send({ type: "team_project_detail", slug: s.id });
+    this._soft();
+  }
+  setRequests(items) { this.requests = (items || []).filter((r) => r.status === "pending"); this._soft(); }
+  setOpenCode(m) { this.oc = m; if (this.screen.kind === "settings") this._soft(); }
+  setContext(m) {
+    if (m.error) { this.d.toast?.(`No se pudo: ${m.error}`); this.ctxDraft.clear(); }
+    else { this.ctx = m; this.ctxDraft.clear(); if (m.message) this.d.toast?.(m.message); }
+    if (this.screen.kind === "settings") this._soft();
+  }
+  setPowers(m) {
+    const st = this.powers.get(m.agent) || {};
+    if (m.error) { st.error = m.error; st.pending = null; this.d.toast?.(`No se pudo: ${m.error}`); }
+    else {
+      // la primera respuesta llega sin medir las herramientas: no pisar una medición que ya teníamos
+      const measured = m.powers.start.tools != null || !st.data;
+      if (measured) st.data = m.powers;
+      st.error = null; st.pending = null;
+      if (m.message) this.d.toast?.(m.message);
+    }
+    this.powers.set(m.agent, st);
+    if (["agent", "powers"].includes(this.screen.kind) && this.screen.id === m.agent) this._soft();
+  }
+  setTask(id, t) { if (t) this.tasks.set(id, t); if (t && this.optim.get(id)?.ok) this.optim.delete(id); if (this.screen.kind === "task" && this.screen.id === id) this._soft(); }
+  setProject(slug, p) { if (p) this.projects.set(slug, p); if (this.screen.kind === "project" && this.screen.id === slug) this._soft(); }
+  onProbe(m) { this.probe = m; this.probing = false; this._soft(); }
+
+  /** Respuestas de vista previa y visor de código. */
+  onProjectMsg(m) {
+    if (m.error) this.d.toast(m.error, 6000);
+    const p = this.projects.get(m.slug);
+    if (m.preview && p) p.preview = m.preview;
+    if (m.log != null) this.logs.set(m.slug, m.log);
+    if (m.type === "preview_open" && m.url) {
+      const ext = this.pendingExternal;
+      if (ext && ext.slug === m.slug) {            // "Navegador": el pase va a la pestaña nueva, no al marco
+        this.pendingExternal = null;
+        if (ext.w && !ext.w.closed) ext.w.location.href = m.url; else window.open(m.url, "_blank", "noopener");
+        return;
+      }
+      this.previews.set(m.slug, { url: m.url, at: Date.now() });
+    }
+    if (m.type === "preview_start") {
+      this.starting = false;
+      if (m.url && !m.error) { this.previews.set(m.slug, { url: m.url, at: Date.now() }); this.d.toast("La app está prendida."); }
+    }
+    if (m.type === "preview_stop") this.d.toast("La app se apagó.");
+    if (m.type === "project_tree" && m.items) this.trees.set(`${m.slug}:${m.path}`, m.items);
+    if (m.type === "project_file" && m.file) this.files.set(`${m.slug}:${m.file.path}@${m.version || ""}`, m.file);
+    if (m.type === "project_diff" && m.diff) this.diffs.set(`${m.slug}:${m.diff.hash}`, m.diff);
+    this._soft();
+  }
+
+  /** Un agente terminó algo en un proyecto: si se está mirando su vista previa, recargarla. */
+  onTeamEvent(m) {
+    const s = this.screen;
+    if (this.isOpen && s.kind === "preview" && s.id === m.project && !s.version && m.commit) {
+      this.d.toast(`Hay cambios nuevos en ${this.projectName(m.project)}: recargo la vista.`, 3500);
+      this.d.send({ type: "preview_open", slug: s.id, version: "" });
+    }
+  }
+
+  ocTested(m) {
+    this.ocResult = m;
+    this.ocTesting = null;
+    if (this.screen.kind === "settings") this._soft();
+  }
+
+  /** Resultado de una acción (team_done). Devuelve true si no hace falta avisar (ya se mostró al tocar). */
+  done(m) {
+    const o = m.action === "team_task" && m.id ? this.optim.get(m.id) : null;
+    if (o && !o.ok) {
+      if (m.ok) {                                    // se queda hasta que llegue el equipo actualizado
+        o.ok = true;
+        if (m.message && m.message !== o.msg && /OpenCode/.test(m.message)) this.d.toast?.(m.message);   // p. ej. revisión previa
+        return true;
+      }
+      this.optim.delete(m.id);                       // falló: vuelve como estaba, con el texto escrito
+      if (o.draft && !this.drafts.get(`task:${m.id}`)) this.drafts.set(`task:${m.id}`, o.draft);
+      this.d.send({ type: "team_task_detail", id: m.id });
+      this._soft();
+      return false;
+    }
+    this.busy = false;
+    if (m.ok) {
+      const s = this.screen;
+      if (s.kind === "form") {
+        this.drafts.delete(`form:${s.form}`);
+        this.stack.pop();
+      }
+      if (s.kind === "task" && m.action === "team_task") this.drafts.delete(`task:${s.id}`);
+      if (s.kind === "task" && m.action === "team_task" && this.deleting === s.id) {
+        this.tasks.delete(s.id);
+        if (this.data) this.data.tasks = this.allTasks.filter((t) => t.id !== s.id);
+        this.stack.pop();
+      }
+      if (s.kind === "agent" && m.action === "team_delete") this.stack.pop();
+      if (m.action === "team_project_action" && s.kind === "project") {
+        this.prjConfirm = null;
+        if (m.message.startsWith("Proyecto eliminado")) { this.projects.delete(s.id); this.stack.pop(); }
+        else this.d.send({ type: "team_project_detail", slug: s.id });
+      }
+    }
+    if (m.action === "team_project_action") this.prjBusy = null;
+    this.deleting = null;
+    this.delConfirm = null;
+    this.qDelete = false;
+    this.render();
+  }
+
+  _soft() { if (!this.isOpen) return; if (this._typing()) { this.pendingRender = true; return; } this.render(); }
+
+  // ------------------------------------------------------------ helpers de datos
+  get people() { return this.data?.profiles || []; }
+  get subagents() { return this.people.filter((p) => !p.main); }
+  get allTasks() {
+    const list = this.data?.tasks || [];
+    if (!this.optim.size) return list;
+    return list.map((t) => { const o = this.optim.get(t.id); return o?.patch ? { ...t, ...o.patch } : t; });
+  }
+  person(id) { return this.people.find((p) => p.id === id); }
+  /** Quiénes trabajan en el proyecto (ids), según lo último que se sabe. */
+  crew(slug) {
+    const p = this.projects.get(slug) || (this.data?.projects || []).find((x) => x.slug === slug);
+    return p?.members || this.subagents.map((a) => a.id);
+  }
+  /** Sumar o sacar a un subagente del proyecto: se ve al instante y el servidor lo confirma. */
+  toggleMember(slug, id) {
+    const cur = new Set(this.crew(slug));
+    const add = !cur.has(id);
+    add ? cur.add(id) : cur.delete(id);
+    const list = [...cur].sort();
+    for (const p of [this.projects.get(slug), (this.data?.projects || []).find((x) => x.slug === slug)]) if (p) p.members = list;
+    this.d.send({ type: "team_project_action", slug, action: "members", agent: id, add });
+    this.render();
+  }
+  projectName(slug) { return (this.data?.projects || []).find((p) => p.slug === slug)?.name || slug; }
+  /** Lo que espera una decisión: en el Equipo, las solicitudes (altas, bajas, rumbo); en Tareas, las tareas. */
+  attention() { return this.requests.length; }
+  waiting() { return this.allTasks.filter((t) => needsYou(t)).length; }
+
+  // ------------------------------------------------------------ dibujo
+  render(fresh = false) {
+    if (!this.isOpen) return;
+    this.pendingRender = false;
+    const s = this.screen;
+    const root = !this.stack.length;
+    this.root.dataset.root = root ? "1" : "";
+    this.tabs.querySelectorAll(".tv-tab").forEach((b) => b.setAttribute("aria-current", String(b.dataset.tab === this.tab)));
+    const nAtt = this.attention(), nAct = this.allTasks.filter((t) => ACTIVE.has(t.status)).length;
+    this._badge("home", nAtt);
+    this._badge("tasks", nAct);
+    this.d.onCounts?.({ attention: nAtt, active: nAct, waiting: this.waiting() });
+    if (this.d.embedded && this._shownTab !== this.tab) { this._shownTab = this.tab; this.d.onTab?.(this.tab); }
+    const fn = {
+      home: () => this.vHome(), projects: () => this.vProjects(), tasks: () => this.vTasks(), agents: () => this.vHome(),
+      project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s),
+      file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(),
+      powers: () => this.vPowers(s),
+      form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
+    }[s.kind];
+    const out = fn ? fn() : { title: "Equipo", body: [] };
+    // misma pantalla redibujada (sondeo cada 8 s, detalle que llega…): quedarse donde estaba el scroll
+    const key = this._key(), same = !fresh && key === this._lastKey;
+    const keepY = this.body.scrollTop;
+    const keepX = same ? [...this.body.querySelectorAll(".tv-code, .tv-md pre, .tv-md table")].map((el) => el.scrollLeft) : [];
+    this._lastKey = key;
+    this._head(out.title, out.sub, out.action);
+    if (!(out.keep && this.body.contains([out.body].flat()[0]))) {
+      // lo desplegado sigue desplegado al redibujar (antes, el sondeo de cada 8 s lo cerraba)
+      const opened = same ? new Set([...this.body.querySelectorAll("details[open]")].map(foldKey)) : null;
+      this.body.replaceChildren(...[out.body].flat().filter(Boolean));
+      if (opened?.size) this.body.querySelectorAll("details").forEach((d) => { if (opened.has(foldKey(d))) d.open = true; });
+      this.bar.replaceChildren(...[out.bar || []].flat().filter(Boolean));
+    }
+    this.root.dataset.bar = out.bar ? "1" : "";
+    this.root.dataset.full = out.full === true ? "frame" : out.full || "";
+    this.root.querySelectorAll("textarea").forEach((t) => t.value && grow(t));
+    // el filtro elegido siempre a la vista (las filas de chips se desplazan de costado)
+    this.body.querySelectorAll(".tv-filter").forEach((row) => {
+      const on = row.querySelector('[aria-pressed="true"]');
+      if (on && (on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth || on.offsetLeft < row.scrollLeft)) row.scrollLeft = on.offsetLeft - 16;
+    });
+    const liveStick = (s.kind === "live" && this._liveStick) || (s.kind === "meeting" && this._mtStick && this.meetingActive() && this._mt.tab === "log");
+    this._mtStick = false;
+    this.body.scrollTop = liveStick ? this.body.scrollHeight : fresh ? 0 : same ? keepY : this.scroll.get(key) || 0;
+    this._syncWatch();
+    if (keepX.length) this.body.querySelectorAll(".tv-code, .tv-md pre, .tv-md table").forEach((el, i) => { if (keepX[i]) el.scrollLeft = keepX[i]; });
+  }
+
+  _badge(tab, n) {
+    const b = this.tabs.querySelector(`[data-tab="${tab}"] .tv-tab__n`);
+    b.hidden = !n;
+    b.textContent = n > 9 ? "9+" : String(n);
+  }
+
+  _head(title, sub, action) {
+    const root = !this.stack.length;
+    // En la app, la portada de cada sección no tiene "cerrar": se sale con la barra de navegación.
+    // Ajustes del equipo se abre desde Más: ahí sí hay flecha para volver.
+    const left = this.d.embedded && root && this.tab !== "settings" ? h("span.tv-icon.tv-icon--ghost")
+      : h("button.tv-icon", { type: "button", "aria-label": root && !this.d.embedded ? "Cerrar el equipo" : "Volver",
+        html: svg(root && !this.d.embedded ? "close" : "back"), on: { click: () => this.back() } });
+    const mid = h("div.tv-head__mid", h("h2.tv-head__title", title), sub ? h("p.tv-head__sub", sub) : null);
+    const right = action || h("span.tv-icon.tv-icon--ghost");   // Ajustes vive en la barra de abajo
+    this.head.replaceChildren(left, mid, right);
+  }
+
+  // ------------------------------------------------------------ piezas
+  avatar(p, size = "") {
+    const id = p?.id || "?";
+    const a = h(`span.tv-av${size ? `.tv-av--${size}` : ""}${p?.main ? ".is-main" : ""}`, { "aria-hidden": "true" },
+      p?.main ? "★" : (id[0] || "?").toUpperCase());
+    if (!p?.main) a.style.setProperty("--h", hue(id));
+    return a;
+  }
+  pill(status) {
+    const [label, tone] = STATUS[status] || [status, "muted"];
+    return h(`span.tv-pill.tv-pill--${tone}`, label);
+  }
+  section(label, ...kids) { return h("section.tv-sec", h("h3.tv-label", label), ...kids); }
+  empty(text, action) { return h("div.tv-empty", h("p", text), action || null); }
+  /** "Detener" con confirmación de dos toques: bloquea la tarea y termina al agente. */
+  stopBtn(taskId, reason = () => "") {
+    return this.btn(h("span", { html: `${svg("stop")} Detener` }), "tv-btn--danger", (e) => {
+      const b = e.currentTarget;
+      if (!b.classList.contains("is-confirm")) {
+        b.classList.add("is-confirm");
+        b.textContent = "¿Detener? Tocá de nuevo";
+        setTimeout(() => { if (b.isConnected && !this.busy) this.render(); }, 4000);
+        return;
+      }
+      if (this.busy) return;
+      this.busy = true;
+      b.disabled = true;
+      b.textContent = "Deteniendo…";
+      this.d.send({ type: "team_task", id: taskId, action: "stop", text: reason() });
+    }, { disabled: this.busy });
+  }
+
+  /** Botón de agregar de la cabecera (arriba a la derecha). */
+  addBtn(label, on) {
+    return h("button.tv-hbtn", { type: "button", "aria-label": label, title: label, on: { click: on } },
+      h("span", { html: svg("plus") }), h("span.tv-hbtn__txt", label));
+  }
+
+  /** Listas largas: muestra de a `step` y agrega "Mostrar más". `key` recuerda cuántas se ven en esa lista. */
+  paged(list, key, step, row) {
+    this.shown ??= new Map();
+    const n = this.shown.get(key) || step;
+    const out = [h("div.tv-list", list.slice(0, n).map(row))];
+    if (list.length > n) {
+      const more = Math.min(step, list.length - n);
+      out.push(this.btn(h("span", `Mostrar ${more} más`, h("small", `· ${list.length - n} sin mostrar`)), "tv-btn--sm tv-morebtn",
+        () => { this.shown.set(key, n + step); this.render(); }));
+    }
+    return h("div.tv-paged", out);
+  }
+
+  btn(label, cls, on, attrs = {}) { return h(`button.tv-btn${cls ? `.${cls.split(" ").join(".")}` : ""}`, { type: "button", ...attrs, on: { click: on } }, label); }
+
+  taskRow(t, { showAgent = true, showProject = true, nested = false } = {}) {
+    const p = this.person(t.assignee);
+    const deps = nested ? [t.waits > 1 ? `↑ espera a esta y ${t.waits - 1} más` : "↑ espera a la de arriba"]
+      : [t.waits ? `⛓ espera ${t.waits === 1 ? "a otra tarea" : `a ${t.waits} tareas`}` : null,
+        t.needed ? `⛓ ${t.needed === 1 ? "otra la espera" : `${t.needed} la esperan`}` : null];
+    const meta = [showAgent ? display(p || { id: t.assignee || "?" }) : null, showProject && t.project ? this.projectName(t.project) : null, when(t), ...deps]
+      .filter(Boolean).join(" · ");
+    return h(`button.tv-row.tv-row--${(STATUS[t.status] || [])[1] || "muted"}`, { type: "button", on: { click: () => this.push({ kind: "task", id: t.id }) } },
+      showAgent ? this.avatar(p || { id: t.assignee }, "sm") : null,
+      h("span.tv-row__main", h("span.tv-row__title", t.title), h("span.tv-row__meta", meta)),
+      this.pill(pillOf(t)));
+  }
+
+  /** Un flujo: la tarea de arriba y, debajo y con sangría, las que la esperan (con una línea que las une). */
+  chainBlock(group, opts = {}) {
+    if (group.length === 1) return this.taskRow(group[0].t, opts);
+    return h("div.tv-chain", { role: "group", "aria-label": `Flujo de ${group.length} tareas` },
+      group.map(({ t, level, last }) => h(`div.tv-chain__item${level ? ".is-nested" : ""}${last ? ".is-last" : ""}`,
+        { style: `--lvl:${Math.min(level, 3)}` }, this.taskRow(t, { ...opts, nested: level > 0 }))));
+  }
+
+  requestCard(r) {
+    const card = h(`div.tv-card.tv-req.tv-req--${r.kind}`,
+      h("p.tv-req__title", `${mainName()} pide: ${r.label}`),
+      r.description ? h("p.tv-req__desc", r.description) : null,
+      r.task_title ? h("p.tv-req__desc", `Primera tarea: «${r.task_title}»`) : null,
+      r.kind === "baja" ? h("p.tv-req__desc", "Antes de borrar se guarda una copia 30 días en la papelera del equipo.") : null,
+      r.kind === "rumbo" ? [h("p.tv-req__desc", `Porque: ${r.motivo}`),
+        ...[["objetivo", "Objetivo"], ["prioridades", "Prioridades ahora"], ["fuera", "Fuera de alcance"], ["terminado", "Terminado cuando"]]
+          .filter(([key]) => ((r.before || {})[key] || "") !== ((r.after || {})[key] || ""))
+          .map(([key, label]) => h("div.team-req__diff", h("b", label), r.before?.[key] ? h("p.is-old", r.before[key]) : null, h("p.is-new", r.after?.[key] || "(vacío)")))] : null);
+    const act = h("div.tv-actions");
+    const go = (approve, b) => { act.querySelectorAll("button").forEach((x) => (x.disabled = true)); b.textContent = approve ? "Aprobando…" : "Rechazando…"; this.d.send({ type: "team_request", id: r.id, approve }); };
+    const yes = this.btn(r.kind === "alta" ? "Aprobar alta" : r.kind === "rumbo" ? "Cambiar el rumbo" : "Aprobar baja", r.kind === "baja" ? "tv-btn--danger" : "tv-btn--primary", () => go(true, yes));
+    const no = this.btn("Rechazar", "", () => go(false, no));
+    act.append(yes, no);
+    card.append(act);
+    return card;
+  }
+
+  // ------------------------------------------------------------ Equipo (portada)
+  vHome() {
+    if (!this.data) return { title: "Equipo", body: this.empty("Consultando al equipo…") };
+    const att = this.requests.map((r) => this.requestCard(r));
+    const queued = (id) => this.allTasks.filter((t) => t.assignee === id && ["ready", "todo", "scheduled"].includes(t.status)).length;
+    const trash = this.data.trash || [];
+    const working = this.people.filter((p) => p.current).length;
+    return {
+      title: "Equipo",
+      sub: `${this.subagents.length} ${this.subagents.length === 1 ? "agente" : "agentes"}${working ? ` · ${working} trabajando` : ""}`,
+      body: [
+        att.length ? this.section(`Para aprobar · ${att.length}`, h("div.tv-list", att)) : null,
+        this.subagents.length ? this.meetingCard() : null,
+        h("div.uf-list", this.people.map((p) => this.unitFrame(p, queued(p.id)))),
+        trash.length ? this.section("Papelera del equipo", h("div.tv-list", trash.map((it) => h("div.tv-row.tv-row--static",
+          h("span.tv-row__main", h("span.tv-row__title", it.name), h("span.tv-row__meta", `dado de baja ${ago(it.ts)}${it.workspace ? " · con su carpeta" : ""}`)),
+          h("span.tv-actions.tv-actions--row",
+            this.btn("Restaurar", "tv-btn--sm", (e) => { e.currentTarget.disabled = true; this.d.send({ type: "team_restore", id: it.id }); }),
+            this.btn("Eliminar", "tv-btn--sm tv-btn--danger", (e) => {
+              const b = e.currentTarget;
+              // dos toques: no tiene vuelta atrás
+              if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = "¿Seguro? Tocá de nuevo"; setTimeout(() => this.render(), 4000); return; }
+              b.disabled = true; b.textContent = "Eliminando…"; this.d.send({ type: "team_purge", id: it.id });
+            })))))) : null,
+      ],
+      // "Nueva tarea" vive en la pestaña Tareas; acá solo sumar agentes
+      action: this.addBtn("Nuevo agente", () => this.form("agent")),
+    };
+  }
+
+  /** Ficha de un agente, estilo juego: retrato con globito de estado y nivel, barra del nombre con el color de su
+   *  clase, y dos barras: qué está haciendo y cuánto le falta para el próximo nivel. */
+  unitFrame(p, queued, { still = false } = {}) {
+    const cls = CLASSES[p.class] || CLASSES.custom;
+    const inMeeting = this.meetingActive?.() && (this._mt?.data?.people || []).some((x) => x.id === p.id);
+    const sleeping = !p.main && !p.current && !queued && !p.waiting && !p.pending;     // el principal siempre atiende el chat
+    const [bubble, bubbleTitle] = inMeeting ? ["💬", "en la reunión"] : p.current ? ["⚙", "trabajando"]
+      : p.waiting ? ["!", "algo espera tu decisión"] : queued ? ["…", "tiene tareas en cola"] : sleeping ? ["z", "descansando"] : [null, ""];
+    const lv = p.level;
+    const face = h("span.uf__face", { "aria-hidden": "true" }, p.main ? "★" : (p.id[0] || "?").toUpperCase());
+    const portrait = h("span.uf__portrait",
+      face,
+      bubble ? h(`span.uf__bubble.uf__bubble--${p.current ? "work" : p.waiting ? "alert" : sleeping ? "sleep" : inMeeting ? "talk" : "wait"}`,
+        { title: bubbleTitle }, sleeping ? [h("i", "z"), h("i", "z"), h("i", "z")] : bubble) : null,
+      lv ? h("span.uf__lvl", { title: `Nivel ${lv.level}` }, String(lv.level)) : null);
+    // barra 1: lo que hace (verde trabajando, dorada si espera tu decisión, gris libre)
+    const doing = p.main ? ["Coordina al equipo", "", 100]
+      : p.current ? [p.current.title, "work", 100]
+        : p.waiting ? [`${p.waiting} ${p.waiting === 1 ? "espera" : "esperan"} tu decisión`, "alert", 100]
+          : queued ? [`${queued} en cola`, "wait", 100]
+            : [p.last ? `Libre · terminó ${ago(p.last.at)}` : "Libre", "idle", 0];
+    const bar1 = h(`span.uf__bar.uf__bar--hp${doing[1] ? `.is-${doing[1]}` : ""}`, h("i", { style: `width:${doing[2]}%` }), h("b", doing[0]));
+    const pct = lv ? Math.round(((lv.xp - lv.from) / Math.max(1, lv.to - lv.from)) * 100) : 0;
+    const bar2 = lv ? h("span.uf__bar.uf__bar--xp", h("i", { style: `width:${pct}%` }),
+      h("b", `Nivel ${lv.level}`), h("em", `${lv.xp - lv.from}/${lv.to - lv.from}`)) : null;
+    const label = `${display(p)}, ${cls.label}${lv ? `, nivel ${lv.level}` : ""}${bubbleTitle ? `, ${bubbleTitle}` : ""}`;
+    return h(`${still ? "div" : "button"}.uf${still ? ".uf--still" : ""}${p.main ? ".is-main" : ""}${p.current ? ".is-working" : ""}${sleeping ? ".is-asleep" : ""}`, still
+      ? { style: `--uf:${cls.color}`, role: "group", "aria-label": label }
+      : { type: "button", style: `--uf:${cls.color}`, "aria-label": label, on: { click: () => this.push({ kind: "agent", id: p.id }) } },
+    portrait, h("span.uf__bars",
+      h("span.uf__name", h("b", display(p)), h("small", cls.label)),
+      bar1, bar2));
+  }
+
+  /** Un proyecto en una fila: tocar abre la ficha; "Abrir" va directo a la vista previa. */
+  projectRow(p) {
+    const st = this.projectStats(p.slug);
+    const meta = [st.working ? "trabajando" : null, st.active ? `${st.active} ${st.active === 1 ? "activa" : "activas"}` : null, `cambio ${ago(p.updated)}`]
+      .filter(Boolean).join(" · ");
+    const row = h(`div.tv-prow${st.working ? ".is-working" : ""}`,
+      h("button.tv-prow__main", { type: "button", on: { click: () => this.push({ kind: "project", id: p.slug }) } },
+        h("span.tv-prow__name", p.name), h("span.tv-row__meta", meta)),
+      p.preview ? h("button.tv-prow__open", { type: "button", "aria-label": `Abrir ${p.name}`, on: { click: () => this.openPreview(p) } },
+        h("span", { html: svg(p.preview === "server" ? "power" : "eye") }), p.preview === "server" ? "App" : "Abrir") : null);
+    return row;
+  }
+
+  /** "Abrir" desde una lista: los estáticos se abren; las apps con servidor van a su ficha (prender/apagar). */
+  openPreview(p) {
+    if (p.preview === "static") this.push({ kind: "preview", id: p.slug });
+    else this.push({ kind: "project", id: p.slug });
+  }
+
+  // ------------------------------------------------------------ Proyectos
+  projectTasks(slug) {
+    const hist = new Set([...((this.projects.get(slug) || {}).history || []), ...(((this.data?.projects || []).find((p) => p.slug === slug) || {}).history || [])]
+      .map((c) => c.task).filter(Boolean));
+    return this.allTasks.filter((t) => t.project === slug || hist.has(t.id));
+  }
+
+  projectStats(slug) {
+    const mine = this.projectTasks(slug);
+    return { active: mine.filter((t) => ACTIVE.has(t.status)).length, done: mine.filter((t) => t.status === "done").length,
+      working: mine.some((t) => WORKING.has(t.status)) };
+  }
+
+  vProjects() {
+    if (!this.data) return { title: "Proyectos", body: this.empty("Consultando al equipo…") };
+    const all = this.data?.projects || [];
+    const archived = all.filter((p) => p.archived);
+    const show = this.projArchived ? archived : all.filter((p) => !p.archived);
+    const seg = h("div.tv-seg", { role: "tablist" }, [[false, `Activos ${all.length - archived.length}`], [true, `Archivados${archived.length ? ` ${archived.length}` : ""}`]]
+      .map(([val, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(!!this.projArchived === val),
+        on: { click: () => { this.projArchived = val; this.render(true); } } }, label)));
+    const row = (p) => {
+      const st = this.projectStats(p.slug);
+      const meta = [st.active ? `${st.active} ${st.active === 1 ? "activa" : "activas"}` : null, `${st.done} ${st.done === 1 ? "hecha" : "hechas"}`, ago(p.updated)]
+        .filter(Boolean).join(" · ");
+      return h(`div.tv-prj${st.working ? ".is-working" : ""}`,
+        h("button.tv-prj__tap", { type: "button", on: { click: () => this.push({ kind: "project", id: p.slug }) } },
+          h("span.tv-prj__top", h("span.tv-prj__name", p.name), st.working ? h("span.tv-chip.tv-chip--run", "trabajando") : null,
+            p.remote ? h("span.tv-prj__git", { title: "Tiene repositorio remoto", html: svg("upload") }) : null),
+          p.description ? h("span.tv-prj__desc", p.description) : null,
+          h("span.tv-prj__meta", meta)),
+        p.preview ? h("button.tv-prj__open", { type: "button", title: p.preview === "server" ? "Abrir la app" : "Vista previa", "aria-label": `Abrir ${p.name}`,
+          html: svg(p.preview === "server" ? "power" : "eye"), on: { click: () => this.openPreview(p) } }) : null);
+    };
+    return {
+      title: "Proyectos", sub: all.length ? `${all.length} en ~/equipo/proyectos` : null,
+      body: [
+        all.length ? seg : null,
+        show.length ? h("div.tv-list.tv-prjs", show.map(row))
+          : all.length ? this.empty(this.projArchived ? "No hay proyectos archivados. Se archivan desde Ajustes de cada proyecto." : "Todos los proyectos están archivados.")
+          : this.empty("Todavía no hay proyectos. Un proyecto es una carpeta con git donde trabajan todas sus tareas.",
+            this.btn(h("span", { html: `${svg("plus")} Crear el primero` }), "tv-btn--add", () => this.form("project"))),
+      ],
+      action: all.length ? this.addBtn("Nuevo proyecto", () => this.form("project")) : null,
+    };
+  }
+
+  /** Ajustes de un proyecto: repositorio remoto, archivar y eliminar. */
+  projectSettings(slug, p) {
+    if (!this.projects.has(slug)) return this.empty("Cargando…");
+    const repo = p.repo || {};
+    const key = `repo:${slug}`;
+    const draft = this.drafts.get(key) ?? { url: repo.url || "", autopush: !!repo.autopush };
+    const busy = this.prjBusy;
+    const act = (action, extra = {}) => { this.prjBusy = action; this.d.send({ type: "team_project_action", slug, action, ...extra }); this.render(); };
+    // Qué tipo de dirección escribió (sin guardar todavía): decide qué acceso hace falta.
+    const classify = (u) => {
+      u = (u || "").trim().toLowerCase();
+      if (!u) return { type: "", service: "" };
+      const type = /^(\/|~\/|file:\/\/)/.test(u) ? "local" : u.startsWith("https://") ? "https" : "ssh";
+      const service = ["github", "gitlab", "bitbucket", "codeberg"].find((x) => u.includes(x)) || (/gitea|forgejo/.test(u) ? "gitea" : type === "local" ? "local" : "otro");
+      return { type, service };
+    };
+    const typed = classify(draft.url);
+    const url = h("input.tv-input.tv-repo-url", { type: "text", value: draft.url, placeholder: "git@github.com:usuario/repo.git · https://… · ~/git/repo.git",
+      autocapitalize: "off", autocomplete: "off", spellcheck: "false",
+      on: { input: (e) => {
+        const before = classify(this.drafts.get(key)?.url ?? draft.url);
+        this.drafts.set(key, { ...draft, url: e.target.value });
+        const now = classify(e.target.value);
+        const savedNow = e.target.value.trim() === (repo.url || "");
+        if (now.type !== before.type || now.service !== before.service || savedNow !== this._repoSaved) {
+          this._repoSaved = savedNow;
+          this.render();
+          const i = this.body.querySelector(".tv-repo-url");
+          i?.focus(); i?.setSelectionRange(i.value.length, i.value.length);
+        }
+      } } });
+    this._repoSaved = draft.url.trim() === (repo.url || "");
+    const auto = h("input", { type: "checkbox", checked: draft.autopush, on: { change: (e) => { this.drafts.set(key, { ...draft, url: url.value, autopush: e.target.checked }); this.render(); } } });
+    const changed = draft.url.trim() !== (repo.url || "") || draft.autopush !== !!repo.autopush;
+    const where = { github: "GitHub", gitlab: "GitLab", gitea: "Gitea / Forgejo", codeberg: "Codeberg", bitbucket: "Bitbucket", local: "un repositorio de esta máquina", otro: "tu servidor git" };
+    const step = (n, title, ...kids) => h("div.tv-step", h("p.tv-step__title", h("b", String(n)), title), ...kids);
+    const status = repo.url ? h("p.tv-hint", `Guardado: se sube a ${where[repo.service] || "ese repositorio"}, rama ${repo.branch}${repo.pushed ? ` · última subida ${ago(repo.pushed)}` : " · todavía no se subió"}.`) : null;
+    const access = typed.type === "local" ? h("p.tv-hint", "Es una carpeta de esta máquina: no hace falta clave (si no existe, se crea el repositorio al guardar).")
+      : !typed.type ? h("p.tv-hint", "Cuando escribas la dirección, acá te dice qué hace falta: con una dirección ssh (git@…) una clave del proyecto; con https, un token.")
+      : this.repoAccess(slug, { ...repo, url: draft.url.trim(), service: typed.service, kind: typed.type }, busy, act);
+    const repoSec = this.section("Repositorio Git",
+      h("p.tv-hint", "Dónde se sube el código del proyecto: GitHub, GitLab, Gitea u otro servidor, o una carpeta de esta máquina."),
+      step(1, "Dirección del repositorio", url, status, repo.push_error ? h("p.tv-hint.tv-hint--err", `Último intento: ${repo.push_error}`) : null),
+      step(2, `Acceso${typed.service && typed.type !== "local" ? ` en ${where[typed.service]}` : ""}`, access),
+      step(3, "Guardar y probar",
+        h("label.tv-check", auto, " Subir solo cuando termina cada tarea"),
+        h("div.tv-actions",
+          changed ? this.btn(busy === "remote" ? "Guardando…" : "Guardar", "tv-btn--primary", () => { this.drafts.delete(key); act("remote", { url: url.value, autopush: auto.checked }); }, { disabled: !!busy || !draft.url.trim() && !repo.url }) : null,
+          repo.url && !changed ? this.btn(busy === "test" ? "Probando…" : "Probar conexión", "", () => act("test"), { disabled: !!busy }) : null,
+          repo.url && !changed ? this.btn(h("span", { html: `${svg("upload")} ${busy === "push" ? "Subiendo…" : "Subir ahora"}` }), "tv-btn--primary", () => act("push"), { disabled: !!busy }) : null),
+        changed && repo.url ? h("p.tv-hint", "Guardá los cambios para probar o subir.") : null));
+    // Sincronización con el remoto y ramas
+    const g = p.git || {};
+    const syncSec = repo.url ? this.section("Sincronización",
+      h("p.tv-hint", !g.upstream ? `Rama ${g.branch || "main"}: el remoto todavía no la tiene (se crea al subir).`
+        : `Rama ${g.branch}: ${g.ahead ? `${g.ahead} cambio${g.ahead === 1 ? "" : "s"} para subir` : "nada para subir"} · `
+          + `${g.behind ? `${g.behind} para traer` : "nada para traer"}${g.fetched ? ` (revisado ${ago(g.fetched)})` : ""}.`),
+      g.dirty?.length ? h("p.tv-hint", `Hay ${g.dirty.length} archivo${g.dirty.length === 1 ? "" : "s"} sin guardar (una tarea trabajando o cambios a mano).`) : null,
+      h("div.tv-actions",
+        this.btn(busy === "fetch" ? "Revisando…" : "Revisar el remoto", "", () => act("fetch"), { disabled: !!busy }),
+        this.btn(busy === "pull" ? "Trayendo…" : "Traer cambios", g.behind ? "tv-btn--primary" : "", () => act("pull"), { disabled: !!busy || !g.behind })),
+      h("p.tv-hint", "Si lo de acá y lo del remoto chocan en un mismo archivo, no se toca nada y te dice cuáles.")) : null;
+    const bkey = `branch:${slug}`;
+    const bname = h("input.tv-input", { type: "text", placeholder: "nombre-de-la-rama", value: this.drafts.get(bkey) || "", autocapitalize: "off", spellcheck: "false",
+      on: { input: (e) => this.drafts.set(bkey, e.target.value) } });
+    const branchSec = this.section("Ramas",
+      h("label.tv-field", h("span.tv-field__label", "El proyecto trabaja en"),
+        h("select.tv-input", { disabled: !!busy, on: { change: (e) => { if (e.target.value !== g.branch) act("switch", { name: e.target.value }); } } },
+          (g.branches || [g.branch || "main"]).map((b) => h("option", { value: b, selected: b === g.branch }, b)))),
+      h("p.tv-hint", "Las tareas nuevas trabajan en la rama elegida. Para cambiar, no tiene que haber ninguna tarea trabajando."),
+      h("div.tv-inline", bname, this.btn(busy === "branch" ? "Creando…" : "Crear rama", "", () => {
+        const name = bname.value.trim();
+        if (!name) return this.d.toast("Poné el nombre de la rama.");
+        this.drafts.delete(bkey);
+        act("branch", { name });
+      }, { disabled: !!busy })));
+    // Flujo automático: revisar al terminar, corregir lo que pida la revisión, reintentar lo que se trabe.
+    const fl = p.flow || {};
+    const fkey = `flow:${slug}`;
+    const fd = this.drafts.get(fkey) ?? { review: fl.review || "", fix: !!fl.fix, retry: !!fl.retry, rounds: fl.rounds || 2 };
+    const setF = (patch) => { this.drafts.set(fkey, { ...fd, ...patch }); this.render(); };
+    const reviewer = h("select.tv-input", { on: { change: (e) => setF({ review: e.target.value }) } },
+      h("option", { value: "" }, "Nadie (sin revisión)"),
+      ...this.subagents.map((a) => h("option", { value: a.id, selected: fd.review === a.id }, display(a))));
+    const fChanged = fd.review !== (fl.review || "") || fd.fix !== !!fl.fix || fd.retry !== !!fl.retry || Number(fd.rounds) !== (fl.rounds || 2);
+    const chk = (on, label, patch, disabled = false) => h("label.tv-check", h("input", { type: "checkbox", checked: on, disabled,
+      on: { change: (e) => setF(patch(e.target.checked)) } }), ` ${label}`);
+    const flowSec = this.section("Flujo automático",
+      h("p.tv-hint", "Que el equipo siga solo: cuando una tarea de este proyecto termina, otro agente la revisa; si pide cambios, "
+        + "quien la hizo los corrige y se vuelve a revisar. Si una tarea se traba, se reintenta arreglando el error. Te avisa al final."),
+      h("label.tv-field", h("span.tv-field__label", "Revisa cada tarea terminada"), reviewer),
+      chk(fd.fix && !!fd.review, "Si la revisión pide cambios, corregirlos solo", (v) => ({ fix: v }), !fd.review),
+      chk(fd.retry, "Si una tarea se traba, reintentarla arreglando el error", (v) => ({ retry: v })),
+      h("label.tv-field", h("span.tv-field__label", "Máximo de vueltas"),
+        h("select.tv-input", { on: { change: (e) => setF({ rounds: Number(e.target.value) }) } },
+          ...[1, 2, 3, 4, 5].map((n) => h("option", { value: n, selected: Number(fd.rounds) === n }, n === 1 ? "1 (solo revisar)" : String(n))))),
+      fChanged ? h("div.tv-actions", this.btn(busy === "flow" ? "Guardando…" : "Guardar flujo", "tv-btn--primary",
+        () => { this.drafts.delete(fkey); act("flow", fd); }, { disabled: !!busy }),
+        this.btn("Descartar", "", () => { this.drafts.delete(fkey); this.render(); })) : null);
+    const archived = !!p.archived;
+    const archSec = this.section(archived ? "Archivado" : "Archivar",
+      h("p.tv-hint", archived ? "Está en Archivados: no aparece entre los activos. Sus archivos siguen intactos."
+        : "Lo saca de la lista de activos (para proyectos terminados o en pausa). No se borra nada."),
+      this.btn(h("span", { html: `${svg("box")} ${archived ? "Volver a activos" : "Archivar proyecto"}` }), "tv-btn--wide", () => act(archived ? "unarchive" : "archive"), { disabled: !!busy }));
+    const confirm = this.prjConfirm === slug;
+    const delSec = h("section.tv-sec.tv-danger", h("h3.tv-label", "Zona peligrosa"),
+      confirm ? [
+        h("p", `Se borra la carpeta ~/equipo/proyectos/${slug} entera: código, notas e historial de git. Sus tareas se archivan. No se puede deshacer${repo.url ? " (lo que ya se subió al repositorio remoto queda allá)" : ""}.`),
+        h("div.tv-actions",
+          this.btn(busy === "delete" ? "Eliminando…" : "Sí, eliminar para siempre", "tv-btn--danger", () => act("delete"), { disabled: !!busy }),
+          this.btn("Cancelar", "", () => { this.prjConfirm = null; this.render(); }))]
+        : this.btn(h("span", { html: `${svg("trash")} Eliminar proyecto` }), "tv-btn--danger tv-btn--wide", () => { this.prjConfirm = slug; this.render(); }));
+    // Cuatro bloques plegados, cada uno con su resumen en una línea: se abre solo lo que se va a tocar.
+    const r = p.rumbo || {};
+    const sched = this._sched?.get(slug);
+    if (!sched && this._schedAsked !== slug) { this._schedAsked = slug; this.d.send({ type: "meeting_schedule", slug }); }
+    const DAYN = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
+    const daysText = (ds) => ds.length === 7 ? "todos los días" : ds.join() === "0,1,2,3,4" ? "lun a vie" : ds.map((d) => DAYN.at(d)).join(", ");
+    const teamSum = [sched?.enabled ? `Reuniones ${daysText(sched.days)} ${sched.times.join(" y ")}${sched.state === "resting" ? " (en reposo)" : ""}` : "Sin reuniones automáticas",
+      fl.review ? `revisa ${display(this.person(fl.review) || { id: fl.review })}` : "sin revisión"].join(" · ");
+    const repoSum = repo.url ? `${where[repo.service] || "Repositorio"} · rama ${g.branch || "main"}${g.ahead ? ` · ${g.ahead} para subir` : ""}${g.behind ? ` · ${g.behind} para traer` : ""}`
+      : "Solo en esta máquina";
+    const objetivo = (r.objetivo || p.description || "Sin objetivo").replace(/\s+/g, " ");
+    return [
+      h("p.tv-hint.pf-tip", `Todo esto también se lo podés pedir a ${mainName()} charlando: «los límites ahora son…», «quiero reuniones de lunes a viernes a las 9».`),
+      this.fold(slug, "rumbo", "Rumbo", `${r.fuera || r.terminado ? "" : "Sin límites · "}${objetivo.length > 70 ? objetivo.slice(0, 68) + "…" : objetivo}`,
+        () => [this.rumboSection(slug, p)]),
+      this.fold(slug, "team", "Cómo trabaja el equipo", teamSum, () => [this.autoMeetSection(slug, p), flowSec]),
+      this.fold(slug, "code", "Código", repoSum, () => [repoSec, syncSec, branchSec]),
+      this.fold(slug, "end", archived ? "Archivado · eliminar" : "Archivar o eliminar", "", () => [archSec, delSec]),
+    ];
+  }
+
+  /** Bloque plegable de Ajustes: título + resumen; adentro, sus secciones (se arman solo si está abierto). */
+  fold(slug, key, title, summary, content) {
+    this.folds ??= new Set();
+    const id = `${slug}:${key}`, open = this.folds.has(id);
+    return h(`section.pf${open ? ".is-open" : ""}`,
+      h("button.pf__head", { type: "button", "aria-expanded": String(open), on: { click: () => { open ? this.folds.delete(id) : this.folds.add(id); this.render(); } } },
+        h("span.pf__main", h("span.pf__title", title), summary ? h("span.pf__sum", summary) : null),
+        h("span.tv-chev", { html: svg("chev") })),
+      open ? h("div.pf__body", ...content()) : null);
+  }
+
+  /** Credenciales del repositorio: clave SSH propia del proyecto (direcciones ssh) o token (https). */
+  repoAccess(slug, repo, busy, act) {
+    if (repo.kind === "local") return null;
+    const https = repo.url.startsWith("https://");
+    const where = {
+      github: ["En GitHub: el repositorio → Settings → Deploy keys → Add deploy key. Pegala y marcá «Allow write access».",
+        "En GitHub: Settings → Developer settings → Fine-grained tokens → solo este repositorio, con permiso Contents: Read and write."],
+      gitlab: ["En GitLab: el proyecto → Settings → Repository → Deploy keys. Pegala y marcá «Grant write permissions to this key».",
+        "En GitLab: el proyecto → Settings → Access tokens, con rol Developer (o más) y permiso write_repository."],
+      gitea: ["En Gitea / Forgejo: el repositorio → Configuración → Claves de despliegue → Añadir clave, con «Habilitar acceso de escritura».",
+        "En Gitea / Forgejo: tu configuración → Aplicaciones → Generar token, con permiso de escritura en repositorios."],
+      codeberg: ["En Codeberg: el repositorio → Settings → Deploy keys → Add key, con «Enable write access».",
+        "En Codeberg: tu configuración → Applications → Generate token, con permiso de escritura en repositorios."],
+      bitbucket: ["En Bitbucket las claves de un repositorio son solo de lectura: cargala en tu cuenta (Personal settings → SSH keys) o usá un token con una dirección https.",
+        "En Bitbucket: el repositorio → Repository settings → Access tokens, con permiso Repositories: Write."],
+      otro: ["En tu servidor: agregala al archivo ~/.ssh/authorized_keys del usuario de git (o donde tu servicio cargue las claves de despliegue).",
+        "Usá un token de tu servicio con permiso de escritura en el repositorio."],
+    }[repo.service] || [];
+    if (https) {
+      const tok = h("input.tv-input", { type: "password", placeholder: repo.token ? "•••••••• (guardado)" : "Pegá el token", autocomplete: "off", spellcheck: "false" });
+      return h("div.tv-access",
+        h("p.tv-hint", repo.token ? "Este proyecto sube con su token (guardado en el servidor, no se muestra)." : "La dirección es https: para subir hace falta un token."),
+        where[1] ? h("p.tv-hint", where[1]) : null,
+        tok,
+        h("div.tv-actions",
+          this.btn(busy === "token" ? "Guardando…" : repo.token ? "Reemplazar token" : "Guardar token", "tv-btn--primary",
+            () => { if (tok.value.trim()) act("token", { token: tok.value.trim() }); }, { disabled: !!busy }),
+          repo.token ? this.btn("Quitar token", "", () => act("token", { token: "" }), { disabled: !!busy }) : null),
+        h("p.tv-hint", "¿Preferís sin token? Usá la dirección ssh del repositorio (git@…) y una clave del proyecto."));
+    }
+    if (!repo.public_key) {
+      return h("div.tv-access",
+        h("p.tv-hint", "Generá una clave solo para este proyecto: se carga en el repositorio y da acceso a ese repositorio nada más. La parte privada no sale de esta máquina."),
+        this.btn(busy === "key" ? "Generando…" : "Generar clave del proyecto", "tv-btn--primary tv-btn--wide", () => act("key"), { disabled: !!busy }),
+        h("p.tv-hint", "Sin clave propia se usa la clave SSH general de esta máquina."));
+    }
+    const pub = h("textarea.tv-input.tv-key", { readonly: true, rows: 3, spellcheck: "false" });
+    pub.value = repo.public_key;
+    const copy = async (e) => {
+      const b = e.currentTarget;
+      try { await navigator.clipboard.writeText(repo.public_key); }
+      catch { pub.select(); document.execCommand?.("copy"); }
+      b.textContent = "¡Copiada!";
+      setTimeout(() => { b.textContent = "Copiar clave"; }, 2000);
+    };
+    return h("div.tv-access",
+      h("p.tv-hint", "Clave del proyecto (parte pública). Copiala y cargala en el repositorio con permiso de escritura:"),
+      where[0] ? h("p.tv-hint.tv-hint--how", where[0]) : null,
+      pub,
+      h("div.tv-actions",
+        this.btn("Copiar clave", "tv-btn--primary", copy)),
+      h("details.tv-more", h("summary", "Cambiar o borrar la clave"),
+        h("p.tv-hint", "Generar otra invalida la anterior: hay que volver a cargarla en el repositorio."),
+        h("div.tv-actions",
+          this.btn("Generar otra", "", () => act("key"), { disabled: !!busy }),
+          this.btn("Borrar clave", "tv-btn--danger", () => act("key_delete"), { disabled: !!busy }))));
+  }
+
+  vProject(s) {
+    const base = (this.data?.projects || []).find((p) => p.slug === s.id);
+    const p = this.projects.get(s.id) || base;
+    if (!p) return { title: "Proyecto", body: this.empty("Ese proyecto ya no existe.") };
+    const tab = this.projectTab.get(s.id) || "tasks";
+    const mine = this.projectTasks(s.id);
+    const st = this.projectStats(s.id);
+    const seg = h("div.tv-seg", { role: "tablist" }, [["tasks", `Tareas${mine.length ? ` ${mine.length}` : ""}`], ["notes", "Notas"], ["code", "Código"], ["history", "Historial"], ["settings", "Ajustes"]]
+      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.projectTab.set(s.id, id); this.render(); } } }, label)));
+    let content;
+    if (tab === "tasks") {
+      const act = mine.filter((t) => ACTIVE.has(t.status)), rest = mine.filter((t) => !ACTIVE.has(t.status));
+      const stats = h("div.tv-stats",
+        h("div", h("b", String(st.active)), h("small", "activas")),
+        h("div", h("b", String(st.done)), h("small", "hechas")),
+        h("div", h("b", String(base?.commits ?? "–")), h("small", "cambios")));
+      content = mine.length ? [stats, act.length ? h("div.tv-list", taskChains(act).map((g) => this.chainBlock(g, { showProject: false }))) : null,
+        rest.length ? this.section(`Terminadas · ${rest.length}`, this.paged(rest, `proj:${s.id}`, 10, (t) => this.taskRow(t, { showProject: false }))) : null]
+        : this.empty("Este proyecto todavía no tiene tareas.");
+    } else if (tab === "notes") {
+      content = !this.projects.has(s.id) ? this.empty("Cargando…")
+        : p.notes ? h("div.tv-md", { html: renderMarkdown(p.notes) }) : this.empty("Sin NOTAS.md todavía: cada agente lo completa al terminar una tarea.");
+    } else if (tab === "code") {
+      content = this.codeBrowser(s.id);
+    } else if (tab === "settings") {
+      content = this.projectSettings(s.id, p);
+    } else {
+      content = h("div.tv-list", (p.history || []).map((c) => {
+        // "t_7ce5f465: Documentar decisiones (dev, hecha)" → título limpio; quién y el código del cambio, abajo
+        const m = c.subject.match(/^(?:t_[0-9a-f]+:\s*)?(.*?)(?:\s*\(([\w-]+), [^)]*\))?$/) || [];
+        const who = m[2] ? display(this.person(m[2]) || { id: m[2] }) : "";
+        return h("button.tv-row.tv-row--commit", { type: "button", on: { click: () => this.push({ kind: "diff", id: s.id, hash: c.hash }) } },
+          h("span.tv-row__main", h("span.tv-row__title", m[1] || c.subject),
+            h("span.tv-row__meta", [who, ago(c.ts)].filter(Boolean).join(" · "), " · ", h("code.tv-hash", c.hash))),
+          h("span.tv-chev", { html: svg("chev") }));
+      }));
+    }
+    return {
+      title: p.name, sub: `~/equipo/proyectos/${s.id}${p.archived ? " · archivado" : ""}`,
+      body: [
+        p.description ? h("p.tv-lead", p.description) : null,
+        this.previewCard(s.id, p),
+        this.subagents.length ? this.crewSection(s.id) : null,
+        // en un renglón propio: suelto, en pantallas anchas se iba al borde de la ventana en vez de la columna
+        this.subagents.length && !p.archived ? h("div.mt-projrow", this.btn(h("span", { html: `${svg("people")} Reunión sobre este proyecto` }), "tv-btn--sm mt-projbtn",
+          () => { this._mtForm = null; this.push({ kind: "meeting", project: s.id }); })) : null,
+        seg, h("div.tv-tabpanel", content),
+      ],
+      action: this.addBtn("Nueva tarea", () => this.form("task", { project: s.id, lockProject: true })),
+    };
+  }
+
+  /** Equipo del proyecto: tocar una cara la suma o la saca. Solo ellos reciben sus tareas y van a sus reuniones. */
+  crewSection(slug) {
+    const crew = new Set(this.crew(slug));
+    const busy = (id) => this.projectTasks(slug).some((t) => t.assignee === id && WORKING.has(t.status));
+    return this.section(`Equipo · ${crew.size}`,
+      h("div.tv-crew", this.subagents.map((a) => h("button.tv-fchip", {
+        type: "button", "aria-pressed": String(crew.has(a.id)), title: crew.has(a.id) ? `Sacar a ${display(a)}` : `Sumar a ${display(a)}`,
+        on: { click: () => this.toggleMember(slug, a.id) },
+      }, this.avatar(a, "sm"), display(a), busy(a.id) ? h("span.tv-crew__run", "trabajando") : null))),
+      h("p.tv-hint", crew.size ? "Tocá una cara para sumarla o sacarla. Solo el equipo recibe las tareas del proyecto y va a sus reuniones; "
+        + "si sacás a alguien, termina lo que tenía empezado." : "No hay nadie: sumá a alguien para poder darle tareas."));
+  }
+
+  // ------------------------------------------------------------ vista previa
+  previewCard(slug, p) {
+    const pv = p.preview;
+    if (!pv) return null;
+    const open = (version = "") => this.push({ kind: "preview", id: slug, version });
+    if (pv.kind === "static") {
+      return h("div.tv-card.tv-pv",
+        h("div.tv-pv__head", h("span.tv-pv__dot.is-on"), h("b", "Vista previa"), h("small", "web estática")),
+        h("div.tv-actions.tv-actions--wide",
+          this.btn(h("span", { html: `${svg("eye")} Abrir` }), "tv-btn--primary", () => open()),
+          this.btn(h("span", { html: `${svg("ext")} Navegador` }), "", () => this.external(slug))));
+    }
+    if (pv.kind === "server") {
+      const on = pv.running;
+      return h(`div.tv-card.tv-pv${on ? ".is-on" : ""}`,
+        h("div.tv-pv__head", h(`span.tv-pv__dot${on ? ".is-on" : ""}`), h("b", on ? "App prendida" : "App apagada"),
+          h("small", on ? `desde ${ago(pv.since)}` : pv.error || "se prende cuando la necesites")),
+        h("p.tv-pv__cmd", h("code", pv.command)),
+        h("div.tv-actions.tv-actions--wide",
+          on ? this.btn(h("span", { html: `${svg("eye")} Abrir` }), "tv-btn--primary", () => open())
+            : this.btn(h("span", { html: `${svg("power")} ${this.starting ? "Prendiendo…" : "Prender"}` }), "tv-btn--primary",
+              () => { this.starting = true; this.render(); this.d.send({ type: "preview_start", slug }); }, { disabled: this.starting }),
+          on ? this.btn(h("span", { html: `${svg("power")} Apagar` }), "tv-btn--danger", () => this.d.send({ type: "preview_stop", slug })) : null,
+          this.btn("Logs", "", () => this.push({ kind: "logs", id: slug }))),
+        h("p.tv-hint", "Se apaga sola después de 30 minutos sin uso."));
+    }
+    return h("div.tv-card.tv-card--quiet.tv-pv", h("p", "Sin vista previa todavía."),
+      h("small", "Si es una web estática, alcanza con un index.html en la raíz. Si tiene servidor (Flask, Node…), un hmi-preview.json con el comando."));
+  }
+
+  external(slug, version = "") {
+    // un pase nuevo para abrirlo afuera del HMI (pestaña del navegador)
+    const w = window.open("about:blank", "_blank");
+    this.pendingExternal = { slug, w };
+    this.d.send({ type: "preview_open", slug, version });
+  }
+
+  vPreview(s) {
+    const p = this.projects.get(s.id) || (this.data?.projects || []).find((x) => x.slug === s.id) || { name: s.id };
+    const pv = this.previews.get(s.id);
+    const hist = (this.projects.get(s.id)?.history || []);
+    const isStatic = this.projects.get(s.id)?.preview?.kind !== "server";
+    // el marco se reusa mientras la dirección no cambie: rehacerlo recargaría la app a cada refresco
+    if (pv && this._frame?.url === pv.url && this._frame.slug === s.id) return { ...this._frameOut, keep: true };
+    const frame = pv ? h("iframe.tv-frame", { src: pv.url, title: `Vista previa de ${p.name}`,
+      sandbox: "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads", allow: "fullscreen; clipboard-write" }) : this.empty("Abriendo…");
+    const sel = isStatic && hist.length ? h("select.tv-input.tv-input--sm", { "aria-label": "Versión", on: { change: (e) => {
+      this.stack.pop(); this.push({ kind: "preview", id: s.id, version: e.target.value }); } } },
+      h("option", { value: "" }, "Versión actual"),
+      hist.slice(0, 20).map((c) => h("option", { value: c.hash, selected: c.hash === s.version }, `${c.hash} · ${c.subject.slice(0, 40)}`))) : null;
+    const out = {
+      title: p.name, sub: s.version ? `versión ${s.version}` : "versión actual",
+      action: h("button.tv-icon", { type: "button", "aria-label": "Recargar", title: "Recargar", html: svg("reload"),
+        on: { click: () => this.d.send({ type: "preview_open", slug: s.id, version: s.version || "" }) } }),
+      body: frame,
+      bar: sel ? h("div.tv-row2", sel, this.btn(h("span", { html: `${svg("ext")} Navegador` }), "tv-btn--sm", () => this.external(s.id, s.version || "")))
+        : this.btn(h("span", { html: `${svg("ext")} Abrir en el navegador` }), "tv-btn--wide", () => this.external(s.id, s.version || "")),
+      full: true,
+    };
+    if (pv) { this._frame = { url: pv.url, slug: s.id }; this._frameOut = out; }
+    return out;
+  }
+
+  vLogs(s) {
+    const text = this.logs.get(s.id);
+    return {
+      title: "Logs de la app", sub: s.id,
+      action: h("button.tv-icon", { type: "button", "aria-label": "Actualizar", html: svg("reload"), on: { click: () => this.d.send({ type: "preview_logs", slug: s.id }) } }),
+      body: text == null ? this.empty("Cargando…") : text ? h("pre.tv-code.tv-code--log", text) : this.empty("Todavía no hay logs: prendé la app."),
+    };
+  }
+
+  // ------------------------------------------------------------ visor de código
+  codeBrowser(slug) {
+    const path = this.codePath.get(slug) || "";
+    const key = `${slug}:${path}`;
+    if (!this.trees.has(key)) {
+      this.d.send({ type: "project_tree", slug, path });
+      return this.empty("Cargando…");
+    }
+    const parts = path ? path.split("/") : [];
+    const crumbs = h("div.tv-crumbs",
+      h("button.tv-link", { type: "button", on: { click: () => { this.codePath.set(slug, ""); this.render(); } } }, slug),
+      parts.map((part, i) => [h("span", " / "), h("button.tv-link", { type: "button", on: { click: () => { this.codePath.set(slug, parts.slice(0, i + 1).join("/")); this.render(); } } }, part)]));
+    const items = this.trees.get(key);
+    return [crumbs, items.length ? h("div.tv-list.tv-files", items.map((f) => h("button.tv-file", { type: "button", on: { click: () => {
+      if (f.dir) { this.codePath.set(slug, f.path); this.render(); } else this.push({ kind: "file", id: slug, path: f.path });
+    } } }, h("span.tv-file__name", { html: `${svg(f.dir ? "dir" : "file")}` }, f.name), h("span.tv-file__size", f.dir ? "" : size(f.size))))) : this.empty("Carpeta vacía.")];
+  }
+
+  vFile(s) {
+    const f = this.files.get(`${s.id}:${s.path}@${s.version || ""}`);
+    let body;
+    if (!f) body = this.empty("Cargando…");
+    else if (f.blocked) body = this.empty(f.blocked);
+    else if (f.binary) body = this.empty(`Archivo binario (${size(f.size)}): no se muestra.`);
+    else {
+      const isMd = /\.(md|markdown|mdx)$/i.test(s.path);
+      const raw = !isMd || this.mdRaw;
+      const lines = f.text.split("\n");
+      body = [
+        isMd ? h("div.tv-seg", { role: "tablist" }, [[false, "Vista"], [true, "Texto"]].map(([val, label]) =>
+          h("button", { type: "button", role: "tab", "aria-selected": String(raw === val), on: { click: () => { this.mdRaw = val; this.render(); } } }, label))) : null,
+        raw ? h("pre.tv-code", h("code", lines.map((ln, i) => h("span.tv-ln", h("i", String(i + 1)), ln + "\n"))))
+          : h("div.tv-md.tv-md--doc", { html: renderMarkdownDoc(f.text) }),
+        f.truncated ? h("p.tv-hint", "Archivo largo: se muestra el principio.") : null];
+    }
+    return { title: s.path.split("/").pop(), sub: `${s.id}/${s.path}${s.version ? ` @ ${s.version}` : ""}`, body, full: "code" };
+  }
+
+  vDiff(s) {
+    const d = this.diffs.get(`${s.id}:${s.hash}`);
+    if (!d) return { title: "Cambios", sub: s.hash, body: this.empty("Cargando…") };
+    const task = (d.subject.match(/^(t_[A-Za-z0-9]+)/) || [])[1];
+    const lines = d.patch.split("\n").map((ln) => {
+      const cls = ln.startsWith("+++") || ln.startsWith("---") ? "meta" : ln.startsWith("+") ? "add" : ln.startsWith("-") ? "del"
+        : ln.startsWith("@@") ? "hunk" : ln.startsWith("diff ") ? "file" : "";
+      return h(`span.tv-dl${cls ? `.tv-dl--${cls}` : ""}`, ln + "\n");
+    });
+    const isStatic = this.projects.get(s.id)?.preview?.kind === "static";
+    return {
+      title: "Qué cambió", sub: `${d.hash} · ${ago(d.ts)}`,
+      body: [
+        h("h1.tv-h1", d.subject),
+        d.body ? h("p.tv-hint", d.body) : null,
+        h("div.tv-list.tv-files", d.files.map((f) => h("div.tv-file", h("span.tv-file__name", f.path),
+          h("span.tv-file__size", f.add == null ? "binario" : h("span", h("b.tv-plus", `+${f.add}`), " ", h("b.tv-minus", `−${f.del}`)))))),
+        h("div.tv-actions",
+          task ? this.btn("Ver la tarea", "", () => this.push({ kind: "task", id: task })) : null,
+          isStatic ? this.btn(h("span", { html: `${svg("eye")} Ver esta versión` }), "tv-btn--primary", () => this.push({ kind: "preview", id: s.id, version: d.hash })) : null),
+        h("pre.tv-code.tv-diff", h("code", lines)),
+        d.truncated ? h("p.tv-hint", "El cambio es muy grande: se muestra el principio.") : null,
+      ],
+      full: "code",
+    };
+  }
+
+  // ------------------------------------------------------------ Tareas
+  vTasks() {
+    if (!this.data) return { title: "Tareas", body: this.empty("Consultando al equipo…") };
+    const all = this.allTasks;
+    const f = this.filter;
+    const groups = [
+      ["active", "Activas", (t) => ACTIVE.has(t.status)],
+      ["review", "A revisar", (t) => t.status === "review"],
+      ["blocked", "Bloqueadas", (t) => t.status === "blocked" || t.status === "triage"],
+      ["done", "Hechas", (t) => t.status === "done"],
+      ["all", "Todas", () => true],
+    ];
+    const byAgent = (t) => !f.agent || t.assignee === f.agent;
+    const chips = h("div.tv-filter", groups.map(([id, label, fn]) => {
+      const n = all.filter((t) => fn(t) && byAgent(t)).length;
+      return h("button.tv-fchip", { type: "button", "aria-pressed": String(f.status === id), on: { click: () => { f.status = id; this.render(true); } } },
+        label, n ? h("b", String(n)) : null);
+    }));
+    const people = h("div.tv-filter.tv-filter--people", h("span.tv-filter__label", "Agente"),
+      h("button.tv-fchip", { type: "button", "aria-pressed": String(!f.agent), on: { click: () => { f.agent = ""; this.render(true); } } }, "Todos"),
+      this.subagents.map((p) => h("button.tv-fchip", { type: "button", "aria-pressed": String(f.agent === p.id), on: { click: () => { f.agent = p.id; this.render(true); } } },
+        this.avatar(p, "xs"), display(p))));
+    const fn = groups.find(([id]) => id === f.status)[2];
+    const items = all.filter((t) => fn(t) && byAgent(t));
+    // Pausar o reanudar toda la cola de una vez
+    const queued = all.filter((t) => ["todo", "ready"].includes(t.status)).length;
+    const paused = all.filter((t) => t.paused).length;
+    const queueBtn = (label, action, cls) => this.btn(label, `tv-btn--sm ${cls}`, (e) => {
+      e.currentTarget.disabled = true;
+      this.d.send({ type: "team_queue", action });
+    }, { disabled: this.busy });
+    // Eliminar las pausadas: dos toques, avisando si alguna otra tarea las espera
+    const pausedNeeded = all.filter((t) => t.paused && t.needed).length;
+    const delPaused = paused ? this.btn(this.qDelete ? `¿Eliminar ${paused === 1 ? "la pausada" : `las ${paused}`}? Tocá de nuevo` : "✕ Eliminar pausadas",
+      `tv-btn--sm tv-btn--danger${this.qDelete ? " is-confirm" : ""}`, (e) => {
+        if (!this.qDelete) {
+          this.qDelete = true;
+          this.render();
+          setTimeout(() => { if (this.qDelete && !this.busy) { this.qDelete = false; this.render(); } }, 5000);
+          return;
+        }
+        e.currentTarget.disabled = true;
+        this.busy = true;
+        this.d.send({ type: "team_queue", action: "delete" });
+      }, { disabled: this.busy }) : null;
+    const queueBar = queued || paused ? h("div.tv-queuebar",
+      h("span.tv-hint", [queued ? `${queued} en cola` : "", paused ? `${paused} pausada${paused > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")),
+      queued ? queueBtn("❚❚ Pausar la cola", "pause", "") : null,
+      paused ? queueBtn("▶ Reanudar todas", "resume", "tv-btn--primary") : null,
+      delPaused,
+      this.qDelete ? h("p.tv-hint.tv-queuebar__warn", "Se borran para siempre, con su historial."
+        + (pausedNeeded ? " Otras tareas esperan a alguna de estas: van a dejar de esperarlas y pueden arrancar." : "")) : null) : null;
+    return {
+      title: "Tareas", sub: `${all.filter((t) => ACTIVE.has(t.status)).length} activas`,
+      body: [chips, this.subagents.length > 1 ? people : null, queueBar,
+        ...(() => {
+          // en Activas, primero lo que espera una decisión (a revisar o bloqueadas), en su propio grupo
+          // las que dependen de otra van debajo de ella; un flujo con algo que te espera va entero arriba
+          const chains = taskChains(items);
+          const wait = f.status === "active" ? chains.filter((g) => g.some(({ t }) => needsYou(t))) : [];
+          const rest = wait.length ? chains.filter((g) => !wait.includes(g)) : chains;
+          const nWait = wait.reduce((n, g) => n + g.filter(({ t }) => needsYou(t)).length, 0);
+          const block = (g) => this.chainBlock(g);
+          return [
+            wait.length ? this.section(`Esperan tu decisión · ${nWait}`, h("div.tv-list", wait.map(block))) : null,
+            rest.length ? (wait.length ? this.section("En marcha", this.paged(rest, `tasks:${f.status}:${f.agent}`, 20, block))
+              : this.paged(rest, `tasks:${f.status}:${f.agent}`, 20, block))
+              : wait.length ? null : this.empty(f.status === "active" ? "No hay tareas activas." : "No hay tareas acá."),
+          ];
+        })()],
+      action: this.addBtn("Nueva tarea", () => this.form("task", { agent: f.agent })),
+    };
+  }
+
+  vTask(s) {
+    const base = this.allTasks.find((t) => t.id === s.id);
+    const o = this.optim.get(s.id);
+    const t = { ...(base || {}), ...(this.tasks.get(s.id) || {}), ...(o?.patch || {}) };
+    if (o?.comment) t.comments = [...(t.comments || []).filter((c) => !(c.author === "usuario" && c.body === o.comment.body)), o.comment];
+    if (!t.id) return { title: "Tarea", body: this.empty(this.tasks.has(s.id) ? "Esa tarea ya no existe." : "Cargando…") };
+    const p = this.person(t.assignee);
+    const took = t.started && t.completed ? t.completed - t.started : null;
+    const meta = h("dl.tv-meta",
+      h("dt", "Agente"), h("dd", h("button.tv-link", { type: "button", on: { click: () => p && this.push({ kind: "agent", id: p.id }) } }, this.avatar(p || { id: t.assignee }, "xs"), ` ${display(p || { id: t.assignee || "?" })}`)),
+      t.project ? [h("dt", "Proyecto"), h("dd", h("button.tv-link", { type: "button", on: { click: () => this.push({ kind: "project", id: t.project }) } }, this.projectName(t.project)))] : null,
+      h("dt", "Pedida"), h("dd", `${ago(t.created)}${t.created_by ? ` · por ${creator(t.created_by)}` : ""}`),
+      took != null ? [h("dt", "Tardó"), h("dd", dur(took))] : WORKING.has(t.status) ? [h("dt", "Trabajando"), h("dd", ago(t.started))] : null,
+      t.workspace && !t.project ? [h("dt", "Carpeta"), h("dd.tv-mono", t.workspace.replace(/^\/home\/[^/]+/, "~"))] : null);
+    const comments = t.comments || [];
+    const key = `task:${t.id}`;
+    const ta = h("textarea.tv-input", { rows: 1, maxLength: 2000, placeholder: "Comentario, o qué cambiar…", value: this.drafts.get(key) || "",
+      on: { input: (e) => { this.drafts.set(key, e.target.value); grow(e.target); } } });
+    const act = (label, action, cls, needsText) => this.btn(label, cls, (e) => {
+      const text = ta.value.trim();
+      if (needsText && !text) { this.d.toast(needsText); ta.focus(); return; }
+      if (action === "followup") { this.form("task", { agent: t.assignee, project: t.project || "", parent: t.id, title: `Cambios: ${t.title}`.slice(0, 140), body: text }); return; }
+      const fast = OPTIMISTIC[action];
+      if (fast) {                                    // se ve al instante; Hermes lo confirma en segundo plano
+        if (this.optim.get(t.id) && !this.optim.get(t.id).ok) return;   // ya hay uno en camino
+        const now = Date.now() / 1000;
+        this.optim.set(t.id, { patch: fast.patch && fast.patch(now), draft: text, msg: fast.msg,
+          comment: (action === "comment" || action === "changes") && text ? { author: "usuario", body: text, at: now } : null });
+        const mine = this.optim.get(t.id);
+        setTimeout(() => { if (this.optim.get(t.id) === mine && !mine.ok) { this.optim.delete(t.id); this._soft(); } }, 90000);
+        this.drafts.delete(key);
+        ta.value = "";
+        this.d.toast(fast.msg, 2500);
+        this.d.send({ type: "team_task", id: t.id, action, text });
+        this.render();
+        return;
+      }
+      if (this.busy) return;                         // un solo pedido aunque se toque dos veces
+      this.busy = true;
+      e.currentTarget.disabled = true;
+      this.d.send({ type: "team_task", id: t.id, action, text });
+    }, { disabled: this.busy });
+    const btns = [];
+    if (t.status === "review") btns.push(act("Aprobar", "approve", "tv-btn--primary"), act("Pedir cambios", "changes", "tv-btn--warn", "Contá qué hay que cambiar."));
+    if (t.paused) btns.push(act("▶ Reanudar", "resume", "tv-btn--primary"));
+    else if (["todo", "ready", "blocked"].includes(t.status)) btns.push(act("❚❚ Pausar", "pause", ""));
+    if (t.status === "blocked" && !t.prep) btns.push(act("Desbloquear", "unblock", "tv-btn--primary"));
+    if (t.status === "triage" && !t.prep) btns.push(act("Volver a la cola", "unblock", "tv-btn--primary"));
+    if (WORKING.has(t.status)) btns.push(this.stopBtn(t.id, () => ta.value.trim()));
+    if (t.status === "done" && p && !p.main) btns.push(act("Pedir cambios", "followup", "tv-btn--warn", "Contá qué hay que cambiar."));
+    btns.push(act("Comentar", "comment", "", "Escribí el comentario."));
+    if (!WORKING.has(t.status)) btns.push(this.btn("Eliminar", "tv-btn--danger", () => { this.delConfirm = t.id; this.render(); }, { disabled: this.busy }));
+    // dependencias: de cuáles depende y cuáles la esperan
+    const open = (x) => !["done", "archived"].includes(x.status);
+    const parents = t.parents || [], children = t.children || [];
+    const waiting = children.filter(open);
+    const depRow = (x) => this.taskRow({ ...x, project: null }, { showProject: false });
+    const deps = parents.length || children.length ? this.section("Dependencias",
+      parents.length ? h("p.tv-hint", parents.some(open) ? "Arranca cuando terminen:" : "Dependía de (ya terminadas):") : null,
+      parents.length ? h("div.tv-list", parents.map(depRow)) : null,
+      children.length ? h("p.tv-hint", waiting.length ? "La esperan para arrancar:" : "La esperaban (ya terminadas):") : null,
+      children.length ? h("div.tv-list", children.map(depRow)) : null) : null;
+    // confirmación de eliminar: reemplaza la barra de acciones
+    const confirmDel = this.delConfirm === t.id ? h("div.tv-compose.tv-danger",
+      h("p", "Se borra para siempre: el pedido, los comentarios y su historial. No se puede deshacer."),
+      waiting.length ? h("p.tv-hint.tv-hint--err", `⛓ ${waiting.map((x) => `«${x.title}»`).join(", ")} ${waiting.length === 1 ? "espera" : "esperan"} a esta tarea: `
+        + `si la eliminás, ${waiting.length === 1 ? "deja" : "dejan"} de esperarla y ${waiting.length === 1 ? "puede" : "pueden"} arrancar.`) : null,
+      h("div.tv-actions",
+        this.btn(this.deleting === t.id ? "Eliminando…" : "Sí, eliminar", "tv-btn--danger", (e) => {
+          if (this.busy) return;
+          this.busy = true;
+          this.deleting = t.id;
+          e.currentTarget.disabled = true;
+          this.d.send({ type: "team_task", id: t.id, action: "delete", text: "" });
+        }, { disabled: this.busy }),
+        this.btn("Cancelar", "", () => { this.delConfirm = null; this.render(); }, { disabled: this.busy }))) : null;
+    return {
+      title: "Tarea", sub: t.id,
+      body: [
+        h("div.tv-taskhead", this.pill(pillOf(t)), h("h1.tv-h1", t.title)),
+        t.prep ? h("p.tv-hint", t.prep === "running"
+          ? `OpenCode está revisando el código para esta tarea (puede tardar varios minutos). Cuando termine, el informe queda en los comentarios y ${display(this.person(t.assignee) || { id: t.assignee || "el agente" })} arranca con eso.`
+          : "Antes de que arranque, OpenCode va a revisar el código y dejarle el informe. Empieza cuando nadie esté trabajando.") : null,
+        t.paused ? h("p.tv-hint", "Pausada: no se ejecuta hasta que la reanudes. Al reanudarla vuelve a la cola.") : null,
+        t.status === "triage" ? h("p.tv-hint", "Se trabó dos veces por lo mismo, así que quedó apartada y nadie la va a tomar sola "
+          + "(ni las tareas que dependen de ella). Mirá el problema y tocá «Volver a la cola»; si querés, escribí antes qué tiene que hacer distinto.") : null,
+        meta,
+        WORKING.has(t.status) ? this.btn(h("span", { html: `${svg("eye")} Ver en vivo qué está haciendo` }), "tv-btn--add tv-btn--wide tv-live-btn",
+          () => this.push({ kind: "live", id: t.id }))
+          : t.started ? this.btn(h("span", { html: `${svg("eye")} Ver paso a paso qué hizo` }), "tv-btn--wide", () => this.push({ kind: "live", id: t.id })) : null,
+        t.error ? this.section("Problema", h("div.tv-block.tv-block--bad", t.error)) : null,
+        t.summary ? this.section(t.status === "done" ? "Resultado" : "Último avance", h("div.tv-md.tv-block", { html: renderMarkdown(t.summary) })) : null,
+        this.section("Pedido", h("div.tv-md.tv-block", { html: renderMarkdown(t.body || "(sin descripción)") })),
+        deps,
+        comments.length ? this.section(`Comentarios · ${comments.length}`, h("div.tv-thread", comments.map((c) =>
+          h(`div.tv-msg${c.author === "usuario" ? ".is-me" : ""}`, h("span.tv-msg__who", `${c.author === "usuario" ? "Vos" : c.author} · ${ago(c.at)}`), h("p", c.body))))) : null,
+        (t.runs || []).length > 1 ? this.section("Ejecuciones", h("ol.tv-runs", t.runs.map((r) =>
+          h("li", h("b", `#${r.id}`), ` ${r.outcome || r.status}`, r.started && r.ended ? ` · ${dur(r.ended - r.started)}` : "", r.started ? ` · ${ago(r.started)}` : "")))) : null,
+      ],
+      bar: confirmDel || h("div.tv-compose", ta, h("div.tv-actions", btns)),
+    };
+  }
+
+  // ------------------------------------------------------------ En vivo: qué hace el agente con una tarea
+  /** Pide (o corta) los pasos en vivo según la pantalla que se ve. Solo hay envío mientras se mira. */
+  _syncWatch() {
+    const s = this.screen;
+    const want = this.isOpen && s.kind === "live" ? s.id : null;
+    if (want === this._watching) return;
+    this._watching = want;
+    if (want) {
+      this.liveFeed = { task: want, items: [], index: new Map(), finished: false };
+      this._liveStick = true;
+      this.d.send({ type: "team_watch", id: want, on: true });
+    } else this.d.send({ type: "team_watch", on: false });
+  }
+
+  onLive(m) {
+    const f = this.liveFeed;
+    if (!f || f.task !== m.task) return;
+    if (m.reset) { f.items = []; f.index = new Map(); }
+    Object.assign(f, { found: m.found, finished: m.finished, status: m.status, agent: m.agent, title: m.title, has_session: m.has_session, loop: m.loop || null });
+    const put = (it, oc) => {
+      const old = f.index.get(it.id);
+      if (it.kind === "result") {                     // resultado de una llamada: se suma a esa llamada
+        if (old) Object.assign(old, { text: it.text, done: true });
+        else { const x = { ...it, kind: "call", args: "", done: true }; f.items.push(x); f.index.set(it.id, x); }
+        return;
+      }
+      if (old) Object.assign(old, it, { oc, done: oc ? ["completed", "error"].includes(it.status) : old.done });
+      else {
+        const x = { ...it, oc, done: oc ? ["completed", "error"].includes(it.status) : false };
+        f.items.push(x);
+        f.index.set(it.id, x);
+      }
+    };
+    (m.items || []).forEach((it) => put(it, false));
+    (m.oc || []).forEach((it) => put(it, true));
+    f.items.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    if (f.items.length > 600) f.items.splice(0, f.items.length - 600);
+    if (this.screen.kind === "live" && this.screen.id === m.task) {
+      const b = this.body;
+      // en vivo sigue el final (si estabas abajo); una tarea terminada se lee desde el principio
+      this._liveStick = m.reset ? !m.finished : !m.finished && b.scrollHeight - b.scrollTop - b.clientHeight < 80;
+      this._soft();
+    }
+  }
+
+  vLive(s) {
+    const f = this.liveFeed && this.liveFeed.task === s.id ? this.liveFeed : null;
+    const t = this.allTasks.find((x) => x.id === s.id) || this.tasks.get(s.id) || {};
+    const open = this.liveOpen || (this.liveOpen = new Set());
+    const icon = (tool, oc) => {
+      const x = String(tool || "");
+      if (/terminal|bash|process|execute_code|shell/.test(x)) return "💻";
+      if (/read|write|patch|edit|file|glob|grep|list|search_files/.test(x)) return "📄";
+      if (/browser|web|fetch/.test(x)) return x === "web_search" ? "🔍" : "🌐";
+      if (/kanban/.test(x)) return "📋";
+      if (/todo/.test(x)) return "☑";
+      return oc ? "🧩" : "⚙️";
+    };
+    const live = f && !f.finished;
+    const rows = !f ? [] : f.items.map((it) => {
+      if (it.kind === "say") {
+        const long = (it.text || "").length > 280 || (it.text || "").split("\n").length > 5;
+        const unfolded = open.has(it.id);
+        return h(`div.tv-live__say.tv-md${it.oc ? ".is-oc" : ""}${long && !unfolded ? ".is-clamped" : ""}`,
+          { html: (it.oc ? "<b>OpenCode</b> " : "") + renderMarkdown(it.text || ""),
+            on: long ? { click: () => { if (open.has(it.id)) open.delete(it.id); else open.add(it.id); this.render(); } } : {} });
+      }
+      const isOpen = open.has(it.id);
+      const running = !it.done && live;
+      const head = h("button.mstep__head", { type: "button", "aria-expanded": String(isOpen),
+        on: { click: () => { if (open.has(it.id)) open.delete(it.id); else open.add(it.id); this.render(); } } },
+        h("span.mstep__icon", icon(it.tool, it.oc)),
+        h("span.mstep__tool", it.oc ? `OpenCode · ${OC_TOOLS[it.tool] || it.tool}` : LIVE_TOOLS[it.tool] || toolName(it.tool)),
+        h("span.mstep__sum", it.args || ""),
+        h(`span.mstep__state${running ? ".tool__state" : ""}`, running ? "" : it.status === "error" ? "✗" : "✓"),
+        h("span.mstep__chev", "›"));
+      return h(`div.mstep${running ? "" : ".is-done"}${isOpen ? ".is-open" : ""}${it.oc ? ".is-oc" : ""}`, head,
+        isOpen ? h("div.mstep__body", h("pre.mterm", it.text || (running ? "trabajando…" : "(sin salida)"))) : null);
+    });
+    let note = null;
+    if (!f) note = this.empty("Conectando…");
+    else if (!f.found) note = this.empty("No encontré esa tarea.");
+    else if (!f.has_session) note = this.empty(f.finished ? "Esta tarea no dejó registro de sus pasos." : "Esperando que el agente arranque…");
+    else if (!rows.length) note = this.empty(f.finished ? "Sin pasos registrados." : "Arrancando…");
+    return {
+      title: live ? "En vivo" : "Paso a paso", sub: `${t.title || f?.title || s.id} · ${f?.agent || t.assignee || ""}`,
+      bar: live ? h("div.tv-actions.tv-actions--wide", this.stopBtn(s.id)) : null,
+      body: [
+        h("div.tv-live__bar", h(`span.tv-live__dot${live ? ".is-on" : ""}`),
+          h("span", live ? `${display({ id: f.agent || t.assignee || "?" })} está trabajando · se actualiza solo` : f ? `Terminó (${STATUS[f.status]?.[0] || f.status})` : ""),
+          rows.length ? h("small", `${f.items.filter((x) => x.kind !== "say").length} pasos`) : null),
+        f?.loop ? h("div.tv-block.tv-block--bad", (f.loop.period > 1 ? `Parece trabado: repite en círculo la misma secuencia, ${f.loop.times} vueltas (${f.loop.args}). `
+          : `Parece trabado: repitió ${f.loop.times} veces lo mismo (${f.loop.tool}: ${f.loop.args}). `)
+          + "Podés detenerlo con el botón de abajo.") : null,
+        note,
+        rows.length ? h("div.tv-live", rows) : null,
+      ],
+    };
+  }
+
+  // ------------------------------------------------------------ Agentes
+  vAgent(s) {
+    const p = this.person(s.id);
+    if (!p) return { title: "Agente", body: this.empty("Ese agente ya no está en el equipo.") };
+    const mine = this.allTasks.filter((t) => t.assignee === p.id);
+    const queued = mine.filter((t) => ["ready", "todo", "scheduled"].includes(t.status)).length;
+    const voices = this.data?.voices || [];
+    const sel = h("select.tv-input", { "aria-label": `Voz de ${display(p)}`, on: { change: (e) => this.d.send({ type: "agent_voice", agent: p.id, key: e.target.value }) } },
+      voices.map((v) => h("option", { value: v.key, selected: v.key === p.voice }, v.label)));
+    const listen = this.btn(h("span", { html: `${svg("play")} Escuchar` }), "tv-btn--sm", () => this.d.send({ type: "voice_demo", key: sel.value }));
+    const voice = this.section("Voz", voices.length > 1 ? h("div.tv-row2", sel, listen) : h("div",
+      h("p.tv-hint", "Hay una sola voz instalada: todos suenan igual. Descargá otras en Menú → Voz, y elegí acá cuál usa cada uno.")));
+    const top = [
+      this.unitFrame(p, queued, { still: true }),
+      h("p.tv-lead.tv-agent__about", p.main ? "Coordina al equipo: reparte tareas, sigue el avance y te cuenta." : p.description || "Sin descripción."),
+      h("div.tv-actions.tv-actions--wide",
+        this.btn(h("span", { html: `${svg("chat")} Hablar` }), "tv-btn--primary", () => { this.close(); this.d.onTalk(p.id); }),
+        p.main ? null : this.btn(h("span", { html: `${svg("plus")} Asignar tarea` }), "tv-btn--add", () => this.form("task", { agent: p.id }))),
+    ];
+    if (p.main) return { title: display(p), sub: "Agente principal", body: [...top, voice] };
+
+    this.agentTab ??= new Map();
+    const tab = this.agentTab.get(p.id) || "summary";
+    const open = mine.filter((t) => ACTIVE.has(t.status)), done = mine.filter((t) => !ACTIVE.has(t.status));
+    const tabs = h("div.tv-seg.tv-seg--agent", { role: "tablist", "aria-label": `Secciones de ${display(p)}` },
+      [["summary", "Resumen"], ["tasks", `Tareas${open.length ? ` ${open.length}` : ""}`], ["powers", "Poderes"], ["settings", "Ajustes"]]
+        .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id),
+          on: { click: () => { this.agentTab.set(p.id, id); this.render(true); } } }, label)));
+    let content;
+    if (tab === "summary") {
+      const needs = mine.filter((t) => needsYou(t));
+      const now = p.current ? this.allTasks.find((t) => t.id === p.current.id) : null;
+      content = [
+        now ? this.section("Ahora", this.taskRow(now, { showAgent: false })) : null,
+        needs.length ? this.section(`Esperan tu decisión · ${needs.length}`, h("div.tv-list", needs.map((t) => this.taskRow(t, { showAgent: false })))) : null,
+        this.meritSection(p),
+        this.powersSection(p),
+      ];
+    } else if (tab === "tasks") {
+      content = mine.length ? [
+        open.length ? this.section(`En marcha · ${open.length}`, h("div.tv-list", taskChains(open).map((g) => this.chainBlock(g, { showAgent: false })))) : null,
+        done.length ? this.section(`Terminadas · ${done.length}`, this.paged(done, `agent:${p.id}`, 10, (t) => this.taskRow(t, { showAgent: false }))) : null,
+      ] : [this.empty("Todavía no tiene tareas.")];
+    } else if (tab === "powers") {
+      content = this.powersBody(p);
+    } else {
+      content = [this.agentModel(p), voice, this.dangerZone(p)];
+    }
+    return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
+  }
+
+  // ------------------------------------------------------------ Memoria de trabajo (contexto) por modelo
+  memorySection() {
+    const c = this.ctx;
+    if (!c) {
+      if (!this._ctxAsked) { this._ctxAsked = true; this.d.send({ type: "team_context" }); }
+      return [h("p.tv-hint", "Consultando…")];
+    }
+    const row = (kind, r, title, who) => {
+      const key = `${kind}:${r.model}`;
+      const base = r.value || (kind === "agents" ? r.server : r.original) || r.max;
+      const v = this.ctxDraft.has(key) ? this.ctxDraft.get(key) : base;
+      const compactOf = (x) => (kind === "agents" ? Math.round(x * c.compact_ratio) : Math.max(0, x - Math.min(r.output || 32000, Math.max(4096, Math.floor(x / 4)))));
+      const label = (x, model) => [h("b", kib(x)), ` · resume la charla a los ~${kib(compactOf(x))}`, model ? " (la del modelo)" : ""];
+      const out = h("p.tv-mem__val", { "aria-live": "polite" }, ...label(v, !r.value && !this.ctxDraft.has(key)));
+      const range = h("input.tv-range", { type: "range", min: c.min, max: r.max, step: c.step, value: v, "aria-label": `Memoria de ${title}`,
+        on: {
+          // mientras se arrastra solo cambia el texto (redibujar cortaría el arrastre)
+          input: (e) => { this.ctxDraft.set(key, Number(e.target.value)); out.replaceChildren(...label(Number(e.target.value), false)); },
+          change: (e) => this.d.send({ type: "team_context_set", kind, model: r.model, value: Number(e.target.value) }),
+        } });
+      return h("div.tv-card.tv-mem",
+        h("div.tv-server__head", h("b", title), h("small", who)),
+        range, out,
+        h("div.tv-mem__scale", h("span", kib(c.min)), r.server ? h("span", `el servidor: ${kib(r.server)} por sesión`) : h("span"), h("span", kib(r.max))),
+        r.value ? this.btn("Volver a la del modelo", "tv-btn--sm", () => this.d.send({ type: "team_context_set", kind, model: r.model, value: null })) : null);
+    };
+    const short = (m) => m.replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
+    const cur = (c.stats || []).find((g) => g.current);
+    return [
+      h("p.tv-hint", "Cuánta conversación aguanta cada uno antes de resumirla. Con un modelo local chico, más no es mejor: "
+        + "pasados los 50 a 90 mil tokens empieza a repetirse. Vale desde la próxima tarea."),
+      ...(c.agents || []).map((r) => row("agents", r, `Subagentes · ${short(r.model)}`, r.agents.join(", "))),
+      ...(c.opencode || []).map((r) => row("opencode", r, `OpenCode · ${r.name}`, "programar y revisar")),
+      cur ? h("div.tv-card.tv-nowcard",
+        h("p.tv-nowcard__title", "Así está ahora"),
+        h("p", `Subagentes ${cur.label.agents} · OpenCode ${cur.label.opencode}`),
+        h("p.tv-hint", `Servidor: ${cur.label.server}. ${cur.runs ? `${cur.runs} ${cur.runs === 1 ? "tarea" : "tareas"} con esta configuración.` : "Todavía ninguna tarea con esta configuración."}`),
+        this.btn("Ver estadísticas", "tv-btn--sm", () => { this.page = "stats"; this.render(true); })) : null,
+      h("p.tv-hint", `Si cambiás algo del servidor de modelos (cuantización, temperatura…), contáselo a ${mainName()}: lo anota y las `
+        + "estadísticas arrancan un período nuevo para comparar."),
+    ];
+  }
+
+  // ------------------------------------------------------------ Estadísticas: cómo anduvieron las tareas por período
+  statsSection() {
+    const c = this.ctx;
+    if (!c) {
+      if (!this._ctxAsked) { this._ctxAsked = true; this.d.send({ type: "team_context" }); }
+      return [h("p.tv-hint", "Consultando…")];
+    }
+    const groups = c.stats || [];
+    if (!groups.some((g) => g.runs)) return [this.empty("Todavía no hay tareas para mostrar.")];
+    const when = (ts) => { const d = new Date(ts * 1000); return `${d.getDate()}/${d.getMonth() + 1} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+    const untouched = (g) => g.label.agents === "la del modelo" && g.label.opencode === "la del modelo" && g.label.server === "como venía";
+    const name = (g) => (g.current ? "Ahora" : untouched(g) ? "Antes" : `Desde ${when(g.since)}`);
+    const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+    const FEW = 20;
+    const cur = groups.find((g) => g.current);
+    // la configuración actual, en grande
+    const big = (v, label, tone = "") => h(`div.tv-kpi${tone}`, h("b", v), h("small", label));
+    const now = cur ? h("div.tv-card.tv-nowcard",
+      h("p.tv-nowcard__title", "Ahora"),
+      h("p", `Subagentes ${cur.label.agents} · OpenCode ${cur.label.opencode}`),
+      h("p.tv-hint", `Servidor: ${cur.label.server} · desde ${when(cur.since)}`),
+      cur.runs ? h("div.tv-kpis",
+        big(`${pct(cur.ok, cur.runs)} %`, "terminaron bien", ".is-ok"),
+        big(String(cur.loops), cur.loops === 1 ? "bucle" : "bucles", cur.loops ? ".is-bad" : ""),
+        big(cur.minutes != null ? `${String(cur.minutes).replace(".", ",")}` : "–", "min por tarea"),
+        big(String(cur.runs), cur.runs === 1 ? "tarea" : "tareas")) : h("p.tv-hint", "Todavía ninguna tarea con esta configuración."),
+      cur.runs && cur.runs < FEW ? h("p.tv-hint", `Con ${cur.runs} ${cur.runs === 1 ? "tarea" : "tareas"} todavía no alcanza para comparar: conviene llegar a unas ${FEW}.`) : null) : null;
+
+    // un gráfico de barras por medida, con un renglón por período (el actual primero)
+    const list = groups.filter((g) => g.runs);
+    const chart = (title, hint, val, fmt, tone, max) => {
+      const top = max ?? Math.max(...list.map(val), 1);
+      return h("div.tv-chart", h("h4.tv-sublabel", title), hint ? h("p.tv-hint", hint) : null,
+        list.map((g) => h(`div.tv-hbar${g.current ? ".is-now" : ""}`,
+          h("span.tv-hbar__name", name(g)),
+          h("span.tv-hbar__track", h(`i.${tone}`, { style: `width:${Math.max(1.5, (val(g) / top) * 100)}%` })),
+          h("span.tv-hbar__val", fmt(g)))));
+    };
+    const charts = [
+      chart("Terminaron bien", null, (g) => pct(g.ok, g.runs), (g) => `${pct(g.ok, g.runs)} %`, "is-ok", 100),
+      chart("Bucles cada 10 tareas", "Menos es mejor.", (g) => (g.loops / g.runs) * 10, (g) => String(Math.round((g.loops / g.runs) * 100) / 10).replace(".", ","), "is-bad"),
+      chart("Minutos por tarea", "Promedio de cada ejecución.", (g) => g.minutes || 0, (g) => String(g.minutes ?? "–").replace(".", ","), "is-time"),
+      chart("Hasta dónde llega la memoria del subagente", "Mediana del tamaño de su conversación al terminar.",
+        (g) => g.agent_peak || 0, (g) => kib(g.agent_peak), "is-mem"),
+    ];
+    // cada tarea, un cuadradito de color, en orden
+    const COLORS = { ok: ["is-ok", "bien"], bucle: ["is-bad", "bucle"], "bloqueada": ["is-warn", "bloqueada"], "falló": ["is-fail", "falló"] };
+    const strip = (g) => h("div.tv-tiles-row",
+      h("p.tv-tiles__head", h("b", name(g)), ` · ${g.runs} ${g.runs === 1 ? "tarea" : "tareas"}`,
+        h("small", ` · Subagentes ${g.label.agents} · OpenCode ${g.label.opencode} · Servidor: ${g.label.server}`)),
+      h("div.tv-tiles", { role: "img", "aria-label": `${name(g)}: ${g.ok} bien, ${g.loops} en bucle, ${g.blocked} bloqueadas, ${g.failed} fallaron` },
+        g.timeline.map((x) => h(`i.${(COLORS[x.r] || ["is-fail"])[0]}`, { title: `${x.t} · ${x.a} · ${(COLORS[x.r] || [x.r, x.r])[1]} · ${String(x.m).replace(".", ",")} min` }))));
+    const legend = h("div.tv-legend", Object.values(COLORS).map(([cls, label]) => h("span.tv-legend__i", h(`i.${cls}`), label)));
+    return [
+      now,
+      h("p.tv-hint", "Cada cambio de memoria o del servidor abre un período nuevo; cada tarea cuenta en el período en que empezó."),
+      ...charts,
+      h("h4.tv-sublabel", "Cada tarea"), legend,
+      ...list.map(strip),
+    ];
+  }
+
+  // ------------------------------------------------------------ Poderes: skills y herramientas de cada agente
+  /** Pide los poderes del agente (una vez por visita) y devuelve el estado guardado. */
+  _powers(id) {
+    const st = this.powers.get(id) || {};
+    if (!st.asked) { st.asked = true; this.powers.set(id, st); this.d.send({ type: "team_powers", agent: id }); }
+    return st;
+  }
+
+  /** Lo que ocupa al arrancar, con los cambios que se están guardando ya aplicados. */
+  _powerUse(st) {
+    const d = st.data;
+    const now = (kind, id, on) => (st.pending?.kind === kind && st.pending.id === id ? st.pending.on : on);
+    let tools = d.start.tools;
+    if (tools != null) for (const t of d.tools) if (t.tokens && now("tool", t.id, t.on) !== t.on) tools += now("tool", t.id, t.on) ? t.tokens : -t.tokens;
+    const skills = d.skills.reduce((n, x) => n + (now("skill", x.name, x.on) ? x.tokens : 0), 0);
+    const base = d.start.personal + d.start.hermes;
+    const total = (tools || 0) + skills + base;
+    const win = d.window, compact = win ? Math.round(win * 0.75) : null;
+    return { tools, skills, base, total, win, compact, free: compact ? Math.max(0, compact - total) : null,
+      on: (kind, id, on) => now(kind, id, on) };
+  }
+
+  /** Barra de memoria: qué ocupa al arrancar y dónde resume. */
+  _powerMeter(u, withLegend = false) {
+    if (!u.win) return null;
+    const seg = (n, cls) => (n ? h(`i.tv-mem__seg.${cls}`, { style: `width:${Math.max(0.6, (n / u.win) * 100)}%` }) : null);
+    const bar = h("div.tv-mem__bar", { role: "img", "aria-label": `Al arrancar ocupa ${kib(u.total)} de ${kib(u.win)}; resume a los ${kib(u.compact)}` },
+      seg(u.tools, "is-tools"), seg(u.skills, "is-skills"), seg(u.base, "is-base"),
+      u.compact ? h("b.tv-mem__mark", { style: `left:${(u.compact / u.win) * 100}%` }) : null);
+    if (!withLegend) return bar;
+    const item = (cls, label, n) => h("span.tv-legend__i", h(`i.${cls}`), `${label} ${kib(n)}`);
+    return h("div", bar, h("div.tv-legend",
+      item("is-tools", "Herramientas", u.tools), item("is-skills", "Skills", u.skills), item("is-base", "Instrucciones", u.base),
+      h("span.tv-legend__i", h("i.is-mark"), `Resume a los ${kib(u.compact)}`)));
+  }
+
+  /** En la ficha del agente: una tarjeta que lleva a la pantalla de poderes. */
+  powersSection(p) {
+    const st = this._powers(p.id);
+    if (!st.data) return this.section("Poderes", h("p.tv-hint", st.error || "Consultando…"));
+    const u = this._powerUse(st), d = st.data;
+    const nT = d.tools.filter((t) => u.on("tool", t.id, t.on)).length, nS = d.skills.filter((x) => u.on("skill", x.name, x.on)).length;
+    return this.section("Poderes", h("button.tv-card.tv-powcard", { type: "button", on: { click: () => { this.agentTab.set(p.id, "powers"); this.render(true); } } },
+      h("span.tv-powcard__top", h("b", `${nT} herramientas · ${nS} skills`), h("span.tv-powcard__go", { html: svg("chevron") })),
+      this._powerMeter(u),
+      h("small", u.win ? `Al arrancar ocupa ~${kib(u.total)} de ${kib(u.win)}. Le quedan ~${kib(u.free)} para trabajar antes de resumir.`
+        : `Al arrancar ocupa ~${kib(u.total)}.`)));
+  }
+
+  /** Pantalla de poderes (la misma que la pestaña "Poderes" de la ficha). */
+  vPowers(s) {
+    const p = this.person(s.id);
+    if (!p) return { title: "Poderes", body: this.empty("Ese agente ya no está en el equipo.") };
+    const st = this._powers(p.id);
+    return { title: `Poderes de ${display(p)}`, sub: st.pending ? "Guardando…" : "Los cambios valen desde su próxima tarea", body: this.powersBody(p) };
+  }
+
+  /** Herramientas / Skills con interruptores, y lo que ocupa al arrancar. */
+  powersBody(p) {
+    const st = this._powers(p.id);
+    if (!st.data) return [this.empty(st.error || "Consultando…")];
+    const d = st.data, u = this._powerUse(st);
+    this.powUi ??= new Map();
+    const ui = this.powUi.get(p.id) || { tab: "tools", filter: "on" };
+    this.powUi.set(p.id, ui);
+    const setUi = (k, v) => { ui[k] = v; ui.confirm = null; this.render(true); };
+    const send = (kind, id, on) => {
+      ui.confirm = null;
+      st.pending = { kind, id, on };
+      this.d.send({ type: "team_power_set", agent: p.id, kind, item: id, on });
+      this.render();
+    };
+    // interruptor: si cambiarlo merece una advertencia, primero aparece la advertencia debajo de la fila
+    const sw = (kind, id, on, label, warn) => h(`button.tv-sw${st.pending?.kind === kind && st.pending.id === id ? ".is-busy" : ""}`, {
+      type: "button", role: "switch", "aria-checked": String(on), "aria-label": label, disabled: !!st.pending,
+      on: { click: () => { if (warn) { ui.confirm = { kind, id }; this.render(); } else send(kind, id, !on); } },
+    }, h("i"));
+    const confirmBox = (kind, id, on, text, yes) => (ui.confirm?.kind === kind && ui.confirm.id === id
+      ? h("div.tv-confirm", h("p", text), h("div.tv-actions",
+        this.btn(yes, on ? "tv-btn--warn" : "tv-btn--primary", () => send(kind, id, !on)),
+        this.btn("Cancelar", "", () => { ui.confirm = null; this.render(); }))) : null);
+
+    const head = h("div.tv-card.tv-powhead",
+      h("p.tv-powhead__big", u.win ? [h("b", `~${kib(u.free)}`), " libres para trabajar"] : [h("b", `~${kib(u.total)}`), " al arrancar"]),
+      h("p.tv-hint", u.win ? `Al arrancar una tarea ocupa ~${kib(u.total)} de ${kib(u.win)}, y resume la charla al llegar a ${kib(u.compact)}. `
+        + "Lo que apagues deja más lugar." : ""),
+      this._powerMeter(u, true));
+
+    const nT = d.tools.filter((t) => u.on("tool", t.id, t.on)).length, nS = d.skills.filter((x) => u.on("skill", x.name, x.on)).length;
+    const seg = h("div.tv-seg.tv-seg--sub", { role: "tablist", "aria-label": "Herramientas o skills" }, [["tools", `Herramientas ${nT}/${d.tools.length}`], ["skills", `Skills ${nS}/${d.skills.length}`]]
+      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(ui.tab === id), on: { click: () => setUi("tab", id) } }, label)));
+
+    let list;
+    if (ui.tab === "tools") {
+      const req = d.tools.filter((t) => t.required);
+      const opt = d.tools.filter((t) => !t.required).sort((a, b) => (b.tokens || 0) - (a.tokens || 0));
+      const row = (t) => {
+        const on = u.on("tool", t.id, t.on);
+        return h("div.tv-pw", h("div.tv-pw__row",
+          h("span.tv-pw__main", h("b", t.label), h("small", t.lose),
+            t.tokens ? h("small.tv-pw__tok", on ? `Apagarla libera ${kib(t.tokens)} tokens` : `Prenderla ocupa ${kib(t.tokens)} tokens`) : null),
+          t.required ? h("span.tv-pw__lock", "Siempre") : sw("tool", t.id, on, `${t.label}: ${on ? "prendida" : "apagada"}`, false)));
+      };
+      list = [
+        h("h4.tv-sublabel", "Opcionales · de mayor a menor peso"), h("div.tv-list", opt.map(row)),
+        h("h4.tv-sublabel", "Imprescindibles"), h("p.tv-hint", "Sin estas no puede trabajar una tarea."), h("div.tv-list", req.map(row)),
+      ];
+    } else {
+      const filters = [["on", "Prendidas"], ["off", "Apagadas"], ["class", "De su clase"], ["private", "Privadas"], ["all", "Todas"]];
+      const test = { on: (x) => u.on("skill", x.name, x.on), off: (x) => !u.on("skill", x.name, x.on), class: (x) => x.class,
+        private: (x) => x.private || x.conflict, all: () => true }[ui.filter] || (() => true);
+      const chips = h("div.tv-filter", filters.map(([id, label]) => h("button.tv-fchip", { type: "button", "aria-pressed": String(ui.filter === id),
+        on: { click: () => setUi("filter", id) } }, label, h("b", String(d.skills.filter({ on: (x) => u.on("skill", x.name, x.on),
+        off: (x) => !u.on("skill", x.name, x.on), class: (x) => x.class, private: (x) => x.private || x.conflict, all: () => true }[id]).length)))));
+      const shown = d.skills.filter(test);
+      const cats = new Map();
+      for (const x of shown) { if (!cats.has(x.category)) cats.set(x.category, []); cats.get(x.category).push(x); }
+      const row = (x) => {
+        const on = u.on("skill", x.name, x.on);
+        const warnOn = !on && (x.private || x.conflict), warnOff = on && x.class;
+        const text = x.private ? `Es privada: ${display(p)} va a poder ver y usar «${x.name}» (cuentas, datos o proyectos que no son del equipo).`
+          : x.conflict ? `Choca con las reglas del equipo: puede llevar a ${display(p)} a saltearse «equipo programar» o a tocar la configuración.`
+          : `Es de su clase: le sirve para su trabajo de todos los días. ¿Apagarla igual?`;
+        return h("div.tv-pw", h("div.tv-pw__row",
+          h("span.tv-pw__main",
+            h("b", x.name, x.private ? h("em.tv-badge.is-private", "privada") : null, x.conflict ? h("em.tv-badge.is-conflict", "choca con las reglas") : null,
+              x.class ? h("em.tv-badge.is-class", "de su clase") : null),
+            h("small", x.description)),
+          sw("skill", x.name, on, `${x.name}: ${on ? "prendida" : "apagada"}`, warnOn || warnOff)),
+        confirmBox("skill", x.name, on, text, on ? "Apagar igual" : "Prender igual"));
+      };
+      list = [
+        h("p.tv-hint", "De cada skill entra una sola línea al arrancar (~30 tokens; la lee entera si la usa). Apagarlas libera poco, "
+          + "pero el agente se distrae menos y no ve lo que no le corresponde."),
+        chips,
+        shown.length ? [...cats].map(([cat, xs]) => [h("h4.tv-sublabel", cat.replace(/-/g, " ")), h("div.tv-list", xs.map(row))])
+          : h("p.tv-hint", "No hay skills en este filtro."),
+      ];
+    }
+    return [head, seg, ...[list].flat(Infinity),
+      h("p.tv-hint.tv-pw__foot", st.pending ? "Guardando…" : "Los cambios valen desde su próxima tarea.")];
+  }
+
+  // Mérito: tus elogios (por chat, al agente principal), propuestas que aprobaste, tareas al primer intento y bucles.
+  // Hace pesar un poco más (o menos) su voto en las reuniones.
+  meritSection(p) {
+    const m = p.merit;
+    if (!m) return null;
+    const sign = (x) => (x > 0 ? "+" : "") + x.toFixed(1).replace(".", ",");
+    const pts = (x) => (x > 0 ? "+" : "") + String(x).replace(".", ",");
+    return this.section("Mérito", h("div",
+      h("div.tv-stats.tv-stats--4",
+        h("div", h("b", String(p.done)), h("small", "hechas")),
+        h("div", h("b", sign(m.score)), h("small", "mérito")),
+        h("div", h("b", `×${m.weight.toFixed(2).replace(".", ",")}`), h("small", "peso del voto")),
+        h("div", h("b", String(m.praise)), h("small", m.praise === 1 ? "elogio" : "elogios"))),
+      h("p.tv-hint", "El nivel (arriba) solo sube: tareas terminadas, al primer intento, propuestas que aprobaste y tus elogios. "
+        + `El mérito sube y baja, y pesa en sus votos de las reuniones. Para elogiarlo, contale a ${mainName()} qué te gustó.`),
+      m.recent.length ? h("details.tv-more", h("summary", `Lo último que sumó · ${m.recent.length}`),
+        h("div.tv-list", m.recent.map((e) => h("div.tv-row.tv-row--static",
+          h("span.tv-row__main",
+            h("span.tv-row__title", `${e.label} · ${pts(e.points)}`),
+            h("span.tv-row__meta", [e.note, ago(e.ts)].filter(Boolean).join(" · "))))))) : null));
+  }
+
+  agentModel(p) {
+    if (!this.oc) return this.section("Modelo para programar (OpenCode)", h("p.tv-hint", "Consultando OpenCode…"));
+    const key = `agentmodel:${p.id}`;
+    const chosen = this.drafts.has(key) ? this.drafts.get(key) : p.opencode;
+    const sel = this.modelSelect(chosen, { withDefault: true, label: `Modelo de OpenCode de ${display(p)}` });
+    sel.addEventListener("change", (e) => { this.drafts.set(key, e.target.value); this.render(); });
+    const changed = (chosen || "") !== (p.opencode || "");
+    const effective = chosen || this.oc.model;
+    return this.section("Modelo para programar (OpenCode)",
+      h("p.tv-hint", p.opencode ? `Ahora programa con ${p.opencode}.` : `Ahora usa el predeterminado (${this.oc.model || "sin definir"}).`),
+      sel,
+      h("div.tv-actions",
+        this.btn(this.ocTesting === effective ? "Probando…" : "Probar", "", () => this.test(effective), { disabled: !!this.ocTesting }),
+        changed ? this.btn("Guardar", "tv-btn--primary", () => { this.d.send({ type: "agent_opencode", agent: p.id, model: chosen || "" }); this.drafts.delete(key); }) : null),
+      this.testResult(effective));
+  }
+
+  dangerZone(p) {
+    const box = h("section.tv-sec.tv-danger");
+    const draw = (confirm) => {
+      if (!confirm) {
+        box.replaceChildren(...[h("h3.tv-label", "Zona peligrosa"), this.btn(`Dar de baja a ${display(p)}`, "tv-btn--danger tv-btn--wide", () => draw(true), { disabled: !!p.current }),
+          p.current ? h("p.tv-hint", "Está trabajando: esperá a que termine.") : null].filter(Boolean));
+        return;
+      }
+      const chk = h("input", { type: "checkbox" });
+      const perm = h("input", { type: "checkbox" });
+      const info = h("p"), folder = h("span"), go = this.btn("", "tv-btn--danger", (e) => {
+        e.currentTarget.disabled = true; e.currentTarget.textContent = perm.checked ? "Eliminando…" : "Dando de baja…";
+        this.d.send({ type: "team_delete", name: p.id, workspace: chk.checked, permanent: perm.checked });
+      });
+      const sync = () => {
+        info.textContent = perm.checked
+          ? "Se borran su memoria, sus conversaciones y su configuración para siempre. No queda copia ni se puede restaurar."
+          : "Se borran su memoria y sus conversaciones. Queda una copia 30 días en la papelera del equipo.";
+        folder.textContent = perm.checked ? ` Borrar también su carpeta ~/equipo/${p.id}` : ` Mandar también su carpeta ~/equipo/${p.id} a la papelera`;
+        go.textContent = perm.checked ? "Sí, eliminar para siempre" : "Sí, dar de baja";
+      };
+      perm.addEventListener("change", sync);
+      sync();
+      box.replaceChildren(h("h3.tv-label", "Zona peligrosa"), info,
+        h("label.tv-check", perm, " Eliminar definitivamente (sin papelera)"),
+        h("label.tv-check", chk, folder),
+        h("div.tv-actions", go, this.btn("Cancelar", "", () => draw(false))));
+    };
+    draw(false);
+    return box;
+  }
+
+  /** <select> con los modelos de OpenCode agrupados por servidor (con "predeterminado" opcional). */
+  modelSelect(value, { withDefault = false, label = "Modelo de OpenCode" } = {}) {
+    const m = this.oc || {};
+    const names = new Map((m.providers || []).map((p) => [p.id, p.name]));
+    const groups = new Map();
+    for (const id of m.models || []) { const g = id.split("/")[0]; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(id); }
+    const order = [...OC_GROUPS.map(([k]) => k), ...[...groups.keys()].filter((k) => !OC_GROUPS.some(([g]) => g === k))];
+    return h("select.tv-input", { "aria-label": label },
+      withDefault ? h("option", { value: "", selected: !value }, `El predeterminado${m.model ? ` (${m.model})` : ""}`) : null,
+      order.filter((g) => groups.has(g)).map((g) => h("optgroup", { label: (OC_GROUPS.find(([k]) => k === g) || [g, names.get(g) || g])[1] },
+        groups.get(g).map((id) => h("option", { value: id, selected: id === value }, id.slice(g.length + 1))))));
+  }
+
+  testResult(model) {
+    const r = this.ocResult;
+    if (this.ocTesting === model) return h("p.tv-result", `Probando ${model}… (puede tardar un minuto)`);
+    if (!r || r.model !== model) return null;
+    return h(`p.tv-result${r.ok ? ".is-ok" : ".is-bad"}`, r.ok ? `✓ Respondió en ${String(r.took).replace(".", ",")} s.` : `✗ ${r.error}`);
+  }
+
+  test(model) {
+    if (!model) model = this.oc?.model || "";
+    if (!model) return;
+    this.ocTesting = model;
+    this.ocResult = null;
+    this.d.send({ type: "opencode_test", model });
+    this.render();
+  }
+
+  // ------------------------------------------------------------ Ajustes (OpenCode)
+  vSettings() {
+    const m = this.oc;
+    let body;
+    if (!m) body = this.empty("Consultando OpenCode…");
+    else if (!m.available) body = this.empty("OpenCode no está instalado en esta máquina.");
+    else if (m.error) body = this.empty(m.error);
+    else {
+      const def = this.modelSelect(m.model);
+      const servers = (m.providers || []).map((p) => h("div.tv-card.tv-server",
+        h("div.tv-server__head", h("b", p.name), h("small.tv-mono", p.url.replace(/^https?:\/\//, ""))),
+        h("p.tv-hint", `${p.models.length} ${p.models.length === 1 ? "modelo" : "modelos"}: ${p.models.map((x) => x.id.slice(p.id.length + 1)).join(", ")}`),
+        h("div.tv-actions",
+          this.btn("Probar conexión", "tv-btn--sm", () => this.d.send({ type: "opencode_probe", url: p.url })),
+          p.id !== "local" ? this.btn("Quitar", "tv-btn--sm tv-btn--danger", (e) => {
+            const b = e.currentTarget;
+            if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = "¿Quitar? Tocá de nuevo"; return; }
+            this.d.send({ type: "opencode_server_remove", id: p.id });
+          }) : null),
+        this.probe && this.probe.url === p.url ? h(`p.tv-result${this.probe.ok ? ".is-ok" : ".is-bad"}`,
+          this.probe.ok ? `✓ Responde (${String(this.probe.took).replace(".", ",")} s): ${this.probe.models.join(", ")}` : `✗ ${this.probe.error}`) : null));
+      body = [
+        this.section("Modelo predeterminado para programar",
+          h("p.tv-hint", "Lo usa cada agente que no tenga uno propio (se elige en su ficha), salvo que la tarea pida otro."),
+          def,
+          h("div.tv-actions",
+            this.btn("Usar este", "tv-btn--primary", () => this.d.send({ type: "opencode_model", model: def.value })),
+            this.btn(this.ocTesting === def.value ? "Probando…" : "Probar", "", () => this.test(def.value), { disabled: !!this.ocTesting })),
+          this.testResult(def.value)),
+        this.section("Servidores de modelos",
+          h("p.tv-hint", "Máquinas con un modelo (llama.cpp, Ollama, LM Studio…) que OpenCode puede usar. Sumá otra de la red y elegí en la ficha de cada agente con cuál trabaja."),
+          h("div.tv-list", servers),
+          this.btn(h("span", { html: `${svg("plus")} Agregar servidor de la red` }), "tv-btn--add tv-btn--wide", () => { this.probe = null; this.form("server"); }),
+          this.btn("Actualizar la lista de modelos", "tv-btn--sm", () => this.d.send({ type: "opencode", refresh: true }))),
+      ];
+    }
+    const mode = this.data?.notify || "principal";
+    const opts = [["principal", `${mainName()} me lo cuenta`, "En el chat, con voz si la tenés activada. Si está ocupada o hablás con otro agente, espera."],
+      ["toast", "Solo un aviso", `Un cartelito arriba; ${mainName()} se entera en tu próximo mensaje.`],
+      ["off", "Nada", "Sin avisos. Lo ves en el Equipo cuando entres."]];
+    const notify = this.section("Cuando una tarea termina o se traba",
+      h("div.tv-pick.tv-pick--col", opts.map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(mode === id),
+        on: { click: () => { if (this.data) this.data.notify = id; this.d.send({ type: "team_notify", mode: id }); this.render(); } } },
+      h("b", label), h("small", desc)))));
+    // una pantalla por tema (Más → Equipo): avisos, memoria, estadísticas o modelos para programar
+    const page = this.page || "models";
+    if (page === "notify") return { title: "Avisos de tareas", body: [notify] };
+    if (page === "memory") return { title: "Memoria de trabajo", body: [this.memorySection()].flat() };
+    if (page === "stats") return { title: "Estadísticas del equipo", body: [this.statsSection()].flat() };
+    return { title: "Modelos para programar", body: [body].flat() };
+  }
+
+  // ------------------------------------------------------------ formularios
+  form(kind, preset = {}) {
+    const key = `form:${kind}`;
+    if (Object.keys(preset).length || !this.drafts.has(key)) {
+      this.drafts.set(key, { agent: "", project: kind === "task" ? this.lastProject || "" : "", title: "", body: "", model: "", parent: "", name: "", description: "", role: "dev", soul: "", ...preset });
+    }
+    this.push({ kind: "form", form: kind });
+  }
+
+  vForm(s) {
+    const st = this.drafts.get(`form:${s.form}`) || {};
+    const bind = (field) => (e) => { st[field] = e.target.value; if (e.target.tagName === "TEXTAREA") grow(e.target); };
+    if (s.form === "project") {
+      return {
+        title: "Nuevo proyecto",
+        body: [
+          field("Nombre", h("input.tv-input", { value: st.name, maxLength: 80, placeholder: "ej. Inventario del taller", autocomplete: "off", on: { input: bind("name") } })),
+          field("Objetivo: ¿de qué se trata?", h("textarea.tv-input", { rows: 4, value: st.description, maxLength: 1000, placeholder: "Qué es y para quién, en una o dos frases. Es el rumbo del proyecto: lo leen los agentes en cada tarea.", on: { input: bind("description") } })),
+          field("Fuera de alcance (opcional)", h("textarea.tv-input", { rows: 2, value: st.fuera, maxLength: 1200, placeholder: "Qué NO hacer. Ej.: nada de funciones nuevas sin pedirlas.", on: { input: bind("fuera") } })),
+          field("Terminado cuando (opcional)", h("textarea.tv-input", { rows: 2, value: st.terminado, maxLength: 800, placeholder: "Cómo sería «listo». Ej.: funciona sin internet y tiene 5 ciudades.", on: { input: bind("terminado") } })),
+          this.subagents.length ? field("¿Quiénes trabajan en él?", h("div.tv-crew", this.subagents.map((a) => {
+            const on = (st.members || []).includes(a.id);
+            return h("button.tv-fchip", { type: "button", "aria-pressed": String(on), on: { click: () => {
+              st.members = on ? st.members.filter((x) => x !== a.id) : [...(st.members || []), a.id];
+              this.drafts.set(`form:${s.form}`, st); this.render();
+            } } }, this.avatar(a, "sm"), display(a));
+          })), "Solo ellos reciben sus tareas y van a sus reuniones. Lo cambiás cuando quieras desde la ficha del proyecto.") : null,
+          field("Tipo", h("div.tv-pick.tv-pick--col", [
+            ["static", "Web estática", "HTML, CSS y JavaScript, sin servidor. Guarda datos en el navegador."],
+            ["django", "Django + SQLite", "App web con servidor, usuarios y base de datos persistente."],
+            ["flask", "Flask + SQLite", "App web liviana con servidor y base de datos."],
+            ["fastapi", "FastAPI + SQLite", "API (y web) con servidor y base de datos."],
+          ].map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String((st.kind || "static") === id),
+            on: { click: () => { st.kind = id; this.drafts.set(`form:${s.form}`, st); this.render(); } } }, h("b", label), h("small", desc))))),
+          h("p.tv-hint", (st.kind || "static") === "static"
+            ? "Se crea una carpeta con git en ~/equipo/proyectos. Todas las tareas del proyecto trabajan ahí y cada una queda como un cambio en el historial."
+            : "Se crea la carpeta con git, las reglas del proyecto para los agentes (estructura, entorno virtual, base SQLite fuera de git) y la vista previa lista: al abrirla prepara sola el entorno, instala lo que falta y corre las migraciones."),
+        ],
+        bar: this.btn(this.busy ? "Creando…" : h("span", { html: `${svg("plus")} Crear proyecto` }), "tv-btn--add tv-btn--wide", () => {
+          if ((st.name || "").trim().length < 2) return this.d.toast("Poné un nombre de proyecto.");
+          if (this.subagents.length && !(st.members || []).length) return this.d.toast("Elegí quiénes trabajan en el proyecto.");
+          this.busy = true; this.render();
+          this.d.send({ type: "team_project", name: st.name, description: st.description, kind: st.kind || "static",
+            fuera: st.fuera || "", terminado: st.terminado || "", members: st.members || [] });
+        }, { disabled: this.busy }),
+      };
+    }
+    if (s.form === "server") {
+      const pr = this.probe && this.probe.url && (st.url || "").replace(/\/+$/, "") && this.probe.url.startsWith((st.url || "").replace(/\/+$/, "").replace(/\/v1$/, "")) ? this.probe : null;
+      const picked = st.models || (pr?.ok ? pr.models : []);
+      return {
+        title: "Agregar servidor",
+        body: [
+          field("Nombre", h("input.tv-input", { value: st.name, maxLength: 60, placeholder: "ej. PC del taller", autocomplete: "off", on: { input: bind("name") } })),
+          field("Dirección", h("input.tv-input", { value: st.url, maxLength: 200, placeholder: "http://192.168.1.30:8080/v1", inputmode: "url", autocapitalize: "none", autocomplete: "off",
+            on: { input: (e) => { st.url = e.target.value; st.models = null; } } }),
+          "La de su API compatible con OpenAI. llama.cpp: puerto 8080 · Ollama: 11434 · LM Studio: 1234."),
+          h("details.tv-more", h("summary", "Clave (si el servidor la pide)"),
+            h("input.tv-input", { value: st.key || "", maxLength: 200, type: "password", autocomplete: "off", on: { input: bind("key") } })),
+          this.btn(this.probing ? "Probando…" : "Probar y detectar modelos", "tv-btn--wide", () => {
+            if (!(st.url || "").trim()) return this.d.toast("Poné la dirección del servidor.");
+            this.probing = true; st.models = null; this.render();
+            this.d.send({ type: "opencode_probe", url: st.url, key: st.key || "" });
+          }, { disabled: this.probing }),
+          pr ? (pr.ok
+            ? field(`Responde en ${String(pr.took).replace(".", ",")} s. Modelos para OpenCode:`, h("div.tv-pick.tv-pick--col", pr.models.map((mod) =>
+              h("button.tv-option", { type: "button", "aria-pressed": String(picked.includes(mod)), on: { click: () => {
+                const cur = new Set(st.models || pr.models);
+                cur.has(mod) ? cur.delete(mod) : cur.add(mod);
+                st.models = [...cur]; this.render();
+              } } }, h("b", mod)))))
+            : h("p.tv-result.is-bad", `✗ ${pr.error}`)) : h("p.tv-hint", "Primero probalo: así sabemos que responde y qué modelos tiene."),
+        ],
+        bar: this.btn(this.busy ? "Agregando…" : h("span", { html: `${svg("plus")} Agregar servidor` }), "tv-btn--add tv-btn--wide", () => {
+          if ((st.name || "").trim().length < 2) return this.d.toast("Poné un nombre.");
+          if (!pr?.ok) return this.d.toast("Probá el servidor antes de agregarlo.");
+          if (!picked.length) return this.d.toast("Elegí al menos un modelo.");
+          this.busy = true; this.render();
+          this.d.send({ type: "opencode_server_add", name: st.name, url: pr.url, key: st.key || "", models: picked });
+        }, { disabled: this.busy }),
+      };
+    }
+    if (s.form === "agent") {
+      const roles = this.data?.roles || [];
+      const role = roles.find((r) => r.id === st.role) || roles[0] || {};
+      return {
+        title: "Nuevo subagente",
+        body: [
+          field("Nombre", h("input.tv-input", { value: st.name, maxLength: 24, placeholder: "ej. lucia", autocomplete: "off", autocapitalize: "none", on: { input: bind("name") } }),
+            "Minúsculas, sin acentos ni espacios. Así se llama su perfil en Hermes."),
+          field("Rol", h("div.tv-pick.tv-pick--col", roles.map((r) => h("button.tv-option", { type: "button", "aria-pressed": String(r.id === st.role),
+            on: { click: () => { st.role = r.id; st.description = r.description; st.soul = ""; this.render(); } } },
+          h("b", r.label), r.description ? h("small", r.description) : null)))),
+          field(`Qué hace (para que ${mainName()} sepa qué encargarle)`, h("textarea.tv-input", { rows: 3, maxLength: 400, value: st.description ?? role.description ?? "", on: { input: bind("description") } })),
+          h("details.tv-more", h("summary", "Personalidad (avanzado)"),
+            h("textarea.tv-input", { rows: 8, maxLength: 6000, value: st.soul || (role.soul || "").replaceAll("{name}", st.name || "{name}"), on: { input: bind("soul") } })),
+          h("p.tv-hint", `Nace con memoria propia y limpia (sin la de ${mainName()}) y su carpeta en ~/equipo.`),
+        ],
+        bar: this.btn(this.busy ? "Creando…" : h("span", { html: `${svg("plus")} Crear subagente` }), "tv-btn--add tv-btn--wide", () => {
+          const name = (st.name || "").trim().toLowerCase();
+          if (!/^[a-z][a-z0-9-]{1,23}$/.test(name)) return this.d.toast("Nombre: minúsculas, números y guiones; empieza con letra (2 a 24).");
+          this.busy = true; this.render();
+          this.d.send({ type: "team_create", name, role: st.role, description: st.description ?? role.description, soul: (st.soul || role.soul || "").replaceAll("{name}", name) });
+        }, { disabled: this.busy }),
+      };
+    }
+    // nueva tarea: en un proyecto, solo su equipo
+    const all = this.subagents;
+    const crew = st.project ? new Set(this.crew(st.project)) : null;
+    const subs = crew ? all.filter((p) => crew.has(p.id)) : all;
+    if ((!st.agent || !subs.some((p) => p.id === st.agent)) && subs.length) st.agent = subs[0].id;
+    const agentName = st.agent ? display(this.person(st.agent) || { id: st.agent }) : "";
+    const projects = this.data?.projects || [];
+    const parent = st.parent ? this.allTasks.find((t) => t.id === st.parent) : null;
+    const models = this.oc?.models || [];
+    st.then ??= [];
+    const fixedProject = st.lockProject && st.project ? projects.find((p) => p.slug === st.project) : null;
+    const agentPick = (value, set, small = false) => h(`div.tv-pick${small ? ".tv-pick--sm" : ""}`, subs.map((p) => h("button.tv-option.tv-option--agent",
+      { type: "button", "aria-pressed": String(p.id === value), on: { click: () => { set(p.id); this.render(); } } },
+      this.avatar(p, small ? "xs" : "sm"), h("span", h("b", display(p)), small ? null : h("small", p.current ? "trabajando" : "libre")))));
+    // Contarlo con tus palabras (o con la voz): el modelo principal arma el borrador y completa el formulario
+    const d = this.drafting;
+    const say = h("textarea.tv-input.tv-say__text", { rows: 3, maxLength: 3000, value: st.say || "",
+      placeholder: "ej. «Que Atlas agregue modo oscuro a la app y cuando termine que Cipher revise la seguridad»",
+      on: { input: (e) => { st.say = e.target.value; grow(e.target); } } });
+    const mic = h(`button.tv-say__mic${d === "listening" ? ".is-on" : ""}`, { type: "button", "aria-label": d === "listening" ? "Terminar de hablar" : "Dictar",
+      title: d === "listening" ? "Terminar de hablar" : "Dictar", disabled: d === "thinking",
+      html: d === "listening" ? svg("stop") : '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+      on: { click: () => this.dictate(st) } });
+    const sayBox = h("section.tv-say",
+      h("div.tv-say__head", h("b", "Contalo con tus palabras"), h("small", "o tocá el micrófono y hablá")),
+      h("div.tv-say__row", say, mic),
+      h("div.tv-say__foot",
+        h("span.tv-hint", d === "listening" ? "Escuchando… tocá ■ cuando termines." : d === "thinking" ? `${mainName()} está armando la tarea…`
+          : "Completa abajo a quién, el título y el pedido, y los pasos que siguen. Revisalo antes de asignar."),
+        this.btn(d === "thinking" ? "Armando…" : "Armar la tarea", "tv-btn--sm tv-btn--primary", () => this.draftFrom(st), { disabled: !!d })));
+    const thenRows = st.then.map((x, i) => h("div.tv-then",
+      h("div.tv-then__head", h("b", `${i + 2}. Cuando termine lo anterior`),
+        h("button.tv-icon", { type: "button", "aria-label": "Quitar este paso", title: "Quitar", html: svg("close"),
+          on: { click: () => { st.then.splice(i, 1); this.render(); } } })),
+      agentPick(x.agent, (id) => { x.agent = id; }, true),
+      h("input.tv-input", { value: x.title || "", maxLength: 140, placeholder: "Título", autocomplete: "off", on: { input: (e) => { x.title = e.target.value; } } }),
+      h("textarea.tv-input", { rows: 3, value: x.body || "", maxLength: 6000, placeholder: "¿Qué tiene que hacer con lo que entregó el paso anterior?",
+        on: { input: (e) => { x.body = e.target.value; grow(e.target); } } })));
+    const addThen = st.then.length < 3 && !st.parent ? h("button.tv-link.tv-then__add", { type: "button",
+      on: { click: () => { st.then.push({ agent: subs.find((p) => p.id !== st.agent)?.id || st.agent, title: "", body: "" }); this.render(); } } },
+      h("span", { html: svg("plus") }), "Agregar un paso para cuando termine") : null;
+    return {
+      title: st.parent ? "Pedir cambios" : "Nueva tarea", sub: fixedProject ? `en ${fixedProject.name}` : null,
+      body: all.length ? [
+        parent ? h("p.tv-hint", `Sigue a la tarea «${parent.title}»: el agente ve lo que entregó.`) : null,
+        st.parent ? null : sayBox,
+        field("¿Para quién?", subs.length ? agentPick(st.agent, (id) => { st.agent = id; })
+          : h("p.tv-hint.tv-hint--err", "Este proyecto no tiene a nadie en su equipo: sumalos desde su ficha.")),
+        fixedProject ? null : field("Proyecto", h("div.tv-pick", h("button.tv-option", { type: "button", "aria-pressed": String(!st.project), on: { click: () => { st.project = ""; this.render(); } } }, h("b", "Suelta"), h("small", "carpeta propia")),
+          projects.map((p) => h("button.tv-option", { type: "button", "aria-pressed": String(p.slug === st.project), on: { click: () => { st.project = p.slug; this.render(); } } }, h("b", p.name), h("small", `${p.commits} cambios`))))),
+        field("Título", h("input.tv-input", { value: st.title, maxLength: 140, placeholder: "Si lo dejás vacío, se usa el principio del pedido", autocomplete: "off", on: { input: bind("title") } })),
+        field("¿Qué tiene que hacer?", h("textarea.tv-input.tv-input--long", { rows: 6, value: st.body, maxLength: 6000,
+          placeholder: "Explicalo como a una persona: qué querés, con qué datos y cómo se verifica.", on: { input: bind("body") } })),
+        st.then.length ? h("div.tv-thens", thenRows) : null,
+        addThen,
+        models.length ? h("details.tv-more", h("summary", "Modelo para programar (avanzado)"),
+          h("select.tv-input", { on: { change: bind("model") } }, h("option", { value: "" }, `El predeterminado${this.oc?.model ? ` (${this.oc.model})` : ""}`),
+            models.filter((x) => x !== this.oc?.model).map((x) => h("option", { value: x, selected: x === st.model }, x)))) : null,
+      ] : this.empty("Todavía no hay subagentes. Creá uno primero.", this.btn(h("span", { html: `${svg("plus")} Nuevo subagente` }), "tv-btn--add", () => { this.stack.pop(); this.form("agent"); })),
+      bar: all.length && subs.length ? this.btn(this.busy ? "Asignando…" : h("span", { html: svg("plus") }, ` Asignar a ${agentName}${st.then.length ? ` (+${st.then.length} después)` : ""}`), "tv-btn--add tv-btn--wide", () => {
+        const body = (st.body || "").trim();
+        if (!body) return this.d.toast("Contá qué tiene que hacer (escribiendo arriba o con el micrófono).");
+        const title = (st.title || "").trim() || titleFrom(body);
+        const then = st.then.map((x) => ({ agent: x.agent, title: (x.title || "").trim() || titleFrom(x.body || ""), body: (x.body || "").trim() }));
+        if (then.some((x) => !x.body || !x.agent)) return this.d.toast("Completá a quién y qué tiene que hacer en cada paso que sigue (o quitalo).");
+        this.busy = true; this.render();
+        this.lastProject = st.project || "";
+        this.d.send({ type: "team_assign", agent: st.agent, title, body, model: st.model || "", parent: st.parent || "", project: st.project || "", then });
+      }, { disabled: this.busy }) : null,
+    };
+  }
+
+  // ------------------------------------------------------------ tarea dictada
+  /** Micrófono del formulario: primer toque graba, segundo toque manda el audio para armar el borrador. */
+  async dictate(st) {
+    if (this.drafting === "listening") {
+      const rec = await this.d.dictation?.stop();
+      if (!rec) { this.drafting = null; return this.render(); }
+      if (rec.duration < 0.6) { this.drafting = null; this.d.toast("Muy corto: hablá un poco más."); return this.render(); }
+      this.drafting = "thinking";
+      this.draftFor = st;
+      this.render();
+      this.d.send({ type: "task_draft", data: rec.data, mime: rec.mime, project: st.lockProject ? st.project : "" });
+      return;
+    }
+    if (this.drafting) return;
+    try { await this.d.dictation.start(); }
+    catch (e) { return this.d.toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado." : "No pude abrir el micrófono."); }
+    this.drafting = "listening";
+    this.render();
+  }
+
+  draftFrom(st) {
+    const text = (st.say || "").trim();
+    if (this.drafting) return;
+    if (!text) return this.d.toast("Escribí arriba qué querés que haga el equipo, o tocá el micrófono.");
+    this.drafting = "thinking";
+    this.draftFor = st;
+    this.render();
+    this.d.send({ type: "task_draft", text, project: st.lockProject ? st.project : "" });
+  }
+
+  /** Respuesta del servidor: lo que entendió (heard), y después el borrador o el error. */
+  onDraft(m) {
+    const st = this.draftFor;
+    if (!st) return;
+    if (m.heard != null) { st.say = m.heard; return this._soft(); }
+    this.drafting = null;
+    if (m.error) { this.d.toast(m.error, 6000); return this.render(); }
+    const [first, ...rest] = m.draft?.steps || [];
+    if (first) {
+      Object.assign(st, { agent: first.agent || st.agent, title: first.title, body: first.body });
+      st.then = rest.map((x) => ({ ...x }));
+      if (!st.lockProject && m.draft.project) st.project = m.draft.project;
+      this.d.toast(rest.length ? `Listo: ${rest.length + 1} pasos. Revisalos y asigná.` : "Listo: revisalo y asigná.");
+    }
+    this.render();
+  }
+}
+
+/** Título a partir del pedido: la primera frase, corta. */
+function titleFrom(text) {
+  const first = String(text || "").trim().split(/(?<=[.!?])\s|\n/)[0] || "";
+  return first.length > 80 ? `${first.slice(0, 77).trimEnd()}…` : first.replace(/[.!?]$/, "");
+}
+
+
+function field(label, control, hint) {
+  // label solo para un campo de texto: con botones adentro, tocar el título apretaría el primero
+  const tag = /^(INPUT|TEXTAREA|SELECT)$/.test(control.tagName) ? "label" : "div";
+  return h(`${tag}.tv-field`, h("span.tv-field__label", label), control, hint ? h("span.tv-hint", hint) : null);
+}
+
+function grow(t) {
+  t.style.height = "auto";
+  t.style.height = `${Math.min(t.scrollHeight + 2, window.innerHeight * 0.5)}px`;
+}
+
+function size(n) {
+  if (n == null) return "";
+  return n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n / 1024)} KB` : `${(n / 1048576).toFixed(1)} MB`;
+}
+
+installMeeting(TeamView, { h, svg, display, hue, mainName });
+installProjectAuto(TeamView, { h, svg, display, grow, mainName });

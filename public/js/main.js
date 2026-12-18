@@ -1,0 +1,3030 @@
+/* ============================================================
+   HMI — app
+   ============================================================ */
+
+import { Avatar } from "./avatar.js";
+import { VoicePlayer, Recorder, unlockAudio, resumeAudio, micSupported, blobToBase64 } from "./audio.js";
+import { VoiceLoop } from "./conversation.js";
+import { renderMarkdown, setGallery } from "./markdown.js";
+import { Monitor, splitMonitorBlocks, toolName } from "./monitor.js";
+import { gallery } from "./gallery.js";
+import { Camera, cameraSupported } from "./camera.js";
+import { TeamView } from "./team.js";
+import { swipeBack } from "./swipeback.js";
+import { APP_NAME, names, mainName } from "./names.js";
+
+let pulseView = null;        // panel Estado (pulse.js), se carga al abrirlo
+let pulseLoading = null;
+
+const $ = (id) => document.getElementById(id);
+const el = {
+  app: $("app"), stage: $("stage"), log: $("log"), jump: $("jump"),
+  input: $("input"), action: $("actionBtn"), talkBtn: $("talkBtn"),
+  composeRow: $("composeRow"), recorder: $("recorder"), recCancel: $("recCancel"), recSend: $("recSend"),
+  recWave: $("recWave"), recTime: $("recTime"),
+  status: $("status"), statusText: $("statusText"),
+  voiceBtn: $("voiceBtn"), menuBtn: $("menuBtn"), menu: $("menu"), menuBackdrop: $("menuBackdrop"),
+  moods: $("moods"), logout: $("logoutBtn"), ctxVal: $("ctxVal"), ctxFill: $("ctxFill"),
+  ctxLine: $("ctxLine"), ctxLineFill: $("ctxLineFill"), ctxLineVal: $("ctxLineVal"),
+  login: $("login"), loginForm: $("loginForm"), password: $("password"), loginBtn: $("loginBtn"), loginError: $("loginError"),
+  caption: $("caption"), talkPill: $("talkPill"), talkPillText: $("talkPillText"),
+  talkMute: $("talkMute"), talkEnd: $("talkEnd"),
+  toast: $("toast"),
+  convBtn: $("convBtn"), convTitle: $("convTitle"), convDrawer: $("convDrawer"), convBackdrop: $("convBackdrop"),
+  convClose: $("convClose"), convNew: $("convNew"), convSearch: $("convSearch"), convList: $("convList"),
+  clearChat: $("clearChatBtn"), summarize: $("summarizeBtn"),
+  previewBar: $("previewBar"), previewTitle: $("previewTitle"), previewMeta: $("previewMeta"),
+  previewResume: $("previewResume"), previewBack: $("previewBack"), chat: document.querySelector(".chat"),
+  composer: $("composer"),
+};
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem("hmi." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("hmi." + k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } },
+};
+
+const state = {
+  ws: null,
+  connected: false,
+  reconnectDelay: 1000,
+  busy: false,
+  turn: null,          // { id, el, body, text, tools: Map, renderQueued }
+  tts: store.get("tts", true),
+  talk: false,
+  recording: false,
+  stageManual: null,
+  greeted: false,
+  speakTarget: null,
+  fakeTalkUntil: 0,
+  attach: null,        // foto de la galería esperando el próximo mensaje
+};
+
+// Estilo del agente principal (por dispositivo): "full" = la foto animada; los demás ahorran batería.
+const avatar = new Avatar($("avatar"), $("particles"), store.get("avatarStyle", "full"));
+document.documentElement.dataset.avatar = avatar.style;
+const monitor = new Monitor({ root: $("monitor"), body: $("monitorBody"), title: $("monitorTitle") }, {
+  onActivity: (turn, kind) => termActivity(turn, kind),
+  onReveal: () => setPanel("term"),
+});
+gallery.init();
+setGallery(gallery);
+
+/* ============================================================ layout */
+
+const MOOD_LABELS = { neutral: "SERENA", joy: "ALEGRE", love: "CARIÑOSA", sad: "TRISTE", tired: "CANSADA",
+  angry: "FURIOSA", surprised: "SORPRENDIDA" };
+const ACT_LABELS = { idle: "EN ESPERA", listening: "ESCUCHANDO", thinking: "PROCESANDO", working: "EJECUTANDO",
+  speaking: "HABLANDO", sleeping: "DORMIDA" };
+{
+  const setMood = avatar.setMood.bind(avatar);
+  const setActivity = avatar.setActivity.bind(avatar);
+  avatar.setMood = (m) => { setMood(m); $("moodReadout").textContent = `ÁNIMO // ${MOOD_LABELS[m] || String(m).toUpperCase()}`; };
+  avatar.setActivity = (a) => {
+    setActivity(a);
+    const label = ACT_LABELS[a] || String(a).toUpperCase();
+    $("actReadout").textContent = label;
+    $("miniAct").textContent = label.charAt(0) + label.slice(1).toLowerCase();
+    el.app.dataset.act = a;
+    document.documentElement.dataset.act = a;
+    pulseView?.setMainActivity(a);
+  };
+}
+
+/** La app mide lo que mide la pantalla visible. En iOS el teclado no achica la página: sin esto el
+    dock queda tapado o, al cerrar el teclado, la página queda corrida y el botón fuera de la vista. */
+// App instalada en el iPhone (pantalla de inicio, status bar "black-translucent"): iOS le da una
+// ventana que empieza arriba de todo pero termina antes del borde de abajo (alto = pantalla − barra
+// de estado; medido en un iPhone: pantalla 874, ventana 812, safe-top 62). Esa franja de abajo NO es
+// de la página: lo que se dibuja ahí se corta (probado). Lo que sí se puede: como la ventana ya
+// termina lejos del indicador de inicio, el dock no necesita su margen (safe-area-inset-bottom).
+const iosStandalone = navigator.standalone === true;
+function screenHeight() {
+  const landscape = matchMedia("(orientation: landscape)").matches;
+  return landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height);
+}
+
+let safeTopPx = null;
+function safeTop() {
+  if (safeTopPx === null) {
+    const p = document.createElement("div");
+    p.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top)";
+    document.documentElement.appendChild(p);
+    safeTopPx = parseFloat(getComputedStyle(p).paddingTop) || 0;
+    p.remove();
+  }
+  return safeTopPx;
+}
+window.addEventListener("orientationchange", () => { safeTopPx = null; });
+
+/** Medidas de la pantalla para el registro del servidor (diagnóstico de la app instalada). */
+function viewportInfo() {
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;left:0;top:0;width:1px;visibility:hidden;pointer-events:none;" +
+    "padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);height:100lvh";
+  document.body.appendChild(probe);
+  const cs = getComputedStyle(probe);
+  const r = (x) => Math.round(x);
+  const info = {
+    standalone: iosStandalone || matchMedia("(display-mode: standalone)").matches,
+    screen: [screen.width, screen.height], inner: [innerWidth, innerHeight],
+    vv: window.visualViewport ? [r(visualViewport.width), r(visualViewport.height), r(visualViewport.offsetTop)] : null,
+    client: document.documentElement.clientHeight, lvh: r(probe.getBoundingClientRect().height) - r(parseFloat(cs.paddingTop)) - r(parseFloat(cs.paddingBottom)),
+    safe: [r(parseFloat(cs.paddingTop)), r(parseFloat(cs.paddingBottom))],
+    app: r(el.app.getBoundingClientRect().bottom), dock: r(el.composer.getBoundingClientRect().bottom), dpr: devicePixelRatio,
+  };
+  probe.remove();
+  return info;
+}
+
+function fitViewport() {
+  const vv = window.visualViewport;
+  const h = Math.round(vv ? vv.height : window.innerHeight);
+  const top = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
+  const root = document.documentElement.style;
+  // Solo con el teclado abierto. Sin teclado la app ocupa toda la pantalla por CSS (top/bottom 0):
+  // en la app instalada en el iPhone visualViewport.height viene más chico que la pantalla y
+  // dejaba una franja vacía abajo.
+  const a = document.activeElement;
+  const editing = a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  const keyboard = !!(editing && vv && h < screen.height * 0.75);
+  // Con el teclado abierto la barra de navegación se esconde (deja lugar para escribir).
+  document.documentElement.toggleAttribute("data-editing", keyboard && innerWidth < 900);
+  if (keyboard) {
+    root.setProperty("--app-h", `${h}px`);
+    root.setProperty("--app-top", `${top}px`);
+  } else {
+    root.removeProperty("--app-h");
+    root.removeProperty("--app-top");
+  }
+  // Ventana recortada abajo (ver arriba): sin el margen del indicador de inicio. Solo si la página
+  // empieza arriba de todo (safe-top > 0, barra translúcida): con la barra "black" la página empieza
+  // debajo de la barra de estado, llega al borde y ahí el indicador sí la tapa.
+  const short = iosStandalone && !editing && window.innerHeight < screenHeight() - 20 && safeTop() > 20;
+  document.documentElement.toggleAttribute("data-vp-short", short);
+  if (!document.activeElement || document.activeElement === document.body) {
+    if (window.scrollY || document.documentElement.scrollTop) window.scrollTo(0, 0);
+  }
+}
+window.visualViewport?.addEventListener("resize", fitViewport);
+window.visualViewport?.addEventListener("scroll", fitViewport);
+window.addEventListener("resize", fitViewport);
+window.addEventListener("orientationchange", () => setTimeout(fitViewport, 250));
+document.addEventListener("focusout", () => setTimeout(() => { window.scrollTo(0, 0); fitViewport(); }, 60));
+fitViewport();
+
+/** Dock: "type" (escribir), "record" (micrófono del chat) o "talk" (modo conversación). Nunca se oculta. */
+function setDock(mode) {
+  el.composer.dataset.mode = mode;
+}
+
+/* ---------- pestañas CHAT / TERMINAL (en el teléfono; en escritorio se ven las dos) ---------- */
+
+let termUnseen = 0;
+const autoShown = new Set();
+function setPanel(name) {
+  el.app.dataset.panel = name;
+  for (const t of document.querySelectorAll(".tab[data-panel]")) t.setAttribute("aria-selected", String(t.dataset.panel === name));
+  if (name === "term") {
+    termUnseen = 0;
+    $("termBadge").hidden = true;
+    requestAnimationFrame(() => ($("monitorBody").scrollTop = $("monitorBody").scrollHeight));
+  } else {
+    requestAnimationFrame(() => stickToBottom && (el.log.scrollTop = el.log.scrollHeight));
+  }
+}
+for (const t of document.querySelectorAll(".tab[data-panel]")) t.addEventListener("click", () => setPanel(t.dataset.panel));
+
+/** Actividad en la terminal: en modo conversación (o si el agente principal te muestra algo) se abre sola,
+    una vez por turno; si no, se marca con un contador en la pestaña. */
+function termActivity(turn, kind) {
+  if (el.app.dataset.stage === "full") {             // avatar a pantalla completa: aviso sobre el escenario
+    if (kind === "tool" || kind === "show") {
+      fullUnseen++;
+      $("stageTermCount").textContent = fullUnseen > 9 ? "9+" : String(fullUnseen);
+      $("stageTerm").hidden = false;
+    }
+    return;
+  }
+  if (isDesktop() || el.app.dataset.panel === "term") return;
+  const key = `${turn}:${kind}`;
+  if ((state.talk || kind === "show") && !autoShown.has(key)) {
+    autoShown.add(key);
+    setPanel("term");
+    return;
+  }
+  if (kind === "tool") {
+    termUnseen++;
+    $("termBadge").textContent = termUnseen > 9 ? "9+" : String(termUnseen);
+    $("termBadge").hidden = false;
+  }
+}
+
+/** Terminal vacía: sin salidas de la conversación anterior ni avisos pendientes. */
+function resetTerminal() {
+  monitor.reset();
+  autoShown.clear();
+  termUnseen = 0;
+  $("termBadge").hidden = true;
+  fullUnseen = 0;
+  $("stageTerm").hidden = true;
+}
+
+function expandTerminal(on) {
+  $("monitor").classList.toggle("is-expanded", on);
+  const b = $("monitorExpand");
+  b.setAttribute("aria-label", on ? "Salir de pantalla completa" : "Pantalla completa");
+  b.title = b.getAttribute("aria-label");
+  if (on && !isDesktop()) setPanel("term");
+}
+$("monitorExpand").addEventListener("click", () => expandTerminal(!$("monitor").classList.contains("is-expanded")));
+// Limpiar la terminal: queda limpia también al recargar (se recuerda hasta cuándo, por conversación).
+const TERM_CLEARED = "hmi.termCleared";
+function termClearedAt(sessionId) {
+  try { return (JSON.parse(localStorage.getItem(TERM_CLEARED) || "{}"))[sessionId] || 0; } catch { return 0; }
+}
+$("monitorClear").addEventListener("click", () => {
+  monitor.clear();
+  termUnseen = 0;
+  $("termBadge").hidden = true;
+  fullUnseen = 0;
+  $("stageTerm").hidden = true;
+  const id = state.session?.id;
+  if (!id) return;
+  try {
+    const all = JSON.parse(localStorage.getItem(TERM_CLEARED) || "{}");
+    all[id] = Date.now() / 1000;
+    const keep = Object.entries(all).sort((a, b) => b[1] - a[1]).slice(0, 30);     // solo las últimas conversaciones
+    localStorage.setItem(TERM_CLEARED, JSON.stringify(Object.fromEntries(keep)));
+  } catch { /* sin almacenamiento: queda limpia hasta recargar */ }
+});
+$("monitorAll").addEventListener("click", () => {
+  const opened = monitor.toggleAll();
+  const b = $("monitorAll");
+  b.classList.toggle("is-on", opened);
+  b.setAttribute("aria-label", opened ? "Plegar todo" : "Desplegar todo");
+  b.title = b.getAttribute("aria-label");
+});
+$("monitorClose").addEventListener("click", () => {
+  const b = $("monitorBody");
+  b.scrollTo({ top: b.scrollHeight, behavior: "smooth" });
+});
+const player = new VoicePlayer();
+const recorder = new Recorder();
+const loop = new VoiceLoop();
+const isDesktop = () => matchMedia("(min-width: 900px)").matches;
+
+/* ============================================================ utilidades */
+
+let toastTimer = 0;
+function toast(msg, ms = 3200) {
+  el.toast.textContent = msg;
+  el.toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.toast.hidden = true), ms);
+}
+
+function setStatus(kind, text) {
+  el.status.dataset.state = kind;
+  el.statusText.textContent = text;
+}
+
+function idleStatus() {
+  if (!state.connected) return setStatus("offline", "Sin conexión");
+  if (state.recording) return setStatus("listening", "Escuchando…");
+  if (state.busy) return;
+  if (player.playing) return setStatus("busy", "Hablando…");
+  setStatus("online", "En línea");
+}
+
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+const fmtDay = (ts) => {
+  const d = new Date(ts * 1000);
+  const today = new Date();
+  const yesterday = new Date(Date.now() - 86400000);
+  if (d.toDateString() === today.toDateString()) return "Hoy";
+  if (d.toDateString() === yesterday.toDateString()) return "Ayer";
+  return d.toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" });
+};
+
+const ICONS = {
+  play: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+};
+
+/* ============================================================ log / mensajes */
+
+function nearBottom() {
+  const l = el.log;
+  return l.scrollHeight - l.scrollTop - l.clientHeight < 80;
+}
+
+function scrollToBottom(force = false) {
+  if (force || nearBottom()) {
+    el.log.scrollTop = el.log.scrollHeight;
+  }
+}
+
+// Si el usuario estaba al final, mantenerlo ahí cuando cambia el alto (teclado, avatar).
+let stickToBottom = true;
+el.log.addEventListener("scroll", () => {
+  stickToBottom = nearBottom();
+  el.jump.hidden = stickToBottom;
+}, { passive: true });
+new ResizeObserver(() => {
+  if (stickToBottom) el.log.scrollTop = el.log.scrollHeight;
+}).observe(el.log);
+el.jump.addEventListener("click", () => {
+  el.log.scrollTo({ top: el.log.scrollHeight, behavior: "smooth" });
+});
+
+let lastDay = null;
+function maybeDay(ts) {
+  if (!ts) return;
+  const day = new Date(ts * 1000).toDateString();
+  if (day === lastDay) return;
+  lastDay = day;
+  const d = document.createElement("div");
+  d.className = "day";
+  d.textContent = fmtDay(ts);
+  el.log.appendChild(d);
+}
+
+function showEmpty() {
+  el.log.replaceChildren();
+  lastDay = null;
+  const e = document.createElement("div");
+  e.className = "empty";
+  e.id = "empty";
+  e.innerHTML = "<strong>Te escucho</strong>Escribime o tocá el micrófono para hablar.";
+  el.log.appendChild(e);
+}
+
+function clearEmpty() {
+  $("empty")?.remove();
+}
+
+function markLast() {
+  el.log.querySelectorAll(".msg.is-last").forEach((m) => m.classList.remove("is-last"));
+  const all = el.log.querySelectorAll(".msg--agent");
+  all[all.length - 1]?.classList.add("is-last");
+}
+
+/** Resumen de la foto (lo único que queda de ella en la charla): desplegable bajo el mensaje. */
+function addPhotoNote(m, text) {
+  if (!m || !text || m.querySelector(".msg__photo")) return;
+  const d = document.createElement("details");
+  d.className = "msg__photo";
+  const s = document.createElement("summary");
+  s.textContent = `Lo que vio ${mainName()}`;
+  const p = document.createElement("p");
+  p.textContent = text;
+  d.append(s, p);
+  m.appendChild(d);
+}
+
+const NOTICE = "[Aviso del equipo]";
+/** Un aviso automático del equipo (no lo escribiste vos): se muestra como aviso, sin la instrucción para el agente principal. */
+function addNotice(text, ts) {
+  clearEmpty();
+  maybeDay(ts);
+  const lines = text.slice(NOTICE.length).split(/\n\n\[Para vos:/)[0].trim().split("\n").filter(Boolean);
+  const n = document.createElement("div");
+  n.className = "notice";
+  const h = document.createElement("p");
+  h.className = "notice__title";
+  h.textContent = "Aviso del equipo";
+  n.append(h, ...lines.map((ln) => Object.assign(document.createElement("p"), { className: "notice__line", textContent: ln })));
+  n.addEventListener("click", () => openTeam(true));
+  el.log.appendChild(n);
+  return n;
+}
+
+function addUser(text, { source = "text", ts = Date.now() / 1000, image = null, photo = null } = {}) {
+  if (source === "notice" || text.startsWith(NOTICE)) return addNotice(text, ts);
+  clearEmpty();
+  maybeDay(ts);
+  const m = document.createElement("div");
+  m.className = "msg msg--user";
+  if (source === "voice") {
+    const v = document.createElement("span");
+    v.className = "msg__voice";
+    v.innerHTML = ICONS.mic;
+    m.appendChild(v);
+  }
+  if (typeof image === "string") {          // captura de la cámara (se amplía al tocarla)
+    const img = document.createElement("img");
+    img.className = "msg__img";
+    img.src = image;
+    img.alt = `Lo que vio ${mainName()}`;
+    img.addEventListener("click", () => gallery.open({ type: "image", src: image, title: "Cámara" }));
+    img.addEventListener("load", () => scrollToBottom(false));
+    m.appendChild(img);
+  } else if (image) {                         // del historial: solo la marca
+    const tag = document.createElement("span");
+    tag.className = "msg__imgtag";
+    tag.textContent = "▣ IMAGEN";
+    m.appendChild(tag);
+  }
+  m.appendChild(document.createTextNode(text));
+  addPhotoNote(m, photo);
+  el.log.appendChild(m);
+  scrollToBottom(true);
+  return m;
+}
+
+const monBlocks = new Map();     // clave del mensaje → bloques ```monitor
+let historyKey = 0;
+
+/** Las líneas "MEDIA:/ruta" (adjuntos de Hermes) no se muestran: el archivo aparece debajo del mensaje. */
+const MEDIA_LINE = /^[ \t]*[`*_]*MEDIA:[ \t]*\S*[`*_]*[ \t]*$/gim;
+const stripMedia = (text) => text.replace(MEDIA_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
+
+const fmtSize = (n) => n >= 1048576 ? `${num(n / 1048576)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+const MEDIA_ACTION = { pdf: "Abrir PDF", text: "Ver texto", file: "Descargar" };
+
+/** Adjuntos de un mensaje del agente principal: imagen, audio, video, PDF, texto o descarga. */
+function addAttachments(msgEl, files) {
+  if (!files?.length) return;
+  msgEl.querySelector(".attachments")?.remove();
+  const box = document.createElement("div");
+  box.className = "attachments";
+  for (const f of files) {
+    if (f.error || !f.token) {
+      const d = document.createElement("div");
+      d.className = "att att--error";
+      d.textContent = `📎 ${f.name}: ${f.error || "no disponible"}`;
+      box.appendChild(d);
+      continue;
+    }
+    const url = `/api/media/${encodeURIComponent(f.token)}/${encodeURIComponent(f.name)}`;
+    if (f.kind === "image") {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "att att--image";
+      b.setAttribute("aria-label", `Ver ${f.name}`);
+      const img = Object.assign(document.createElement("img"), { src: url, alt: f.name, loading: "lazy" });
+      img.addEventListener("load", () => { if (nearBottom()) scrollToBottom(true); }, { once: true });
+      b.appendChild(img);
+      b.addEventListener("click", () => gallery.open({ title: f.name, type: "image", src: url, alt: f.name }));
+      box.appendChild(b);
+    } else if (f.kind === "audio" || f.kind === "video") {
+      const d = document.createElement("div");
+      d.className = `att att--${f.kind}`;
+      const label = Object.assign(document.createElement("span"), { className: "att__name", textContent: `${f.kind === "audio" ? "🎧" : "🎬"} ${f.name} · ${fmtSize(f.size)}` });
+      const player = document.createElement(f.kind);
+      Object.assign(player, { src: url, controls: true, preload: "metadata" });
+      player.setAttribute("playsinline", "");
+      d.append(label, player);
+      box.appendChild(d);
+    } else {
+      const a = document.createElement("a");
+      a.className = "att att--file";
+      a.href = url;
+      a.target = "_blank";
+      a.rel = "noopener";
+      if (f.kind === "file") a.download = f.name;
+      const icon = { pdf: "📄", text: "📝" }[f.kind] || "📦";
+      a.append(Object.assign(document.createElement("span"), { className: "att__icon", textContent: icon }),
+        Object.assign(document.createElement("span"), { className: "att__name", textContent: f.name }),
+        Object.assign(document.createElement("small"), { textContent: `${MEDIA_ACTION[f.kind] || "Abrir"} · ${fmtSize(f.size)}` }));
+      box.appendChild(a);
+    }
+  }
+  const meta = msgEl.querySelector(".msg__meta");
+  msgEl.insertBefore(box, meta);
+}
+
+function renderAssistant(body, text, key, { live = false, onBlock } = {}) {
+  const { chat, blocks } = splitMonitorBlocks(stripMedia(text));
+  monBlocks.set(key, blocks);
+  body.innerHTML = renderMarkdown(chat).replace(/(?:<p>)?\u0001MON(\d+)\u0001(?:<\/p>)?/g,
+    (_, i) => `<button type="button" class="mon-chip" data-mon="${key}" data-i="${i}">▤ Ver en terminal</button>`);
+  blocks.forEach((b, i) => {
+    monitor.markdown(key, i, b.content, { reveal: live });
+    if (live) onBlock?.(i);
+  });
+}
+
+el.log.addEventListener("click", (e) => {
+  const chip = e.target.closest(".mon-chip");
+  if (!chip) return;
+  console.log("Chip click:", chip.dataset);
+  // Chip de galería multimedia
+  if (chip.dataset.gallery) {
+    console.log("Abriendo galería:", chip.dataset);
+    gallery.open({
+      type: chip.dataset.gallery,
+      src: chip.dataset.src,
+      title: chip.dataset.title,
+    });
+    return;
+  }
+  const key = chip.dataset.mon;
+  if (chip.dataset.i !== undefined) {
+    const block = (monBlocks.get(key) || [])[+chip.dataset.i];
+    if (block) monitor.markdown(key, chip.dataset.i, block.content);
+    monitor.show(key);
+  } else {
+    monitor.show(key);
+  }
+});
+
+// También capturar clics en chips de galería dentro del monitor
+$("monitorBody").addEventListener("click", (e) => {
+  const chip = e.target.closest(".mon-chip");
+  if (!chip || !chip.dataset.gallery) return;
+  gallery.open({
+    type: chip.dataset.gallery,
+    src: chip.dataset.src,
+    title: chip.dataset.title,
+  });
+});
+
+/** Con quién se está hablando (El agente principal o el subagente elegido). */
+// Nombres: la app es "HMI"; el agente principal se llama como diga Hermes (display_name de su perfil).
+// Si todavía no tiene, se muestra "Aurora" y él lo acuerda en la conversación (`equipo nombre`).
+const who = () => state.agent?.name || mainName();
+/** Pone el nombre del agente principal en todo lo que lo muestra fijo (data-main-name). */
+function setMainName(name) {
+  names.main = String(name || "").trim();
+  const n = mainName();
+  for (const e of document.querySelectorAll("[data-main-name]")) {
+    const tpl = e.dataset.mainName;
+    const text = tpl ? tpl.replace("{n}", n) : n;
+    if (e.hasAttribute("data-main-name-attr")) e.setAttribute(e.dataset.mainNameAttr, text);
+    else e.textContent = text;
+  }
+  document.title = APP_NAME;
+}
+
+function agentMessage({ ts = Date.now() / 1000, text = "", typing = false } = {}) {
+  clearEmpty();
+  maybeDay(ts);
+  const m = document.createElement("div");
+  m.className = "msg msg--agent";
+  m.dataset.who = who().toUpperCase();
+  const tools = document.createElement("div");
+  tools.className = "tools";
+  tools.hidden = true;
+  const body = document.createElement("div");
+  body.className = "msg__body";
+  if (typing) body.innerHTML = `<span class="typing" aria-label="${who()} está pensando"><i></i><i></i><i></i></span>`;
+  const key = typing ? null : `h${++historyKey}`;
+  if (key) renderAssistant(body, text, key);
+  m.append(tools, body);
+  m.dataset.ts = ts;
+  el.log.appendChild(m);
+  return { el: m, body, tools, text, key };
+}
+
+const num = (v, d = 1) => Number(v).toLocaleString("es-AR", { maximumFractionDigits: d });
+
+function addMeta(msg, text, ts, stats = null) {
+  if (!text.trim()) return;
+  const meta = document.createElement("div");
+  meta.className = "msg__meta";
+  const play = document.createElement("button");
+  play.type = "button";
+  play.innerHTML = ICONS.play;
+  play.setAttribute("aria-label", "Escuchar");
+  play.title = "Escuchar";
+  play.addEventListener("click", () => speakText(text, play));
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.innerHTML = ICONS.copy;
+  copy.setAttribute("aria-label", "Copiar");
+  copy.title = "Copiar";
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Copiado");
+    } catch {
+      toast("No se pudo copiar");
+    }
+  });
+  const time = document.createElement("span");
+  time.className = "msg__time";
+  time.textContent = fmtTime(ts);
+  meta.append(play, copy, time);
+  if (stats) {
+    const st = document.createElement("span");
+    st.className = "msg__stats";
+    const parts = [`${num(stats.ttft)} s`];
+    if (stats.tps) parts.push(`${num(stats.tps, 0)} tok/s`);
+    else if (stats.tools) parts.push(`${num(stats.total)} s con herramientas`);
+    st.textContent = parts.join(" · ");
+    st.title = "Tiempo hasta la primera palabra" + (stats.tps ? ` · velocidad (${stats.tokens} tokens)` : "");
+    meta.appendChild(st);
+  }
+  msg.appendChild(meta);
+}
+
+function renderHistory(items) {
+  monitor.reset();
+  autoShown.clear();
+  el.log.replaceChildren();
+  lastDay = null;
+  if (!items.length) return showEmpty();
+  const cleared = termClearedAt(state.session?.id);
+  for (const m of items) {
+    if (m.role === "user") addUser(m.text, { ts: m.ts, image: m.image, photo: m.photo });
+    else {
+      const msg = agentMessage({ ts: m.ts, text: m.text });
+      addAttachments(msg.el, m.media);
+      if (m.tools?.length) {          // lo que hizo en el monitor, para volver a abrirlo
+        monitor.load(msg.key, m.tools, !(cleared && m.ts && m.ts <= cleared));
+        msg.tools.hidden = false;
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "mon-chip";
+        chip.dataset.mon = msg.key;
+        chip.textContent = `🖥 ${[...new Set(m.tools.map((x) => toolName(x.tool)))].join(" · ")}`;
+        msg.tools.appendChild(chip);
+      }
+      if (m.text) addMeta(msg.el, m.text, m.ts);
+    }
+  }
+  markLast();
+  requestAnimationFrame(() => scrollToBottom(true));
+  const lastMood = [...items].reverse().find((m) => m.role === "assistant")?.mood;
+  if (lastMood) avatar.setMood(lastMood);
+}
+
+/* ---------- turno en curso ---------- */
+
+function renderTurnText() {
+  const t = state.turn;
+  if (!t) return;
+  t.renderQueued = false;
+  const stick = nearBottom();
+  renderAssistant(t.body, t.text, t.id, { live: true, onBlock: (i) => {
+    if (t.presented.has(i)) return;
+    t.presented.add(i);
+    avatar.play("present");     // "mirá, te lo dejo en el monitor"
+  } });
+  t.body.classList.add("cursor");
+  if (stick) scrollToBottom(true);
+}
+
+function toolSummary(t, ev) {
+  t.toolNames.add(toolName(ev.tool));
+  t.tools.hidden = false;
+  if (!t.summary) {
+    t.summary = document.createElement("button");
+    t.summary.type = "button";
+    t.summary.className = "mon-chip";
+    t.summary.dataset.mon = t.id;
+    t.tools.appendChild(t.summary);
+  }
+  t.summary.textContent = `🖥 ${[...t.toolNames].join(" · ")}`;
+}
+
+const CHOICE_LABELS = { once: "Permitir", session: "Permitir en esta sesión", always: "Siempre", deny: "Denegar" };
+
+function approvalCard(t, ev) {
+  const card = document.createElement("div");
+  card.className = "approval";
+  card.dataset.run = ev.run_id;
+  const title = document.createElement("p");
+  title.className = "approval__title";
+  title.textContent = `${who()} pide permiso para ejecutar:`;
+  card.appendChild(title);
+  if (ev.description) {
+    const d = document.createElement("p");
+    d.className = "approval__desc";
+    d.textContent = ev.description;
+    card.appendChild(d);
+  }
+  if (ev.command) {
+    const pre = document.createElement("pre");
+    pre.textContent = ev.command;
+    card.appendChild(pre);
+  }
+  const actions = document.createElement("div");
+  actions.className = "approval__actions";
+  for (const choice of ev.choices || ["once", "deny"]) {
+    if (choice === "always") continue; // permisos permanentes: mejor desde Hermes
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset.choice = choice;
+    b.textContent = CHOICE_LABELS[choice] || choice;
+    b.addEventListener("click", () => {
+      send({ type: "approve", run_id: ev.run_id, choice });
+      actions.querySelectorAll("button").forEach((x) => (x.disabled = true));
+    });
+    actions.appendChild(b);
+  }
+  card.appendChild(actions);
+  t.el.insertBefore(card, t.body);
+  scrollToBottom(true);
+  setStatus("busy", "Esperando tu permiso");
+  avatar.setActivity("idle");
+  avatar.setMood("surprised");
+  if (state.tts) speakText("Necesito tu permiso para continuar.");
+}
+
+function startTurn(id) {
+  state.busy = true;
+  const t = agentMessage({ typing: true });
+  state.turn = { id, ...t, text: "", toolNames: new Set(), presented: new Set(), renderQueued: false, started: false };
+  state.lastTurn = id;
+  scrollToBottom(true);
+  setStatus("busy", "Pensando…");
+  avatar.setActivity("thinking");
+  updateAction();
+  if (state.talk) updatePill();
+}
+
+function endTurn(ev) {
+  const t = state.turn;
+  state.busy = false;
+  state.turn = null;
+  if (t) {
+    monitor.finish(t.id);
+    el.app.classList.remove("is-working");
+    t.body.classList.remove("cursor");
+    const text = ev.text || t.text;
+    if (text) renderAssistant(t.body, text, t.id, { live: true, onBlock: (i) => t.presented.add(i) });
+    else if (ev.error) {
+      t.el.classList.add("msg--error");
+      t.body.textContent = ev.error;
+    } else if (ev.stopped) {
+      t.body.innerHTML = '<p class="md-h">Respuesta detenida.</p>';
+    } else t.body.textContent = "…";
+    if (ev.error && text) toast(ev.error);
+    addAttachments(t.el, ev.media);
+    addMeta(t.el, text, Date.now() / 1000, ev.stats);
+    markLast();
+    scrollToBottom();
+  }
+  // Resetear la bandera de galería al final, después de la re-renderización,
+  // para que no se abra otra ventana por el texto final.
+  window._galleryOpened = false;
+  setContext(ev.context, ev.context_info);
+  if (!player.playing) {
+    if (t) monitor.settle(t.id);
+    avatar.setActivity("idle");
+    idleStatus();
+  }
+  updateAction();
+  if (state.talk) updatePill();
+}
+
+/* ============================================================ WebSocket */
+
+/* Fotos: viajan en binario (sin el +33% del base64) y el teléfono las muestra desde su copia. */
+const shots = new Map();     // id → data URL de la foto, hasta que vuelve el user_message
+const userNodes = new Map(); // turno → mensaje, para colgarle el resumen de la foto
+
+function photoFrame(msg) {
+  const { image, ...head } = msg;
+  head.shot = Math.random().toString(36).slice(2, 12);
+  shots.set(head.shot, image);
+  if (shots.size > 8) shots.delete(shots.keys().next().value);
+  const bin = atob(image.slice(image.indexOf(",") + 1));
+  const header = new TextEncoder().encode(JSON.stringify(head));
+  const buf = new Uint8Array(4 + header.length + bin.length);
+  new DataView(buf.buffer).setUint32(0, header.length);
+  buf.set(header, 4);
+  for (let i = 0; i < bin.length; i++) buf[4 + header.length + i] = bin.charCodeAt(i);
+  return buf.buffer;
+}
+
+function send(msg) {
+  if (state.ws?.readyState === WebSocket.OPEN) {
+    state.ws.send(msg.image ? photoFrame(msg) : JSON.stringify(msg));
+    return true;
+  }
+  toast("Sin conexión con el servidor. Reintentando…");
+  return false;
+}
+
+let pingTimer = 0;
+let offlineTimer = 0;
+let reconnectTimer = 0;
+
+function connect() {
+  clearTimeout(offlineTimer);
+  clearTimeout(reconnectTimer);
+  // Nunca dos sockets a la vez (el timer de reconexión y la vuelta a la app pueden coincidir).
+  if (state.ws && state.ws.readyState <= WebSocket.OPEN) return;
+  const ws = new WebSocket(`wss://${location.host}/ws`);
+  state.ws = ws;
+  setStatus("connecting", "Conectando…");
+
+  ws.onopen = () => {
+    state.connected = true;
+    state.reconnectDelay = 1000;
+    ws.send(JSON.stringify({ type: "hello", tts: state.tts, viewport: viewportInfo() }));
+    state.lastPong = performance.now();
+    clearInterval(pingTimer);
+    pingTimer = setInterval(() => ws.readyState === 1 && ws.send('{"type":"ping"}'), 25000);
+  };
+
+  ws.onclose = (e) => {
+    clearInterval(pingTimer);
+    const was = state.connected;
+    state.connected = false;
+    if (state.ws !== ws) return;
+    if (e.code === 4401 || e.code === 4403) {
+      showLogin();
+      return;
+    }
+    setStatus("offline", "Sin conexión — reintentando");
+    offlineTimer = setTimeout(() => !state.connected && avatar.setActivity("sleeping"), 6000);
+    if (state.busy) endTurn({ error: "Se cortó la conexión." });
+    clearTimeout(reconnectTimer);
+    reconnectTimer = setTimeout(connect, state.reconnectDelay);
+    state.reconnectDelay = Math.min(state.reconnectDelay * 1.8, 12000);
+  };
+
+  ws.onmessage = (e) => {
+    let m;
+    try { m = JSON.parse(e.data); } catch { return; }
+    handlers[m.type]?.(m);
+  };
+}
+
+const handlers = {
+  ready(m) {
+    exitPreview();
+    if ("main_name" in m) setMainName(m.main_name);
+    if (pulseView?.open) send({ type: "pulse_watch", on: true });     // reconexión con el mapa abierto
+    send({ type: "meeting_get" });                                   // reunión del equipo en curso (si hay)
+    if (m.agent) applyAgent(m.agent);
+    if (m.agents) state.agents = m.agents;
+    setSession(m.session);
+    renderHistory(m.history || []);
+    setContext(m.context, m.context_info);
+    if (!m.voice) el.voiceBtn.hidden = true;
+    if (m.hermes === false) toast(`${mainName()} no está disponible: Hermes no responde.`, 6000);
+    state.busy = !!m.busy;
+    if (m.busy) startTurn(null);
+    else {
+      avatar.setActivity("idle");
+      idleStatus();
+    }
+    updateAction();
+    if (!state.greeted) {
+      state.greeted = true;
+      avatar.setMood("surprised");
+      setTimeout(() => avatar.setMood(m.history?.length ? "neutral" : "joy"), 1600);
+    }
+  },
+  pong() { state.lastPong = performance.now(); },
+  health(m) {
+    if (m.hermes) {
+      toast(`${mainName()} volvió a estar disponible.`, 2500);
+      if (!state.busy) idleStatus();
+    } else {
+      setStatus("offline", "Hermes no responde");
+      toast(`${mainName()} no está disponible: Hermes no responde.`, 6000);
+    }
+  },
+  user_message(m) {
+    $("pendingVoice")?.remove();
+    const image = (m.shot && shots.get(m.shot)) || m.image;
+    if (m.shot) shots.delete(m.shot);
+    userNodes.set(m.turn, addUser(m.text, { source: m.source, ts: m.ts, image }));
+    if (userNodes.size > 20) userNodes.delete(userNodes.keys().next().value);
+    if (m.source !== "notice") avatar.play("nod");   // "te escuché"
+  },
+  looking() {
+    setStatus("busy", "Mirando la foto…");
+  },
+  photo(m) {
+    addPhotoNote(userNodes.get(m.turn), m.text);
+  },
+  turn_start(m) {
+    player.stop();
+    monitor.beginTurn(m.turn);
+    startTurn(m.turn);
+  },
+  thinking() {
+    if (state.turn && !state.turn.text) setStatus("busy", "Pensando…");
+  },
+  tool(m) {
+    if (!state.turn) return;
+    toolSummary(state.turn, m);
+    monitor.step(m.turn, m);
+    el.app.classList.toggle("is-working", (monitor.feeds.get(m.turn) || []).some((x) => x.status === "running"));
+    if (m.status === "running") {
+      setStatus("busy", `${toolName(m.tool)}…`);
+      avatar.setActivity("working");          // trabaja en el monitor
+    } else if (!(monitor.feeds.get(m.turn) || []).some((x) => x.status === "running")) {
+      avatar.setActivity("thinking");
+    }
+  },
+  tool_detail(m) {
+    monitor.detail(m.turn, m);
+  },
+  approval(m) {
+    if (state.turn) approvalCard(state.turn, m);
+  },
+  approval_done(m) {
+    const card = el.log.querySelector(`.approval[data-run="${CSS.escape(m.run_id)}"]`);
+    if (!card) return;
+    let r = card.querySelector(".approval__result");
+    if (!r) {
+      r = document.createElement("p");
+      r.className = "approval__result";
+      card.appendChild(r);
+    }
+    if (!m.ok) {
+      // Que se pueda reintentar: la tarjeta no se cierra y se ve por qué falló.
+      r.textContent = `No se pudo enviar la respuesta${m.error ? `: ${m.error}` : ""}. Probá de nuevo.`;
+      r.classList.add("is-error");
+      card.querySelectorAll(".approval__actions button").forEach((x) => (x.disabled = false));
+      return;
+    }
+    card.classList.add("is-done");
+    r.classList.remove("is-error");
+    r.textContent = m.choice === "deny" ? "Denegado." : "Permitido.";
+    setStatus("busy", "Pensando…");
+    avatar.setActivity("thinking");
+  },
+  cue(m) {
+    applyCues([m]);
+  },
+  delta(m) {
+    const t = state.turn;
+    if (!t) return;
+    t.text += m.text;
+    if (!t.started) {
+      t.started = true;
+      setStatus("busy", state.tts ? "Hablando…" : "Escribiendo…");
+      if (state.tts && !player.playing) avatar.setActivity("idle");
+    }
+    if (!state.tts) avatar.setActivity("speaking");
+    state.fakeTalkUntil = performance.now() + 450;
+    if (!t.renderQueued) {
+      t.renderQueued = true;
+      requestAnimationFrame(renderTurnText);
+    }
+  },
+  context(m) { setContext(m.pct, m); },
+  summarizing(m) {
+    el.summarize.disabled = !!m.on;
+    el.summarize.querySelector("b").textContent = m.on ? "Resumiendo…" : "Resumir y seguir";
+    if (m.on) toast(`${who()} está resumiendo la conversación…`, 4000);
+  },
+  audio(m) {
+    if (!state.tts) return applyCues(m.cues || []);
+    player.enqueue(m.data, m.text, m.cues || []);
+  },
+  speech(m) {
+    if (!m.data) return toast("No pude generar la voz.");
+    player.stop();
+    player.enqueue(m.data, "");
+  },
+  turn_end(m) {
+    endTurn(m);
+  },
+  system(m) { renderSystem(m); },
+  system_config(m) {
+    const pre = $("sysConfig");
+    pre.textContent = m.text || "(vacía)";
+    pre.hidden = false;
+    $("sysConfigBtn").textContent = "Ocultar configuración";
+  },
+  speedtest(m) { renderSpeed(m); },
+  job_done(m) {
+    toast(m.ok ? { run: "Tarea lanzada.", pause: "Tarea pausada.", resume: "Tarea reanudada." }[m.action] || "Listo."
+      : "Hermes no aceptó la acción.");
+  },
+  gateway(m) {
+    const btn = $("sysRestart");
+    if (m.state === "restarting") {
+      btn.disabled = true;
+      btn.textContent = "Reiniciando…";
+      toast("Reiniciando el gateway de Hermes…", 4000);
+      return;
+    }
+    btn.disabled = false;
+    btn.textContent = "Reiniciar gateway";
+    if (m.state === "up") toast("Hermes volvió a estar en línea.", 3000);
+    else toast(m.state === "failed" ? `No pude reiniciar: ${m.message || ""}` : "Hermes no volvió todavía.", 6000);
+  },
+  transcribing() {
+    clearEmpty();
+    const p = document.createElement("div");
+    p.className = "msg msg--user";
+    p.id = "pendingVoice";
+    p.innerHTML = `<span class="msg__voice">${ICONS.mic}</span><span class="typing"><i></i><i></i><i></i></span>`;
+    el.log.appendChild(p);
+    scrollToBottom(true);
+    setStatus("busy", "Transcribiendo…");
+    avatar.setActivity("thinking");
+  },
+  transcript(m) {
+    if (m.text) return;
+    $("pendingVoice")?.remove();
+    if (m.noise) {               // Whisper no entendió nada útil: era ruido
+      avatar.setActivity("idle");
+      idleStatus();
+      toast("No te escuché bien. ¿Lo repetís?");
+      return;
+    }
+    toast(m.error || "No te escuché bien. ¿Lo repetís?");
+    avatar.setActivity("idle");
+    avatar.setMood("sad");
+    setTimeout(() => avatar.setMood("neutral"), 2500);
+    idleStatus();
+  },
+  error(m) {
+    toast(m.message || "Error");
+  },
+  switched(m) {
+    exitPreview();
+    if (m.agent) applyAgent(m.agent, true);
+    resetTerminal();            // otra conversación (o la borrada): la terminal arranca vacía
+    if (m.notice) toast(m.notice, 5000);
+    setSession(m.session);
+    setContext(m.context);
+    if (m.memory) {
+      // Conversación nueva a partir de un recuerdo del panel Memoria: el agente principal ya lo tiene como contexto.
+      el.log.replaceChildren();
+      lastDay = null;
+      const d = document.createElement("div");
+      d.className = "divider";
+      d.textContent = "A partir de un recuerdo";
+      const q = document.createElement("blockquote");
+      q.className = "memory-seed";
+      q.textContent = m.memory.text;
+      el.log.append(d, q);
+      requestAnimationFrame(() => scrollToBottom(true));
+      toast(`${who()} ya sabe de qué van a hablar. Escribile o hablale cuando quieras.`, 4500);
+      if (isDesktop()) el.input.focus({ preventScroll: true });
+    } else if (m.resumed) {
+      el.log.replaceChildren();
+      lastDay = null;
+      for (const x of m.previous || []) {
+        const node = x.role === "user" ? addUser(x.text, { ts: x.ts, image: x.image, photo: x.photo }) : agentMessage({ ts: x.ts, text: x.text }).el;
+        if (x.role !== "user") addAttachments(node, x.media);
+        node.classList.add("msg--old");
+      }
+      const d = document.createElement("div");
+      d.className = "divider";
+      d.textContent = `Retomado de ${m.resumed.label}: ${m.resumed.title}`;
+      el.log.appendChild(d);
+      if (m.summary) {
+        const det = document.createElement("details");
+        det.className = "summary-seed";
+        det.innerHTML = "<summary>Ver el resumen</summary><div></div>";
+        det.querySelector("div").textContent = m.summary;
+        el.log.appendChild(det);
+      }
+      requestAnimationFrame(() => scrollToBottom(true));
+      toast(`${who()} ya tiene el contexto. Seguí cuando quieras.`);
+    } else if (m.history?.length) {
+      renderHistory(m.history);
+    } else {
+      showEmpty();
+    }
+    if (state.drawerOpen) send({ type: "sessions" });
+  },
+  session_info(m) {
+    setSession(m.session);
+  },
+  sessions(m) {
+    state.sessions = m.items || [];
+    renderSessions();
+  },
+  preview(m) {
+    enterPreview(m.session, m.history || []);
+  },
+  deleted_many(m) {
+    toast(m.failed ? `Borré ${m.count}; ${m.failed} no se pudieron borrar` : `Borré ${m.count} conversaciones`);
+  },
+  deleted(m) {
+    state.sessions = state.sessions.filter((x) => x.id !== m.id);
+    if (state.preview?.id === m.id) send({ type: "hello", tts: state.tts });
+    toast("Conversación borrada");
+  },
+};
+
+/* ============================================================ gestos y ánimo */
+
+function applyCues(cues) {
+  for (const c of cues) {
+    if (c.kind === "mood") {
+      avatar.setMood(c.value);
+      syncMoodButtons(c.value);
+    } else if (c.kind === "action") {
+      avatar.play(c.value);
+    }
+  }
+}
+
+/* ============================================================ voz del agente principal */
+
+player.oncues = applyCues;
+
+player.onstart = () => {
+  loop.setPlayback(true);
+  avatar.setActivity("speaking");
+  if (!state.busy) setStatus("busy", "Hablando…");
+  if (state.talk) updatePill();
+};
+player.onend = () => {
+  loop.setPlayback(false);
+  loop.touch();
+  if (!state.busy && state.lastTurn) monitor.settle(state.lastTurn);
+  hideCaption();
+  if (state.speakTarget) {
+    state.speakTarget.classList.remove("is-playing");
+    state.speakTarget = null;
+  }
+  // Pausa entre frases: si la respuesta sigue llegando, mantener la pose de hablar.
+  avatar.setActivity(state.busy && state.turn?.started ? "speaking" : state.busy ? "thinking" : "idle");
+  idleStatus();
+  if (state.talk) updatePill();
+};
+player.onsentence = (text) => {
+  if (!text) return;
+  state.spoken = [...(state.spoken || []).slice(-2), text];
+  if (state.talk || isDesktop()) showCaption(text);
+};
+
+let captionTimer = 0;
+function showCaption(text) {
+  el.caption.textContent = text;
+  el.caption.classList.add("is-on");
+  clearTimeout(captionTimer);
+}
+function hideCaption() {
+  clearTimeout(captionTimer);
+  captionTimer = setTimeout(() => el.caption.classList.remove("is-on"), 800);
+}
+
+function speakText(text, button) {
+  unlockAudio();
+  if (button && button.classList.contains("is-playing")) {
+    player.stop();
+    return;
+  }
+  if (!send({ type: "speak", text })) return;
+  if (button) {
+    state.speakTarget?.classList.remove("is-playing");
+    button.classList.add("is-playing");
+    state.speakTarget = button;
+  }
+}
+
+function setVoice(on, { gesture = true } = {}) {
+  state.tts = on;
+  store.set("tts", on);
+  el.voiceBtn.setAttribute("aria-pressed", String(on));
+  el.voiceBtn.title = on ? `Silenciar a ${who()}` : `Activar la voz de ${who()}`;
+  if (on && gesture) unlockAudio();     // el audio solo se puede abrir en un toque del usuario
+  else player.stop();
+  if (state.connected) send({ type: "settings", tts: on });
+}
+
+el.voiceBtn.addEventListener("click", () => {
+  setVoice(!state.tts);
+  toast(state.tts ? "Voz activada" : "Voz silenciada", 1600);
+});
+
+/* ============================================================ micrófono */
+
+async function listen() {
+  if (state.recording || state.busy || state.talk) return;
+  if (!micSupported()) {
+    toast(window.isSecureContext ? "Este navegador no permite grabar audio." : "El micrófono necesita HTTPS con certificado confiable.");
+    return;
+  }
+  player.stop();
+  try {
+    await recorder.start();
+  } catch (e) {
+    console.warn(e);
+    toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado. Habilitalo en el navegador." : "No pude abrir el micrófono.");
+    return;
+  }
+  state.recording = true;
+  setDock("record");
+  levels.length = 0;
+  avatar.setActivity("listening");
+  setStatus("listening", "Escuchando…");
+}
+
+async function finishRecording(cancel = false) {
+  if (!state.recording) return;
+  state.recording = false;
+  setDock(state.talk ? "talk" : "type");
+  avatar.setInputLevel(0);
+  const result = await recorder.stop(cancel);
+  avatar.setActivity("idle");
+  idleStatus();
+  if (!result) return;
+  if (result.duration < 0.5) {
+    toast("Muy corto. Mantené el mensaje un poco más.");
+    return;
+  }
+  const data = await blobToBase64(result.blob);
+  send({ type: "audio", mime: result.mime, data, image: snapshot() });
+}
+
+el.recCancel.addEventListener("click", () => finishRecording(true));
+el.recSend.addEventListener("click", () => finishRecording(false));
+
+const levels = [];
+function drawWave() {
+  const c = el.recWave;
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  const bar = 3, gap = 2.5;
+  const n = Math.floor(w / (bar + gap));
+  const data = levels.slice(-n);
+  g.fillStyle = "#e3be6a";
+  data.forEach((v, i) => {
+    const bh = Math.max(3, v * h * 0.95);
+    const x = w - (data.length - i) * (bar + gap);
+    g.globalAlpha = 0.35 + 0.65 * (i / data.length);
+    g.beginPath();
+    g.roundRect ? g.roundRect(x, (h - bh) / 2, bar, bh, 1.5) : g.rect(x, (h - bh) / 2, bar, bh);
+    g.fill();
+  });
+}
+
+/* ============================================================ modo conversación */
+
+/*
+  Manos libres: el micrófono queda abierto toda la charla (VoiceLoop) y cada frase se manda sola.
+  Si el agente principal está hablando o pensando, la frase es una posible interrupción: su voz baja al
+  instante y el servidor decide (eco o ruido → sigue; "espera" → se calla; algo con contenido →
+  se calla y te responde eso). El botón de micrófono la deja hablar sin escucharte.
+*/
+
+let wakeLock = null;
+let voiceTimer = 0;
+const TALK_IDLE_EXIT = 180;     // segundos sin que nadie hable → se pausa el modo
+
+function updatePill() {
+  if (!state.talk) return;
+  let kind, text;
+  if (loop.muted) {
+    kind = "muted";
+    text = player.playing ? `${who()} habla — micrófono silenciado` : "Micrófono silenciado";
+  } else if (state.hearing) {
+    kind = "hearing"; text = "Te escucho…";
+  } else if (state.voicePending) {
+    kind = "thinking"; text = "Un momento…";
+  } else if (player.playing) {
+    kind = "speaking"; text = `${who()} habla — hablale para interrumpir`;
+  } else if (state.busy) {
+    kind = "thinking"; text = "Pensando… (podés interrumpirla)";
+  } else {
+    kind = "listening"; text = "Te escucho, hablá cuando quieras";
+  }
+  el.talkPill.dataset.state = kind;
+  el.talkPillText.textContent = text;
+  if (!player.playing && !state.busy) avatar.setActivity(state.hearing ? "listening" : "idle");
+}
+
+loop.onspeechstart = () => {
+  state.hearing = true;
+  if (player.playing) player.duck(0.2);      // bajar su voz al instante mientras vemos qué dijiste
+  updatePill();
+};
+
+loop.onspeechcancel = () => {
+  state.hearing = false;
+  if (!state.voicePending) player.duck(1);
+  updatePill();
+};
+
+loop.onutterance = async (blob, mime, meta) => {
+  state.hearing = false;
+  const during = meta.playback || player.playing || state.busy;
+  const data = await blobToBase64(blob);
+  // Solo hace falta lo que el agente principal estaba diciendo si estaba hablando (para descartar su eco).
+  const spoken = meta.playback || player.playing ? (state.spoken || []).join(" ") : "";
+  if (!send({ type: "voice", mime, data, spoken, during, image: snapshot() })) {
+    player.duck(1);
+    updatePill();
+    return;
+  }
+  state.voicePending = true;
+  clearTimeout(voiceTimer);
+  voiceTimer = setTimeout(() => {           // el servidor no contestó: no dejarla muda
+    state.voicePending = false;
+    player.duck(1);
+    updatePill();
+  }, 15000);
+  if (!during) avatar.setActivity("thinking");
+  updatePill();
+};
+
+handlers.voice_result = (m) => {
+  clearTimeout(voiceTimer);
+  state.voicePending = false;
+  if (m.action === "ignore") {
+    player.duck(1);
+    if (m.error) toast(m.error);
+  } else {                                  // "stop" o "reply": el agente principal se calla
+    player.stop();
+    hideCaption();
+    avatar.play("nod");
+  }
+  updatePill();
+};
+
+function setMuted(muted) {
+  loop.setMuted(muted);
+  state.hearing = false;
+  if (!state.voicePending) player.duck(1);
+  el.talkMute.setAttribute("aria-pressed", String(muted));
+  el.talkMute.setAttribute("aria-label", muted ? "Activar micrófono" : "Silenciar micrófono");
+  el.talkMute.title = muted ? "Activar micrófono" : "Silenciar micrófono";
+  loop.touch();
+  updatePill();
+}
+
+async function enterTalk() {
+  if (state.talk) return;
+  if (!micSupported()) {
+    toast(window.isSecureContext ? "Este navegador no permite grabar audio." : "El micrófono necesita HTTPS con certificado confiable.");
+    return;
+  }
+  unlockAudio();
+  if (!state.tts) setVoice(true);
+  if (state.recording) await finishRecording(true);
+  try {
+    await loop.start();
+  } catch (e) {
+    console.warn(e);
+    toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado. Habilitalo en el navegador." : "No pude abrir el micrófono.");
+    return;
+  }
+  state.talk = true;
+  el.app.dataset.talk = "on";
+  document.documentElement.toggleAttribute("data-talk", true);
+  state.hearing = state.voicePending = false;
+  setMuted(false);
+  if (el.app.dataset.stage === "compact") setStage("normal");
+  setDock("talk");
+  updatePill();
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch { /* opcional */ }
+}
+
+function exitTalk() {
+  if (!state.talk) return;
+  state.talk = false;
+  delete el.app.dataset.talk;
+  document.documentElement.toggleAttribute("data-talk", false);
+  loop.stop();
+  clearTimeout(voiceTimer);
+  state.hearing = state.voicePending = false;
+  player.duck(1);
+  setDock(state.recording ? "record" : "type");
+  avatar.setInputLevel(0);
+  if (!player.playing && !state.busy) avatar.setActivity("idle");
+  hideCaption();
+  wakeLock?.release?.().catch(() => {});
+  wakeLock = null;
+}
+
+el.talkBtn.addEventListener("click", enterTalk);
+el.talkEnd.addEventListener("click", exitTalk);
+el.talkMute.addEventListener("click", () => setMuted(!loop.muted));
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    if (state.talk) exitTalk();
+    camera.stop();                            // iOS la corta igual; se retoma al volver
+    return;
+  }
+  if (state.cam) camera.start().catch(() => closeCam());
+  wakeUp();
+});
+window.addEventListener("pageshow", (e) => e.persisted && wakeUp());
+window.addEventListener("online", wakeUp);
+
+/** De vuelta en la app: reanudar el audio y verificar que el socket siga vivo. */
+function wakeUp() {
+  resumeAudio();
+  if (document.body.classList.contains("is-locked")) return;
+  const ws = state.ws;
+  if (!ws || ws.readyState > WebSocket.OPEN) {
+    state.reconnectDelay = 1000;
+    connect();
+    return;
+  }
+  if (ws.readyState !== WebSocket.OPEN) return;
+  // Un socket "abierto" después de suspender puede estar muerto: si no contesta, se reemplaza.
+  const asked = performance.now();
+  ws.send('{"type":"ping"}');
+  setTimeout(() => {
+    if (state.ws !== ws || state.lastPong >= asked) return;
+    ws.onclose = null;
+    try { ws.close(); } catch { /* ya cerrado */ }
+    state.ws = null;
+    state.connected = false;
+    clearInterval(pingTimer);
+    if (state.busy) endTurn({ error: "Se cortó la conexión." });
+    state.reconnectDelay = 1000;
+    connect();
+  }, 3000);
+}
+
+avatar.onpoke = () => {
+  unlockAudio();
+  if (state.talk && (player.playing || state.busy)) {   // tocarla también la corta
+    player.stop();
+    if (state.busy) send({ type: "stop" });
+    hideCaption();
+    loop.touch();
+    updatePill();
+  }
+};
+
+/* ============================================================ composer */
+
+function updateAction() {
+  const hasText = el.input.value.trim().length > 0 || !!state.attach;
+  const mode = state.busy ? "stop" : hasText ? "send" : "mic";
+  el.action.dataset.mode = mode;
+  el.action.setAttribute("aria-label", { stop: "Detener respuesta", send: "Enviar", mic: "Grabar mensaje de voz" }[mode]);
+}
+
+/** El campo crece con el texto hasta ~40% de la pantalla (lo fija el CSS) y después hace scroll.
+    Con más de tres renglones aparece el botón para agrandarlo y editar cómodo. */
+function autosize() {
+  const ta = el.input;
+  const expanded = "expanded" in el.composer.dataset;
+  if (!expanded) {
+    ta.style.height = "auto";
+    const max = parseFloat(getComputedStyle(ta).maxHeight) || 300;
+    ta.style.height = Math.min(ta.scrollHeight, max) + "px";
+    ta.style.overflowY = ta.scrollHeight > max + 1 ? "auto" : "hidden";
+  }
+  $("inputExpand").hidden = !expanded && ta.scrollHeight < 96;
+  ta.parentElement.classList.toggle("has-expand", !$("inputExpand").hidden);
+  const len = ta.value.length, max = ta.maxLength > 0 ? ta.maxLength : 12000;
+  const count = $("inputCount");
+  count.hidden = len < max * 0.8;
+  if (!count.hidden) {
+    count.textContent = `${len.toLocaleString("es-AR")} / ${max.toLocaleString("es-AR")}`;
+    count.classList.toggle("is-full", len >= max);
+  }
+}
+
+function setExpanded(on) {
+  if (on) el.composer.dataset.expanded = "";
+  else delete el.composer.dataset.expanded;
+  $("inputExpand").setAttribute("aria-pressed", String(on));
+  $("inputExpand").setAttribute("aria-label", on ? "Achicar el texto" : "Agrandar el texto");
+  $("inputExpand").title = $("inputExpand").getAttribute("aria-label");
+  el.input.style.height = "";
+  autosize();
+}
+$("inputExpand").addEventListener("pointerdown", (e) => e.preventDefault());   // que no se cierre el teclado
+$("inputExpand").addEventListener("click", () => {
+  setExpanded(!("expanded" in el.composer.dataset));
+  el.input.focus({ preventScroll: true });
+});
+
+// Borrador: lo escrito (o pegado) no se pierde si se recarga la página o se cierra la app.
+let draftTimer = 0;
+function saveDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => store.set("draft", el.input.value), 400);
+}
+
+function sendText() {
+  const text = el.input.value.trim();
+  if ((!text && !state.attach) || state.busy) return;   // foto sola: "¿Qué ves en esta imagen?"
+  unlockAudio();
+  if (send({ type: "chat", text, image: snapshot() })) {
+    el.input.value = "";
+    clearTimeout(draftTimer);
+    store.set("draft", "");
+    setExpanded(false);
+    updateAction();
+  }
+}
+
+el.input.addEventListener("input", () => {
+  autosize();
+  updateAction();
+  saveDraft();
+});
+// Enter hace un salto de línea (se envía con el botón). En teclado físico: Ctrl/⌘ + Enter envía.
+el.input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+    e.preventDefault();
+    sendText();
+  }
+});
+// Pegar un texto más largo que el máximo: el navegador lo corta solo; avisar en vez de callar.
+el.input.addEventListener("paste", (e) => {
+  const pasted = e.clipboardData?.getData("text") || "";
+  const room = el.input.maxLength - (el.input.value.length - (el.input.selectionEnd - el.input.selectionStart));
+  if (pasted.length > room) toast(`El texto pegado se cortó: el máximo son ${el.input.maxLength.toLocaleString("es-AR")} caracteres.`, 5000);
+  requestAnimationFrame(() => { el.input.scrollTop = el.input.scrollHeight; });
+});
+{
+  const draft = store.get("draft", "");
+  if (typeof draft === "string" && draft) {
+    el.input.value = draft.slice(0, el.input.maxLength);
+    requestAnimationFrame(() => { autosize(); updateAction(); });
+  }
+}
+
+el.action.addEventListener("click", () => {
+  unlockAudio();
+  const mode = el.action.dataset.mode;
+  if (mode === "stop") {
+    send({ type: "stop" });
+    player.stop();
+  } else if (mode === "send") sendText();
+  else listen();
+});
+
+/* ---------- tamaño del agente principal: mini (oculta, quedan sus controles) · chica · normal · completa ---------- */
+
+let fullUnseen = 0;
+const SIZES = ["mini", "compact", "normal", "full"];
+// Preferencia por dispositivo. "zen" era el modo sin avatar de antes: ahora es "mini".
+state.stageManual = store.get("stageSize", store.get("zen", false) === true ? "mini" : "normal");
+if (!SIZES.includes(state.stageManual) || state.stageManual === "full") state.stageManual = "normal";
+
+/** Cambia el tamaño del escenario. `manual`: lo eligió el usuario (se recuerda, salvo pantalla completa). */
+function setStage(mode, manual = false) {
+  if (state.talk && mode === "compact" && !manual) return;     // en conversación el avatar queda grande
+  if (mode === "compact" && isDesktop()) mode = "normal";       // en la compu no hay "chica"
+  if (manual && mode !== "full") { state.stageManual = mode; store.set("stageSize", mode); }
+  const was = el.app.dataset.stage;
+  if (mode === "mini" && state.cam) closeCam();                 // la cámara vive en el escenario
+  el.app.dataset.stage = mode;
+  avatar.setCompact(mode === "compact");
+  syncAvatarPause();
+  const i = SIZES.indexOf(mode);
+  const down = $("sizeDown"), up = $("sizeUp");
+  down.disabled = i === 0;
+  up.disabled = i === SIZES.length - 1;
+  down.setAttribute("aria-label", mode === "full" ? "Salir de pantalla completa" : mode === "normal" || mode === "compact" ? `Achicar a ${who()}` : "Achicar");
+  up.setAttribute("aria-label", mode === "mini" ? `Mostrar a ${who()}` : mode === "normal" ? "Pantalla completa" : `Agrandar a ${who()}`);
+  down.title = down.getAttribute("aria-label");
+  up.title = up.getAttribute("aria-label");
+  const full = mode === "full";
+  document.documentElement.toggleAttribute("data-immersive", full);
+  if (full !== (was === "full")) {
+    if (!full) {
+      fullUnseen = 0;
+      $("stageTerm").hidden = true;
+    }
+    setFullscreen(full);
+  }
+  if (mode !== was) requestAnimationFrame(() => { if (stickToBottom) el.log.scrollTop = el.log.scrollHeight; autosize(); });
+}
+
+function stepStage(dir) {
+  let i = SIZES.indexOf(el.app.dataset.stage) + dir;
+  if (isDesktop() && SIZES[i] === "compact") i += dir;          // la compu salta la "chica"
+  i = Math.max(0, Math.min(SIZES.length - 1, i));
+  setStage(SIZES[i], true);
+}
+$("sizeDown").addEventListener("click", () => stepStage(-1));
+$("sizeUp").addEventListener("click", () => stepStage(1));
+
+/** Sin animar lo que no se ve (mini, otra sección o pestaña oculta): ahorra batería. */
+function syncAvatarPause() {
+  avatar.setPaused(el.app.dataset.stage === "mini" || (document.documentElement.dataset.section || "chat") !== "chat");
+}
+
+/** Pantalla completa real donde el navegador la permite (Android, escritorio). En iPhone no existe
+    para la página: ahí el modo "full" ocupa todo el espacio de la app (sin barras si está instalada). */
+function setFullscreen(on) {
+  const d = document;
+  try {
+    if (on && !d.fullscreenElement && d.fullscreenEnabled) d.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
+    else if (!on && d.fullscreenElement) d.exitFullscreen().catch(() => {});
+  } catch { /* opcional */ }
+}
+document.addEventListener("fullscreenchange", () => {
+  // salir con Esc / gesto del sistema también sale del modo avatar
+  if (!document.fullscreenElement && el.app.dataset.stage === "full") setStage(state.stageManual, true);
+});
+
+$("stageTerm").addEventListener("click", () => {
+  setStage(state.stageManual === "mini" ? "normal" : state.stageManual, true);
+  setPanel("term");
+});
+// tocar la barra mini la abre
+el.stage.addEventListener("click", (e) => {
+  if (el.app.dataset.stage === "mini" && !e.target.closest(".ctl")) setStage("normal", true);
+});
+
+// Teclado abierto en el teléfono: el agente principal se achica sola y vuelve al cerrarlo.
+el.input.addEventListener("focus", () => {
+  if (isDesktop() || state.cam || el.app.dataset.stage !== "normal") return;
+  setStage("compact");
+});
+el.input.addEventListener("blur", () => {
+  if (isDesktop() || el.app.dataset.stage !== "compact" || state.stageManual === "compact") return;
+  setTimeout(() => el.app.dataset.stage === "compact" && setStage(state.stageManual), 120);
+});
+
+/* ---------- controles del widget ---------- */
+
+$("ctlStop").addEventListener("click", () => {
+  player.stop();
+  hideCaption();
+  if (state.talk) updatePill();
+});
+$("ctlEnd").addEventListener("click", () => exitTalk());
+let ctlSpeaking = false;
+/** El botón "callar" solo existe mientras habla (lo llama el bucle de cuadros). */
+function syncStopButton() {
+  const on = player.playing;
+  if (on === ctlSpeaking) return;
+  ctlSpeaking = on;
+  $("ctlStop").hidden = !on;
+}
+
+/* ============================================================ cámara: que el agente principal vea lo que ves */
+
+const camera = new Camera($("camVideo"), $("camView"));
+state.cam = false;
+if (!cameraSupported()) $("stageCam").hidden = true;
+
+async function openCam() {
+  unlockAudio();
+  try {
+    await camera.start("environment");
+  } catch (e) {
+    console.warn(e);
+    toast(e?.name === "NotAllowedError" ? "Permiso de cámara denegado. Habilitalo en el navegador." : "No pude abrir la cámara.");
+    return;
+  }
+  state.cam = true;
+  el.app.dataset.cam = "on";
+  $("cam").hidden = $("camBar").hidden = false;
+  if (el.app.dataset.stage === "compact" || el.app.dataset.stage === "mini") setStage("normal");
+  $("stageCam").setAttribute("aria-pressed", "true");
+  toast(`${who()} ve lo que ves: lo que le digas o escribas va con la imagen.`, 3500);
+}
+
+function closeCam() {
+  camera.stop();
+  state.cam = false;
+  delete el.app.dataset.cam;
+  $("cam").hidden = $("camBar").hidden = true;
+  $("cam").classList.remove("is-big");
+  $("stageCam").setAttribute("aria-pressed", "false");
+}
+
+/* ---------- foto de la galería (o captura de pantalla, o archivo) ---------- */
+
+/** Achica la imagen como las capturas de la cámara: lado mayor ≤ 1280 px, JPEG. */
+async function shrinkImage(file, max = 1280, quality = 0.85) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();                       // respeta la orientación de la foto (EXIF)
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL("image/jpeg", quality);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function setAttach(dataUrl) {
+  state.attach = dataUrl || null;
+  $("attachImg").src = dataUrl || "";
+  $("attachPreview").hidden = !dataUrl;
+  updateAction();
+}
+$("attachBtn").addEventListener("click", () => $("attachInput").click());
+$("attachClear").addEventListener("click", () => setAttach(null));
+$("attachInput").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    setAttach(await shrinkImage(file));
+    toast("Foto lista: escribí o decí tu pregunta, o mandala así.", 3000);
+  } catch {
+    toast("No pude abrir esa imagen.");
+  }
+});
+
+/** Imagen para el mensaje: la foto adjunta, o una captura si la cámara está abierta. */
+function snapshot() {
+  if (state.attach) {
+    const img = state.attach;
+    setAttach(null);
+    return img;
+  }
+  if (!state.cam) return undefined;
+  const img = camera.capture();
+  if (img) {
+    const c = $("cam");
+    c.classList.remove("is-flash");
+    void c.offsetWidth;
+    c.classList.add("is-flash");
+  }
+  return img || undefined;
+}
+
+$("stageCam").addEventListener("click", () => (state.cam ? closeCam() : openCam()));
+
+/* Ventanita: tocar agranda/achica; arrastrar la lleva a la esquina más cercana. El agente principal queda de fondo. */
+const camBox = $("cam");
+camBox.dataset.corner = store.get("camCorner", "bl");
+$("camVideo").addEventListener("loadedmetadata", (e) => {
+  const v = e.target;
+  if (v.videoWidth && v.videoHeight) camBox.style.setProperty("--cam-ar", `${v.videoWidth} / ${v.videoHeight}`);
+});
+let camDrag = null;
+camBox.addEventListener("pointerdown", (e) => {
+  camDrag = { x: e.clientX, y: e.clientY, moved: false };
+  camBox.setPointerCapture(e.pointerId);
+});
+camBox.addEventListener("pointermove", (e) => {
+  if (!camDrag) return;
+  const dx = e.clientX - camDrag.x, dy = e.clientY - camDrag.y;
+  if (!camDrag.moved && Math.hypot(dx, dy) < 8) return;
+  camDrag.moved = true;
+  camBox.classList.add("is-drag");
+  camBox.style.transform = `translate(${dx}px, ${dy}px)`;
+});
+function camDrop(e, cancel = false) {
+  if (!camDrag) return;
+  const moved = camDrag.moved;
+  camDrag = null;
+  if (!moved) {
+    camBox.style.transform = "";
+    if (!cancel) camBox.classList.toggle("is-big");
+    return;
+  }
+  // FLIP: fijar la esquina nueva y animar desde donde quedó el dedo
+  const st = el.stage.getBoundingClientRect(), r = camBox.getBoundingClientRect();
+  const cx = r.left + r.width / 2 - st.left, cy = r.top + r.height / 2 - st.top;
+  const corner = (cy < st.height / 2 ? "t" : "b") + (cx < st.width / 2 ? "l" : "r");
+  camBox.dataset.corner = corner;
+  store.set("camCorner", corner);
+  camBox.style.transform = "";
+  const after = camBox.getBoundingClientRect();
+  camBox.style.transform = `translate(${r.left - after.left}px, ${r.top - after.top}px)`;
+  requestAnimationFrame(() => {
+    camBox.classList.remove("is-drag");
+    camBox.style.transform = "";
+  });
+}
+camBox.addEventListener("pointerup", (e) => camDrop(e));
+camBox.addEventListener("pointercancel", (e) => camDrop(e, true));
+camBox.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    camBox.classList.toggle("is-big");
+  }
+});
+$("camClose").addEventListener("click", closeCam);
+$("camFlip").addEventListener("click", () => camera.flip().catch(() => toast("No pude cambiar de cámara.")));
+$("camShot").addEventListener("click", () => {
+  if (state.busy) {
+    toast(`${who()} todavía está respondiendo.`);
+    return;
+  }
+  unlockAudio();
+  const text = el.input.value.trim();
+  if (send({ type: "chat", text, image: snapshot() })) {   // sin texto: "¿Qué ves en esta imagen?"
+    el.input.value = "";
+    autosize();
+    updateAction();
+  }
+});
+
+/* ============================================================ voces de Piper */
+
+state.voices = null;
+const voxProgress = {};
+
+function openVox(open) {
+  $("vox").hidden = $("voxBackdrop").hidden = !open;
+  if (!open) return;
+  send({ type: "voices" });
+  $("voxClose").focus({ preventScroll: true });
+}
+$("openVoxBtn").addEventListener("click", () => setSection("more", "vox"));
+$("voxClose").addEventListener("click", () => setSection("more"));
+$("voxBackdrop").addEventListener("click", () => openVox(false));
+$("voxBack").addEventListener("click", () => setSection("more"));
+
+// ---------------------------------------------------------------- Memoria (constelación 3D)
+// js/memory.js y Three.js (public/vendor/three/) se cargan recién la primera vez que se abre.
+let memView = null;
+let memLoading = null;
+let memRecall = null;       // lo último que recordó el agente principal, por si se abre el panel justo después
+
+function loadMemView() {
+  memLoading ??= import("./memory.js").then(({ MemoryView }) => {
+    memView = new MemoryView($("memview"), {
+      send,
+      onStart: (node) => {
+        if (state.busy) { toast(`Esperá a que ${who()} termine de responder.`); return; }
+        if (send({ type: "memory_start", id: node.id })) setSection("chat");
+      },
+    });
+    return memView;
+  }).catch((err) => {
+    memLoading = null;
+    console.error(err);
+    toast("No pude abrir la memoria: tu navegador no tiene WebGL o falló la carga.", 5000);
+    throw err;
+  });
+  return memLoading;
+}
+
+async function openMem(open) {
+  if (!open) {
+    memView?.show(false);
+    $("memview").hidden = true;
+    return;
+  }
+  $("memview").hidden = false;
+  try {
+    const view = await loadMemView();
+    if (memRecall && performance.now() - memRecall.t < 90_000) view.recall(memRecall.ids, memRecall.query);
+    memRecall = null;
+    view.show(true);
+  } catch {
+    $("memview").hidden = true;
+  }
+}
+$("openMemBtn").addEventListener("click", () => setSection("more", "memory"));
+$("memClose").addEventListener("click", () => setSection("chat"));
+$("memBack").addEventListener("click", () => setSection("more"));
+
+handlers.memory_graph = (m) => memView?.setGraph(m);
+handlers.memory_search = (m) => memView?.setHits(m.q, m.hits || [], m.error);
+handlers.memory_recall = (m) => {
+  if (memView?.open) memView.recall(m.ids || [], m.query || "");
+  else memRecall = { ids: m.ids || [], query: m.query || "", t: performance.now() };
+};
+handlers.memory_traces = (m) => memView?.setTraces(m.id, m.items || []);
+handlers.memory_forgotten = (m) => memView?.forgotten(m);
+handlers.memory_restored = (m) => memView?.restored(m);
+handlers.memory_trash = (m) => memView?.setTrash(m.items || []);
+handlers.memory_changed = () => { if (memView?.open) send({ type: "memory_graph" }); };
+
+// ---------------------------------------------------------------- Equipo (pantalla propia: team.js)
+function ago(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return "recién";
+  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
+  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
+  return new Date(ts * 1000).toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+}
+const mk = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: text } : {});
+
+const teamView = new TeamView($("teamApp"), {
+  send,
+  toast,
+  // dictar una tarea: el mismo grabador del chat; el audio va al servidor para armar el borrador
+  dictation: {
+    start: () => { player.stop(); return recorder.start(); },
+    stop: async () => {
+      const r = await recorder.stop(false);
+      return r ? { duration: r.duration, mime: r.mime, data: await blobToBase64(r.blob) } : null;
+    },
+  },
+  embedded: true,
+  onTalk: (id) => { setSection("chat"); chooseAgent(id); },
+  onClose: () => {},
+  // Atrás desde la portada de una sección del equipo: Ajustes vuelve a Más; el resto, al agente principal.
+  onRootBack: () => setSection(teamView.tab === "settings" ? "more" : "chat"),
+  onTab: (tab) => markNav(TEAM_SECTION[tab] || "more"),
+  onCounts: ({ attention, active, waiting }) => {
+    const n = $("navTasksN");
+    n.hidden = !active;
+    n.textContent = active > 9 ? "9+" : String(active);
+    n.classList.toggle("is-alert", !!waiting);         // hay tareas esperando tu decisión
+    for (const b of document.querySelectorAll(".team-badge")) {
+      b.hidden = !attention;
+      b.textContent = attention > 9 ? "9+" : String(attention);
+    }
+  },
+});
+// Ajustes del equipo, una pantalla por tema (Más → Equipo)
+for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamSettings", "models"]]) {
+  $(id).addEventListener("click", () => setSection("more", `team-settings:${page}`));
+}
+$("openAvatarBtn").addEventListener("click", () => { setSection("chat"); if (el.app.dataset.stage === "mini") setStage("normal", true); openMenu(true); });
+
+/* ============================================================ secciones (barra de navegación) */
+
+const TEAM_SECTION = { projects: "projects", tasks: "tasks", home: "team" };
+const SECTION_TEAM = { projects: "projects", tasks: "tasks", team: "home" };
+
+function markNav(name) {
+  for (const b of document.querySelectorAll(".nav__btn")) {
+    if (b.dataset.section === name) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+}
+
+/** Ir a una sección: chat (El agente principal), projects, tasks, team (agentes) o more (Más). `sub` abre una
+    pantalla de Más: memory, vox, sys o team-settings. */
+function setSection(name, sub = null) {
+  const prev = document.documentElement.dataset.section || "chat";
+  if (name !== "chat" && el.app.dataset.stage === "full") setStage(state.stageManual, true);   // pantalla completa es solo del chat
+  openDrawer(false);
+  openMenu(false);
+  agentPop(false);
+  if (sub !== "sys") openSys(false);
+  if (sub !== "vox") openVox(false);
+  if (sub !== "memory" && !$("memview").hidden) openMem(false);
+  const teamSettings = (sub || "").startsWith("team-settings");
+  if (teamSettings) teamView.page = sub.split(":")[1] || "models";
+  const team = SECTION_TEAM[name] || (teamSettings ? "settings" : null);
+  if (team) {
+    if (teamView.isOpen && teamView.tab === team && prev === name && !sub) teamView.go(team);   // segundo toque: a la portada
+    else teamView.open(team);
+  } else if (teamView.isOpen) teamView.close();
+  if (sub === "sys") openSys(true);
+  if (sub === "vox") openVox(true);
+  if (sub === "memory") openMem(true);
+  openPulse(name === "pulse");
+  $("more").hidden = !(name === "more" && !sub);
+  document.documentElement.dataset.section = name;
+  document.documentElement.dataset.sub = sub || "";
+  markNav(name);
+  syncAvatarPause();
+  if (name === "chat" && prev !== "chat") requestAnimationFrame(() => { if (stickToBottom) el.log.scrollTop = el.log.scrollHeight; });
+  if (name === "more" && !sub) $("more").scrollTop = 0;
+}
+for (const b of document.querySelectorAll(".nav__btn")) b.addEventListener("click", () => {
+  const name = b.dataset.section;
+  const cur = document.documentElement.dataset.section || "chat";
+  if (name === "chat" && cur === "chat") { scrollToBottom(true); return; }
+  if (name === "more" && cur === "more" && document.documentElement.dataset.sub) return setSection("more");
+  setSection(name);
+});
+function openTeam(open, tab = "home") { setSection(open ? TEAM_SECTION[tab] || "team" : "chat"); }
+
+handlers.team_summary = (m) => {
+  $("navAlert").hidden = !m.alerts;
+  document.querySelector('.nav__btn[data-section="pulse"]').setAttribute("aria-label",
+    m.alerts ? `Estado del sistema: ${m.alerts} tarea${m.alerts > 1 ? "s" : ""} trabada${m.alerts > 1 ? "s" : ""}` : "Estado del sistema");
+  el.app.classList.toggle("team-working", !!m.working);
+  document.documentElement.classList.toggle("team-working", !!m.working);
+  for (const b of document.querySelectorAll(".team-badge")) {
+    b.hidden = !m.attention;
+    b.textContent = m.attention > 9 ? "9+" : String(m.attention);
+  }
+  const label = `Equipo${m.working ? `: ${m.working} trabajando` : ""}${m.attention ? `, ${m.attention} para revisar` : ""}`;
+  document.querySelector('.nav__btn[data-section="team"]').setAttribute("aria-label", label);
+};
+handlers.team = (m) => teamView.update(m);
+handlers.task_draft = (m) => teamView.onDraft(m);
+
+// ---------------------------------------------------------------- Estado del sistema
+function openPulse(open) {
+  const root = $("pulse");
+  if (!open) {
+    if (!root.hidden) { root.hidden = true; pulseView?.show(false); }
+    return;
+  }
+  root.hidden = false;
+  pulseLoading ??= import("./pulse.js").then(({ PulseView }) => {
+    pulseView = new PulseView(root, {
+      send,
+      openTask: (id, live) => { setSection("tasks"); teamView.push({ kind: live ? "live" : "task", id }); },
+      stopTask: (id, text) => send({ type: "team_task", id, action: "stop", text }),
+      talkTo: (id) => { setSection("chat"); chooseAgent(id); },
+      openSystem: () => setSection("more", "sys"),
+    });
+    pulseView.setMainActivity(document.documentElement.dataset.act || "idle");
+    return pulseView;
+  }).catch((e) => { pulseLoading = null; toast(`No se pudo abrir el mapa: ${e.message}`); });
+  pulseLoading.then((v) => { if (v && !root.hidden) v.show(true); });
+}
+handlers.pulse = (m) => pulseView?.setData(m);
+handlers.team_task_detail = (m) => teamView.setTask(m.id, m.task);
+handlers.team_live = (m) => teamView.onLive(m);
+for (const t of ["meeting", "meeting_line", "meeting_phase", "meeting_proposals", "meeting_listen", "meeting_error", "meeting_minutes", "meeting_saved"]) {
+  handlers[t] = (m) => teamView.onMeeting(m);
+}
+handlers.meeting_schedule = (m) => teamView.onProjectAuto(m);
+handlers.meeting_schedule_draft = (m) => teamView.onProjectAuto(m);
+handlers.project_rumbo = (m) => teamView.onProjectAuto(m);
+handlers.team_project_detail = (m) => teamView.setProject(m.slug, m.project);
+for (const t of ["preview_open", "preview_start", "preview_stop", "preview_logs", "project_tree", "project_file", "project_diff"]) {
+  handlers[t] = (m) => teamView.onProjectMsg(m);
+}
+
+// Solicitudes del agente principal (alta / baja de subagentes): tarjeta fija sobre el chat hasta que se responda.
+function requestCard(r, compact = false) {
+  const card = mk("div", `team-req team-req--${r.kind}`);
+  card.dataset.id = r.id;
+  card.append(mk("p", "team-req__title", `${mainName()} pide: ${r.label}`));
+  const det = [];
+  if (r.kind === "rumbo") {
+    card.append(mk("p", "team-req__desc", `Porque: ${r.motivo}`));
+    for (const [key, label] of [["objetivo", "Objetivo"], ["prioridades", "Prioridades ahora"], ["fuera", "Fuera de alcance"], ["terminado", "Terminado cuando"]]) {
+      const a = (r.before || {})[key] || "", b = (r.after || {})[key] || "";
+      if (a === b) continue;
+      const box = mk("div", "team-req__diff");
+      box.append(mk("b", null, label));
+      if (a) box.append(mk("p", "is-old", a));
+      box.append(mk("p", "is-new", b || "(vacío)"));
+      card.append(box);
+    }
+  } else if (r.kind === "alta") {
+    if (r.description) det.push(r.description);
+    if (r.task_title) det.push(`Primera tarea: «${r.task_title}»`);
+  } else det.push("Antes de borrar se guarda una copia 30 días en la papelera del equipo.");
+  for (const d of det) card.append(mk("p", "team-req__desc", d));
+  if (r.task_body && !compact) {
+    const pre = mk("details", "team-req__more");
+    pre.append(mk("summary", null, "Ver el pedido"), mk("p", null, r.task_body));
+    card.append(pre);
+  }
+  const actions = mk("div", "team-req__actions");
+  for (const [approve, label] of [[true, r.kind === "alta" ? "Aprobar alta" : r.kind === "rumbo" ? "Cambiar el rumbo" : "Aprobar baja"], [false, "Rechazar"]]) {
+    const b = mk("button", approve ? "is-yes" : "is-no", label);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      actions.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      b.textContent = approve ? "Aprobando…" : "Rechazando…";
+      send({ type: "team_request", id: r.id, approve });
+    });
+    actions.append(b);
+  }
+  card.append(actions);
+  return card;
+}
+
+function renderRequests(items) {
+  const pending = (items || []).filter((r) => r.status === "pending");
+  const box = $("teamReqs");
+  box.hidden = !pending.length;
+  box.replaceChildren(...pending.map((r) => requestCard(r)));
+  teamView.setRequests(items);
+  if (pending.length) scrollToBottom(true);
+}
+handlers.team_requests = (m) => {
+  const before = new Set(state.teamReqs || []);
+  state.teamReqs = (m.items || []).filter((r) => r.status === "pending").map((r) => r.id);
+  if (state.reqsSeen && state.teamReqs.some((id) => !before.has(id))) toast(`${mainName()} te pide una aprobación del equipo`, 4500);
+  state.reqsSeen = true;
+  renderRequests(m.items);
+};
+handlers.team_event = (m) => {
+  if (m.notify !== "off") toast(`Equipo: ${m.text}`, 7000);
+  teamView.onTeamEvent(m);
+};
+handlers.team_done = (m) => {
+  if (!teamView.done(m)) toast(m.ok ? m.message : `No se pudo: ${m.message}`, m.ok ? 3500 : 6000);
+};
+handlers.opencode = (m) => teamView.setOpenCode(m);
+handlers.team_powers = (m) => teamView.setPowers(m);
+handlers.team_context = (m) => teamView.setContext(m);
+handlers.opencode_saved = (m) => { toast(`OpenCode ahora usa ${m.model}.`); send({ type: "opencode" }); };
+handlers.opencode_test = (m) => teamView.ocTested(m);
+handlers.opencode_probe = (m) => teamView.onProbe(m);
+
+/** Una fila por voz (y por hablante, en las voces que traen hombre y mujer). */
+function voxRows(list, installed) {
+  const cur = state.voices?.current || {};
+  const out = [];
+  for (const v of list) {
+    const speakers = v.speakers.length ? v.speakers : [{ id: null, name: "" }];
+    for (const s of speakers) {
+      const inUse = installed && v.key === cur.key && (s.id ?? null) === (cur.speaker ?? (v.speakers.length ? 0 : null));
+      const name = `${v.name}${s.name ? ` (${s.name})` : ""} · ${v.country}`;
+      const prog = voxProgress[v.key];
+      let sub = `calidad ${v.quality}${v.size_mb ? ` · ${v.size_mb} MB` : ""}`;
+      if (inUse) sub += " · en uso";
+      if (prog?.pct != null) sub = `descargando… ${prog.pct} %`;
+      const play = (b) => {
+        unlockAudio();
+        b.disabled = true;
+        b.textContent = "…";
+        send({ type: "voice_demo", key: v.key, speaker: s.id });
+      };
+      const actions = [["▶", play]];
+      if (installed && !inUse) {
+        actions.push(["Usar", () => { unlockAudio(); send({ type: "voice_select", key: v.key, speaker: s.id }); }]);
+      }
+      if (installed && !inUse && v.key !== cur.key && s === speakers[0]) {
+        actions.push(["Borrar", (b) => {
+          if (!b.classList.contains("is-confirm")) {
+            b.classList.add("is-confirm");
+            b.textContent = "¿Seguro?";
+            setTimeout(() => { b.classList.remove("is-confirm"); b.textContent = "Borrar"; }, 3000);
+            return;
+          }
+          send({ type: "voice_delete", key: v.key });
+        }]);
+      }
+      if (!installed) {
+        actions.push([prog ? "Bajando…" : "Descargar", (b) => {
+          b.disabled = true;
+          voxProgress[v.key] = { pct: 0 };
+          send({ type: "voice_download", key: v.key });
+          renderVoices();
+        }]);
+      }
+      const { row } = sysRow(name, sub, actions);
+      row.dataset.key = v.key;
+      if (s.id != null) row.dataset.speaker = s.id;
+      if (inUse) row.classList.add("is-current");
+      row.querySelectorAll(".sys-btn").forEach((b) => {
+        if (b.textContent === "▶") { b.classList.add("vox-play"); b.setAttribute("aria-label", `Escuchar ${name}`); }
+        if (b.textContent === "Bajando…") b.disabled = true;
+        if (b.textContent === "Borrar") b.classList.add("sys-btn--warn");
+      });
+      out.push(row);
+    }
+  }
+  return out;
+}
+
+function renderVoices() {
+  const m = state.voices;
+  if (!m) return;
+  const inst = $("voxInstalled"), avail = $("voxAvailable");
+  inst.replaceChildren(...voxRows(m.installed, true));
+  const rows = voxRows(m.available, false);
+  if (rows.length) avail.replaceChildren(...rows);
+  else {
+    const p = document.createElement("p");
+    p.className = "sheet__hint";
+    p.textContent = m.error || "Ya tenés todas las voces disponibles en este idioma.";
+    avail.replaceChildren(p);
+  }
+}
+
+handlers.voices = (m) => {
+  state.voices = m;
+  for (const k of Object.keys(voxProgress)) if (!m.downloading.includes(k)) delete voxProgress[k];
+  for (const k of m.downloading) voxProgress[k] ??= { pct: 0 };
+  renderVoices();
+};
+handlers.voice_current = (m) => {
+  if (!state.voices) return;
+  state.voices.current = m.current;
+  renderVoices();
+};
+handlers.voice_demo = (m) => {
+  $("vox").querySelectorAll(".vox-play").forEach((b) => { b.disabled = false; b.textContent = "▶"; });
+  if (m.error) return toast(`No pude reproducir la voz: ${m.error}`);
+  player.stop();
+  hideCaption();
+  player.enqueue(m.data, "", []);
+};
+handlers.voice_progress = (m) => {
+  if (m.error) {
+    delete voxProgress[m.key];
+    toast(`No pude bajar la voz: ${m.error}`, 5000);
+  } else if (m.done) {
+    delete voxProgress[m.key];
+    toast("Voz descargada. Tocá ▶ para escucharla o \"Usar\" para elegirla.", 4000);
+  } else {
+    voxProgress[m.key] = { pct: m.pct };
+    const row = $("voxAvailable").querySelector(`[data-key="${m.key}"] .sys-row__sub`);
+    if (row) row.textContent = `descargando… ${m.pct} %`;
+    return;
+  }
+  renderVoices();
+};
+
+/* ============================================================ panel Sistema */
+
+let sysTimer = 0;
+const speedResults = {};
+
+function openSys(open) {
+  $("sys").hidden = $("sysBackdrop").hidden = !open;
+  clearInterval(sysTimer);
+  if (!open) return;
+  send({ type: "system" });
+  sysTimer = setInterval(() => !$("sys").hidden && send({ type: "system" }), 15000);
+  $("sysClose").focus({ preventScroll: true });
+}
+$("openSysBtn").addEventListener("click", () => setSection("more", "sys"));
+$("sysClose").addEventListener("click", () => setSection("more"));
+$("sysBackdrop").addEventListener("click", () => openSys(false));
+$("sysBack").addEventListener("click", () => setSection("more"));
+$("sysRestart").addEventListener("click", () => {
+  if (state.busy) return toast(`Esperá a que ${who()} termine de responder.`);
+  if (!confirm(`¿Reiniciar el gateway de Hermes? Telegram y ${mainName()} se cortan unos segundos.`)) return;
+  send({ type: "restart_gateway" });
+});
+$("sysConfigBtn").addEventListener("click", () => {
+  const pre = $("sysConfig");
+  if (!pre.hidden) {
+    pre.hidden = true;
+    $("sysConfigBtn").textContent = "Ver configuración";
+    return;
+  }
+  send({ type: "system_config" });
+});
+
+const fmtWhen = (iso) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (isNaN(d)) return String(iso);
+  return d.toLocaleString("es-AR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+};
+
+function sysRow(name, sub, actions = []) {
+  const row = document.createElement("div");
+  row.className = "sys-row";
+  const main = document.createElement("div");
+  main.className = "sys-row__main";
+  const n = document.createElement("div");
+  n.className = "sys-row__name";
+  n.textContent = name;
+  const s = document.createElement("div");
+  s.className = "sys-row__sub";
+  s.textContent = sub;
+  main.append(n, s);
+  row.appendChild(main);
+  for (const [label, fn] of actions) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "sys-btn";
+    b.textContent = label;
+    b.addEventListener("click", () => fn(b));
+    row.appendChild(b);
+  }
+  return { row, main };
+}
+
+function renderSystem(m) {
+  const dl = $("sysHermes");
+  dl.replaceChildren();
+  const add = (k, v, cls) => {
+    const dt = document.createElement("dt");
+    dt.textContent = k;
+    const dd = document.createElement("dd");
+    dd.textContent = v;
+    if (cls) dd.className = cls;
+    dl.append(dt, dd);
+  };
+  if (m.error) {
+    add("Estado", m.error, "sys-bad");
+  } else {
+    add("Estado", m.ok ? "Funcionando" : "Con problemas", m.ok ? "sys-ok" : "sys-bad");
+    add("Gateway", m.gateway || "—", m.gateway === "running" ? "sys-ok" : "sys-bad");
+    const names = { telegram: "Telegram", api_server: `App (${mainName()})` };
+    for (const [k, v] of Object.entries(m.platforms || {})) add(names[k] || k, v === "connected" ? "conectado" : v, v === "connected" ? "sys-ok" : "sys-bad");
+    const bad = Object.entries(m.checks || {}).filter(([, v]) => v !== "ok").map(([k]) => k);
+    if (bad.length) add("Chequeos", `fallan: ${bad.join(", ")}`, "sys-bad");
+    add("Modelo", m.model || "—");
+    if (m.disk?.used != null) add("Disco", `${num(m.disk.used, 0)} % usado · ${num(m.disk.free_gb)} GB libres`);
+    add("Versión", m.version || "—");
+  }
+
+  const box = $("sysModels");
+  box.replaceChildren();
+  for (const [key, mod] of Object.entries(m.models || {})) {
+    const { row, main } = sysRow(mod.label, mod.model, [["Medir", (b) => {
+      b.disabled = true;
+      b.textContent = "Midiendo…";
+      speedResults[key] = { pending: true };
+      send({ type: "speedtest", target: key });
+    }]]);
+    row.dataset.model = key;
+    const res = document.createElement("div");
+    res.className = "sys-row__res";
+    main.appendChild(res);
+    box.appendChild(row);
+    paintSpeed(key);
+  }
+
+  const jobs = $("sysJobs");
+  jobs.replaceChildren();
+  if (!m.jobs?.length) {
+    const p = document.createElement("p");
+    p.className = "sheet__hint";
+    p.textContent = "No hay tareas programadas.";
+    jobs.appendChild(p);
+  }
+  for (const j of m.jobs || []) {
+    const when = String(j.schedule || "").replace(/^every (\d+)\s*m$/, "cada $1 min").replace(/^every (\d+)\s*h$/, "cada $1 h")
+      .replace(/^every (\d+)\s*d$/, "cada $1 días");
+    const sub = [when, j.enabled ? `próxima: ${fmtWhen(j.next)}` : "pausada",
+      j.last ? `última: ${fmtWhen(j.last)}${j.last_status && j.last_status !== "ok" ? ` (${j.last_status})` : ""}` : ""]
+      .filter(Boolean).join(" · ");
+    const act = (action) => () => send({ type: "job", id: j.id, action });
+    const { row } = sysRow(j.name, sub, [
+      ["Ejecutar", act("run")],
+      j.enabled ? ["Pausar", act("pause")] : ["Reanudar", act("resume")],
+    ]);
+    jobs.appendChild(row);
+  }
+}
+
+function paintSpeed(key) {
+  const row = $("sysModels").querySelector(`[data-model="${key}"]`);
+  const r = speedResults[key];
+  if (!row || !r) return;
+  const res = row.querySelector(".sys-row__res");
+  const btn = row.querySelector("button");
+  btn.disabled = !!r.pending;
+  btn.textContent = r.pending ? "Midiendo…" : "Medir";
+  res.classList.toggle("sys-bad", !!r.error);
+  res.textContent = r.pending ? "" : r.error ? r.error
+    : `${r.tps ? `${num(r.tps)} tok/s` : "—"} · primer token en ${num(r.ttft, 2)} s · ${r.tokens} tokens${r.estimated ? " (aprox.)" : ""}`;
+}
+
+function renderSpeed(m) {
+  speedResults[m.target] = m;
+  paintSpeed(m.target);
+}
+
+/* ============================================================ menú */
+
+/* Teléfono: hoja a media altura, justo debajo del agente principal, para ver lo que hacen los botones.
+   La manija la agranda/achica (tocar o arrastrar); arrastrar hacia abajo la cierra. */
+let menuStage = null;      // escenario que había antes de abrir (si hubo que agrandarlo)
+let menuDragEnd = 0;       // al soltar un arrastre, el "click" que lo sigue no cuenta
+
+function menuHalf() {
+  const vh = window.visualViewport?.height || innerHeight;
+  const below = vh - el.stage.getBoundingClientRect().bottom;
+  const h = Math.min(vh * 0.7, Math.max(vh * 0.42, below));
+  el.menu.style.setProperty("--sheet-half", `${Math.round(h)}px`);
+}
+
+function setMenuSize(size) {
+  el.menu.dataset.size = size;
+  $("menuGrip").setAttribute("aria-label", size === "full" ? "Achicar menú" : "Agrandar menú");
+}
+
+function openMenu(open) {
+  if (open === !el.menu.hidden) return;
+  if (open) {
+    if (!isDesktop() && (el.app.dataset.stage === "compact" || el.app.dataset.stage === "mini")) {   // que el agente principal se vea grande arriba
+      menuStage = el.app.dataset.stage;
+      setStage("normal");
+    }
+    setMenuSize("half");
+    menuHalf();
+    setTimeout(menuHalf, 450);     // el escenario se agranda con una transición
+  } else if (menuStage) {
+    if (el.app.dataset.stage === "normal" && !state.talk) setStage(menuStage);
+    menuStage = null;
+  }
+  const hadFocus = el.menu.contains(document.activeElement);
+  el.menu.hidden = el.menuBackdrop.hidden = !open;
+  if (open) $("menuClose").focus({ preventScroll: true });
+  else if (hadFocus) el.menuBtn.focus({ preventScroll: true });
+}
+el.menuBtn.addEventListener("click", () => openMenu(true));
+el.menuBackdrop.addEventListener("click", () => openMenu(false));
+$("menuClose").addEventListener("click", () => openMenu(false));
+$("menuGrip").addEventListener("click", () => {
+  if (performance.now() - menuDragEnd < 400) return;
+  setMenuSize(el.menu.dataset.size === "full" ? "half" : "full");
+});
+// Probar un ánimo, gesto o estilo: la hoja baja a media altura para que se vea el resultado.
+el.menu.addEventListener("click", (e) => {
+  if (e.target.closest("[data-mood], [data-gesture], [data-style]") && el.menu.dataset.size === "full") setMenuSize("half");
+});
+{
+  const head = $("menuHead");
+  let drag = null;
+  const move = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dy = e.clientY - drag.y;
+    if (!drag.moved && Math.abs(dy) < 6) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      el.menu.classList.add("is-dragging");
+    }
+    e.preventDefault();
+    el.menu.style.height = `${Math.max(60, drag.h - dy)}px`;
+  };
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    if (!d.moved) return;                           // fue un toque: lo atiende el click
+    menuDragEnd = performance.now();
+    const h = el.menu.getBoundingClientRect().height;
+    const speed = (e.clientY - d.y) / Math.max(1, performance.now() - d.t);   // px/ms, + hacia abajo
+    const vh = window.visualViewport?.height || innerHeight;
+    const half = parseFloat(el.menu.style.getPropertyValue("--sheet-half")) || vh * 0.52;
+    el.menu.classList.remove("is-dragging");
+    el.menu.style.height = "";
+    if (speed > 0.5 || h < half * 0.75) openMenu(false);
+    else if (speed < -0.5) setMenuSize("full");
+    else setMenuSize(h > (half + vh * 0.92) / 2 ? "full" : "half");
+  };
+  head.addEventListener("pointerdown", (e) => {
+    if (isDesktop() || e.target.closest("#menuClose")) return;
+    drag = { id: e.pointerId, y: e.clientY, h: el.menu.getBoundingClientRect().height, t: performance.now(), moved: false };
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+  });
+}
+/** Atrás (Esc, deslizar desde el borde): lo más de arriba primero; las pantallas de Más vuelven a Más. */
+function goBack() {
+  const sec = document.documentElement.dataset.section || "chat";
+  const sub = document.documentElement.dataset.sub;
+  if (state.drawerOpen) return openDrawer(false);
+  if (!el.menu.hidden) return openMenu(false);
+  if ($("monitor").classList.contains("is-expanded")) return expandTerminal(false);
+  if (sub === "memory" || sub === "sys" || sub === "vox") return setSection("more");
+  if (teamView.isOpen) return teamView.back();
+  if (sec === "more") return setSection("chat");
+  if (state.cam) return closeCam();
+  if (el.app.dataset.stage === "full") return setStage(state.stageManual, true);
+  if (state.talk) return exitTalk();
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  if (teamView.isOpen && teamView.root.contains(e.target)) return;   // el equipo maneja su propio Esc
+  goBack();
+});
+
+// Deslizar desde el borde izquierdo = Atrás (solo pantallas que se apilan; el cajón y la hoja, no).
+swipeBack(() => {
+  if (state.drawerOpen || !el.menu.hidden) return null;
+  const sub = document.documentElement.dataset.sub;
+  if ($("monitor").classList.contains("is-expanded")) return { els: [$("monitor")], back: () => expandTerminal(false) };
+  if (sub === "memory") return { els: [$("memview")], back: () => setSection("more") };
+  if (sub === "sys") return { els: [$("sys")], back: () => setSection("more") };
+  if (sub === "vox") return { els: [$("vox")], back: () => setSection("more") };
+  if (teamView.isOpen && teamView.stack.length) {
+    const tv = teamView;
+    return { els: [tv.head, tv.body, tv.bar], back: () => tv.back() };
+  }
+  if (teamView.isOpen && teamView.tab === "settings") return { els: [teamView.root], back: () => setSection("more") };
+  return null;
+});
+
+function syncMoodButtons(mood) {
+  el.moods.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mood === mood)));
+}
+el.moods.addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-mood]");
+  if (!b) return;
+  avatar.setMood(b.dataset.mood);
+  syncMoodButtons(b.dataset.mood);
+});
+syncMoodButtons("neutral");
+
+function syncStyleButtons() {
+  $("avatarStyles").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.style === avatar.style)));
+}
+$("avatarStyles").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-style]");
+  if (!b || b.dataset.style === avatar.style) return;
+  store.set("avatarStyle", b.dataset.style);
+  if (!avatar.setStyle(b.dataset.style)) return location.reload();   // avatar vectorial de respaldo
+  document.documentElement.dataset.avatar = avatar.style;
+  syncStyleButtons();
+});
+syncStyleButtons();
+$("gestures").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-gesture]");
+  if (b) avatar.play(b.dataset.gesture);
+});
+
+el.logout.addEventListener("click", async () => {
+  openMenu(false);
+  try { await fetch("/api/logout", { method: "POST", credentials: "same-origin" }); } catch { /* igual cerramos */ }
+  const ws = state.ws;
+  state.ws = null;
+  ws?.close();
+  showLogin();
+});
+
+state.ctx = { pct: 0, tokens: 0, window: 0 };
+
+function fmtTokens(n) {
+  return n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(".0", "") + "k" : String(n);
+}
+
+/** Contexto usado: el medidor del cajón y la línea fina sobre el campo de texto. */
+function setContext(pct, info) {
+  if (typeof pct !== "number") return;
+  const p = Math.max(0, Math.min(100, pct));
+  state.ctx = { pct: p, tokens: info ? info.tokens || 0 : (p ? state.ctx.tokens : 0),
+                window: (info && info.window) || state.ctx.window };
+  el.ctxVal.textContent = Math.round(p) + "%";
+  el.ctxFill.style.width = p + "%";
+  el.ctxLineFill.style.width = p + "%";
+  el.ctxLine.dataset.level = p >= 85 ? "high" : p >= 60 ? "warn" : "ok";
+  el.ctxLine.hidden = p <= 0;
+  el.ctxLine.setAttribute("aria-label", `Contexto usado: ${Math.round(p)}%`);
+  showContextLabel(false);
+}
+
+let ctxTimer = 0;
+function showContextLabel(open) {
+  clearTimeout(ctxTimer);
+  const { pct, tokens, window: w } = state.ctx;
+  if (open && tokens && w) {
+    el.ctxLineVal.textContent = `${Math.round(pct)}% · ${fmtTokens(tokens)} de ${fmtTokens(w)} tokens · tocá para resumir`;
+    el.ctxLine.dataset.open = "";
+    ctxTimer = setTimeout(() => showContextLabel(false), 4000);
+  } else {
+    el.ctxLineVal.textContent = `${Math.round(pct)}%`;
+    delete el.ctxLine.dataset.open;
+  }
+}
+el.ctxLine.addEventListener("click", () => {
+  if ("open" in el.ctxLine.dataset) { showContextLabel(false); openDrawer(true); }
+  else showContextLabel(true);
+});
+
+/* ============================================================ conversaciones */
+
+state.session = null;
+state.sessions = [];
+state.tab = "own";
+state.preview = null;
+state.drawerOpen = false;
+
+function setSession(sess) {
+  if (!sess) return;
+  state.session = sess;
+  const title = sess.count ? sess.title : "Conversación nueva";
+  el.convTitle.textContent = title;
+  document.title = sess.count ? `${title} · ${who()}` : who();
+}
+
+const relDate = (ts) => {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), now = new Date();
+  const days = Math.floor((now - d) / 86400000);
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+  if (days < 1 || (days < 2 && now.getDate() - d.getDate() === 1)) return "ayer";
+  if (days < 7) return d.toLocaleDateString("es-AR", { weekday: "long" });
+  return d.toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+};
+
+function openDrawer(open) {
+  state.drawerOpen = open;
+  el.convDrawer.hidden = el.convBackdrop.hidden = !open;
+  if (open) {
+    openMenu(false);
+    renderSessions();
+    send({ type: "sessions" });
+    setTimeout(() => !isDesktop() || el.convSearch.focus({ preventScroll: true }), 50);
+  }
+}
+
+function renderSessions() {
+  const q = el.convSearch.value.trim().toLowerCase();
+  const items = state.sessions.filter((x) => (state.tab === "own" ? x.own : !x.own))
+    .filter((x) => !q || `${x.title} ${x.preview}`.toLowerCase().includes(q));
+  el.convList.replaceChildren();
+  if (!state.sessions.length) {
+    el.convList.innerHTML = '<p class="drawer__empty">Cargando…</p>';
+    return;
+  }
+  if (!items.length) {
+    const e = document.createElement("p");
+    e.className = "drawer__empty";
+    e.textContent = q ? "No hay conversaciones con eso." : state.tab === "own" ? "Todavía no hay conversaciones." : "No hay charlas de otros canales.";
+    el.convList.appendChild(e);
+    return;
+  }
+  for (const x of items) el.convList.appendChild(sessionRow(x));
+  const idle = items.filter((x) => !x.current && !x.active && x.id !== state.session?.id).length;
+  if (!q && idle) el.convList.appendChild(clearIdleButton(idle));
+}
+
+/** "Borrar las N que no están en uso": en la HMI todas menos la actual; en Telegram y otros,
+ *  todas menos la charla activa de cada canal. Pide confirmar con un segundo toque. */
+function clearIdleButton(n) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "drawer__clear";
+  const own = state.tab === "own";
+  const label = `Borrar ${n === 1 ? "la que no está" : `las ${n} que no están`} en uso`;
+  b.textContent = label;
+  b.title = own ? "Todas menos la conversación actual" : "Todas menos la charla activa de cada canal";
+  let armed = 0;
+  b.addEventListener("click", () => {
+    if (state.busy) return toast("Esperá a que termine de responder.");
+    if (Date.now() - armed > 4000) {
+      armed = Date.now();
+      b.classList.add("is-confirm");
+      b.textContent = `¿Seguro? Se borran ${n} para siempre. Tocá de nuevo`;
+      setTimeout(() => { if (b.isConnected && Date.now() - armed >= 4000) { b.classList.remove("is-confirm"); b.textContent = label; } }, 4100);
+      return;
+    }
+    b.disabled = true;
+    b.textContent = "Borrando…";
+    send({ type: "delete_inactive", scope: own ? "own" : "other" });
+  });
+  return b;
+}
+
+function sessionRow(x) {
+  const row = document.createElement("div");
+  row.className = "conv" + (x.id === state.session?.id ? " is-current" : "");
+  row.setAttribute("role", "listitem");
+
+  const line = document.createElement("div");
+  line.className = "conv__row";
+  const main = document.createElement("button");
+  main.type = "button";
+  main.className = "conv__main";
+  const title = document.createElement("span");
+  title.className = "conv__title";
+  title.textContent = x.title;
+  const meta = document.createElement("span");
+  meta.className = "conv__meta";
+  if (x.id === state.session?.id) {
+    const now = document.createElement("span");
+    now.className = "conv__badge conv__badge--now";
+    now.textContent = "Actual";
+    meta.appendChild(now);
+  } else if (!x.own) {
+    const b = document.createElement("span");
+    b.className = "conv__badge";
+    b.textContent = x.label;
+    meta.appendChild(b);
+    if (x.active) {
+      const a = document.createElement("span");
+      a.className = "conv__badge conv__badge--now";
+      a.textContent = "En uso";
+      meta.appendChild(a);
+    }
+  }
+  meta.append(`${relDate(x.last_active)} · ${x.count} mensajes`);
+  const prev = document.createElement("span");
+  prev.className = "conv__preview";
+  prev.textContent = x.preview;
+  main.append(title, meta, prev);
+  main.addEventListener("click", () => {
+    if (x.id === state.session?.id && !state.preview) return openDrawer(false);
+    send({ type: "open_session", id: x.id });
+    openDrawer(false);
+  });
+
+  const more = document.createElement("button");
+  more.type = "button";
+  more.className = "conv__more";
+  more.setAttribute("aria-label", "Opciones");
+  more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
+  line.append(main, more);
+  row.appendChild(line);
+
+  const actions = document.createElement("div");
+  actions.className = "conv__actions";
+  actions.hidden = true;
+  const btn = (label, fn, cls = "") => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.addEventListener("click", fn);
+    actions.appendChild(b);
+    return b;
+  };
+  if (x.own) {
+    btn("Renombrar", () => renameRow(row, x));
+  } else {
+    btn("Ver", () => { send({ type: "open_session", id: x.id }); openDrawer(false); });
+    btn("Retomar acá", () => { send({ type: "resume_session", id: x.id }); openDrawer(false); });
+  }
+  const confirmText = x.active
+    ? `¿Seguro? Es la charla activa de ${x.label}: ahí empieza de cero`
+    : "¿Seguro? Tocá de nuevo";
+  const del = btn("Borrar", () => {
+    if (!del.classList.contains("is-confirm")) {
+      del.classList.add("is-confirm");
+      del.textContent = confirmText;
+      setTimeout(() => { del.classList.remove("is-confirm"); del.textContent = "Borrar"; }, 4000);
+      return;
+    }
+    send({ type: "delete_session", id: x.id });
+    row.remove();
+  }, "is-danger");
+  row.appendChild(actions);
+  more.addEventListener("click", () => {
+    actions.hidden = !actions.hidden;
+  });
+  return row;
+}
+
+function renameRow(row, x) {
+  row.querySelector(".conv__actions").hidden = true;
+  const form = document.createElement("form");
+  form.className = "conv__rename";
+  const input = document.createElement("input");
+  input.value = x.title;
+  input.maxLength = 80;
+  input.setAttribute("aria-label", "Nuevo nombre");
+  const ok = document.createElement("button");
+  ok.type = "submit";
+  ok.textContent = "Guardar";
+  form.append(input, ok);
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const title = input.value.trim();
+    if (title) {
+      send({ type: "rename_session", id: x.id, title });
+      x.title = title;
+      row.querySelector(".conv__title").textContent = title;
+    }
+    form.remove();
+  });
+  row.appendChild(form);
+  input.focus();
+  input.select();
+}
+
+function enterPreview(sess, history) {
+  state.preview = sess;
+  el.previewTitle.textContent = sess.title;
+  el.previewMeta.textContent = `${sess.label} · ${sess.count} mensajes · solo lectura`;
+  el.previewBar.hidden = false;
+  el.chat.classList.add("is-preview");
+  el.composer.classList.add("is-disabled");
+  renderHistory(history);
+}
+
+function exitPreview() {
+  if (!state.preview) return;
+  state.preview = null;
+  el.previewBar.hidden = true;
+  el.chat.classList.remove("is-preview");
+  el.composer.classList.remove("is-disabled");
+}
+
+el.previewBack.addEventListener("click", () => send({ type: "hello", tts: state.tts }));
+const previewDelete = $("previewDelete");
+previewDelete.addEventListener("click", () => {
+  if (!state.preview) return;
+  if (!previewDelete.classList.contains("is-confirm")) {
+    previewDelete.classList.add("is-confirm");
+    previewDelete.textContent = state.preview.active ? "¿Seguro? Es la charla activa" : "¿Seguro?";
+    setTimeout(() => { previewDelete.classList.remove("is-confirm"); previewDelete.textContent = "Borrar"; }, 4000);
+    return;
+  }
+  previewDelete.classList.remove("is-confirm");
+  previewDelete.textContent = "Borrar";
+  send({ type: "delete_session", id: state.preview.id });
+});
+el.previewResume.addEventListener("click", () => state.preview && send({ type: "resume_session", id: state.preview.id }));
+el.convBtn.addEventListener("click", () => openDrawer(true));
+el.convTitle.addEventListener("click", () => openDrawer(true));
+el.convClose.addEventListener("click", () => openDrawer(false));
+el.convBackdrop.addEventListener("click", () => openDrawer(false));
+el.convNew.addEventListener("click", () => {
+  if (state.busy) return toast("Esperá a que termine de responder.");
+  send({ type: "new_session" });
+  openDrawer(false);
+});
+// Conversación nueva desde la cabecera: segundo toque para confirmar (la actual queda en la lista).
+let hudNewArmed = 0;
+$("hudNew").addEventListener("click", () => {
+  if (state.busy) return toast("Esperá a que termine de responder.");
+  if (Date.now() - hudNewArmed > 3000) {
+    hudNewArmed = Date.now();
+    $("hudNew").classList.add("is-armed");
+    setTimeout(() => $("hudNew").classList.remove("is-armed"), 3000);
+    return toast("Tocá de nuevo para empezar una conversación nueva.", 2600);
+  }
+  hudNewArmed = 0;
+  $("hudNew").classList.remove("is-armed");
+  send({ type: "new_session" });
+});
+el.convSearch.addEventListener("input", renderSessions);
+el.convDrawer.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
+  state.tab = b.dataset.tab;
+  el.convDrawer.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+  renderSessions();
+}));
+
+let confirmClear = 0;
+el.summarize.addEventListener("click", () => {
+  if (state.busy) return toast("Esperá a que termine de responder.");
+  openDrawer(false);
+  send({ type: "summarize_session" });
+});
+
+el.clearChat.addEventListener("click", () => {
+  if (state.busy) return toast("Esperá a que termine de responder.");
+  const label = el.clearChat.querySelector("span");
+  if (Date.now() - confirmClear > 3000) {
+    confirmClear = Date.now();
+    label.textContent = "¿Seguro? Se borra para siempre";
+    setTimeout(() => (label.textContent = "Borrar esta conversación"), 3000);
+    return;
+  }
+  confirmClear = 0;
+  label.textContent = "Borrar esta conversación";
+  openDrawer(false);
+  send({ type: "clear_session" });   // el servidor la borra en Hermes y abre una nueva
+});
+
+/* ============================================================ acceso */
+
+function showLogin() {
+  exitTalk();
+  document.body.classList.add("is-locked");
+  el.login.hidden = false;
+  el.login.classList.remove("is-leaving");
+  avatar.setActivity("sleeping");
+  setStatus("offline", "Dormida");
+  setTimeout(() => el.password.focus(), 50);
+}
+
+el.loginForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  unlockAudio();
+  el.loginError.textContent = "";
+  el.loginBtn.disabled = true;
+  try {
+    const r = await fetch("/api/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: el.password.value }),
+    });
+    if (r.ok) {
+      el.password.value = "";
+      el.login.classList.add("is-leaving");
+      document.body.classList.remove("is-locked");
+      setTimeout(() => (el.login.hidden = true), 600);
+      avatar.setActivity("idle");
+      state.greeted = false;
+      connect();
+      return;
+    }
+    const body = await r.json().catch(() => ({}));
+    el.loginError.textContent = r.status === 429
+      ? `Demasiados intentos. Probá en ${Math.ceil((body.retry_after || 60) / 60)} min.`
+      : "Contraseña incorrecta.";
+    el.loginForm.classList.remove("is-shaking");
+    void el.loginForm.offsetWidth;
+    el.loginForm.classList.add("is-shaking");
+    avatar.onPoke();
+  } catch {
+    el.loginError.textContent = "No pude conectar con el servidor.";
+  } finally {
+    el.loginBtn.disabled = false;
+  }
+});
+
+/* ============================================================ loop de UI */
+
+function frame() {
+  // En modo ahorro, sin voz ni micrófono esto corre 10 veces por segundo en vez de 60.
+  const active = state.talk || player.playing || state.recording || performance.now() < state.fakeTalkUntil;
+  if (active || avatar.style === "full") requestAnimationFrame(frame);
+  else setTimeout(frame, 100);
+  if (state.talk) {
+    loop.tick();
+    if (!player.playing) avatar.setInputLevel(state.hearing ? Math.max(0.25, loop.level()) : loop.level() * 0.5);
+    if (!loop.muted && !player.playing && !state.busy && !state.voicePending && loop.quietFor() > TALK_IDLE_EXIT) {
+      exitTalk();
+      toast("Modo conversación pausado: nadie habló en 3 minutos.", 4000);
+    }
+  }
+  avatar.setMouthShape?.(player.playing ? player.mouthShape() : null);
+  syncStopButton();
+  if (player.playing) {
+    avatar.setMouthLevel(player.level());
+  } else if (performance.now() < state.fakeTalkUntil) {
+    // Sin voz: la boca acompaña el texto con un ritmo de sílabas (suave, sin saltos al azar)
+    const t = performance.now() / 1000;
+    avatar.setMouthLevel(0.18 + 0.32 * Math.abs(Math.sin(t * 9.5)) * (0.6 + 0.4 * Math.sin(t * 3.1)));
+  } else {
+    avatar.setMouthLevel(0);
+  }
+  if (state.recording) {
+    const lvl = recorder.level();
+    avatar.setInputLevel(lvl);
+    levels.push(lvl);
+    if (levels.length > 400) levels.splice(0, levels.length - 400);
+    drawWave();
+    const s = Math.floor(recorder.elapsed());
+    el.recTime.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    if (recorder.elapsed() > 90) finishRecording(false);
+  }
+}
+
+/* ============================================================ inicio */
+
+async function init() {
+  setStage(state.stageManual);
+  setSection("chat");
+  setVoice(state.tts, { gesture: false });
+  updateAction();
+  autosize();
+  showEmpty();
+  requestAnimationFrame(frame);
+  if (!window.isSecureContext) toast("Conexión no segura: el micrófono no va a funcionar.", 6000);
+  try {
+    const r = await fetch("/api/me", { credentials: "same-origin" });
+    const me = await r.json();
+    if (me.authenticated) connect();
+    else showLogin();
+    if (!me.configured) el.loginError.textContent = "Falta configurar la contraseña en el servidor.";
+  } catch {
+    setStatus("offline", "Servidor inaccesible");
+    avatar.setActivity("sleeping");
+    setTimeout(init, 4000);
+  }
+}
+
+// iOS: el audio se habilita en el primer toque, sea donde sea.
+document.addEventListener("pointerdown", () => state.tts && unlockAudio(), { once: true, capture: true });
+
+init();
+
+
+/* ============================================================ con quién hablar (El agente principal o un subagente) */
+
+// Tono del escenario para cada subagente (El agente principal conserva sus colores).
+function agentHue(id) {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return 60 + (h % 240);
+}
+
+function applyAgent(a, announce = false) {
+  const changed = state.agent && state.agent.id !== a.id;
+  state.agent = a;
+  $("agentName").textContent = a.name;
+  el.input.placeholder = `Escribile a ${a.name}…`;
+  $("voxMenuLabel").textContent = `Voz de ${a.name}`;
+  $("miniName").textContent = a.name;
+  document.querySelector('.nav__btn[data-section="chat"] span').textContent = a.name;
+  el.app.dataset.agent = a.main ? "" : a.id;
+  el.stage.style.setProperty("--agent-hue", a.main ? "0deg" : `${agentHue(a.id)}deg`);
+  // El agente principal tiene su cara; un subagente se ve como el núcleo, con otro color.
+  const style = a.main ? store.get("avatarStyle", "full") : "core";
+  if (avatar.style !== style && avatar.setStyle(style)) document.documentElement.dataset.avatar = avatar.style;
+  if (changed && announce) toast(`Ahora hablás con ${a.name}.`, 2500);
+  renderAgentPop();
+}
+
+function renderAgentPop() {
+  const pop = $("agentPop");
+  const items = state.agents?.length ? state.agents : (state.agent ? [state.agent] : []);
+  pop.replaceChildren(...items.map((a) => {
+    const b = mk("button", `agent-pop__item${a.id === state.agent?.id ? " is-current" : ""}`);
+    b.type = "button";
+    b.setAttribute("role", "option");
+    b.setAttribute("aria-selected", String(a.id === state.agent?.id));
+    b.append(mk("span", "agent-pop__name", a.main ? `★ ${a.name}` : a.name));
+    if (a.description) b.append(mk("span", "agent-pop__desc", a.description));
+    b.addEventListener("click", () => { agentPop(false); chooseAgent(a.id); });
+    return b;
+  }));
+}
+
+function agentPop(open) {
+  $("agentPop").hidden = !open;
+  $("agentBtn").setAttribute("aria-expanded", String(open));
+}
+
+function chooseAgent(id) {
+  if (id === state.agent?.id) return;
+  if (state.busy) { toast(`${who()} todavía está respondiendo.`); return; }
+  send({ type: "agent", id });
+}
+
+$("agentBtn").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const open = $("agentPop").hidden;
+  if (open) { renderAgentPop(); send({ type: "agents" }); }
+  agentPop(open);
+});
+document.addEventListener("click", (e) => {
+  if (!$("agentPop").hidden && !e.target.closest("#agentPop, #agentBtn")) agentPop(false);
+});
+handlers.identity = (m) => {
+  setMainName(m.main_name);
+  if (m.agents) state.agents = m.agents;
+  if (m.agent) applyAgent(m.agent);
+  pulseView?.setMainName?.(mainName());
+};
+handlers.agents = (m) => {
+  state.agents = m.agents || [];
+  if (m.current) applyAgent(m.current);
+  else renderAgentPop();
+};
