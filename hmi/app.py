@@ -132,6 +132,21 @@ def _same_origin(origin: str | None, host: str | None) -> bool:
 
 import ipaddress as _ip
 
+
+def _build_id() -> str:
+    """Huella de los archivos de la app web: cambia con cada actualización. Las pantallas abiertas (sobre todo la
+    app instalada en el teléfono, que no se recarga sola) la comparan al reconectarse y se recargan si cambió."""
+    import hashlib
+    h = hashlib.sha1()
+    for f in sorted(settings.public_dir.rglob("*")):
+        if f.is_file() and "vendor" not in f.parts:
+            st = f.stat()
+            h.update(f"{f.relative_to(settings.public_dir)}:{st.st_size}:{st.st_mtime_ns}".encode())
+    return h.hexdigest()[:12]
+
+
+BUILD = _build_id()
+
 # la red de los contenedores de trabajo (deploy/compose.yaml)
 _SANDBOX_NET = _ip.ip_network(os.environ.get("HMI_SANDBOX_SUBNET", "172.31.250.0/24"))
 
@@ -367,7 +382,7 @@ async def ws_endpoint(ws: WebSocket):
                 if isinstance(vp, dict):      # diagnóstico de pantalla (app instalada en el teléfono)
                     log.info("pantalla del dispositivo: %s", json.dumps(vp, separators=(",", ":"))[:600])
                 history = await conversation_history(state.session_id)
-                await client.send({"type": "ready", "history": history,
+                await client.send({"type": "ready", "history": history, "build": BUILD,
                                    "busy": hub.turn is not None,
                                    "hermes": await hermes.health(),
                                    "context": state.data.get("context", 0),

@@ -919,6 +919,12 @@ const handlers = {
     toast(`Tu rol ahora es ${m.user?.role_label || m.user?.role}.`, 4000);
   },
   ready(m) {
+    // ¿Se actualizó la HMI mientras esta pantalla estaba abierta? Recargar para no seguir con la versión vieja
+    // (la app instalada en el teléfono no se recarga sola). Si está grabando o hablando, cuando termine.
+    if (m.build) {
+      if (state.build && state.build !== m.build) return reloadWhenIdle();
+      state.build = m.build;
+    }
     exitPreview();
     if ("main_name" in m) setMainName(m.main_name);
     if (pulseView?.open) send({ type: "pulse_watch", on: true });     // reconexión con el mapa abierto
@@ -3143,3 +3149,8 @@ handlers.agents = (m) => {
   if (m.current) applyAgent(m.current);
   else renderAgentPop();
 };
+
+function reloadWhenIdle() {
+  if (state.recording || state.busy || state.talk) { setTimeout(reloadWhenIdle, 3000); return; }
+  location.reload();
+}
