@@ -1011,7 +1011,8 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                 r = await team_actions.restore_agent(s("id", 80))
                 message = f"{r['name']} volvió al equipo."
             elif kind == "team_engine":
-                message = await team_actions.set_engine(s("agent", 40), s("engine", 12))
+                message = await (team_actions.set_engine_all(s("engine", 12)) if s("agent", 40) == "*"
+                                 else team_actions.set_engine(s("agent", 40), s("engine", 12)))
             elif kind == "team_request":
                 req = team_requests.get(s("id", 40)) or {}
                 busy = req.get("kind") == "baja" and any(

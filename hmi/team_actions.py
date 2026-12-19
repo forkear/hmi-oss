@@ -380,6 +380,22 @@ async def set_engine(name: str, engine: str) -> str:
         raise TeamError(str(e)) from None
 
 
+async def set_engine_all(engine: str) -> str:
+    """Todos los subagentes al mismo motor (los que están trabajando se saltean: se pasan cuando terminen)."""
+    from . import crew
+    names = sorted(hermes_profiles() if engine == "opencode" else crew.names())
+    done, skipped = [], []
+    for n in names:
+        try:
+            await set_engine(n, engine)
+            done.append(n)
+        except TeamError as e:
+            skipped.append(f"{n} ({e})")
+    label = "OpenCode directo" if engine == "opencode" else "Hermes + OpenCode"
+    out = f"Con {label}: {', '.join(done)}." if done else f"No había nadie para pasar a {label}."
+    return out + (f" Quedaron como estaban: {'; '.join(skipped)}." if skipped else "")
+
+
 def _tasks_of(name: str) -> list[str]:
     from . import team
     return [t["status"] for t in team.tasks(None, 200) if t.get("assignee") == name]

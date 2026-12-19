@@ -1152,3 +1152,5 @@ i.is-mem { background: #a78bfa; }
   color: var(--bg, #05070d); background: var(--cyan); clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
 .mt-voice { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 12px; }
 .mt-voice .tv-btn { align-self: flex-start; }
+.tv-engcard { display: flex; flex-direction: column; gap: 6px; border-color: rgba(252, 238, 10, 0.4); }
+.tv-engcard .tv-btn { align-self: flex-start; }

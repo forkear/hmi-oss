@@ -644,6 +644,16 @@ export class TeamView {
       body: [
         att.length ? this.section(`Para aprobar · ${att.length}`, h("div.tv-list", att)) : null,
         this.subagents.length && can("meeting_start") ? this.meetingCard() : null,
+        (() => {      // los que siguen con Hermes + OpenCode: ofrecer pasarlos todos de una
+          const old = this.subagents.filter((p) => p.engine !== "opencode");
+          if (!old.length || !can("team_engine")) return null;
+          return h("div.tv-card.tv-engcard",
+            h("p", h("b", `${old.length} ${old.length === 1 ? "agente sigue" : "agentes siguen"} con Hermes + OpenCode`), ` (${old.map(display).join(", ")}).`),
+            h("p.tv-hint", "Con OpenCode directo programan ellos mismos y la HMI verifica cada tarea con pruebas: más rápido y se traban menos. Nombre, rol, voz y tareas no cambian; se puede volver atrás en la ficha de cada uno."),
+            this.btn(this.engineBusy ? "Pasando…" : "Pasar todos a OpenCode directo", "tv-btn--sm tv-btn--primary", () => {
+              this.engineBusy = true; this.d.send({ type: "team_engine", agent: "*", engine: "opencode" }); this.render();
+            }, { disabled: !!this.engineBusy }));
+        })(),
         h("div.uf-list", this.people.map((p) => this.unitFrame(p, queued(p.id)))),
         trash.length ? this.section("Papelera del equipo", h("div.tv-list", trash.map((it) => h("div.tv-row.tv-row--static",
           h("span.tv-row__main", h("span.tv-row__title", it.name), h("span.tv-row__meta", `dado de baja ${ago(it.ts)}${it.workspace ? " · con su carpeta" : ""}`)),

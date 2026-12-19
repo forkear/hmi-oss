@@ -149,3 +149,20 @@ def test_orphans_reclaims_only_runs_from_before_the_restart(monkeypatch, tmp_pat
     monkeypatch.setattr(team_actions, "run_hermes", fake)
     asyncio.run(worker.orphans())
     assert done == [("kanban", "reclaim", "old")]
+
+
+def test_engine_all(monkeypatch):
+    import asyncio
+    from hmi import team_actions as A
+    monkeypatch.setattr(A, "hermes_profiles", lambda: {"nova", "iris"})
+    calls = []
+
+    async def fake(name, engine):
+        if name == "iris":
+            raise A.TeamError("iris está trabajando")
+        calls.append((name, engine))
+        return "ok"
+
+    monkeypatch.setattr(A, "set_engine", fake)
+    out = asyncio.run(A.set_engine_all("opencode"))
+    assert calls == [("nova", "opencode")] and "nova" in out and "iris" in out

@@ -521,6 +521,20 @@ def cmd_persona(a) -> str:
     return f"Lo que sabés de {a.usuario}:\n" + "\n".join(f"{i}. {n['text']}" for i, n in enumerate(items, 1))
 
 
+def cmd_motor(a) -> str:
+    """Con qué trabaja un subagente (o todos): OpenCode directo o Hermes + OpenCode."""
+    from . import crew
+    from .team_actions import existing_profiles, set_engine, set_engine_all
+    engine = "opencode" if a.opencode else "hermes" if a.hermes else ""
+    if not engine:
+        names = sorted(existing_profiles())
+        return "Motores:\n" + "\n".join(f"- {n}: {'OpenCode directo' if crew.is_crew(n) else 'Hermes + OpenCode'}" for n in names)
+    _main_only("el motor de los agentes")
+    if a.agente == "todos":
+        return asyncio.run(set_engine_all(engine))
+    return asyncio.run(set_engine(a.agente, engine))
+
+
 def _main_only(what: str) -> None:
     """Lo que define el usuario (rumbo, reuniones) lo guarda solo el agente principal cuando se lo pide:
     un subagente trabajando en una tarea no puede cambiarlo (por ejemplo, aflojar los límites que lo frenan)."""
@@ -772,6 +786,12 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--anotar", help="algo nuevo de esa persona: gustos, cómo quiere que le hables, su rol")
     p.add_argument("--olvidar", type=int, metavar="N", help="borrar la nota N")
     p.set_defaults(fn=cmd_persona)
+    p = sub.add_parser("motor", help="con qué trabaja un subagente: OpenCode directo (recomendado) o Hermes + OpenCode")
+    p.add_argument("agente", nargs="?", default="", help="nombre, o «todos»; sin nada muestra el de cada uno")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--opencode", action="store_true", help="pasar a OpenCode directo")
+    g.add_argument("--hermes", action="store_true", help="volver a Hermes + OpenCode")
+    p.set_defaults(fn=cmd_motor)
     p = sub.add_parser("detener", help="frenar a un agente: bloquea la tarea y termina su proceso")
     p.add_argument("id")
     p.add_argument("--motivo", help="por qué se detiene (queda en la tarea)")
