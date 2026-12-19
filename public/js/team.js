@@ -2180,7 +2180,12 @@ export class TeamView {
       h("b", label), h("small", desc)))));
     // una pantalla por tema (Más → Equipo): avisos, memoria, estadísticas o modelos para programar
     const page = this.page || "models";
-    if (page === "notify") return { title: "Avisos de tareas", body: [notify] };
+    const ps = this.d.push || {};
+    const device = this.section("Avisos en este dispositivo",
+      h("p.tv-hint", ps.supported ? "Te llegan aunque la app esté cerrada: tareas que terminan o se traban, reuniones listas para escuchar."
+        : "Este navegador no recibe avisos. En iPhone o iPad, instalá la app en la pantalla de inicio (Safari → Compartir → Agregar a inicio) y abrila desde ahí."),
+      ps.supported ? this.btn(ps.on ? "Apagar los avisos acá" : "Activar los avisos acá", ps.on ? "" : "tv-btn--primary", () => this.d.pushToggle()) : null);
+    if (page === "notify") return { title: "Avisos de tareas", body: [notify, device] };
     if (page === "memory") return { title: "Memoria de trabajo", body: [this.memorySection()].flat() };
     if (page === "stats") return { title: "Estadísticas del equipo", body: [this.statsSection()].flat() };
     if (page === "users") return { title: "Cuentas y permisos", body: [this.usersSection()].flat() };

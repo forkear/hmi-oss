@@ -351,6 +351,9 @@ async def ws_endpoint(ws: WebSocket):
                 await client.send({"type": "error", "message": f"Tu rol ({ROLES.get(client.role, client.role)}) no "
                                    "permite eso. Pedíselo a un Dueño o a un Líder."})
                 continue
+            if kind in ("push_key", "push_subscribe", "push_unsubscribe"):
+                asyncio.create_task(push_action(client, kind, msg))
+                continue
             if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password", "me_note_forget",
                         "mcp_key_new", "mcp_key_revoke"):
                 asyncio.create_task(users_action(client, kind, msg))
@@ -830,6 +833,25 @@ async def apply_role(username: str) -> None:
             await c.send({"type": "role", "user": {**u, "role_label": ROLES.get(u["role"], "")}, "perms": perm_table()})
 
 
+async def push_action(client: Client, kind: str, msg: dict) -> None:
+    """Avisos en el teléfono: la clave pública, y suscribir o dar de baja este dispositivo."""
+    from . import push
+    try:
+        if kind == "push_subscribe":
+            n = await asyncio.to_thread(push.subscribe, client.user, msg.get("sub") or {})
+            await client.send({"type": "push", "on": True, "devices": n,
+                               "message": "Avisos activados en este dispositivo."})
+            await push.notify(client.user, "Avisos activados", "Así te van a llegar las novedades del equipo.")
+            return
+        if kind == "push_unsubscribe":
+            await asyncio.to_thread(push.unsubscribe, client.user, str(msg.get("endpoint") or ""))
+        await client.send({"type": "push", "key": await asyncio.to_thread(push.public_key),
+                           "devices": await asyncio.to_thread(push.devices, client.user),
+                           "message": "Avisos apagados en este dispositivo." if kind == "push_unsubscribe" else ""})
+    except (ValueError, OSError) as e:
+        await client.send({"type": "push", "error": str(e)})
+
+
 def mcp_keys_of(user: str) -> list[dict]:
     from . import mcp_server
     return mcp_server.keys_of(user)
@@ -1172,6 +1194,10 @@ async def watch_team(every: float = 5) -> None:
                 await asyncio.to_thread(team_requests.add_news, text)
                 await hub.broadcast({"type": "team_event", "text": text, "task": t["id"], "status": t["status"],
                                      "project": t.get("project"), "commit": commit, "notify": mode})
+                if mode != "off" and t["status"] in ("done", "blocked", "triage", "review"):
+                    from . import push
+                    title = {"done": "Terminó una tarea", "review": "Una tarea espera tu revisión"}.get(t["status"], "Una tarea se trabó")
+                    asyncio.create_task(push.notify_all(title, text[:280], {"kind": "task", "task": t["id"]}))
                 if mode == "principal":
                     _notices.append((time.time(), text))
             for t in changes:
