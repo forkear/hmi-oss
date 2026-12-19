@@ -46,8 +46,9 @@ El agente detrás es **Hermes Agent**, que ya trae memoria, herramientas, tareas
    │  HTTPS + WebSocket (wss), puerto 8443
    ▼
  Stack de la HMI (Docker)                     ← en miservidor.lan (Linux o Mac)
-   ├─ hmi      la app (FastAPI): charla, voz, fotos, equipo, proyectos, cuentas
-   ├─ hermes   su propio Hermes Agent (versión fija; nunca el que tengas para vos)
+   ├─ hmi      la app (FastAPI): charla, voz, fotos, equipo, proyectos, cuentas; corre y verifica las tareas
+   │           de los agentes (OpenCode directo) y ofrece su servidor MCP (/mcp)
+   ├─ hermes   su propio Hermes Agent, solo para el agente principal (versión fija; nunca el que tengas para vos)
    ├─ equipo   el comando `equipo` de los agentes
    ├─ guard    el único con el Docker de la máquina: solo crea contenedores de trabajo aislados
    ├─ proxy    la única salida a internet de esos contenedores
@@ -301,14 +302,17 @@ Menú → "Memoria de Aurora". La memoria del agente como un mapa 3D que se gira
 Cuando el agente produce un archivo (una captura de pantalla, un audio, un PDF…) Hermes lo anuncia con una línea `MEDIA:/ruta`. La app no muestra esa ruta: muestra el archivo debajo del mensaje (imagen que se agranda al tocarla, reproductor de audio o video, "Abrir PDF", "Ver texto" o "Descargar"), y la voz no la lee. Solo se sirven archivos que el agente adjuntó, debajo de la carpeta personal o /tmp, de hasta 50 MB, con un enlace propio que vence; nunca claves, credenciales, `.env`, wallets ni datos privados de la app, aunque el agente los adjunte.
 
 ### Equipo (subagentes)
-Menú → "Equipo de Aurora". Aurora puede tener subagentes: perfiles de Hermes con su propio rol, memoria y carpeta (`~/equipo/<nombre>`) que trabajan tareas del tablero kanban de Hermes, una a la vez.
+Menú → "Equipo de Aurora". Aurora puede tener subagentes, cada uno con su rol, personalidad, voz y carpeta (`~/equipo/<nombre>`), que trabajan tareas del tablero. Con el motor **OpenCode directo** (el de los nuevos) cada tarea la hace OpenCode con la personalidad del agente y la HMI la verifica con pruebas; los de antes pueden seguir con Hermes + OpenCode o pasarse todos de una desde la portada del Equipo. Detalles en [EQUIPO.md, sección 19](EQUIPO.md#19-arquitectura-3-opencode-directo-verificación-mcp-episodios-y-avisos).
 - **Ver**: cada subagente con su rol, modelo y en qué está; las tareas recientes con qué se pidió, qué entregó, errores y comentarios.
 - **Dar de alta**: nombre + rol (desarrollador con OpenCode, investigador, redactor o personalizado); la descripción y la personalidad se pueden editar. Empieza sin memoria propia (no hereda la de Aurora).
 - **Asignar tarea**: título, qué tiene que hacer y, opcional, con qué modelo de OpenCode. El despachador de Hermes la toma en menos de un minuto.
 - **Revisar**: aprobar o pedir cambios (tareas en revisión), desbloquear, comentar, archivar; sobre una tarea hecha, "Pedir cambios" crea una tarea de seguimiento.
 - **Dar de baja**: se borra su memoria y sus conversaciones; antes se guarda una copia completa 30 días en la papelera del equipo (y su carpeta, si se elige), desde donde se puede restaurar.
 - **OpenCode**: modelo por defecto y prueba de modelos.
-- A Aurora también se le puede pedir todo esto por chat: usa los mismos comandos de Hermes.
+- A Aurora también se le puede pedir todo esto por chat: usa las herramientas MCP de la HMI.
+- **Desde otro asistente** (tu Hermes, Claude, OpenCode): Cuentas y permisos → *Conectar un asistente (MCP)* crea una clave; el asistente usa `https://<la HMI>/mcp` con los permisos de tu rol.
+- **Avisos en el teléfono**: Más → Avisos de tareas → *Activar los avisos acá* (en iPhone, con la app instalada en la pantalla de inicio).
+- **Volver a escuchar una reunión**: al preparar una reunión, en Reuniones anteriores → *Escuchar esta reunión*. Las propuestas pendientes se pueden decidir con la voz.
 - **Cómo trabajan por dentro** (OpenCode con `equipo programar` y `equipo revisar`, por turnos, memoria de trabajo, poderes de cada agente, bucles, entorno aislado en Docker y el firewall): [EQUIPO.md](EQUIPO.md).
 - **Reunión del equipo**: Equipo → "Hacer una reunión" (o "Reunión sobre este proyecto" en un proyecto). El agente principal la abre, cada subagente cuenta qué hizo y en qué se trabó, propone hasta 2 ideas (sin repetir las de otros) y después todos puntúan de 1 a 5 las propuestas de los demás. Se escucha: cada uno habla con su voz, y las frases aparecen cuando suenan. Al final quedan las propuestas ordenadas por puntaje, con los votos y el porqué de cada uno: **Aprobar** crea la tarea (podés cambiar quién la hace) y **Descartar** la saca. De cada reunión queda una **minuta** (no la charla): qué contó cada uno, qué tareas se repasaron y qué decidiste con cada propuesta. La siguiente reunión del mismo tema sigue desde ahí: cada agente cuenta solo lo nuevo, no se vuelve a proponer lo descartado y lo que quedó sin decidir aparece en Propuestas para resolverlo. Las minutas se ven al preparar la reunión, y se pueden olvidar. 
 - **Rumbo del proyecto** (Ajustes del proyecto): objetivo, prioridades, qué no hacer y cuándo está terminado. Vive en el `AGENTS.md` del proyecto, que los agentes leen y no pueden tocar: orienta cada tarea y cada reunión. Se puede escribir o contárselo a Aurora con tus palabras (o voz) para que lo ordene. Lo más cómodo es charlarlo: al crear un proyecto Aurora te pregunta los límites, y si le decís "los límites ahora son…" o "quiero reuniones de lunes a viernes a las 9", lo guarda ella (se deshace pidiéndoselo); nunca lo cambia por su cuenta. Cada cambio queda en la historia ("Cómo fue cambiando"), con su motivo. Las reuniones automáticas piden que el rumbo tenga al menos "Fuera de alcance" o "Terminado cuando".

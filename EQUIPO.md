@@ -28,6 +28,7 @@ falta para instalarlo en otra máquina.
 16. [El revisor visual: piensa con un modelo, mira con otro](#16-el-revisor-visual-piensa-con-un-modelo-mira-con-otro)
 17. [La reunión en la pantalla y los proyectos terminados](#17-la-reunión-en-la-pantalla-y-los-proyectos-terminados)
 18. [El agente principal coordina, no programa](#18-el-agente-principal-coordina-no-programa)
+19. [Arquitectura 3: OpenCode directo, verificación, MCP, episodios y avisos](#19-arquitectura-3-opencode-directo-verificación-mcp-episodios-y-avisos)
 
 ---
 
@@ -35,23 +36,27 @@ falta para instalarlo en otra máquina.
 
 | Pieza | Qué es | Qué hace |
 |---|---|---|
-| **Agente principal** | El perfil principal de Hermes | Habla con vos, reparte tareas, sigue el avance y te cuenta. |
-| **Subagentes** | Perfiles del Hermes de la HMI (`~/hmi/hermes/profiles/<nombre>`), cada uno con su rol (desarrollo, seguridad, investigación, redacción) | Toman tareas del tablero, las entienden, deciden los pasos y entregan un resumen. |
-| **Kanban de Hermes** | El tablero de tareas (`~/hmi/hermes/kanban.db`) | Cola, dependencias, quién trabaja en qué. Su despachador lanza al subagente cuando le toca. |
-| **OpenCode** | Un agente especializado en código | Escribe y lee el código de los proyectos, a pedido de los subagentes. |
-| **HMI** | Esta app | Te muestra todo, vigila que nadie quede trabado y hace de puente entre los subagentes y OpenCode. |
-| **Servidor de modelos** | llama.cpp (u otro compatible con OpenAI), puede estar en otra máquina | El "cerebro" de todos: principal, subagentes y OpenCode usan el mismo modelo. |
+| **Agente principal** | El perfil principal de Hermes | Habla con vos, crea proyectos, reparte tareas, sigue el avance y te cuenta. Usa las herramientas de la HMI por MCP (sección 19). |
+| **Subagentes** | Fichas de la HMI (`~/hmi/data/crew/<nombre>`: descripción, personalidad, servidor y modelo), cada uno con su rol (desarrollo, seguridad, investigación, redacción, visión) | Con **OpenCode directo** (el motor recomendado, sección 19): cada tarea la hace OpenCode con la personalidad del agente y la HMI la verifica con pruebas. Los de antes pueden seguir como perfiles de Hermes que le piden el código a OpenCode. |
+| **Kanban de Hermes** | El tablero de tareas (`~/hmi/hermes/kanban.db`) | Cola, dependencias, quién trabaja en qué. Las tareas de los agentes con OpenCode directo las toma el trabajador de la HMI; las de los perfiles de Hermes, el despachador de Hermes. |
+| **OpenCode** | Un agente especializado en código | Escribe y lee el código de los proyectos, en un contenedor aislado. |
+| **HMI** | Esta app | Te muestra todo, corre y verifica las tareas de los agentes, reparte los lugares de cada servidor y vigila que nadie quede trabado. |
+| **Servidor de modelos** | llama.cpp (u otro compatible con OpenAI), puede estar en otra máquina | El "cerebro" de todos. Puede haber varios: cada agente elige en cuál piensa. |
 
 ## 2. Una tarea, paso a paso
 
 1. **Alguien la crea**: vos desde la HMI, el agente principal por chat, o una reunión del equipo. La HMI le agrega al
    pedido las **reglas** de cómo trabajar (ver 4) y la carpeta donde trabaja (la del proyecto, con su git).
 2. **Hace cola** en el kanban. Si depende de otra, espera a que esa termine.
-3. **El despachador de Hermes la toma** cuando no hay nadie trabajando y lanza al subagente con una sesión nueva.
-4. **El subagente** lee el pedido y las notas del proyecto (`AGENTS.md`, `NOTAS.md`) y llama a
+3. **La toma el trabajador de la HMI** (agentes con OpenCode directo) cuando el servidor de ese agente tiene un lugar
+   libre, o el despachador de Hermes (perfiles de Hermes).
+4. **Trabaja**: con OpenCode directo, OpenCode recibe la personalidad del agente, el pedido, lo que dejaron las tareas
+   anteriores y los comentarios, y lee solo el rumbo del proyecto (`AGENTS.md`). Un perfil de Hermes, en cambio, llama a
    `equipo programar` o `equipo revisar` las veces que haga falta.
-5. **Termina**: completa la tarea con un resumen (o la bloquea con una pregunta concreta). La HMI hace un commit en el
-   repositorio del proyecto y te avisa.
+5. **Se verifica con código** (OpenCode directo): sintaxis, tests y, si el proyecto muestra algo, que la app arranque y
+   cargue en el navegador sin errores. Si falla, el agente lo corrige (hasta 3 vueltas).
+6. **Termina**: la tarea se cierra con el resumen y la verificación como comentario (o se bloquea con el motivo). La
+   HMI hace un commit en el repositorio del proyecto y te avisa (también en el teléfono, sección 19).
 
 Mientras tanto, la HMI mira cada paso: si el subagente repite lo mismo, lo frena (ver 8).
 
@@ -93,7 +98,7 @@ previa: arrancó sin informe, volvió a leer a mano, la detección de relecturas
 más), y como ya se había trabado el día anterior quedó "Por definir". Al volverla a la cola pasó por "Preparando" y
 terminó en 5 minutos.
 
-## 4. `equipo programar` y `equipo revisar`
+## 4. `equipo programar` y `equipo revisar` (agentes con motor Hermes + OpenCode)
 
 Son dos comandos de la HMI (`scripts/equipo`) que **llaman a OpenCode**. Son el intermediario: arman el pedido para
 OpenCode, lo corren y le devuelven al subagente una respuesta corta con el **SIGUIENTE PASO**, así el subagente nunca
@@ -142,8 +147,9 @@ coordinador y, pasado cierto punto, empieza a repetir el mismo comando.
 
 ## 5. Por turnos: una GPU, un subagente a la vez
 
-Con un solo servidor de 2 sesiones, `kanban.max_in_progress` queda en 1 (lo calcula la HMI, sección 14): **trabaja un subagente por
-vez**. El agente principal, los subagentes y OpenCode comparten la misma GPU; si trabajaran varios a la vez, todos
+Con un solo servidor de 2 sesiones, trabaja **una tarea por vez** (la otra sesión queda para charlar con el agente
+principal). El trabajador de la HMI cuenta los lugares de **cada servidor**, sumando las tareas de los dos motores; el
+de Hermes usa `kanban.max_in_progress` (lo calcula la HMI, sección 14). El agente principal, los subagentes y OpenCode comparten la misma GPU; si trabajaran varios a la vez, todos
 irían mucho más lento o se quedarían sin memoria. Las tareas hacen fila y, cuando una termina, arranca la siguiente.
 
 Con más GPU (o un modelo en la nube) se puede subir ese número.
@@ -464,4 +470,62 @@ principal su `SOUL.md`: es la coordinadora del equipo, no programa ni crea carpe
 de buscar otro camino, y respeta el rol de quien le habla. Si ya le escribiste unas instrucciones propias, no se
 tocan. El comando `equipo` está en el PATH del contenedor de Hermes, y la skill `equipo` se activa también cuando
 le pedís hacer algo nuevo (un proyecto, una app, un juego).
+
+## 19. Arquitectura 3: OpenCode directo, verificación, MCP, episodios y avisos
+
+**Por qué.** Un subagente de Hermes era un modelo que le daba órdenes a OpenCode, que es otro modelo: dos ciclos que se
+podían trabar, dos instrucciones que se podían ignorar y unos 6K de contexto gastados antes de empezar. Gran parte del
+código de la HMI eran parches para eso. Hermes se queda para lo que hace bien: la charla con el agente principal.
+
+**Agentes con OpenCode directo** (`hmi/crew.py`, `hmi/worker.py`). La ficha del agente vive en `data/crew/<nombre>/`
+(mismos archivos que un perfil: `profile.yaml`, `config.yaml` con servidor y modelo, `SOUL.md`). Como no es un perfil de
+Hermes, su despachador la saltea y la toma la HMI:
+1. elige las tareas listas cuyo servidor tiene lugar (sesiones de cada servidor, una tarea por agente) y las toma con
+   `hermes kanban claim`;
+2. corre OpenCode en el contenedor de trabajo con la personalidad, el pedido, lo de las tareas anteriores y los
+   comentarios. Los roles de solo lectura (seguridad, investigación) usan el agente `plan` de OpenCode;
+3. mira los pasos y corta una corrida que repite la misma acción;
+4. verifica con código (sintaxis, tests y la **prueba de humo**: la app arranca y carga en el navegador sin errores de
+   JavaScript y no en blanco); si falla, le devuelve los errores en la misma sesión, hasta 3 vueltas;
+5. cierra o bloquea la tarea y deja la verificación como comentario.
+- **Una rama por tarea**: si otra tarea ya trabaja en el mismo proyecto, esta trabaja en una copia (`git worktree`, rama
+  `tarea/<id>`) y se integra al terminar bien.
+- **Motor por agente**: en su ficha (Ajustes → Motor), con `equipo motor`, o todos juntos desde la portada del Equipo.
+  Pasar a OpenCode directo archiva el perfil de Hermes (`hermes/profiles-archivados/`); volver lo restaura.
+- **Tareas huérfanas**: si Hermes se reinicia, las tareas que tenía trabajando vuelven a la cola solas.
+
+**Medición** (instalación de prueba, mismo modelo local): con OpenCode directo, tareas reales de 37 a 57 segundos, todas
+verificadas al primer intento (un contador web, un arreglo de un error de sintaxis, una API Flask con 9 tests, una
+auditoría de seguridad). La misma API Flask con un perfil de Hermes: 67 segundos, 4 tests, sin verificar y sin resumen.
+Antes, en producción, con Hermes: 18 % de las tareas necesitaba reintentos, y hubo 21 corridas bloqueadas y 10 que
+se pasaron de tiempo, sobre 131 tareas.
+
+**El servidor MCP de la HMI** (`hmi/mcp_server.py`): la fábrica como herramientas (`equipo_estado`, `proyectos`,
+`proyecto_crear`, `tarea_asignar`, `tarea_ver`, `tarea_comentar`, `tarea_decidir`, `rumbo_ver`, `rumbo_cambiar`,
+`reunion_empezar`, `reuniones_minutas`, `persona_anotar`, `vista_previa`), por HTTP con JSON-RPC.
+- El **agente principal** está conectado (puerto interno 8790, solo redes de Docker) y actúa **con el rol de quien le
+  habla**. Usa estas herramientas en vez de escribir comandos en la terminal.
+- **Asistentes de afuera** (tu Hermes, Claude, OpenCode…): Cuentas y permisos → *Conectar un asistente*. Se crea una clave y
+  se usa `https://<la HMI>/mcp` con `Authorization: Bearer <clave>`; tiene los permisos del rol de esa cuenta.
+- **Los agentes de adentro** reciben en cada corrida una clave que vale solo para su tarea (se borra al terminar), con
+  `captura`, `mirar` (una imagen a un modelo de visión) y `base_de_datos`. El proxy de los contenedores deja pasar solo
+  ese puerto de la HMI.
+
+**Estado del equipo para el agente principal** (`hmi/brief.py`): al empezar cada charla y cuando cambia, recibe los
+agentes y qué hace cada uno, los proyectos, lo que espera una decisión y los pedidos pendientes, armado del tablero. Así no
+depende de recordarlo y las charlas no se llenan.
+
+**Reuniones como episodios**: la minuta guarda el guion entero. Una reunión anterior se vuelve a escuchar con las voces
+(Reuniones anteriores → *Escuchar*), y las automáticas avisan cuando están listas. Las propuestas pendientes van numeradas
+y se deciden con la voz («aprobá la uno y la tres, descartá la dos»).
+
+**Avisos en el teléfono** (Web Push, `hmi/push.py`, `public/sw.js`): Más → Avisos de tareas → *Activar los avisos acá*.
+Llegan con la app cerrada: tareas terminadas, trabadas o a revisar, y reuniones listas. En iPhone, solo con la app instalada
+en la pantalla de inicio.
+
+**Más liviano**: la memoria se ve en una lista (no la constelación 3D) y el reconocimiento de voz local usa
+faster-whisper (sin PyTorch): la imagen de la HMI pasó de 4,75 GB a 3,8 GB.
+
+**Decisión sobre Hermes**: con estos datos se queda **solo para el agente principal** (charla, resumen de charlas largas,
+skills, memoria, Telegram). Los subagentes trabajan con OpenCode directo, que es el motor con que nacen los nuevos.
 
