@@ -1914,7 +1914,7 @@ function loadMemView() {
   }).catch((err) => {
     memLoading = null;
     console.error(err);
-    toast("No pude abrir la memoria: tu navegador no tiene WebGL o falló la carga.", 5000);
+    toast("No pude abrir la memoria: falló la carga.", 5000);
     throw err;
   });
   return memLoading;
