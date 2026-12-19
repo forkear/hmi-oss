@@ -11,6 +11,7 @@ import { gallery } from "./gallery.js";
 import { Camera, cameraSupported } from "./camera.js";
 import { TeamView } from "./team.js";
 import { setPerms, can } from "./perms.js";
+import { Notifier } from "./notify.js";
 import { swipeBack } from "./swipeback.js";
 import { APP_NAME, names, mainName } from "./names.js";
 
@@ -30,7 +31,6 @@ const el = {
   login: $("login"), loginForm: $("loginForm"), password: $("password"), loginBtn: $("loginBtn"), loginError: $("loginError"),
   caption: $("caption"), talkPill: $("talkPill"), talkPillText: $("talkPillText"),
   talkMute: $("talkMute"), talkEnd: $("talkEnd"),
-  toast: $("toast"),
   convBtn: $("convBtn"), convTitle: $("convTitle"), convDrawer: $("convDrawer"), convBackdrop: $("convBackdrop"),
   convClose: $("convClose"), convNew: $("convNew"), convSearch: $("convSearch"), convList: $("convList"),
   clearChat: $("clearChatBtn"), summarize: $("summarizeBtn"),
@@ -276,12 +276,16 @@ const isDesktop = () => matchMedia("(min-width: 900px)").matches;
 
 /* ============================================================ utilidades */
 
-let toastTimer = 0;
-function toast(msg, ms = 3200) {
-  el.toast.textContent = msg;
-  el.toast.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.toast.hidden = true), ms);
+const notifier = new Notifier();
+function toast(msg, ms = 3800) {
+  notifier.toast(msg, Math.max(ms, 3000));
+}
+const notify = (opts) => notifier.notify(opts);
+
+/** Ir a una tarea del equipo desde una notificación. */
+function openTask(id) {
+  setSection("tasks");
+  teamView.push({ kind: "task", id });
 }
 
 function setStatus(kind, text) {
@@ -2093,14 +2097,32 @@ function renderRequests(items) {
 handlers.team_requests = (m) => {
   const before = new Set(state.teamReqs || []);
   state.teamReqs = (m.items || []).filter((r) => r.status === "pending").map((r) => r.id);
-  if (state.reqsSeen && state.teamReqs.some((id) => !before.has(id))) toast(`${mainName()} te pide una aprobación del equipo`, 4500);
+  const fresh = (m.items || []).find((r) => r.status === "pending" && !before.has(r.id));
+  if (state.reqsSeen && fresh) notify({ kind: "team", title: `${mainName()} te pide una aprobación`, body: fresh.label || "",
+    action: can("team_request") ? { label: "Ver", run: () => setSection("team") } : null, ms: 9000 });
   state.reqsSeen = true;
   renderRequests(m.items);
 };
 handlers.team_event = (m) => {
-  if (m.notify !== "off") toast(`Equipo: ${m.text}`, 7000);
+  if (m.notify !== "off") notify(teamNotice(m));
   teamView.onTeamEvent(m);
 };
+
+/** Novedad del equipo → notificación: título según qué pasó, el texto limpio y "Ver tarea". */
+function teamNotice(m) {
+  const text = String(m.text || "");
+  const stuck = /trabad|no pude detenerlo|se detuvo|sin veredicto/i.test(text);
+  const [kind, title] = stuck ? ["warn", "Una tarea necesita atención"]
+    : m.status === "done" ? ["ok", "Terminó una tarea"]
+    : m.status === "review" ? ["team", "Una tarea espera tu revisión"]
+    : m.status === "blocked" || m.status === "triage" ? ["warn", "Una tarea se trabó"]
+    : ["team", "Novedad del equipo"];
+  const commit = text.match(/\[commit ([0-9a-f]{5,12})[^\]]*\]/);
+  const body = text.replace(/\s*\[commit [^\]]*\]/, "").replace(/\s*\(t_[0-9a-f]+\)/, "").trim();
+  const meta = [m.project ? teamView.projectName?.(m.project) || m.project : "", commit ? `cambio ${commit[1]}` : ""].filter(Boolean).join(" · ");
+  return { kind, title, body: body.length > 220 ? `${body.slice(0, 218)}…` : body, meta,
+    action: m.task ? { label: "Ver tarea", run: () => openTask(m.task) } : null, ms: stuck ? 12000 : 8000 };
+}
 handlers.team_done = (m) => {
   if (!teamView.done(m)) toast(m.ok ? m.message : `No se pudo: ${m.message}`, m.ok ? 3500 : 6000);
 };

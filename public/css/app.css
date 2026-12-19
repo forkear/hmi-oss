@@ -816,12 +816,65 @@ body.is-locked .app { --stage-h: 58dvh; }
 .meter__track { height: 6px; background: rgba(0, 240, 255, 0.08); overflow: hidden; }
 .meter__fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--cyan), var(--mag)); box-shadow: 0 0 10px var(--cyan); transition: width 0.6s; }
 
-.toast {
-  position: fixed; top: calc(var(--app-top, 0px) + var(--safe-top) + 58px); left: 50%; z-index: 70;
-  transform: translateX(-50%); max-width: calc(100% - 28px);
-  padding: 10px 14px; background: var(--bg-2); border: 1px solid var(--line-2); border-left: 3px solid var(--cyan);
-  box-shadow: 0 0 24px rgba(0, 240, 255, 0.18); font-size: 14px; animation: toast-in 0.22s ease-out;
+/* ============================================================ notificaciones */
+.ntf-stack {
+  position: fixed; z-index: 90; top: calc(var(--app-top, 0px) + var(--safe-top) + 66px); right: 14px;
+  width: min(390px, calc(100% - 24px)); display: flex; flex-direction: column; gap: 10px; pointer-events: none;
 }
+.ntf {
+  --c: var(--cyan); --cr: 0, 240, 255;
+  position: relative; pointer-events: auto; touch-action: pan-y; user-select: none;
+  display: grid; grid-template-columns: 38px 1fr auto; gap: 12px; align-items: start;
+  padding: 14px 12px 16px 14px; overflow: hidden;
+  background: linear-gradient(115deg, rgba(var(--cr), 0.14), rgba(9, 12, 21, 0.97) 42%), var(--bg-2);
+  border: 1px solid rgba(var(--cr), 0.5); border-left: 3px solid var(--c);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.55), 0 0 22px rgba(var(--cr), 0.22);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  animation: ntf-in 0.38s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+.ntf--ok { --c: var(--ok); --cr: 57, 255, 136; }
+.ntf--warn { --c: var(--yel); --cr: 252, 238, 10; }
+.ntf--error { --c: var(--mag); --cr: 255, 42, 109; }
+.ntf--team { --c: var(--cyan); --cr: 0, 240, 255; }
+.ntf.is-drag { transition: none; animation: none; }
+.ntf.is-out { animation: ntf-out 0.3s ease-in forwards; }
+.ntf__icon {
+  width: 38px; height: 38px; display: grid; place-items: center; color: var(--c);
+  border: 1px solid rgba(var(--cr), 0.55); background: rgba(var(--cr), 0.1); box-shadow: 0 0 14px rgba(var(--cr), 0.35) inset;
+  clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px);
+}
+.ntf__icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  filter: drop-shadow(0 0 4px rgba(var(--cr), 0.8)); }
+.ntf--ok .ntf__icon svg path { stroke-dasharray: 24; animation: ntf-check 0.5s 0.15s ease-out both; }
+.ntf__main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.ntf__title { font: 700 12px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--c);
+  text-shadow: 0 0 8px rgba(var(--cr), 0.55); }
+.ntf__body { margin: 0; font-size: 14.5px; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
+.ntf__meta { font: 12px var(--mono); color: var(--muted); }
+.ntf__act {
+  align-self: flex-start; margin-top: 6px; padding: 6px 14px; font: 600 13px var(--font); color: var(--c); cursor: pointer;
+  background: rgba(var(--cr), 0.1); border: 1px solid rgba(var(--cr), 0.6);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%);
+}
+.ntf__act:hover { background: rgba(var(--cr), 0.2); }
+.ntf__x { width: 28px; height: 28px; margin: -4px -2px 0 0; border: 0; background: none; color: var(--muted); font-size: 22px; line-height: 1; cursor: pointer; }
+.ntf__x:hover { color: var(--text); }
+.ntf__count { position: absolute; right: 40px; top: 12px; font: 700 12px var(--mono); color: var(--c); }
+.ntf__count:empty { display: none; }
+.ntf[data-n] .ntf__main { padding-right: 26px; }
+.ntf__bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--c); transform-origin: left;
+  box-shadow: 0 0 8px var(--c); opacity: 0.8; }
+@keyframes ntf-bar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@keyframes ntf-in { from { opacity: 0; transform: translateX(40px) scale(0.96); } }
+@keyframes ntf-out { to { opacity: 0; transform: translateX(var(--out, 110%)); } }
+@keyframes ntf-check { from { stroke-dashoffset: 24; } }
+@media (max-width: 640px) {
+  .ntf-stack { left: 10px; right: 10px; width: auto; top: calc(var(--app-top, 0px) + var(--safe-top) + 8px); }
+  .ntf { animation-name: ntf-drop; }
+  @keyframes ntf-drop { from { opacity: 0; transform: translateY(-24px) scale(0.97); } }
+}
+@media (prefers-reduced-motion: reduce) { .ntf, .ntf.is-out, .ntf--ok .ntf__icon svg path { animation-duration: 0.01ms; } }
 
 /* ============================================================ conversaciones (cajón) */
 
@@ -967,7 +1020,6 @@ body.is-locked .app { --stage-h: 58dvh; }
 @keyframes sheet-in { from { transform: translateY(100%); } }
 @keyframes sheet-side { from { transform: translateX(100%); } }
 @keyframes drawer-in { from { transform: translateX(-100%); } }
-@keyframes toast-in { from { opacity: 0; transform: translate(-50%, -8px); } }
 @keyframes gallery-in { from { opacity: 0; transform: scale(0.92) translateY(12px); } }
 @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
 @keyframes grid-move { to { background-position: 0 44px; } }
@@ -1278,7 +1330,7 @@ html[data-vp-short] { --safe-bottom: 0px; }
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
 }
 
-.approval, .preview-bar, .mmd, .attach, .toast, .gallery__window, .memview__confirm, .memview__undo,
+.approval, .preview-bar, .mmd, .attach, .gallery__window, .memview__confirm, .memview__undo,
 .att, .team-req, .agent-pop, .readout, .stage__term, .cam__tag, .sys-config, .msg__body pre {
   clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);
 }
