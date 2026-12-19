@@ -3,8 +3,8 @@
 <section class="ch" id="c5">
   <div class="ch-head"><div class="ch-num">5</div><div><h2>El equipo de agentes</h2><p>Un agente principal que coordina y subagentes con oficio, que programan con OpenCode.</p></div></div>
 
-  <p>Cada subagente es un <b>perfil de Hermes</b>: tiene su propia personalidad (<code>SOUL.md</code>), su memoria, su configuración y su
-  carpeta de trabajo. El agente principal —Aurora— coordina: recibe tus pedidos, arma las tareas, sigue el avance y te cuenta. Los
+  <p>Cada subagente se define en la HMI: su personalidad (<code>SOUL.md</code>), su oficio y con qué modelo trabaja. Programa
+  con <b>OpenCode</b> en un contenedor aislado y la HMI verifica cada tarea con pruebas (los agentes de antes pueden seguir como perfiles de Hermes). El agente principal —Aurora— coordina: recibe tus pedidos, arma las tareas, sigue el avance y te cuenta. Los
   subagentes trabajan las tareas que les llegan por el tablero kanban.</p>
 
   <div class="two">
@@ -13,25 +13,21 @@
         <g font-size="8">
           <g transform="translate(6 8)">
             <circle cx="24" cy="24" r="22" fill="#3fc7eb" stroke="#00f0ff" stroke-width="2"/><text x="24" y="31" text-anchor="middle" font-size="20" font-weight="700" fill="#05060b">D</text>
-            <circle cx="40" cy="42" r="8" fill="#05060b" stroke="#e3be6a"/><text x="40" y="45.5" text-anchor="middle" font-size="8" font-weight="700" fill="#e3be6a">6</text>
             <circle cx="6" cy="6" r="7" fill="#05060b" stroke="#39ff88"/><text x="6" y="9" text-anchor="middle" font-size="8" fill="#39ff88">⚙</text>
             <rect x="54" y="4" width="180" height="15" fill="#0f3440" stroke="#3fc7eb"/><text x="60" y="15" font-weight="700" fill="#fff">Dev</text><text x="228" y="15" text-anchor="end" font-size="6.5" fill="#8cfbff">DESARROLLO</text>
             <rect x="54" y="22" width="180" height="10" fill="#0e3b1e"/><rect x="54" y="22" width="180" height="10" fill="url(#stripes)" opacity=".5"/><text x="58" y="30" font-size="6.5" fill="#fff">Agregar filtro por precio</text>
-            <rect x="54" y="35" width="180" height="8" fill="#0a1020" stroke="#2b4aa8"/><rect x="54" y="35" width="113" height="8" fill="#2b4aa8"/><text x="58" y="41.5" font-size="6" fill="#fff">Nivel 6</text><text x="230" y="41.5" text-anchor="end" font-size="6" fill="#fff">190/300</text>
           </g>
           <g transform="translate(6 70)">
             <circle cx="24" cy="24" r="22" fill="#e0455f" stroke="#ff2a6d" stroke-width="2" opacity=".75"/><text x="24" y="31" text-anchor="middle" font-size="20" font-weight="700" fill="#05060b">D</text>
-            <circle cx="40" cy="42" r="8" fill="#05060b" stroke="#e3be6a"/><text x="40" y="45.5" text-anchor="middle" font-size="8" font-weight="700" fill="#e3be6a">2</text>
             <circle cx="6" cy="6" r="7" fill="#05060b" stroke="#8f9db6"/><text x="6" y="9" text-anchor="middle" font-size="6" fill="#8f9db6">zzz</text>
             <rect x="54" y="4" width="180" height="15" fill="#3a1520" stroke="#e0455f"/><text x="60" y="15" font-weight="700" fill="#fff">Vigía</text><text x="228" y="15" text-anchor="end" font-size="6.5" fill="#ff7aa2">SEGURIDAD</text>
             <rect x="54" y="22" width="180" height="10" fill="#141a28"/><text x="58" y="30" font-size="6.5" fill="#8f9db6">Libre · terminó hace 20 min</text>
-            <rect x="54" y="35" width="180" height="8" fill="#0a1020" stroke="#2b4aa8"/><rect x="54" y="35" width="108" height="8" fill="#2b4aa8"/><text x="58" y="41.5" font-size="6" fill="#fff">Nivel 2</text><text x="230" y="41.5" text-anchor="end" font-size="6" fill="#fff">60/100</text>
           </g>
           <defs><pattern id="stripes" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="#39ff88"/></pattern></defs>
           <text x="6" y="142" font-size="7" fill="#8f9db6">globito: ⚙ trabaja · ! espera tu decisión · … en cola · zzz libre · 💬 en reunión</text>
         </g>
       </svg>
-      <figcaption><b>FIG. 4</b>Fichas estilo juego: retrato con el estado, nivel, clase (color) y barras de lo que hace y de su experiencia.</figcaption>
+      <figcaption><b>FIG. 4</b>Fichas estilo juego: retrato con el estado, clase (color) y barra de lo que está haciendo.</figcaption>
     </figure>
     <div>
       <h4 style="margin-top:0">Las clases</h4>
@@ -44,26 +40,6 @@
         <tr><td><span class="tag x">Especial</span></td><td>lo que se defina al darlo de alta</td></tr>
       </tbody></table>
       <p class="muted" style="font-size:8.6pt">Las <b>altas y bajas</b> las pide Aurora y las aprobás vos. Una baja guarda una copia completa 30 días en la papelera.</p>
-    </div>
-  </div>
-
-  <h3>Nivel y mérito: dos medidas distintas</h3>
-  <div class="two">
-    <div class="card">
-      <h4 style="margin-top:0">Nivel (experiencia, solo sube)</h4>
-      <table><tbody>
-        <tr><td>Tarea terminada</td><td><b>+10</b></td></tr><tr><td>Terminada al primer intento</td><td><b>+5</b></td></tr>
-        <tr><td>Propuesta que aprobaste</td><td><b>+15</b></td></tr><tr><td>Elogio tuyo</td><td><b>+40</b></td></tr>
-      </tbody></table>
-      <p style="font-size:8.6pt" class="muted">Para el nivel L hacen falta 25·L·(L−1) puntos: 50, 150, 300, 500, 750… Hoy: Dev nivel 6, Vigía y Lía nivel 2.</p>
-    </div>
-    <div class="card">
-      <h4 style="margin-top:0">Mérito (sube y baja, pesa en los votos)</h4>
-      <table><tbody>
-        <tr><td>Elogio / crítica tuya</td><td><b>+3 / −2</b></td></tr><tr><td>Propuesta aprobada</td><td><b>+1</b></td></tr>
-        <tr><td>Al primer intento</td><td><b>+0,2</b></td></tr><tr><td>Detenido por bucle</td><td><b>−1</b></td></tr>
-      </tbody></table>
-      <p style="font-size:8.6pt" class="muted">Cada punto pierde la mitad de su peso cada 30 días. El voto en las reuniones pesa entre <b>×0,75</b> y <b>×1,5</b> según el mérito.</p>
     </div>
   </div>
 

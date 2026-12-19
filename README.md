@@ -4,7 +4,7 @@ App web (PWA) para hablar con un agente de IA que corre **en tu propia red**: ch
 
 La HMI es un canal más de [Hermes Agent](https://github.com/NousResearch/hermes-agent): Hermes pone el cerebro (sesiones, herramientas, memoria, tareas, Telegram) y la HMI pone la cara, la voz y los paneles. El nombre del agente principal se toma del perfil de Hermes (`display_name`); si no tiene, el agente lo acuerda con vos en la charla.
 
-> Documentación larga: [GUIA.md](GUIA.md) (armado paso a paso), [EQUIPO.md](EQUIPO.md) (cómo trabajan los subagentes, OpenCode, la memoria de trabajo y el entorno aislado), [INSTALAR-CON-IA.md](INSTALAR-CON-IA.md) (instalación guiada para que la haga un agente de IA), [TECNICO.md](TECNICO.md) (especificación para reconstruirlo) y [memorias/](memorias/README.md) (notas de trabajo, arquitectura, protocolo WebSocket, bitácora).
+> Documentación larga: [GUIA.md](GUIA.md) (armado paso a paso), [EQUIPO.md](EQUIPO.md) (cómo trabajan los subagentes, OpenCode, la memoria de trabajo y el entorno aislado), [INSTALAR-CON-IA.md](INSTALAR-CON-IA.md) (instalación guiada para que la haga un agente de IA), [TECNICO.md](TECNICO.md) (especificación para reconstruirlo). Hay también un documento técnico ilustrado en PDF: [docs/manual/HMI-documento-tecnico.pdf](docs/manual/HMI-documento-tecnico.pdf).
 
 ---
 
@@ -18,7 +18,7 @@ La HMI es un canal más de [Hermes Agent](https://github.com/NousResearch/hermes
 | **Proyectos** | Carpetas de trabajo del equipo (estáticos, Django, Flask, FastAPI) con vista previa por subdominio, flujos automáticos (revisar → corregir → reintentar) y repositorio Git por proyecto (clave de despliegue o token). |
 | **Tareas** | La cola del kanban con su estado, la conversación de cada tarea y su historial. |
 | **Estado** | Mapa 3D (Three.js) del agente principal, los subagentes, sus tareas y los servicios. Muestra quién trabaja, en qué tarea y con qué paso, hace cuánto se movió, y si quedó quieto, trabado o en bucle. Se puede navegar libremente o seguir automáticamente a los que trabajan. |
-| **Memoria** | Constelación 3D de la memoria de Hermes (archivos de memoria + LanceDB), con búsqueda. Solo lectura. |
+| **Memoria** | Lo que recuerda el agente principal (cómo trabaja la empresa, decisiones, notas por persona), en una lista con búsqueda. Se puede olvidar un recuerdo, con papelera de 30 días. |
 | **Sistema / Voz** | Estado de Hermes y de los modelos, tareas programadas, prueba de velocidad, catálogo de voces de Piper. |
 
 ### Control del equipo
@@ -213,10 +213,10 @@ hmi/                 backend: app.py (HTTP + WebSocket), hermes.py, turn.py, voi
 public/              index.html, css/, js/ (un módulo por pantalla), vendor/three/
 hermes/skills/       skills que se instalan en Hermes (scripts/install-skills.sh)
 scripts/             certificados, reinicio seguro, CLI del equipo, systemd
-deploy/              nginx para las vistas previas de proyectos
+deploy/              stack Docker (compose), nginx con tu dominio (instalar-nginx.sh)
 sandbox/             entorno aislado: imagen, proxy, firewall, setup.sh
 tests/               pytest
-memorias/            notas de arquitectura, protocolo, frontend y bitácora
+docs/manual/         documento técnico en PDF y sus fuentes HTML (build.sh)
 ```
 
 ---

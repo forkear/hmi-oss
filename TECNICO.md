@@ -37,7 +37,7 @@ hmi/mood.py                   etiquetas de ánimo/gesto + TagParser de streaming
 hmi/voice.py                  TTS (Piper), STT (remoto→local), speakable(), SentenceSplitter
 hmi/vision.py                 Vision.describe(), photo_message(), split_photo()
 hmi/monitor.py                describe() de herramientas, redact(), find_call()
-hmi/memory.py                 panel Memoria: grafo 3D de MEMORY.md/USER.md + LanceDB, búsqueda
+hmi/memory.py                 panel Memoria: lista de MEMORY.md/USER.md + LanceDB, búsqueda
 hmi/runtime.py                instancias compartidas, State, Client, Turn, Hub, health()
 hmi/conversations.py          sesiones: listar, historial, cambiar, borrar, retomar
 hmi/turn.py                   run_turn(), start_turn(), turn_stats(), parse_image()
@@ -452,7 +452,7 @@ Salida de herramienta: si es JSON, primer campo presente de `output, stdout, dif
 
 ## 14 bis. Panel Memoria (`hmi/memory.py`, `public/js/memory.js`)
 
-Solo lectura. Muestra la memoria de Hermes como una constelación 3D.
+Muestra la memoria de Hermes como una lista con búsqueda por texto (la versión anterior era una constelación 3D; el backend sigue dando posiciones y vecinos, que la lista ignora).
 
 - **Fuentes.** `core_entries()`: `$HERMES_HOME/memories/MEMORY.md` y `USER.md`, separadas por líneas `§`; id estable `core-<memory|user>-<sha1[:12]>`. `lance_facts()`: tabla `memories` de `$HERMES_HOME/lancedb/` (plugin LanceDB de Hermes), filas `kind == "fact"` del workspace `hermes` (o vacío), las 2000 más nuevas; las filas `turn` solo se cuentan.
 - **Vectores.** Los recuerdos traen el suyo. Las entradas del núcleo se calculan con el **mismo** servicio de embeddings que usa el plugin (`settings.embeddings`, API OpenAI `/embeddings`), con caché por texto. Si el servicio no responde, el núcleo queda en un anillo, sin aristas, y `notice` lo explica.
@@ -1093,7 +1093,7 @@ Para desarrollar sin contenedores: `python server.py` con un venv, como antes (`
 ## 30. Equipo de subagentes (resumen; detalle en EQUIPO.md)
 
 El equipo no forma parte de la especificación mínima de arriba: es una capa sobre el kanban de Hermes. Funcionamiento
-para usuarios y requisitos de instalación: [EQUIPO.md](EQUIPO.md). Detalle de implementación: `memorias/arquitectura.md`.
+para usuarios y requisitos de instalación: [EQUIPO.md](EQUIPO.md).
 
 - **Tareas** (`team_actions.assign_task`): el pedido lleva las reglas (`opencode_rule`; `analysis_rule` primero en las
   tareas de análisis, `is_analysis`). `ensure_rules` las agrega a tareas viejas al reencolarlas. `release_triage` saca una

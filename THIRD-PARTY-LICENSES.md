@@ -10,7 +10,7 @@ Generado el 2026-12-19.
 |---|---|---|
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | MIT | el agente: conversaciones, perfiles, memoria, tablero de tareas |
 | [OpenCode](https://github.com/sst/opencode) | MIT | los subagentes programan y revisan código con él |
-| [three.js](https://threejs.org) | MIT | el mapa 3D del estado y la constelación de la memoria |
+| [three.js](https://threejs.org) | MIT | el mapa 3D del estado |
 | [Cinzel (tipografía)](https://github.com/NDISCOVER/Cinzel) | SIL Open Font License 1.1 | títulos de la app |
 | [squid](https://www.squid-cache.org) | GPL-2.0-or-later | proxy de salida del entorno aislado (corre en su propio contenedor, como programa aparte; se instala desde los paquetes de la distribución, con su licencia y su código fuente disponibles) |
 | [Node.js](https://nodejs.org) | MIT y otras | dentro de la imagen de trabajo de los agentes |

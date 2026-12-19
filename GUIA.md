@@ -307,16 +307,13 @@ La línea fina sobre el campo de texto muestra cuánto de la ventana del modelo 
 ### Terminal (monitor de herramientas)
 Muestra por turno lo que hace el agente: comandos y salida, búsquedas web, páginas visitadas, archivos leídos/escritos, imágenes. Los secretos (claves, tokens) se enmascaran antes de mostrar. Se puede abrir a pantalla completa. El agente además puede mandar bloques ```` ```monitor ```` con markdown para "mostrarte" algo ahí.
 
-### Memoria (constelación 3D)
-Menú → "Memoria de Aurora". La memoria del agente como un mapa 3D que se gira con el dedo y se acerca pellizcando:
-- **Núcleo** (dorado): las entradas de `MEMORY.md` y `USER.md`, lo que el agente tiene siempre presente.
-- **Recuerdos** (un color por categoría): la memoria larga del plugin LanceDB de Hermes.
-- Lo que está **cerca** se parece en significado; las líneas unen los recuerdos más parecidos. Tocar un punto muestra el recuerdo completo, de dónde salió y sus relacionados.
-- **Buscar** ilumina lo que el agente encontraría con esas palabras, aunque no coincidan textualmente ("billetera" encuentra "wallet").
-- **Conversar sobre esto**: en la tarjeta de un recuerdo, abre una conversación nueva en la que el agente ya tiene ese recuerdo (y sus relacionados) como contexto: escribile o hablale y arranca desde ahí.
-- **Olvidar**: en la tarjeta, "Olvidar" borra el recuerdo de donde esté (MEMORY.md, USER.md o LanceDB) y ofrece borrar también los fragmentos de charlas guardados donde aparece. Pide confirmación, deja "Deshacer" unos segundos y todo queda 30 días en la **papelera** (ícono 🗑 junto a los contadores) para restaurarlo. Las entradas de los .md se quitan con el mismo bloqueo que usa Hermes y solo si están idénticas a las que viste. El historial de conversaciones de Hermes es aparte (se borra desde Conversaciones).
-- **En vivo**: cuando el agente usa su memoria en plena charla, los recuerdos que consultó se encienden y aparece "✦ Recordó «…»".
-- Es solo lectura y funciona sin internet: Three.js está incluido en la app y los embeddings los calcula un servicio local (el mismo que usa LanceDB). Requiere que Hermes use el plugin LanceDB; sin él se ve solo el núcleo.
+### Memoria
+Menú → "Memoria". Lo que el agente principal tiene presente, en una lista:
+- **Núcleo**: las entradas de `MEMORY.md` (cómo trabaja la empresa: tecnologías, formas de trabajar, decisiones que se repiten). Lo que cada persona contó de sí queda en sus **notas por persona**, aparte, para no mezclar a uno con otro.
+- **Recuerdos**: la memoria larga de Hermes (plugin LanceDB), si está activo.
+- **Buscar** filtra por texto (sin importar acentos).
+- **Olvidar** borra un recuerdo de donde esté. Pide confirmación, deja "Deshacer" unos segundos y todo queda 30 días en la **papelera** para restaurarlo. Las entradas de los .md se quitan con el mismo bloqueo que usa Hermes y solo si están idénticas a las que viste.
+- **En vivo**: cuando el agente usa su memoria en plena charla aparece "✦ Recordó «…»".
 
 ### Archivos que adjunta el agente
 Cuando el agente produce un archivo (una captura de pantalla, un audio, un PDF…) Hermes lo anuncia con una línea `MEDIA:/ruta`. La app no muestra esa ruta: muestra el archivo debajo del mensaje (imagen que se agranda al tocarla, reproductor de audio o video, "Abrir PDF", "Ver texto" o "Descargar"), y la voz no la lee. Solo se sirven archivos que el agente adjuntó, debajo de la carpeta personal o /tmp, de hasta 50 MB, con un enlace propio que vence; nunca claves, credenciales, `.env`, wallets ni datos privados de la app, aunque el agente los adjunte.
