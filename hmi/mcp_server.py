@@ -439,6 +439,7 @@ async def handle(msg: dict, key: dict) -> dict | None:
 async def http(request):
     """POST /mcp (y GET/DELETE: no hay flujo de eventos ni sesiones)."""
     from starlette.responses import JSONResponse, Response
+    log.debug("mcp: %s %s", request.method, request.url.path)
     if request.method != "POST":
         return Response(status_code=405, headers={"Allow": "POST"})
     auth = request.headers.get("authorization", "")
@@ -449,6 +450,7 @@ async def http(request):
         body = await request.json()
     except ValueError:
         return JSONResponse(_err(None, -32700, "JSON inválido"), status_code=400)
+    log.debug("mcp: %s", [m.get("method") for m in body] if isinstance(body, list) else body.get("method") if isinstance(body, dict) else body)
     if isinstance(body, list):
         out = [r for r in [await handle(m, key) for m in body if isinstance(m, dict)] if r is not None]
         return JSONResponse(out) if out else Response(status_code=202)

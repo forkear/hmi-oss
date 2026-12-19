@@ -15,6 +15,11 @@ acl web_ports port 80 443
 # Red local, esta máquina y direcciones especiales: nunca (también si un nombre resuelve a una de ellas).
 acl local_nets dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4
 acl local_nets dst ::1 fc00::/7 fe80::/10
+# El servidor MCP de la HMI (herramientas de los agentes: capturas, mirar imágenes, base de datos). Cada llamada
+# necesita la clave de su tarea, que vale solo mientras la tarea trabaja.
+acl hmi_mcp_host dstdomain hmi
+acl hmi_mcp_port port 8790
+http_access allow hmi_mcp_host hmi_mcp_port
 @MODEL_ACLS@
 http_access deny local_nets
 http_access deny CONNECT !ssl_ports

@@ -338,27 +338,14 @@ MCP_HOST = "hmi"            # el servicio de la HMI visto desde los contenedores
 
 
 def run_config(workspace: str, key: str) -> tuple[dict, Path | None]:
-    """La configuración de OpenCode para esta corrida: la del equipo + el servidor MCP de la HMI con la clave de la tarea
-    (captura, mirar imágenes, base de datos). Va en <tarea>/.hmi/ (fuera de git) y se borra al terminar."""
+    """Para esta corrida, OpenCode suma el servidor MCP de la HMI con la clave de la tarea (captura, mirar imágenes,
+    base de datos). Va en la variable OPENCODE_CONFIG_CONTENT (se combina con la configuración del equipo): no queda
+    ningún archivo. La conexión pasa por el proxy de los contenedores, que deja pasar solo ese puerto de la HMI."""
     from . import mcp_server
-    from .context_limits import team_opencode_config
-    base = team_opencode_config()
-    try:
-        cfg = json.loads(base.read_text()) if base else {}
-    except (OSError, ValueError):
-        cfg = {}
-    cfg.setdefault("$schema", "https://opencode.ai/config.json")
-    cfg["mcp"] = {**(cfg.get("mcp") or {}), "hmi": {
-        "type": "remote", "url": f"http://{MCP_HOST}:{mcp_server.INTERNAL_PORT}/mcp", "enabled": True,
-        "headers": {"Authorization": f"Bearer {key}"}}}
-    d = Path(workspace) / ".hmi"
-    d.mkdir(exist_ok=True)
-    (d / ".gitignore").write_text("*\n")
-    p = d / "opencode.json"
-    p.write_text(json.dumps(cfg, ensure_ascii=False))
-    p.chmod(0o600)
-    no_proxy = f"localhost,127.0.0.1,proxy,postgres,{MCP_HOST}"
-    return {"OPENCODE_CONFIG": str(p), "NO_PROXY": no_proxy, "no_proxy": no_proxy}, p
+    # oauth: False — si no, OpenCode intenta un registro OAuth que en el contenedor falla y da el servidor por caído
+    mcp = {"hmi": {"type": "remote", "url": f"http://{MCP_HOST}:{mcp_server.INTERNAL_PORT}/mcp", "enabled": True,
+                   "oauth": False, "headers": {"Authorization": f"Bearer {key}"}}}
+    return {"OPENCODE_CONFIG_CONTENT": json.dumps({"mcp": mcp})}, None
 
 
 def run_task(job: Job, task: dict) -> dict:
