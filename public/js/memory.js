@@ -27,7 +27,7 @@ export class MemoryView {
     this.list = document.createElement("div");
     this.list.className = "memlist";
     this.list.setAttribute("role", "list");
-    (this.labels || this.legend).before(this.list);
+    this.legend.before(this.list);           // después del encabezado, la búsqueda y los avisos
     this.graph = null;
     this.nodes = [];
     this.colors = { ...CORE };
@@ -40,19 +40,9 @@ export class MemoryView {
   }
 
   _setup() {
-    this.input.addEventListener("input", () => {
-      clearTimeout(this.searchTimer);
-      const q = this.input.value.trim();
-      if (!q) { this.clearSearch(); return; }
-      this.searchTimer = setTimeout(() => this.send({ type: "memory_search", q }), 380);
-    });
-    this.root.querySelector("#memSearchForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      clearTimeout(this.searchTimer);
-      const q = this.input.value.trim();
-      if (q) this.send({ type: "memory_search", q });
-      this.input.blur();
-    });
+    // búsqueda por texto, acá mismo (no depende de un servicio de embeddings)
+    this.input.addEventListener("input", () => { this.lit.clear(); this._render(); });
+    this.root.querySelector("#memSearchForm").addEventListener("submit", (e) => { e.preventDefault(); this.input.blur(); });
     this.card.querySelector("#memCardClose").addEventListener("click", () => this.select(-1));
     this._setupForget();
     this.card.querySelector("#memCardTalk").addEventListener("click", () => {
@@ -216,13 +206,12 @@ export class MemoryView {
     this.colors = { ...CORE };
     groups.forEach((gr, i) => { this.colors[gr] = PALETTE[i % PALETTE.length]; });
     this._legend(groups);
-    this.stats.textContent = `${g.core} en el núcleo · ${g.facts} recuerdos`;
-    if (g.notice) this._banner(`⚠ ${g.notice}`, 8000);
+    this.stats.textContent = g.facts ? `${g.core} notas · ${g.facts} recuerdos` : `${g.core} ${g.core === 1 ? "nota" : "notas"}`;
+    if (g.notice && !/posiciones|embeddings/i.test(g.notice)) this._banner(`⚠ ${g.notice}`, 8000);
     if (g.truncated) this._banner(`Se muestran los ${g.facts} recuerdos más nuevos (hay ${g.truncated} más).`, 6000);
     this._render();
     const idx = keepSel ? this.nodes.findIndex((n) => n.id === keepSel) : -1;
     this.select(idx);
-    if (this.input.value.trim()) this.send({ type: "memory_search", q: this.input.value.trim() });
     const pending = this.pendingRecall;
     this.pendingRecall = null;
     if (pending && performance.now() - pending.t < 90_000) this.recall(pending.ids, pending.query);
@@ -233,6 +222,9 @@ export class MemoryView {
     const order = (i) => (this.lit.has(i) ? -this.lit.get(i) : 1);
     let idx = this.nodes.map((_, i) => i);
     if (this.focusGroup) idx = idx.filter((i) => this.nodes[i].group === this.focusGroup);
+    const fold = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const q = fold(this.input.value.trim());
+    if (q) idx = idx.filter((i) => q.split(/\s+/).every((w) => fold(this.nodes[i].text).includes(w)));
     if (this.lit.size) idx = idx.sort((a, b) => order(a) - order(b));
     else idx = idx.sort((a, b) => (this.nodes[a].kind === "core" ? 0 : 1) - (this.nodes[b].kind === "core" ? 0 : 1));
     this.list.replaceChildren(...idx.map((i) => {
@@ -248,7 +240,8 @@ export class MemoryView {
       b.addEventListener("click", () => this.select(i));
       return b;
     }));
-    if (!idx.length) this.list.append(Object.assign(document.createElement("p"), { className: "memlist__empty", textContent: "Nada por acá todavía." }));
+    if (!idx.length) this.list.append(Object.assign(document.createElement("p"), { className: "memlist__empty",
+      textContent: q ? "No encontré nada con eso." : `${mainName()} todavía no anotó nada.` }));
   }
 
   setHits(q, hits, error) {

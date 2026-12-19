@@ -3047,6 +3047,7 @@ async function init() {
       $("usernameHidden").remove();
     }
     if (me.authenticated) connect();
+    else showLogin();
     // abierta desde un aviso con la app cerrada: #tarea=t_… o #reunion=proyecto:id
     const hm = location.hash.match(/^#(tarea|reunion)=(.+)$/);
     if (hm && me.authenticated) {
@@ -3056,7 +3057,6 @@ async function init() {
         else { const [p, id] = hm[2].split(":").map(decodeURIComponent); openReplay(p, id); }
       }, 1500);
     }
-    else showLogin();
     if (!me.configured) el.loginError.textContent = "Falta configurar la contraseña en el servidor.";
   } catch {
     setStatus("offline", "Servidor inaccesible");
