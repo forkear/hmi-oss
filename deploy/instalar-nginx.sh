@@ -22,10 +22,10 @@ done
 VISTAS="${VISTAS:-${DOMINIO#*.}}"
 command -v nginx >/dev/null || { echo "No está nginx instalado (apt install nginx / dnf install nginx / brew install nginx)." >&2; exit 1; }
 ENV="$HERE/.env"
-get() { grep -E "^$1=" "$ENV" 2>/dev/null | tail -1 | cut -d= -f2-; }
+get() { grep -E "^$1=" "$ENV" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 PUERTO="$(get HMI_PORT)"; PUERTO="${PUERTO:-8443}"
 PV="$(get HMI_PREVIEW_PORT_HOST)"; PV="${PV:-8211}"
-rx() { printf '%s' "$1" | sed 's/[.]/\\./g'; }
+rx() { printf '%s' "$1" | sed 's/[.]/\\\\./g'; }
 CONF=/etc/nginx/sites-available/hmi.conf
 [ -d /etc/nginx/sites-available ] || CONF=/etc/nginx/conf.d/hmi.conf
 sed -e "s#@DOMINIO@#$DOMINIO#g" -e "s#@CERT@#$CERT#g" -e "s#@KEY@#$KEY#g" -e "s#@PUERTO@#$PUERTO#g" \
