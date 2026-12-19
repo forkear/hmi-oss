@@ -26,6 +26,8 @@ falta para instalarlo en otra máquina.
 14. [Servidores de modelos (nodos)](#14-servidores-de-modelos-nodos)
 15. [El guardián de Docker](#15-el-guardián-de-docker)
 16. [El revisor visual: piensa con un modelo, mira con otro](#16-el-revisor-visual-piensa-con-un-modelo-mira-con-otro)
+17. [La reunión en la pantalla y los proyectos terminados](#17-la-reunión-en-la-pantalla-y-los-proyectos-terminados)
+18. [El agente principal coordina, no programa](#18-el-agente-principal-coordina-no-programa)
 
 ---
 
@@ -434,4 +436,32 @@ En el perfil queda como `auxiliary.vision` (`provider: custom`, `base_url`, `mod
 - **Sus tareas** llevan la regla visual (capturas → `vision_analyze` con una pregunta concreta por vez → informe
   `revision-visual.md` con las capturas marcadas `MEDIA:`), no la de `equipo revisar`, y no pasan por la revisión
   previa de OpenCode.
+
+---
+
+## 17. La reunión en la pantalla y los proyectos terminados
+
+- **Silenciar no corta**: el botón *Silenciar* baja el volumen a cero pero la reunión sigue al mismo ritmo (se ve
+  quién habla y el subtítulo). *Activar voz* vuelve a sonar desde la frase en curso. *Cortar* sí la detiene.
+- **Decidir propuestas**: cada una que aprobás o descartás se va de la lista y queda resumida abajo en
+  "Decididas". Cuando no queda ninguna sin decidir (y las aprobadas ya tienen su tarea creada), la reunión se cierra
+  sola y vuelve a la pantalla anterior.
+- **Una reunión nueva es nueva**: "Reunión sobre este proyecto", o la tarjeta del Equipo cuando no queda nada por
+  decidir, cierran la reunión anterior ya terminada y muestran la preparación de una nueva. Lo que quedó sin decidir
+  no se pierde: sale de su minuta y aparece en la próxima reunión.
+- **Proyecto terminado**: si una reunión termina sin propuestas nuevas, sin nada pendiente de antes y el proyecto no
+  tiene tareas abiertas, el equipo no ve nada más para hacer y el proyecto queda **terminado** (se ve en la lista y en
+  su ficha). Mientras esté terminado no hay reuniones automáticas. Se reabre solo cuando le pedís algo nuevo (una
+  tarea o un cambio de rumbo), o a mano con *Reabrir*. El agente principal se entera y te lo cuenta.
+- **Dictar** (rumbo, reuniones automáticas, tareas): mientras escucha se ven barras que siguen tu voz y un reloj;
+  al terminar, "Procesando lo que dijiste…" y después lo que entendió, hasta que se completan los campos.
+
+## 18. El agente principal coordina, no programa
+
+Al instalar (y al arrancar, si todavía tiene las instrucciones genéricas de Hermes) la HMI le escribe al agente
+principal su `SOUL.md`: es la coordinadora del equipo, no programa ni crea carpetas a mano, crea los proyectos con
+`equipo proyecto-nuevo`, le pasa el trabajo al equipo con `equipo tarea`, si `equipo` falla cuenta el error en vez
+de buscar otro camino, y respeta el rol de quien le habla. Si ya le escribiste unas instrucciones propias, no se
+tocan. El comando `equipo` está en el PATH del contenedor de Hermes, y la skill `equipo` se activa también cuando
+le pedís hacer algo nuevo (un proyecto, una app, un juego).
 

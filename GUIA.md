@@ -136,13 +136,18 @@ El Dueño suma personas en **Más → Cuentas y permisos**, cada una con su rol:
 | Rol | Puede |
 |---|---|
 | **Dueño** | todo: ajustes, servidores de modelos, agentes, cuentas, el sistema |
-| **Líder** | rumbo de los proyectos, reuniones, aprobar o rechazar trabajo, asignar y ordenar tareas |
-| **Desarrollador** | hablar con el agente principal, pedir tareas, comentar, ver proyectos y vistas previas |
+| **Líder** | crear proyectos, rumbo, reuniones, aprobar, pausar, detener o eliminar tareas, asignar tareas, responder pedidos del agente principal |
+| **Desarrollador** | hablar con el agente principal, comentar tareas y pedirles cambios, ver proyectos y vistas previas |
 | **Observador** | solo mirar |
 
 Los permisos los controla el sistema: cada pedido de la app se revisa antes de hacer nada, así que convencer al
-agente no sirve para saltearlos. Todos le hablan al mismo agente principal (que sabe quién le habla), cada uno en
-su charla.
+agente no sirve para saltearlos. Además, **la app no muestra los botones que el rol no puede usar** (el servidor le
+manda la tabla de permisos al entrar). Todos le hablan al mismo agente principal (que sabe quién le habla y con qué
+rol), cada uno en su charla.
+
+**Cambiar el rol de alguien vale enseguida**: sus pantallas abiertas se reacomodan solas y le aparece un aviso, sin
+cerrarle la sesión. Cambiarle la contraseña o darlo de baja sí cierra sus sesiones; en ese caso la app se recarga y
+muestra el ingreso limpio.
 
 ---
 
