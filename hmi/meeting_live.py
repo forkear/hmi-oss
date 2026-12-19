@@ -193,11 +193,15 @@ async def _maybe_finished(mt: Meeting) -> bool:
     return True
 
 
+def _finished(slug: str) -> bool:
+    from . import projects
+    return projects.finished(slug)
+
+
 async def run_auto(slug: str, slot: str) -> None:
     """Reunión automática: sin voz ni pantalla (si alguien abre la reunión, la ve como texto). Aprueba sola las
     mejores propuestas dentro de los topes, guarda la minuta, anota el resultado y le avisa al agente principal."""
     global current, listener
-    from datetime import datetime
 
     from . import meeting_schedule as sched, team_requests
     async with _starting:
@@ -222,11 +226,10 @@ async def run_auto(slug: str, slot: str) -> None:
         sched.note(slug, f"{slot[-5:]} · se cortó: {mt.error or 'detenida'}", "error")
         return
     cfg = sched.get(slug)
-    today = datetime.now().strftime("%Y-%m-%d")
+    free = cfg["mode"] == "libre"
     ranked = meeting.rank(list(mt.proposals))
-    used = sched.auto_today(cfg, today)
     made = []
-    for p in sched.pick_auto(ranked, cfg["top"], cfg["min_score"], cfg["cap"] - used):
+    for p in sched.pick_auto(ranked, cfg["top"], cfg["min_score"]):
         try:
             r = await team_actions.assign_task(p["agent"], p["title"], p["body"], created_by="reunion-auto", project=slug)
         except team_actions.TeamError as e:
@@ -234,23 +237,25 @@ async def run_auto(slug: str, slot: str) -> None:
             continue
         p.update(status="approved", auto=True, task=r["id"], agent=r["agent"])
         made.append(p)
-    await _save(mt)
+    await _save(mt)                     # sin propuestas ni tareas abiertas: acá el proyecto queda terminado
     empty = sched.is_empty(mt.reported, ranked, cfg["min_score"])
     streak = cfg.get("empty", 0) + 1 if empty else 0
-    sched.update(slug, empty=streak, last_run=mt.started, auto={"day": today, "n": used + len(made)},
-                 state="resting" if streak >= sched.EMPTY_TO_REST else "active")
-    capped = [p for p in sched.pick_auto(ranked, cfg["top"], cfg["min_score"], cfg["top"]) if p.get("status") == "pending"]
+    # cuando no hay trabajo, una reunión que no deja tareas nuevas no se repite: si no, sería un bucle
+    rest = streak >= sched.EMPTY_TO_REST or (free and not made)
+    sched.update(slug, empty=streak, last_run=mt.started, state="resting" if rest else "active")
     text = (f"{slot[-5:]} · {len(made)} {'tarea creada' if len(made) == 1 else 'tareas creadas'}" if made
             else f"{slot[-5:]} · sin propuestas que llegaran a {cfg['min_score']:g}")
-    if capped:
-        text += f" ({len(capped)} quedaron sin crear por el tope diario)"
     sched.note(slug, text, "run")
-    if streak >= sched.EMPTY_TO_REST:
-        sched.note(slug, "en reposo: dos reuniones seguidas sin nada nuevo; se despierta sola cuando algo cambie", "rest")
+    finished = await asyncio.to_thread(_finished, slug)
+    if finished:
+        sched.note(slug, "proyecto terminado: nadie propuso nada nuevo. Se reabre con una tarea o un cambio de rumbo", "rest")
+    elif rest:
+        sched.note(slug, ("en reposo: las propuestas esperan tu decisión; se despierta sola cuando algo cambie" if free
+                          else "en reposo: dos reuniones seguidas sin nada nuevo; se despierta sola cuando algo cambie"), "rest")
     names = "; ".join(f"«{p['title']}» ({p['agent']})" for p in made)
     team_requests.add_news(f"Reunión automática de {mt.project_name}: " +
                            (f"se crearon {len(made)} tareas: {names}." if made else "no se creó ninguna tarea.")
-                           + (" El proyecto quedó en reposo." if streak >= sched.EMPTY_TO_REST else ""))
+                           + (" El proyecto quedó terminado." if finished else " El proyecto quedó en reposo." if rest else ""))
     if made:
         await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
     # lista para escuchar cuando quieran (en el teléfono, yendo al trabajo): aviso con "Escuchar"
@@ -488,14 +493,17 @@ async def set_schedule(client: Client, slug: str, cfg: dict) -> None:
             await send_schedule(client, slug)
             return
     extra = {}
-    if clean["enabled"] and (not old["enabled"] or old.get("state") != "active"):
-        # al prender: arranca desde ahora (no recupera horarios de antes) y sale del reposo
-        extra = {"last_seen": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "state": "active", "empty": 0, "pending": None}
+    if clean["enabled"] and (not old["enabled"] or old.get("state") != "active" or clean["mode"] != old["mode"]):
+        # al prender o cambiar de modo: arranca desde ahora (no recupera horarios de antes) y sale del reposo
+        extra = {"last_seen": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "state": "active", "empty": 0, "pending": None,
+                 "idle_since": None, "waiting": None}
     if not clean["enabled"]:
-        extra = {"pending": None, "waiting": None}
+        extra = {"pending": None, "waiting": None, "idle_since": None}
     await asyncio.to_thread(sched.update, slug, **clean, **extra)
-    if clean["enabled"] != old["enabled"]:
-        sched.note(slug, "reuniones automáticas prendidas" if clean["enabled"] else "reuniones automáticas apagadas", "config")
+    if clean["enabled"] != old["enabled"] or (clean["enabled"] and clean["mode"] != old["mode"]):
+        sched.note(slug, ("reuniones automáticas apagadas" if not clean["enabled"]
+                          else "prendidas: cuando el proyecto se quede sin trabajo" if clean["mode"] == "libre"
+                          else "prendidas: en horarios fijos"), "config")
     await send_schedule(client, slug)
 
 

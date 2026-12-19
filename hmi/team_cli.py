@@ -636,22 +636,28 @@ def cmd_reuniones(a) -> str:
         if not c["enabled"]:
             return f"Reuniones automáticas de {a.slug}: apagadas."
         state = " (en reposo: se despierta sola cuando algo cambie)" if c.get("state") == "resting" else ""
-        return (f"Reuniones automáticas de {a.slug}: {', '.join(names[d] for d in c['days'])} a las {', '.join(c['times'])}{state}. "
-                f"Se aprueban solas las {c['top']} mejores con puntaje {c['min_score']:g} o más, hasta {c['cap']} tareas por día.")
-    if not any([a.prender, a.apagar, a.horarios, a.dias, a.aprobar is not None, a.puntaje is not None, a.tope is not None]):
+        when = ("cada vez que el proyecto se queda sin trabajo, hasta terminarlo" if c["mode"] == "libre"
+                else f"{', '.join(names[d] for d in c['days'])} a las {', '.join(c['times'])}")
+        return (f"Reuniones automáticas de {a.slug}: {when}{state}. "
+                f"Se aprueban solas las {c['top']} mejores con puntaje {c['min_score']:g} o más.")
+    if not any([a.prender, a.apagar, a.horarios, a.dias, a.sin_trabajo, a.aprobar is not None, a.puntaje is not None]):
         return show(cur)
     _main_only("las reuniones automáticas")
-    cfg = {k: cur[k] for k in ("enabled", "times", "days", "top", "min_score", "cap")}
+    cfg = {k: cur[k] for k in ("enabled", "mode", "times", "days", "top", "min_score")}
     if a.horarios:
         cfg["times"] = [t.strip().zfill(5) for t in a.horarios.split(",") if t.strip()]
     if a.dias:
         cfg["days"] = parse_days(a.dias)
-    for k, v in (("top", a.aprobar), ("min_score", a.puntaje), ("cap", a.tope)):
+    if a.sin_trabajo:
+        cfg["mode"] = "libre"
+    elif a.horarios or a.dias:
+        cfg["mode"] = "horario"
+    for k, v in (("top", a.aprobar), ("min_score", a.puntaje)):
         if v is not None:
             cfg[k] = v
     if a.apagar:
         cfg["enabled"] = False
-    elif a.prender or a.horarios or a.dias:
+    elif a.prender or a.horarios or a.dias or a.sin_trabajo:
         cfg["enabled"] = True
     try:
         clean = sched.clean_config(cfg)
@@ -665,8 +671,11 @@ def cmd_reuniones(a) -> str:
                             "Preguntale al usuario qué NO quiere que hagan o cuándo estaría listo, y guardalo con "
                             f"`equipo rumbo-cambio {a.slug} --fuera … --terminado … --motivo …`; después volvé a prenderlas.")
         extra = {"last_seen": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "state": "active", "empty": 0, "pending": None}
+    if clean["enabled"] and clean["mode"] != cur["mode"]:
+        extra = {"last_seen": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "state": "active", "empty": 0, "pending": None,
+                 "idle_since": None, "waiting": None}
     if not clean["enabled"]:
-        extra = {"pending": None, "waiting": None}
+        extra = {"pending": None, "waiting": None, "idle_since": None}
     new = sched.update(a.slug, **clean, **extra)
     if clean["enabled"] != cur["enabled"]:
         sched.note(a.slug, ("prendidas" if clean["enabled"] else "apagadas") + " desde la charla", "config")
@@ -834,11 +843,12 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(fn=cmd_rumbo_deshacer)
     p = sub.add_parser("reuniones", help="reuniones automáticas de un proyecto (sin opciones: muestra las actuales)")
     p.add_argument("slug")
-    p.add_argument("--horarios", help="08:00,12:00")
+    p.add_argument("--horarios", help="08:00,12:00 (pasa a horarios fijos)")
     p.add_argument("--dias", help="lun-vie | lun,mie,vie | todos | finde")
     p.add_argument("--aprobar", type=int, help="cuántas propuestas se aprueban solas (0 a 5)")
     p.add_argument("--puntaje", type=float, help="puntaje mínimo para aprobarse sola (3 a 4.5)")
-    p.add_argument("--tope", type=int, help="máximo de tareas automáticas por día")
+    p.add_argument("--sin-trabajo", action="store_true",
+                   help="reunirse cada vez que el proyecto se queda sin tareas, hasta terminarlo (en vez de horarios)")
     p.add_argument("--prender", action="store_true")
     p.add_argument("--apagar", action="store_true")
     p.set_defaults(fn=cmd_reuniones)

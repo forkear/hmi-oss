@@ -12,7 +12,7 @@ from hmi import meeting_schedule as S
 from hmi import minutes as N
 from hmi import rumbo as R
 
-CFG = {"enabled": True, "times": ["08:00", "12:00"], "days": [0, 1, 2, 3, 4], "top": 3, "min_score": 3.5, "cap": 6}
+CFG = {"enabled": True, "mode": "horario", "times": ["08:00", "12:00"], "days": [0, 1, 2, 3, 4], "top": 3, "min_score": 3.5}
 THU = datetime(2026, 12, 17, 12, 0, 30)          # jueves
 
 
@@ -43,9 +43,13 @@ def test_next_slot_skips_weekend():
 
 def test_clean_config():
     c = S.clean_config({"enabled": True, "times": ["8:00", "08:00", "25:00", "12:30"], "days": [1, "3", 9], "top": 9, "min_score": 3.7, "cap": "6"})
-    assert c == {"enabled": True, "times": ["08:00", "12:30"], "days": [1, 3], "top": 5, "min_score": 3.5, "cap": 6}
+    assert c == {"enabled": True, "mode": "horario", "times": ["08:00", "12:30"], "days": [1, 3], "top": 5, "min_score": 3.5}
     with pytest.raises(ValueError):
         S.clean_config({"enabled": True, "times": [], "days": [1]})
+    # cuando no hay trabajo: no hacen falta horarios, pero alguna propuesta tiene que aprobarse sola
+    assert S.clean_config({"enabled": True, "mode": "libre", "times": [], "days": [], "top": 2})["mode"] == "libre"
+    with pytest.raises(ValueError):
+        S.clean_config({"enabled": True, "mode": "libre", "top": 0})
 
 
 def test_changed_since():
@@ -58,12 +62,12 @@ def test_changed_since():
     assert S.changed_since([{**past[0], "proposals": [{"decided": 2000}]}], [], [])
 
 
-def test_pick_auto_respects_score_top_and_cap():
+def test_pick_auto_respects_score_and_top():
     ranked = [{"n": i, "score": s, "status": "pending"} for i, s in enumerate([4.7, 4.0, 3.7, 3.5, 3.0])]
     ranked.insert(1, {"n": 9, "score": 5, "status": "pending", "carried": True})
-    assert [p["n"] for p in S.pick_auto(ranked, 3, 3.5, 6)] == [0, 1, 2]
-    assert [p["n"] for p in S.pick_auto(ranked, 3, 3.5, 1)] == [0]
-    assert S.pick_auto(ranked, 3, 4.8, 6) == []
+    assert [p["n"] for p in S.pick_auto(ranked, 3, 3.5)] == [0, 1, 2]
+    assert [p["n"] for p in S.pick_auto(ranked, 1, 3.5)] == [0]
+    assert S.pick_auto(ranked, 3, 4.8) == []
     assert S.is_empty(0, ranked[2:], 4.8) and not S.is_empty(1, [], 4.8) and not S.is_empty(0, ranked, 3.5)
 
 
@@ -121,7 +125,7 @@ def test_run_auto_approves_best_saves_and_rests(monkeypatch, tmp_path):
     minute = N.load(slug)[-1]
     assert minute["auto"] and sum(p["status"] == "approved" and p["auto"] for p in minute["proposals"]) == 2
     cfg = S.get(slug)
-    assert cfg["auto"]["n"] == 2 and cfg["empty"] == 0 and cfg["state"] == "active"
+    assert cfg["empty"] == 0 and cfg["state"] == "active"
     assert "2 tareas creadas" in cfg["history"][-1]["text"]
     assert news and "se crearon 2 tareas" in news[0]
     assert L.current is None
@@ -194,6 +198,94 @@ def test_schedule_said_in_words_is_cleaned(monkeypatch, tmp_path):
     import hmi.llm as llm
     monkeypatch.setattr(llm, "complete", fake)
     cfg = asyncio.run(S.draft("de lunes a viernes a las 9 y a las 3 de la tarde", "p"))
-    assert cfg == {"enabled": True, "times": ["09:00", "15:00"], "days": [0, 1, 2, 3, 4], "top": 2, "min_score": 3.5, "cap": 6}
+    assert cfg == {"enabled": True, "mode": "horario", "times": ["09:00", "15:00"], "days": [0, 1, 2, 3, 4], "top": 2, "min_score": 3.5}
     with pytest.raises(ValueError):
         asyncio.run(S.draft("ok", "p"))
+
+
+def _free_env(monkeypatch, slug, tasks, busy=""):
+    import hmi.projects as P
+    import hmi.team as T
+    monkeypatch.setattr(S, "team_busy", lambda: busy)
+    monkeypatch.setattr(P, "exists", lambda s: True)
+    monkeypatch.setattr(P, "finished", lambda s: False)
+    monkeypatch.setattr(P, "history", lambda s, n=20: [])
+    monkeypatch.setattr(T, "tasks", lambda home=None, limit=40: tasks)
+    ran = []
+
+    async def run_auto(s, slot):
+        if s == slug:                 # el reloj revisa todos los proyectos del archivo: solo cuenta este
+            ran.append(slot)
+    monkeypatch.setattr(L, "run_auto", run_auto)
+    return ran
+
+
+def test_free_mode_meets_when_the_project_runs_out_of_work(monkeypatch):
+    slug = "proyecto-libre"
+    S.update(slug, **{**CFG, "mode": "libre"}, state="active", empty=0, history=[], idle_since=None, waiting=None)
+    t0 = datetime(2026, 12, 17, 10, 0, 0)
+    # con una tarea en cola, no hay reunión
+    ran = _free_env(monkeypatch, slug, [{"id": "t1", "status": "ready", "project": slug}])
+    asyncio.run(S.tick(t0))
+    assert not ran and not S.get(slug).get("idle_since")
+    # sin trabajo (la bloqueada espera a una persona: no cuenta), pero otro proyecto trabajando → espera
+    ran = _free_env(monkeypatch, slug, [{"id": "t1", "status": "done", "project": slug},
+                                        {"id": "t2", "status": "blocked", "project": slug}], busy="esperando que terminen 1 tarea")
+    asyncio.run(S.tick(t0))
+    assert not ran and S.get(slug)["waiting"].startswith("esperando")
+    # libre: primero anota desde cuándo, y a los 2 minutos se reúnen
+    ran = _free_env(monkeypatch, slug, [{"id": "t1", "status": "done", "project": slug}])
+    asyncio.run(S.tick(t0))
+    assert not ran and S.get(slug)["idle_since"]
+    asyncio.run(S.tick(datetime(2026, 12, 17, 10, 1, 0)))
+    assert not ran
+    asyncio.run(S.tick(datetime(2026, 12, 17, 10, 2, 30)))
+    assert ran == ["2026-12-17 10:02"] and not S.get(slug)["idle_since"]
+
+
+def test_free_mode_resting_does_not_loop_and_wakes_on_change(monkeypatch):
+    slug = "proyecto-libre-reposo"
+    S.update(slug, **{**CFG, "mode": "libre"}, state="resting", empty=0, history=[], idle_since=None)
+    monkeypatch.setattr(N, "load", lambda s: [{"date": 100, "covered": {"t1": "done"}, "proposals": []}])
+    ran = _free_env(monkeypatch, slug, [{"id": "t1", "status": "done", "project": slug}])
+    for minute in range(0, 10, 2):                      # nada cambió: nunca se reúnen de nuevo
+        asyncio.run(S.tick(datetime(2026, 12, 17, 10, minute)))
+    assert not ran and S.get(slug)["state"] == "resting"
+    # el usuario decidió algo y la tarea nueva ya terminó → se despierta
+    ran = _free_env(monkeypatch, slug, [{"id": "t1", "status": "done", "project": slug},
+                                        {"id": "t9", "status": "done", "project": slug}])
+    asyncio.run(S.tick(datetime(2026, 12, 17, 11, 0)))
+    assert S.get(slug)["state"] == "active" and "se despertó" in S.get(slug)["history"][-1]["text"]
+
+
+def test_free_mode_meeting_without_new_tasks_rests(monkeypatch, tmp_path):
+    """Una reunión del modo libre que no crea tareas deja el proyecto en reposo (si no, se repetiría cada 2 minutos)."""
+    slug = "proyecto-libre-vacio"
+    S.update(slug, **{**CFG, "mode": "libre"}, state="active", empty=0, history=[])
+    people = [{"id": "default", "name": "Aurora", "main": True}, {"id": "dev", "name": "Dev"}]
+
+    async def prepare(project, selected=None, auto=False):
+        return M.Meeting(id="a2", project=project, project_name="Libre", people=people, auto=auto), [], None
+
+    async def fake(messages, max_tokens=500, temperature=0.7):
+        ask = messages[-1]["content"]
+        if "Ronda de ideas" in ask:
+            return json.dumps({"say": "ideas", "ideas": [{"title": "idea floja", "body": "x", "agent": "dev"}]})
+        if "Puntuá" in ask:
+            return json.dumps({"votes": [{"n": 0, "score": 2}]})
+        return "nada nuevo"
+
+    async def broadcast(msg):
+        pass
+    monkeypatch.setattr(L, "prepare", prepare)
+    monkeypatch.setattr(M, "complete", fake)
+    monkeypatch.setattr(M, "persona", lambda a, home=None: "")
+    monkeypatch.setattr(L.hub, "broadcast", broadcast)
+    monkeypatch.setattr(L.team, "team", lambda: {})
+    monkeypatch.setattr(L, "_finished", lambda s: False)
+    import hmi.team_requests as TR
+    monkeypatch.setattr(TR, "add_news", lambda *a: None)
+    asyncio.run(L.run_auto(slug, "2026-12-17 10:02"))
+    cfg = S.get(slug)
+    assert cfg["state"] == "resting" and "esperan tu decisión" in cfg["history"][-1]["text"]
+    N.forget(slug)

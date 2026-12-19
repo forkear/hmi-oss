@@ -29,7 +29,7 @@ def home(tmp_path, monkeypatch):
 
 def ns(**kw):
     base = {"objetivo": None, "prioridades": None, "fuera": None, "terminado": None, "motivo": "",
-            "horarios": None, "dias": None, "aprobar": None, "puntaje": None, "tope": None, "prender": False, "apagar": False}
+            "horarios": None, "dias": None, "aprobar": None, "puntaje": None, "sin_trabajo": False, "prender": False, "apagar": False}
     return Namespace(**{**base, **kw})
 
 

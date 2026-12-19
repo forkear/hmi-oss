@@ -1,13 +1,22 @@
-"""Reuniones automáticas: a la hora fijada (y cuando no hay nadie trabajando) el equipo se reúne solo, sin
-pantalla ni voz; queda la minuta y las mejores propuestas se aprueban solas, con topes.
+"""Reuniones automáticas: el equipo se reúne solo, sin pantalla ni voz; queda la minuta y las mejores
+propuestas se aprueban solas.
 
-Reglas:
+Dos modos:
+- "horario": a las horas y días elegidos (reglas de abajo).
+- "libre" (cuando no haya trabajo): apenas el proyecto se queda sin tareas para hacer y nadie trabaja, el
+  equipo se reúne, vota, las mejores pasan a ser tareas, trabajan, y así hasta terminar el proyecto. Si una
+  reunión no deja ninguna tarea nueva: sin propuestas, el proyecto queda terminado; con propuestas que no
+  llegaron al puntaje, queda en reposo esperando tu decisión. Nunca se repite en bucle.
+
+Sin tope de tareas por día: las frena el puntaje mínimo y "cuántas se aprueban solas" por reunión.
+
+Reglas del modo horario:
 - Un horario "toca" cuando pasa su hora en un día elegido. Si el equipo está ocupado (tareas trabajando en
   cualquier proyecto, el agente principal respondiendo u otra reunión), queda esperando y arranca apenas se
   libera, aunque tarde horas. Varios horarios esperando son una sola reunión.
 - Si el servidor estaba apagado a esa hora, el horario se hace al volver solo si pasaron menos de 3 h.
 - Antes de usar el modelo: si desde la última reunión no cambió nada (tareas, commits, decisiones), se saltea.
-- Se aprueban solas las `top` mejores con puntaje ≥ `min_score`, sin pasar de `cap` tareas automáticas por día.
+- Se aprueban solas las `top` mejores con puntaje ≥ `min_score`.
 - Dos reuniones vacías seguidas (nada nuevo que contar y ninguna propuesta que llegue al mínimo) → "en reposo":
   no hay más reuniones hasta que algo cambie (entonces se despierta sola). "Apagada" la decide solo el usuario.
 
@@ -34,7 +43,11 @@ log = logging.getLogger("hmi.meeting")
 
 LATE = 3 * 3600                     # un horario perdido con el servidor apagado: se hace si pasaron menos de 3 h
 EMPTY_TO_REST = 2
-DEFAULTS = {"enabled": False, "times": ["08:00", "12:00"], "days": [0, 1, 2, 3, 4], "top": 3, "min_score": 3.5, "cap": 6}
+IDLE_WAIT = 120                     # modo libre: el proyecto lleva 2 min sin trabajo (deja que los flujos encolen lo suyo)
+MODES = ("horario", "libre")
+DEFAULTS = {"enabled": False, "mode": "horario", "times": ["08:00", "12:00"], "days": [0, 1, 2, 3, 4], "top": 3, "min_score": 3.5}
+# tareas del proyecto que todavía son trabajo por hacer (las bloqueadas esperan a una persona: no cuentan)
+TODO = ("running", "claimed", "ready", "todo", "triage", "review", "scheduled")
 _lock = threading.Lock()
 _TIME = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
@@ -101,15 +114,17 @@ def clean_config(cfg: dict) -> dict:
     """Lo que manda la pantalla → configuración válida."""
     times = sorted({t for t in (cfg.get("times") or []) if isinstance(t, str) and _TIME.match(t)})[:8]
     days = sorted({int(d) for d in (cfg.get("days") or []) if str(d).isdigit() and 0 <= int(d) <= 6})
+    mode = cfg.get("mode") if cfg.get("mode") in MODES else "horario"
     try:
         top = max(0, min(5, int(cfg.get("top", DEFAULTS["top"]))))
         score = max(1.0, min(5.0, round(float(cfg.get("min_score", DEFAULTS["min_score"])) * 2) / 2))
-        cap = max(0, min(20, int(cfg.get("cap", DEFAULTS["cap"]))))
     except (TypeError, ValueError):
         raise ValueError("valores inválidos") from None
-    if cfg.get("enabled") and (not times or not days):
+    if cfg.get("enabled") and mode == "horario" and (not times or not days):
         raise ValueError("elegí al menos un horario y un día")
-    return {"enabled": bool(cfg.get("enabled")), "times": times, "days": days, "top": top, "min_score": score, "cap": cap}
+    if cfg.get("enabled") and mode == "libre" and top == 0:
+        raise ValueError("cuando no hay trabajo, al menos una propuesta tiene que aprobarse sola (si no, nunca avanza)")
+    return {"enabled": bool(cfg.get("enabled")), "mode": mode, "times": times, "days": days, "top": top, "min_score": score}
 
 
 # ------------------------------------------------------------ cuándo toca
@@ -164,19 +179,14 @@ def changed_since(minutes_list: list[dict], tasks: list[dict], commits: list[dic
     return any((p.get("decided") or 0) > last for m in minutes_list for p in m.get("proposals", []))
 
 
-def pick_auto(ranked: list[dict], top: int, min_score: float, room: int) -> list[dict]:
-    """Las que se aprueban solas: las mejores (no traídas de antes) con puntaje suficiente, hasta el cupo del día."""
+def pick_auto(ranked: list[dict], top: int, min_score: float) -> list[dict]:
+    """Las que se aprueban solas: las `top` mejores (no traídas de antes) con puntaje suficiente."""
     ok = [p for p in ranked if not p.get("carried") and p.get("status") == "pending" and (p.get("score") or 0) >= min_score]
-    return ok[:max(0, min(top, room))]
+    return ok[:max(0, top)]
 
 
 def is_empty(reported: int, ranked: list[dict], min_score: float) -> bool:
     return reported == 0 and not any(not p.get("carried") and (p.get("score") or 0) >= min_score for p in ranked)
-
-
-def auto_today(cfg: dict, today: str) -> int:
-    a = cfg.get("auto") or {}
-    return int(a.get("n", 0)) if a.get("day") == today else 0
 
 
 # ------------------------------------------------------------ el reloj
@@ -200,9 +210,13 @@ def status(slug: str, now: datetime | None = None) -> dict:
     now = now or datetime.now()
     cfg = get(slug)
     out = {**cfg, "history": list(reversed(cfg.get("history") or []))[:12]}
-    out["next"] = next_slot(cfg, now) if cfg["enabled"] and cfg["state"] == "active" else None
-    out["auto_today"] = auto_today(cfg, now.strftime("%Y-%m-%d"))
+    out["next"] = (next_slot(cfg, now) if cfg["enabled"] and cfg["state"] == "active" and cfg["mode"] == "horario"
+                   else None)
     return out
+
+
+def project_has_work(tasks: list[dict], slug: str) -> bool:
+    return any(t.get("project") == slug and t.get("status") in TODO for t in tasks)
 
 
 async def tick(now: datetime | None = None) -> None:
@@ -214,6 +228,9 @@ async def tick(now: datetime | None = None) -> None:
         if not cfg["enabled"]:
             continue
         if not projects.exists(slug):
+            continue
+        if cfg["mode"] == "libre":
+            await _tick_free(slug, cfg, now)
             continue
         slot, missed = due(cfg, now)
         changes = {"last_seen": now.strftime("%Y-%m-%dT%H:%M:%S")}
@@ -250,6 +267,46 @@ async def tick(now: datetime | None = None) -> None:
             note(slug, f"{slot[-5:]} · falló la reunión", "error")
 
 
+async def _tick_free(slug: str, cfg: dict, now: datetime) -> None:
+    """Modo libre: reunión apenas el proyecto se queda sin trabajo (y el equipo entero está libre)."""
+    from . import meeting_live, minutes, projects, team
+    if cfg["state"] == "resting" or await asyncio.to_thread(projects.finished, slug):
+        # en reposo: se despierta sola si algo cambió (tarea nueva, commit, una decisión tuya)
+        if cfg["state"] != "resting":
+            return
+        past = await asyncio.to_thread(minutes.load, slug)
+        tasks = [t for t in await asyncio.to_thread(team.tasks, None, 120) if t.get("project") == slug]
+        commits = await asyncio.to_thread(projects.history, slug, 20)
+        if not changed_since(past, tasks, commits) or project_has_work(tasks, slug):
+            return
+        update(slug, state="active", empty=0, idle_since=None)
+        note(slug, f"{now:%H:%M} · se despertó: hubo cambios", "wake")
+        return
+    tasks = await asyncio.to_thread(team.tasks, None, 160)
+    if project_has_work(tasks, slug):
+        if cfg.get("idle_since"):
+            update(slug, idle_since=None, waiting=None)
+        return
+    busy = await asyncio.to_thread(team_busy)
+    if busy:
+        if cfg.get("waiting") != busy:
+            update(slug, waiting=busy)
+        return
+    since = cfg.get("idle_since")
+    if not since:
+        update(slug, idle_since=now.timestamp(), waiting="el proyecto se quedó sin trabajo: reunión en un par de minutos")
+        return
+    if now.timestamp() - since < IDLE_WAIT:
+        return
+    update(slug, idle_since=None, waiting=None)
+    try:
+        await meeting_live.run_auto(slug, now.strftime("%Y-%m-%d %H:%M"))
+    except Exception:  # noqa: BLE001
+        log.exception("reunión automática de %s falló", slug)
+        note(slug, f"{now:%H:%M} · falló la reunión", "error")
+        update(slug, state="resting")          # que un error no la repita cada dos minutos
+
+
 async def loop(interval: float = 30) -> None:
     while True:
         try:
@@ -262,10 +319,11 @@ async def loop(interval: float = 30) -> None:
 # ------------------------------------------------------------ dicho con palabras
 
 DRAFT_PROMPT = """Convertí lo que dice el usuario sobre las reuniones automáticas de su equipo en una configuración. Respondé SOLO con JSON válido:
-{{"days": [<días de la semana: 0 = lunes … 6 = domingo>], "times": ["HH:MM", …], "top": <cuántas propuestas se aprueban solas, 0 a 5, o null>, "min_score": <puntaje mínimo 3 a 4.5, o null>, "cap": <máximo de tareas automáticas por día, o null>}}
+{{"mode": "horario" | "libre", "days": [<días de la semana: 0 = lunes … 6 = domingo>], "times": ["HH:MM", …], "top": <cuántas propuestas se aprueban solas, 1 a 5, o null>, "min_score": <puntaje mínimo 3 a 4.5, o null>}}
+- "libre" si pide que se reúnan cuando no tengan nada que hacer, al terminar las tareas o "hasta terminar el proyecto" (entonces days y times no importan: dejá los actuales). Si da días u horas, "horario".
 - Los horarios son de INICIO, en 24 h ("a las 3 de la tarde" = "15:00", "9 y media" = "09:30"). Las reuniones no tienen hora de fin: terminan cuando terminan. Un rango NO son dos reuniones: «de 9 a 18» = ["09:00"] (el 18 es hasta cuándo trabaja, no otra reunión); «a las 9 y a las 18» = ["09:00", "18:00"].
 - "de lunes a viernes" = [0,1,2,3,4]; "todos los días" = [0..6]; "fines de semana" = [5,6]. Si no dice días, usá los actuales: {days}.
-- Si no dice horarios, usá los actuales: {times}. Lo que no diga de top, min_score y cap: null.
+- Si no dice horarios, usá los actuales: {times}. Lo que no diga de top y min_score: null.
 
 Lo que dijo: «{text}»"""
 
@@ -297,8 +355,8 @@ async def draft(text: str, slug: str) -> dict:
         mm = _re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", str(t))
         if mm and int(mm[1]) < 24 and int(mm[2]) < 60:
             times.append(f"{int(mm[1]):02d}:{mm[2]}")
-    cfg = {"enabled": True, "times": times or cur["times"], "days": data.get("days") or cur["days"],
+    cfg = {"enabled": True, "mode": data.get("mode") if data.get("mode") in MODES else cur["mode"],
+           "times": times or cur["times"], "days": data.get("days") or cur["days"],
            "top": data.get("top") if data.get("top") is not None else cur["top"],
-           "min_score": data.get("min_score") if data.get("min_score") is not None else cur["min_score"],
-           "cap": data.get("cap") if data.get("cap") is not None else cur["cap"]}
+           "min_score": data.get("min_score") if data.get("min_score") is not None else cur["min_score"]}
     return clean_config(cfg)

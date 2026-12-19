@@ -885,7 +885,7 @@ export class TeamView {
     if (!sched && this._schedAsked !== slug) { this._schedAsked = slug; this.d.send({ type: "meeting_schedule", slug }); }
     const DAYN = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"];
     const daysText = (ds) => ds.length === 7 ? "todos los días" : ds.join() === "0,1,2,3,4" ? "lun a vie" : ds.map((d) => DAYN.at(d)).join(", ");
-    const teamSum = [sched?.enabled ? `Reuniones ${daysText(sched.days)} ${sched.times.join(" y ")}${sched.state === "resting" ? " (en reposo)" : ""}` : "Sin reuniones automáticas",
+    const teamSum = [sched?.enabled ? `Reuniones ${sched.mode === "libre" ? "cuando no hay trabajo" : `${daysText(sched.days)} ${sched.times.join(" y ")}`}${sched.state === "resting" ? " (en reposo)" : ""}` : "Sin reuniones automáticas",
       fl.review ? `revisa ${display(this.person(fl.review) || { id: fl.review })}` : "sin revisión"].join(" · ");
     const repoSum = repo.url ? `${where[repo.service] || "Repositorio"} · rama ${g.branch || "main"}${g.ahead ? ` · ${g.ahead} para subir` : ""}${g.behind ? ` · ${g.behind} para traer` : ""}`
       : "Solo en esta máquina";

@@ -627,9 +627,11 @@ export function installProjectAuto(TeamView, k) {
       return this.section("Reuniones automáticas", h("p.tv-hint", "Cargando…"));
     }
     const drafts = (this._schedDraft ??= new Map());
-    const d = drafts.get(slug) || { enabled: cur.enabled, times: [...cur.times], days: [...cur.days], top: cur.top, min_score: cur.min_score, cap: cur.cap };
+    const d = drafts.get(slug) || { enabled: cur.enabled, mode: cur.mode || "horario", times: [...cur.times], days: [...cur.days], top: cur.top, min_score: cur.min_score };
     const put = (patch) => { drafts.set(slug, { ...d, ...patch }); this.render(); };
-    const changed = ["enabled", "top", "min_score", "cap"].some((x) => d[x] !== cur[x]) || d.times.join() !== cur.times.join() || d.days.join() !== cur.days.join();
+    const changed = ["enabled", "mode", "top", "min_score"].some((x) => d[x] !== (cur[x] ?? (x === "mode" ? "horario" : undefined)))
+      || d.times.join() !== cur.times.join() || d.days.join() !== cur.days.join();
+    const free = d.mode === "libre";
     const save = () => { drafts.set(slug, { ...d, saving: true }); this.d.send({ type: "meeting_schedule_set", slug, config: d }); this.render(); };
     const r = p?.rumbo || {};
     const ready = !!(r.fuera || r.terminado) || cur.enabled;
@@ -637,24 +639,29 @@ export function installProjectAuto(TeamView, k) {
       " Hacer reuniones automáticas");
     const needs = !ready ? h("p.tv-hint.am-needs", "Para prenderlas, completá arriba en el rumbo «Fuera de alcance» o «Terminado cuando». "
       + "Sin eso, el equipo no sabe qué no hacer ni cuándo parar, y propone cualquier cosa.") : null;
-    // Elegir la hora la agrega en el momento: la pantalla se refresca sola y una hora "a medio agregar"
-    // (elegida pero sin tocar un botón) se perdía al cerrar la ruedita del teléfono.
-    const addTime = (v) => {
-      if (!/^\d\d:\d\d$/.test(v || "")) return;
-      if (!d.times.includes(v)) put({ times: [...d.times, v].sort() });
-    };
+    // Hora y minutos en dos listas y un botón: el selector nativo de hora se cerraba cuando la pantalla se
+    // refrescaba sola (cada pocos segundos, con el equipo trabajando) y agregaba horas a medio elegir.
+    // Lo elegido vive afuera de la pantalla, así un refresco no lo pierde; elegir no redibuja nada.
+    const pick = ((this._amPick ??= new Map()).get(slug)) || { h: "09", m: "00" };
+    this._amPick.set(slug, pick);
+    const two = (n) => String(n).padStart(2, "0");
     const times = h("div.am-times",
       d.times.map((t) => h("span.am-chip", t, h("button", { type: "button", "aria-label": `Quitar ${t}`, html: svg("close"), on: { click: () => put({ times: d.times.filter((x) => x !== t) }) } }))),
-      // teléfono: la ruedita entrega la hora completa (change); compu: se escribe por partes, así que se agrega
-      // al salir del campo o con Enter (si no, "08:30" agregaba "08:03" al tipear el primer dígito de los minutos)
-      h("label.am-add", { title: "Agregar un horario de inicio" }, h("span.am-add__txt", { html: `${svg("plus")} Agregar` }),
-        h("input.am-time", { type: "time", value: "", "aria-label": "Agregar un horario de inicio",
-          on: {
-            click: (e) => { try { e.target.showPicker?.(); } catch { /* sin selector: se escribe */ } },
-            change: (e) => { if (matchMedia("(pointer: coarse)").matches) addTime(e.target.value); },
-            blur: (e) => addTime(e.target.value),
-            keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); addTime(e.target.value); } },
-          } })));
+      h("div.am-pick",
+        h("select.tv-input.tv-input--sm", { "aria-label": "Hora", on: { change: (e) => { pick.h = e.target.value; } } },
+          Array.from({ length: 24 }, (_, i) => h("option", { value: two(i), selected: pick.h === two(i) }, two(i)))),
+        h("span.am-pick__sep", ":"),
+        h("select.tv-input.tv-input--sm", { "aria-label": "Minutos", on: { change: (e) => { pick.m = e.target.value; } } },
+          ["00", "15", "30", "45"].map((v) => h("option", { value: v, selected: pick.m === v }, v))),
+        this.btn(h("span", { html: `${svg("plus")} Agregar` }), "tv-btn--sm", () => {
+          const v = `${pick.h}:${pick.m}`;
+          if (d.times.includes(v)) return this.d.toast(`Ya está ${v}.`);
+          put({ times: [...d.times, v].sort() });
+        })));
+    const modes = h("div.tv-filter.am-mode",
+      [["horario", "En horarios fijos"], ["libre", "Cuando no haya trabajo"]].map(([v, label]) =>
+        h("button.tv-fchip", { type: "button", "aria-pressed": String(d.mode === v),
+          on: { click: () => put({ mode: v, top: v === "libre" && !d.top ? 1 : d.top }) } }, label)));
     // Contáselo al agente principal: "de lunes a viernes a las 9 y a las 15" → días y horarios para revisar
     const tellAll = (this._amTell ??= new Map());
     const tl = tellAll.get(slug) || {};
@@ -680,26 +687,33 @@ export function installProjectAuto(TeamView, k) {
       on: { click: () => put({ days: d.days.includes(i) ? d.days.filter((x) => x !== i) : [...d.days, i].sort() }) } }, label)));
     const num = (label, key, opts) => h("label.tv-field.am-num", h("span.tv-field__label", label),
       h("select.tv-input", { on: { change: (e) => put({ [key]: Number(e.target.value) }) } }, opts.map(([v, t]) => h("option", { value: v, selected: d[key] === v }, t))));
+    const freeNow = (cur.mode || "horario") === "libre";
     const state = !cur.enabled ? "Apagadas."
-      : cur.state === "resting" ? "En reposo: dos reuniones seguidas sin nada nuevo. Se despierta sola cuando algo cambie (una tarea, un commit, una decisión tuya)."
+      : p?.finished ? "Proyecto terminado: no hay más reuniones. Se reabre con una tarea nueva o un cambio de rumbo."
+      : cur.state === "resting" ? (freeNow ? "En reposo: la última reunión no dejó tareas nuevas (las propuestas esperan tu decisión). Se despierta sola cuando algo cambie."
+        : "En reposo: dos reuniones seguidas sin nada nuevo. Se despierta sola cuando algo cambie (una tarea, un commit, una decisión tuya).")
+      : freeNow ? (cur.waiting ? `${cur.waiting[0].toUpperCase()}${cur.waiting.slice(1)}.` : "Se reúnen apenas el proyecto se quede sin tareas para hacer.")
         : cur.pending ? `Le toca la de las ${cur.pending.slice(-5)}: ${cur.waiting || cur.busy || "arrancando"}.`
           : cur.next ? `Próxima: ${nextText(cur.next)}.${cur.busy ? ` Si a esa hora el equipo sigue ocupado (${cur.busy.replace(/^esperando que /, "")}), espera.` : ""}` : "Sin horarios.";
     const hist = (cur.history || []).length ? h("ul.am-hist", cur.history.map((x) => h(`li.is-${x.kind}`, h("time", shortDay(x.ts)), " ", x.text))) : null;
     return this.section("Reuniones automáticas",
-      h("p.tv-hint", "El equipo se reúne solo, sin voz ni pantalla, cuando no hay tareas trabajando. Queda la minuta, y las mejores propuestas se convierten en tareas. "
-        + "Si no cambió nada desde la última, se saltea; con dos reuniones vacías seguidas, el proyecto queda en reposo."),
+      h("p.tv-hint", "El equipo se reúne solo, sin voz ni pantalla. Queda la minuta, y las mejores propuestas se convierten en tareas. "
+        + "Si una reunión no propone nada nuevo, el proyecto queda terminado y no hay más reuniones."),
       toggle, needs,
       !tl.open ? this.btn(h("span", { html: `${svg("chat")} Contáselo a ${k.mainName()}` }), "am-tellbtn", () => { setT({ open: true }); this.render(); }) : tell,
       h("p.am-state" + (cur.enabled && cur.state === "resting" ? ".is-rest" : cur.enabled ? ".is-on" : ""), state),
       d.enabled ? [
-        h("div.tv-field", h("span.tv-field__label", "Horarios de inicio"), times,
-          h("p.tv-hint", "La reunión empieza a esa hora, o apenas el equipo termine lo que está haciendo, y termina sola: no tiene hora de fin.")),
-        h("div.tv-field", h("span.tv-field__label", "Días"), days),
+        h("div.tv-field", h("span.tv-field__label", "Cuándo"), modes),
+        free ? h("p.tv-hint", "Apenas el proyecto se queda sin tareas para hacer (y nadie del equipo está trabajando), se reúnen, votan, "
+          + "las mejores pasan a ser tareas y trabajan. Así hasta terminar el proyecto. Las tareas bloqueadas te esperan a vos y no cuentan.")
+          : [h("div.tv-field", h("span.tv-field__label", "Horarios de inicio"), times,
+              h("p.tv-hint", "La reunión empieza a esa hora, o apenas el equipo termine lo que está haciendo, y termina sola: no tiene hora de fin.")),
+            h("div.tv-field", h("span.tv-field__label", "Días"), days)],
         h("div.am-nums",
-          num("Aprobar solas", "top", [[0, "Ninguna"], [1, "La mejor"], [2, "Las 2 mejores"], [3, "Las 3 mejores"], [4, "Las 4 mejores"], [5, "Las 5 mejores"]]),
-          num("Con puntaje desde", "min_score", [3, 3.5, 4, 4.5].map((v) => [v, v.toFixed(1).replace(".", ",")])),
-          num("Tope por día", "cap", [3, 6, 9, 12].map((v) => [v, `${v} tareas`]))),
-        h("p.tv-hint", `Hoy se crearon ${cur.auto_today || 0} de ${d.cap} tareas automáticas. Las que no se aprueban solas quedan para que las decidas en la próxima reunión.`),
+          num("Aprobar solas", "top", [[0, "Ninguna"], [1, "La mejor"], [2, "Las 2 mejores"], [3, "Las 3 mejores"], [4, "Las 4 mejores"], [5, "Las 5 mejores"]]
+            .filter(([v]) => !free || v > 0)),
+          num("Con puntaje desde", "min_score", [3, 3.5, 4, 4.5].map((v) => [v, v.toFixed(1).replace(".", ",")]))),
+        h("p.tv-hint", "Sin tope por día. Las propuestas que no se aprueban solas quedan para que las decidas vos."),
       ] : null,
       changed ? h("div.tv-actions", this.btn(d.saving ? "Guardando…" : "Guardar", "tv-btn--primary", save, { disabled: !!d.saving }),
         this.btn("Descartar", "", () => { drafts.delete(slug); this.render(); })) : null,
