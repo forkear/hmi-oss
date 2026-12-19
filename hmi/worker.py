@@ -521,13 +521,53 @@ async def recover() -> None:
                 log.warning("trabajador: no pude devolver %s a la cola: %s", r["id"], e)
 
 
+def hermes_started() -> float:
+    """Cuándo arrancó por última vez el Hermes de la HMI (su registro de arranques)."""
+    try:
+        lines = (settings.hermes_home / "gateway-starts.log").read_text().split()
+        return float(lines[-1]) if lines else 0.0
+    except (OSError, ValueError):
+        return 0.0
+
+
+async def orphans() -> None:
+    """Tareas de Hermes que figuran trabajando pero empezaron antes de su último arranque: su proceso murió con el
+    reinicio y Hermes no siempre se da cuenta (quedaban "trabajando" una hora y media sin GPU). Vuelven a la cola."""
+    from . import crew
+    from .team_actions import run_hermes
+    started = hermes_started()
+    if not started:
+        return
+    con = _kanban()
+    if con is None:
+        return
+    try:
+        # el arranque de la ÚLTIMA corrida (si Hermes la volvió a lanzar después del reinicio, es una corrida nueva)
+        rows = con.execute("SELECT t.id, t.assignee, (SELECT r.started_at FROM task_runs r WHERE r.task_id = t.id "
+                           "ORDER BY r.id DESC LIMIT 1) AS started_at FROM tasks t WHERE t.status = 'running'").fetchall()
+    finally:
+        con.close()
+    for r in rows:
+        if r["assignee"] in crew.names() or not r["started_at"] or r["started_at"] > started - 5:
+            continue
+        try:
+            await run_hermes("kanban", "reclaim", r["id"])
+            log.warning("trabajador: %s quedó colgada por un reinicio de Hermes: vuelve a la cola", r["id"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("trabajador: no pude devolver %s a la cola: %s", r["id"], e)
+
+
 async def loop() -> None:
     from . import crew
     await recover()
+    n = 0
     while True:
         try:
             for t in pick(await asyncio.to_thread(ready_tasks, crew.names())):
                 asyncio.create_task(_work(t))
+            n += 1
+            if n % 12 == 1:                      # cada minuto
+                await orphans()
         except Exception:  # noqa: BLE001
             log.exception("trabajador")
         await asyncio.sleep(TICK)

@@ -123,3 +123,29 @@ def test_branch_merges_into_project(tmp_path, monkeypatch):
     (wt / "b.txt").write_text("dos\n")
     assert worker.close_branch(base, wt, {"id": "t_1", "title": "Agregar b"}, "nova", True) == ""
     assert (base / "b.txt").read_text() == "dos\n" and not wt.exists()
+
+
+def test_orphans_reclaims_only_runs_from_before_the_restart(monkeypatch, tmp_path):
+    import asyncio
+    import sqlite3
+    from hmi import team_actions
+    db = tmp_path / "kanban.db"
+    con = sqlite3.connect(db)
+    con.executescript("CREATE TABLE tasks (id TEXT, assignee TEXT, status TEXT);"
+                      "CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, started_at REAL);"
+                      "INSERT INTO tasks VALUES ('old','nova','running'),('new','nova','running'),('mine','orion','running');"
+                      "INSERT INTO task_runs (task_id, started_at) VALUES ('old',100),('new',100),('new',300),('mine',100);")
+    con.commit()
+    con.close()
+    monkeypatch.setattr(worker, "_kanban", lambda: (lambda c: (setattr(c, "row_factory", sqlite3.Row), c)[1])(sqlite3.connect(db)))
+    monkeypatch.setattr(worker, "hermes_started", lambda: 200.0)
+    monkeypatch.setattr(crew, "names", lambda: {"orion"})
+    done = []
+
+    async def fake(*args, **k):
+        done.append(args)
+        return ""
+
+    monkeypatch.setattr(team_actions, "run_hermes", fake)
+    asyncio.run(worker.orphans())
+    assert done == [("kanban", "reclaim", "old")]
