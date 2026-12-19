@@ -791,7 +791,8 @@ async def apply_role(username: str) -> None:
     u = users.get(username)
     if not u:
         return
-    for c in list(hub.clients):
+    room = hub.rooms.get(username)          # su sala: desde acá (la tarea de quien cambia el rol) hub.clients es otra
+    for c in list(room.clients if room else ()):
         if c.user == username:
             c.role = u["role"]
             await c.send({"type": "role", "user": {**u, "role_label": ROLES.get(u["role"], "")}, "perms": perm_table()})
