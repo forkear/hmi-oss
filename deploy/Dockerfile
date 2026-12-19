@@ -43,10 +43,8 @@ RUN mkdir -p /tmp/h && ln -s /opt/hermes/seed/installs /tmp/h/installs \
 # La HMI
 WORKDIR /opt/hmi
 COPY requirements.txt .
-# PyTorch (lo usa el reconocimiento de voz local) en su versión para CPU: la de CUDA pesa varios GB y en Mac no sirve
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
- && pip install --no-cache-dir -r requirements.txt \
- && pip uninstall -y triton          # solo sirve con GPU NVIDIA (~1 GB); Whisper anda igual en CPU
+# El reconocimiento de voz local usa faster-whisper (el mismo modelo de Whisper, sin PyTorch: ~1,5 GB menos)
+RUN pip install --no-cache-dir -r requirements.txt
 COPY hmi ./hmi
 COPY public ./public
 COPY hermes ./hermes
