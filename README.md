@@ -14,7 +14,7 @@ La HMI es un canal más de [Hermes Agent](https://github.com/NousResearch/hermes
 |---|---|
 | **Chat** | Texto y voz (nota de voz o modo conversación manos libres), respuestas en markdown, avatar con ánimos y sincronía de labios, fotos desde la cámara o la galería. Varios dispositivos ven la misma charla en vivo. |
 | **Terminal** | Cada herramienta que usa el agente (comandos, búsquedas, archivos) como una línea plegable, en vivo. |
-| **Equipo** | Subagentes (perfiles de Hermes) coordinados por el principal a través del tablero kanban de Hermes: crear agentes, asignar tareas, ver en vivo qué hace cada uno, detener, pausar y reanudar la cola. |
+| **Equipo** | Subagentes coordinados por el principal a través del tablero: crear agentes, asignar tareas, ver en vivo qué hace cada uno, detener, pausar y reanudar la cola. Cada tarea la hace OpenCode con la personalidad del agente y la HMI la verifica con pruebas. |
 | **Proyectos** | Carpetas de trabajo del equipo (estáticos, Django, Flask, FastAPI) con vista previa por subdominio, flujos automáticos (revisar → corregir → reintentar) y repositorio Git por proyecto (clave de despliegue o token). |
 | **Tareas** | La cola del kanban con su estado, la conversación de cada tarea y su historial. |
 | **Estado** | Mapa 3D (Three.js) del agente principal, los subagentes, sus tareas y los servicios. Muestra quién trabaja, en qué tarea y con qué paso, hace cuánto se movió, y si quedó quieto, trabado o en bucle. Se puede navegar libremente o seguir automáticamente a los que trabajan. |
@@ -27,7 +27,9 @@ Los modelos locales a veces se pierden. La HMI vigila a cada subagente:
 
 - **Bucles:** la misma acción repetida (aviso a las 5, corte a las 8) o la misma secuencia de 2 a 6 comandos en círculo (aviso a las 3 vueltas, corte a las 5). Si el trabajo ya estaba hecho, la tarea vuelve a la cola una vez con la indicación de cerrarla.
 - **Trabados:** tareas sin actividad por varios minutos o cuyo proceso ya no existe.
-- **Programación con OpenCode:** los subagentes programan a través de `equipo programar`, un puente que corre OpenCode, mira qué cambió, verifica (tests, sintaxis) y les dice cuál es el siguiente paso. Las revisiones y auditorías van por `equipo revisar` (OpenCode en solo lectura).
+- **Programación con OpenCode, verificada:** los subagentes trabajan con OpenCode directo; la HMI corre cada tarea en un contenedor aislado y la verifica con código (sintaxis, tests y que la app cargue en el navegador sin errores), devolviéndole los errores al agente hasta que quede bien. Las auditorías van en solo lectura. (Los agentes de antes pueden seguir con Hermes + OpenCode.)
+- **Servidor MCP:** la fábrica como herramientas para el agente principal, para tus otros asistentes (con una clave por cuenta y los permisos de su rol) y para los agentes de adentro (capturas, mirar imágenes, base de datos).
+- **Reuniones que se escuchan después** y se deciden con la voz, y **avisos en el teléfono** (Web Push) aunque la app esté cerrada.
 - **Memoria de trabajo y poderes:** sliders por modelo para el contexto de los subagentes y de OpenCode, con estadísticas de cómo anduvieron las tareas; y en la ficha de cada agente, qué skills y herramientas tiene y cuánto le ocupan.
 - **Cualquier servidor de modelos:** llama.cpp, Ollama, LM Studio, MLX o cualquier API compatible con OpenAI (también en la nube), varios a la vez; cada uno con su contexto y sus sesiones.
 - **Entorno aislado:** el código de los proyectos (OpenCode, la terminal de los subagentes, las vistas previas) corre en contenedores Docker sin acceso a la máquina ni a la red local.

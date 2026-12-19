@@ -32,7 +32,7 @@ VIEW = {
     "team_project_detail", "team_task_detail", "team_context", "team_powers", "nodes", "opencode",
     "voices", "voice_demo", "settings", "system", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
-    "meeting_get", "meeting_listen", "meeting_minutes", "users", "me_password", "me_note_forget",
+    "meeting_get", "meeting_listen", "meeting_minutes", "meeting_replay", "users", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
 }
 DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
@@ -42,7 +42,7 @@ DEV = {
 }
 LEAD = {
     "team_project", "team_request", "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",
-    "meeting_start", "meeting_stop", "meeting_close", "meeting_proposal", "meeting_schedule",
+    "meeting_start", "meeting_stop", "meeting_close", "meeting_proposal", "meeting_voice", "meeting_schedule",
     "meeting_schedule_draft", "meeting_schedule_set", "meeting_forget", "agent_voice", "agent_opencode",
 }
 

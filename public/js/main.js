@@ -288,6 +288,48 @@ function openTask(id) {
   teamView.push({ kind: "task", id });
 }
 
+/** Volver a escuchar una reunión guardada (una automática que quedó lista, o una de las anteriores). */
+function openReplay(project, id) {
+  setSection("team");
+  teamView.push({ kind: "meeting" });
+  send({ type: "meeting_replay", project, id });
+}
+
+// ---------------------------------------------------------------- avisos en el teléfono (Web Push)
+const pushState = { supported: "serviceWorker" in navigator && "PushManager" in window, on: false, devices: 0, key: "" };
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").then(async (reg) => {
+    pushState.on = !!(await reg.pushManager?.getSubscription());
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener("message", (e) => openFromNotice(e.data || {}));
+}
+function openFromNotice(d) {
+  if (d.kind === "meeting" && d.id) openReplay(d.project || "", d.id);
+  else if (d.task) openTask(d.task);
+}
+function b64urlToBytes(s) {
+  const pad = "=".repeat((4 - (s.length % 4)) % 4);
+  const raw = atob((s + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+async function pushToggle() {
+  if (!pushState.supported) return toast("Este navegador no recibe avisos. En iPhone: instalá la app en la pantalla de inicio (Compartir → Agregar).", 7000);
+  const reg = await navigator.serviceWorker.ready;
+  const cur = await reg.pushManager.getSubscription();
+  if (cur) {
+    await cur.unsubscribe().catch(() => {});
+    send({ type: "push_unsubscribe", endpoint: cur.endpoint });
+    pushState.on = false;
+    return teamView.render();
+  }
+  if ((await Notification.requestPermission()) !== "granted") return toast("Sin permiso para avisos: habilitalo en los ajustes del navegador.", 6000);
+  if (!pushState.key) { send({ type: "push_key" }); pushState.wantOn = true; return; }
+  const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(pushState.key) });
+  send({ type: "push_subscribe", sub: sub.toJSON() });
+  pushState.on = true;
+  teamView.render();
+}
+
 function setStatus(kind, text) {
   el.status.dataset.state = kind;
   el.statusText.textContent = text;
@@ -855,6 +897,20 @@ function connect() {
 }
 
 const handlers = {
+  push(m) {
+    if (m.error) return toast(`No se pudo: ${m.error}`);
+    if (m.key) pushState.key = m.key;
+    if (m.devices != null) pushState.devices = m.devices;
+    if (m.message) toast(m.message);
+    if (pushState.wantOn && m.key) { pushState.wantOn = false; pushToggle(); }
+    teamView.render();
+  },
+  meeting_ready(m) {
+    notify({ kind: "team", title: `La reunión de ${m.project_name || "el equipo"} está lista`,
+      body: `${m.made ? `${m.made} tareas creadas solas. ` : ""}${m.pending ? `${m.pending} propuestas para decidir.` : ""}`.trim() || "Escuchala cuando quieras.",
+      action: { label: "Escuchar", run: () => openReplay(m.project, m.id) }, ms: 15000 });
+  },
+  meeting_voice(m) { toast(m.message, 5000); teamView.onMeeting(m); },
   // Un Dueño le cambió el rol: vale ya, sin volver a entrar.
   role(m) {
     state.me = m.user || state.me;
@@ -1858,7 +1914,7 @@ function loadMemView() {
   }).catch((err) => {
     memLoading = null;
     console.error(err);
-    toast("No pude abrir la memoria: tu navegador no tiene WebGL o falló la carga.", 5000);
+    toast("No pude abrir la memoria: falló la carga.", 5000);
     throw err;
   });
   return memLoading;
@@ -1920,6 +1976,8 @@ const teamView = new TeamView($("teamApp"), {
     level: () => recorder.level(),          // para animar mientras se dicta
   },
   embedded: true,
+  push: pushState,
+  pushToggle: () => pushToggle(),
   onTalk: (id) => { setSection("chat"); chooseAgent(id); },
   onClose: () => {},
   // Atrás desde la portada de una sección del equipo: Ajustes vuelve a Más; el resto, al agente principal.
@@ -2989,6 +3047,15 @@ async function init() {
       $("usernameHidden").remove();
     }
     if (me.authenticated) connect();
+    // abierta desde un aviso con la app cerrada: #tarea=t_… o #reunion=proyecto:id
+    const hm = location.hash.match(/^#(tarea|reunion)=(.+)$/);
+    if (hm && me.authenticated) {
+      history.replaceState(null, "", location.pathname);
+      setTimeout(() => {
+        if (hm[1] === "tarea") openTask(decodeURIComponent(hm[2]));
+        else { const [p, id] = hm[2].split(":").map(decodeURIComponent); openReplay(p, id); }
+      }, 1500);
+    }
     else showLogin();
     if (!me.configured) el.loginError.textContent = "Falta configurar la contraseña en el servidor.";
   } catch {

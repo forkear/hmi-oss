@@ -9,6 +9,7 @@
 import { VoicePlayer } from "./audio.js";
 import { can } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
+// (la respuesta de «decidir con la voz» la muestra main.js; acá se libera el botón)
 
 const KIND_LABEL = { feature: "Funcionalidad", quality: "Calidad", security: "Seguridad" };
 const PHASES = {
@@ -82,7 +83,8 @@ export function installMeeting(TeamView, k) {
       this._mtSoft();
       return;
     }
-    if (m.type === "meeting_error") { this.d.toast(m.message, 5000); this._mtBusy = false; this._mtSoft(); return; }
+    if (m.type === "meeting_error") { this.d.toast(m.message, 5000); this._mtBusy = false; mt.voice = null; this._mtSoft(); return; }
+    if (m.type === "meeting_voice") { mt.voice = null; this._mtSoft(); return; }
     if (m.type === "meeting") {
       if (!m.id) { mt.data = null; mt.shown.clear(); mt.minutes.clear(); this._mtAsked = null; this._mtPlayer.stop(); this._mtBusy = false; this._mtSoft(); this._badgeMeeting(); return; }
       const fresh = mt.data?.id !== m.id;
@@ -215,6 +217,8 @@ export function installMeeting(TeamView, k) {
         h("button.mt-min__head", { type: "button", "aria-expanded": String(open), on: { click: () => { open ? mt.openMin.delete(m.id) : mt.openMin.add(m.id); this.render(); } } },
           h("span.mt-min__date", day(m.date, true), m.auto ? h("small.mt-min__auto", "automática") : null), h("span.mt-min__sum", sum), h("span.tv-chev", { html: svg("chev") })),
         open ? h("div.mt-min__body",
+          (m.lines || []).length ? this.btn(h("span", { html: `${svg("play")} Escuchar esta reunión` }), "tv-btn--sm tv-btn--primary",
+            () => { this._mtPlayer.stop(); this.d.send({ type: "meeting_replay", project: project || "", id: m.id }); }) : null,
           h("p.mt-min__who", (m.participants || []).join(", ")),
           h("div.mt-min__txt", m.summary || "(sin minuta)"),
           (m.proposals || []).length ? h("ul.mt-min__props", m.proposals.map((p) => h(`li.is-${p.status}`,
@@ -262,7 +266,8 @@ export function installMeeting(TeamView, k) {
       const decided = props.filter((p) => p.status !== "pending");
       const ok = decided.filter((p) => p.status === "approved").length;
       content = props.length || (d.dropped || []).length ? [this._mtBalance(d, props),
-        open.length ? h("div.tv-list", open.map((p) => this._mtProposal(p)))
+        open.length && !live && !pending && can("meeting_voice") ? this._mtVoice() : null,
+        open.length ? h("div.tv-list", open.map((p, i) => this._mtProposal(p, i + 1)))
           : props.length ? h("p.tv-hint.mt-alldone", "Decidiste todas las propuestas. Cerrando la reunión…") : null,
         decided.length ? h("details.tv-more.mt-decided", h("summary", `Decididas · ${ok} ${ok === 1 ? "aprobada" : "aprobadas"}, ${decided.length - ok} ${decided.length - ok === 1 ? "descartada" : "descartadas"}`),
           h("div.tv-list", decided.map((p) => this._mtProposal(p)))) : null,
@@ -397,13 +402,37 @@ export function installMeeting(TeamView, k) {
       h("ul.mt-objs", list.map((x) => h("li", h("b", x.title), ` — de ${x.by_name}: ${x.why}.`))));
   };
 
-  P._mtProposal = function (p) {
+  /** Decidir con la voz: «aprobá la uno y la tres, descartá la dos». */
+  P._mtVoice = function () {
+    const mt = this._mt;
+    const busy = mt.voice;
+    return h("div.mt-voice",
+      this.btn(h("span", { html: `${svg("mic")} ${busy === "listening" ? "Listo, decidí" : busy === "thinking" ? "Entendiendo…" : "Decidir con la voz"}` }),
+        busy === "listening" ? "tv-btn--danger" : "tv-btn--add", async () => {
+          if (busy === "thinking") return;
+          if (busy === "listening") {
+            const rec = await this.d.dictation?.stop();
+            mt.voice = rec && rec.duration >= 0.6 ? "thinking" : null;
+            if (rec && rec.duration >= 0.6) this.d.send({ type: "meeting_voice", data: rec.data, mime: rec.mime });
+            this.render();
+            return;
+          }
+          try { await this.d.dictation.start(); } catch { return this.d.toast("No pude abrir el micrófono."); }
+          mt.voice = "listening"; mt.voiceSince = Date.now();
+          this.render();
+        }),
+      voiceStatus(busy, { level: this.d.dictation?.level, since: mt.voiceSince, thinking: "Entendiendo qué decidiste…" }),
+      h("p.tv-hint", "Por ejemplo: «aprobá la uno y la tres, descartá la dos»."));
+  };
+
+  P._mtProposal = function (p, num = 0) {
     const mt = this._mt;
     const open = mt.open.has(p.n);
     const to = this.person(p.agent);
     const score = p.votes?.length ? p.score.toFixed(1) : "–";
     const stars = h("span.mt-stars", { "aria-hidden": "true" }, h("i", { style: `width:${(p.score / 5) * 100}%` }));
     const head = h("button.mt-prop__head", { type: "button", "aria-expanded": String(open), on: { click: () => { open ? mt.open.delete(p.n) : mt.open.add(p.n); this.render(); } } },
+      num ? h("span.mt-num", String(num)) : null,
       h("span.mt-score", h("b", score), stars),
       h("span.mt-prop__main", p.carried ? h("span.mt-prop__from", `De la reunión del ${day(p.from_date)}`) : null,
         h("span.mt-prop__tags", p.kind ? h(`span.mt-kind.mt-kind--${p.kind}`, KIND_LABEL[p.kind] || p.kind) : null,

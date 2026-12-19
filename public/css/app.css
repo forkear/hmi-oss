@@ -1839,3 +1839,13 @@ a.more__item { color: inherit; text-decoration: none; }
 
 /* Observador: solo mirar (el servidor igual rechaza lo que su rol no permite) */
 body[data-role="observador"] #composer { display: none; }
+
+/* Memoria en lista (reemplaza a la constelación 3D) */
+.memview--list { display: flex; flex-direction: column; }
+.memlist { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 6px 14px 160px; max-width: 900px; width: 100%; margin: 0 auto; }
+.memlist__item { --node: var(--cyan); display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 10px 12px; cursor: pointer;
+  background: var(--bg-2); color: var(--text); border: 1px solid var(--line); border-left: 3px solid var(--node); font: 14px/1.4 var(--font); }
+.memlist__item small { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--node); }
+.memlist__item.is-lit { border-color: var(--node); box-shadow: 0 0 14px color-mix(in srgb, var(--node) 35%, transparent); }
+.memlist__item.is-sel { background: color-mix(in srgb, var(--node) 12%, var(--bg-2)); }
+.memlist__empty { color: var(--muted); text-align: center; }

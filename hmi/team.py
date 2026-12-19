@@ -63,6 +63,9 @@ def profiles(home: Path | None = None) -> list[dict]:
     out = []
     entries = [("default", home)] + sorted((p.name, p) for p in (home / "profiles").glob("*") if is_profile(p)) \
         if (home / "profiles").is_dir() else [("default", home)]
+    if home == settings.hermes_home:                 # y los que trabajan con OpenCode directo (crew.py)
+        from . import crew
+        entries += sorted((n, crew.dir_of(n)) for n in crew.names() if n not in {e[0] for e in entries})
     for name, path in entries:
         meta = _yaml(path / "profile.yaml")
         soul = ""
@@ -79,6 +82,7 @@ def profiles(home: Path | None = None) -> list[dict]:
                     "node": {"url": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("base_url") or ""),
                              "model": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("default") or "")},
                     "eyes": _eyes(cfg),
+                    "engine": "opencode" if path.parent.name == "crew" else "hermes",
                     "soul": soul[:200]})
     return out
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import logging
 import re
 import secrets
@@ -252,6 +253,13 @@ async def run_auto(slug: str, slot: str) -> None:
                            + (" El proyecto quedó en reposo." if streak >= sched.EMPTY_TO_REST else ""))
     if made:
         await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    # lista para escuchar cuando quieran (en el teléfono, yendo al trabajo): aviso con "Escuchar"
+    await hub.broadcast_all({"type": "meeting_ready", "project": slug, "project_name": mt.project_name, "id": mt.id,
+                             "made": len(made), "pending": sum(1 for p in ranked if p.get("status") == "pending")})
+    from . import push
+    await push.notify_all(f"La reunión de {mt.project_name} está lista",
+                          f"{len(made)} tareas creadas solas" + (f", {sum(1 for p in ranked if p.get('status') == 'pending')} propuestas para decidir" if ranked else ""),
+                          {"kind": "meeting", "project": slug, "id": mt.id})
     if current is mt:            # la automática no queda abierta en pantalla: queda su minuta
         current = None
         await hub.broadcast({"type": "meeting", "id": "", "phase": "none"})
@@ -262,6 +270,9 @@ def minute_of(mt: Meeting) -> dict:
     own = [p for p in meeting.rank(list(mt.proposals)) if not p.get("carried")]
     return {"id": mt.id, "date": mt.started, "auto": mt.auto, "project": mt.project, "project_name": mt.project_name,
             "participants": [p["name"] for p in mt.people], "summary": mt.summary, "covered": mt.covered,
+            # el episodio: quiénes y qué dijo cada uno, para volver a escucharla (replay)
+            "people": [{"id": p["id"], "name": p["name"], "main": p.get("main", False)} for p in mt.people],
+            "lines": [{k: ln.get(k) for k in ("agent", "name", "main", "phase", "text")} for ln in mt.lines],
             "proposals": [{k: p.get(k) for k in ("n", "title", "body", "by", "by_name", "agent", "score", "status", "task", "auto", "kind", "serves")}
                           | {"votes": [{"name": v["name"], "score": v["score"], "why": v.get("why", "")} for v in p.get("votes", [])],
                              "objections": [{"name": o["name"], "why": o["why"]} for o in p.get("objections", [])]}
@@ -347,6 +358,99 @@ def _persist(mt: Meeting, p: dict) -> None:
         minutes.decide(mt.project, p["from"], p["orig_n"], p["status"], p.get("task"), p.get("agent", ""))
     elif mt.saved:
         minutes.decide(mt.project, mt.id, p["n"], p["status"], p.get("task"), p.get("agent", ""))
+
+
+# ---------------------------------------------------------------- episodios: volver a escuchar una reunión
+
+async def replay(client: Client, project: str, minute_id: str) -> None:
+    """Pone una reunión guardada en la sala y la hace sonar de nuevo, frase por frase, con la voz de cada uno. Lo que
+    quedó sin decidir se decide ahí mismo (se guarda en su minuta)."""
+    global current, listener
+    if running():
+        await client.send({"type": "meeting_error", "message": "Hay una reunión en curso: esperá a que termine."})
+        return
+    m = next((x for x in await asyncio.to_thread(minutes.load, project) if x.get("id") == minute_id), None)
+    if not m or not m.get("lines"):
+        await client.send({"type": "meeting_error", "message": "Esa reunión no se guardó entera (es de antes): solo queda su minuta."})
+        return
+    people = m.get("people") or [{"id": ln["agent"], "name": ln["name"], "main": ln.get("main", False)}
+                                 for ln in {x["agent"]: x for x in m["lines"]}.values()]
+    mt = Meeting(id=m["id"], project=project, project_name=m.get("project_name") or project, people=people,
+                 started=m.get("date") or time.time())
+    mt.summary, mt.saved, mt.auto = m.get("summary") or "", True, bool(m.get("auto"))
+    mt.proposals = [{**p, "votes": p.get("votes") or [], "objections": p.get("objections") or []}
+                    for p in m.get("proposals") or []]
+    mt.phase = "opening"
+    current, listener = mt, client
+    await hub.broadcast({"type": "meeting", **mt.snapshot(), "listening": False, "replay": True})
+    await client.send({"type": "meeting_listen", "id": mt.id, "on": True})
+
+    async def run() -> None:
+        try:
+            for i, ln in enumerate(m["lines"]):
+                if ln.get("phase") and ln["phase"] != mt.phase:
+                    mt.phase = ln["phase"]
+                    await hub.broadcast({"type": "meeting_phase", "id": mt.id, "phase": mt.phase})
+                line = {"n": i, "agent": ln["agent"], "name": ln["name"], "main": ln.get("main", False),
+                        "phase": ln.get("phase") or mt.phase, "text": ln["text"]}
+                mt.lines.append(line)
+                await _say(line)
+            mt.phase = "done"
+            await hub.broadcast({"type": "meeting_phase", "id": mt.id, "phase": "done"})
+            await hub.broadcast({"type": "meeting_proposals", "id": mt.id, "proposals": meeting.rank(list(mt.proposals)), "dropped": []})
+        except asyncio.CancelledError:
+            mt.phase = "stopped"
+            raise
+
+    mt.task = asyncio.create_task(run())
+
+
+# ---------------------------------------------------------------- decidir con la voz
+
+_DECIDE = ("Una persona decide sobre las propuestas de una reunión, numeradas. Devolvé SOLO un JSON: una lista de "
+           '{"n": número, "accion": "aprobar" o "descartar"} con lo que dijo. "todas" vale para todas; si no nombra '
+           "una, no la incluyas. Si no decidió nada, devolvé [].")
+
+
+async def voice_decide(client: Client, msg: dict) -> None:
+    """«Aprobá la uno y la tres, descartá la dos»: se transcribe, el modelo lo pasa a decisiones y se aplican."""
+    from . import llm
+    mt = current
+    if not mt:
+        await client.send({"type": "meeting_error", "message": "No hay una reunión abierta."})
+        return
+    pending = [p for p in meeting.rank(list(mt.proposals)) if p.get("status") == "pending"]
+    if not pending:
+        await client.send({"type": "meeting_error", "message": "No queda nada por decidir."})
+        return
+    text = str(msg.get("text") or "")[:600]
+    if not text and msg.get("data"):
+        from .app import transcribe_b64
+        try:
+            text = await transcribe_b64(str(msg.get("data")), str(msg.get("mime") or "audio/webm"))
+        except ValueError as e:
+            await client.send({"type": "meeting_error", "message": str(e)})
+            return
+    listing = "\n".join(f"{i}. {p['title']}" for i, p in enumerate(pending, 1))
+    raw = await llm.complete([{"role": "system", "content": _DECIDE},
+                              {"role": "user", "content": f"Propuestas:\n{listing}\n\nLo que dijo: {text}"}], 200, 0.0)
+    try:
+        picks = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
+    except ValueError:
+        picks = []
+    done = []
+    for d in picks if isinstance(picks, list) else []:
+        try:
+            k = int(d.get("n"))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        action = {"aprobar": "approve", "descartar": "discard"}.get(str(d.get("accion") or ""))
+        if action and 1 <= k <= len(pending):
+            p = pending[k - 1]
+            await proposal(client, int(p["n"]), action, {"agent": p.get("agent")} if action == "approve" else None)
+            done.append(f"{'aprobada' if action == 'approve' else 'descartada'} la {k}")
+    await client.send({"type": "meeting_voice", "heard": text,
+                       "message": ("Listo: " + ", ".join(done) + ".") if done else f"Entendí «{text[:80]}», pero no qué decidir."})
 
 
 async def send_minutes(client: Client, project: str) -> None:
@@ -437,6 +541,10 @@ async def handle(client: Client, kind: str, msg: dict) -> None:
             await schedule_draft(client, msg)
         elif kind == "meeting_listen":
             await listen(client)
+        elif kind == "meeting_replay":
+            await replay(client, str(msg.get("project") or "")[:60], str(msg.get("id") or "")[:40])
+        elif kind == "meeting_voice":
+            await voice_decide(client, msg)
         elif kind == "meeting_proposal":
             await proposal(client, int(msg.get("n", -1)), str(msg.get("action") or ""),
                            msg.get("edit") if isinstance(msg.get("edit"), dict) else None)

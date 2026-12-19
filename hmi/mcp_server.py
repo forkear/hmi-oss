@@ -1,0 +1,515 @@
+"""Servidor MCP de la HMI: la fábrica como herramientas, para cualquier agente que hable MCP.
+
+- El agente principal (Aurora) las usa en vez de escribir comandos `equipo …` en una terminal: cada herramienta
+  tiene sus datos con tipo y validados, y si algo está mal la respuesta dice qué y cuáles son las opciones.
+- Un asistente de afuera (tu Hermes personal, Claude, OpenCode…) se conecta con la clave de una cuenta y tiene los
+  permisos del rol de esa cuenta: un Observador solo mira.
+- Los agentes de adentro (en sus contenedores) usan las herramientas de trabajo con la clave de su tarea.
+
+Protocolo: MCP por HTTP ("streamable HTTP") con respuestas JSON: POST /mcp con JSON-RPC 2.0. Sin librerías extra.
+Claves en data/mcp-keys.json (se guarda la huella, no la clave).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import secrets
+import threading
+import time
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from .config import settings
+
+log = logging.getLogger("hmi.mcp")
+
+PROTOCOL = "2025-06-18"
+_lock = threading.Lock()
+
+
+# ---------------------------------------------------------------- claves
+
+def _keys_path():
+    return settings.data_dir / "mcp-keys.json"
+
+
+def _load() -> dict:
+    try:
+        return json.loads(_keys_path().read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def _save(data: dict) -> None:
+    p = _keys_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=1))
+    tmp.chmod(0o600)
+    tmp.replace(p)
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def new_key(kind: str, owner: str, label: str = "", extra: dict | None = None) -> str:
+    """kind: "principal" (el agente principal), "cuenta" (una persona), "agente" (un agente de adentro).
+    Devuelve la clave (solo se ve esta vez)."""
+    token = "hmi_" + secrets.token_urlsafe(32)
+    with _lock:
+        data = _load()
+        if kind == "principal":                       # una sola: la nueva reemplaza a la anterior
+            data = {k: v for k, v in data.items() if v.get("kind") != "principal"}
+        data[_hash(token)] = {"kind": kind, "owner": owner, "label": label[:60], "created": int(time.time()), **(extra or {})}
+        _save(data)
+    return token
+
+
+def keys_of(owner: str) -> list[dict]:
+    return [{"id": h[:12], "label": v.get("label") or "", "created": v.get("created"), "used": v.get("used")}
+            for h, v in _load().items() if v.get("kind") == "cuenta" and v.get("owner") == owner]
+
+
+def revoke_token(token: str) -> None:
+    with _lock:
+        data = _load()
+        if data.pop(_hash(token), None) is not None:
+            _save(data)
+
+
+def revoke(owner: str, key_id: str) -> bool:
+    with _lock:
+        data = _load()
+        gone = [h for h, v in data.items() if h.startswith(key_id) and v.get("owner") == owner and v.get("kind") == "cuenta"]
+        for h in gone:
+            del data[h]
+        _save(data)
+    return bool(gone)
+
+
+def who(token: str) -> dict | None:
+    if not token:
+        return None
+    data = _load()
+    v = data.get(_hash(token))
+    if v and time.time() - (v.get("used") or 0) > 300:
+        with _lock:
+            d = _load()
+            if _hash(token) in d:
+                d[_hash(token)]["used"] = int(time.time())
+                _save(d)
+    return v
+
+
+# ---------------------------------------------------------------- quién actúa y con qué rol
+
+_speaker = {"user": "", "at": 0.0}           # la persona que le está hablando al agente principal
+
+
+def set_speaker(user: str) -> None:
+    _speaker.update(user=user or "", at=time.time())
+
+
+def role_for(key: dict) -> tuple[str, str]:
+    """(usuario, rol) con que se ejecuta un pedido. El agente principal actúa con el rol de quien le habla."""
+    from .runtime import owner_name, users
+    if key["kind"] == "cuenta":
+        u = users.get(key["owner"])
+        return key["owner"], (u or {}).get("role", "observador")
+    if key["kind"] == "principal":
+        user = _speaker["user"] or owner_name()
+        u = users.get(user)
+        if u is None and not users.any():
+            return user, "dueno"                       # una sola persona (sin cuentas): es la dueña
+        return user, (u or {}).get("role", "observador")
+    return key.get("owner", ""), "agente"
+
+
+# ---------------------------------------------------------------- herramientas
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    schema: dict
+    need: str                                         # tipo de mensaje de la app que hace falta poder mandar
+    run: Callable[[dict], Awaitable[str] | str]
+    action: str = ""                                  # acción para permisos por acción (users.ACTIONS)
+    who: tuple = ("principal", "cuenta")              # qué claves la pueden usar
+
+
+def _cli(*argv: str) -> Callable[[dict], Awaitable[str]]:
+    async def run(_: dict) -> str:
+        return await _text(list(argv))
+    return run
+
+
+async def _text(argv: list[str]) -> str:
+    from .team_cli import run_text
+    ok, out = await asyncio.to_thread(run_text, argv)
+    if not ok:
+        raise ToolError(out)
+    return out
+
+
+class ToolError(Exception):
+    pass
+
+
+def _s(v: Any, n: int = 4000) -> str:
+    return str(v if v is not None else "").strip()[:n]
+
+
+async def t_proyecto(a: dict) -> str:
+    return await _text(["proyecto", _s(a.get("slug"), 60)])
+
+
+async def t_proyecto_crear(a: dict) -> str:
+    argv = ["proyecto-nuevo", _s(a.get("nombre"), 80), "--descripcion", _s(a.get("descripcion"), 1000)]
+    if a.get("tipo"):
+        argv += ["--tipo", _s(a["tipo"], 20)]
+    if a.get("equipo"):
+        argv += ["--equipo", ",".join(_s(x, 40) for x in a["equipo"])]
+    for k in ("prioridades", "fuera", "terminado"):
+        if a.get(k):
+            argv += [f"--{k}", _s(a[k], 1200)]
+    return await _text(argv)
+
+
+async def t_tarea(a: dict) -> str:
+    argv = ["tarea", _s(a.get("agente"), 40), "--titulo", _s(a.get("titulo"), 140), "--pedido", _s(a.get("pedido"), 6000)]
+    if a.get("proyecto"):
+        argv += ["--proyecto", _s(a["proyecto"], 60)]
+    if a.get("despues_de"):
+        argv += ["--origen", _s(a["despues_de"], 40)]
+    return await _text(argv)
+
+
+async def t_tarea_ver(a: dict) -> str:
+    return await _text(["tarea-ver", _s(a.get("id"), 40)])
+
+
+async def _task_action(task: str, action: str, text: str) -> str:
+    from . import team_actions
+    try:
+        return await team_actions.task_action(_s(task, 40), action, _s(text, 2000))
+    except team_actions.TeamError as e:
+        raise ToolError(f"No se pudo: {e}") from None
+
+
+async def t_comentar(a: dict) -> str:
+    return await _task_action(a.get("id"), "comment", a.get("texto"))
+
+
+async def t_decidir(a: dict) -> str:
+    action = {"aprobar": "approve", "cambios": "changes"}.get(_s(a.get("decision")))
+    if not action:
+        raise ToolError("decision tiene que ser «aprobar» o «cambios»")
+    if action == "changes" and not _s(a.get("texto")):
+        raise ToolError("para pedir cambios, contá qué cambiar en «texto»")
+    return await _task_action(a.get("id"), action, a.get("texto"))
+
+
+async def t_rumbo(a: dict) -> str:
+    return await _text(["rumbo", _s(a.get("slug"), 60)])
+
+
+async def t_rumbo_cambiar(a: dict) -> str:
+    argv = ["rumbo-cambio", _s(a.get("slug"), 60), "--motivo", _s(a.get("motivo"), 400)]
+    for k in ("objetivo", "prioridades", "fuera", "terminado"):
+        if a.get(k):
+            argv += [f"--{k}", _s(a[k], 1200)]
+    return await _text(argv)
+
+
+async def t_reunion(a: dict) -> str:
+    """Empieza una reunión en vivo; las voces suenan en el dispositivo de quien la pidió."""
+    from . import meeting_live
+    from .runtime import hub
+    user = _speaker["user"]
+    room = hub.rooms.get(user)
+    client = next(iter(room.clients), None) if room and room.clients else None
+    if client is None:
+        raise ToolError("para una reunión en vivo tiene que haber alguien con la app abierta")
+    if meeting_live.running():
+        raise ToolError("ya hay una reunión en curso")
+    await meeting_live.start(client, _s(a.get("proyecto"), 60), None)
+    return "Reunión empezada: se ve y se escucha en la app (Equipo → Reunión)."
+
+
+async def t_minutas(a: dict) -> str:
+    from . import minutes
+    items = await asyncio.to_thread(minutes.listing, _s(a.get("proyecto"), 60))
+    if not items:
+        return "No hay reuniones anteriores sobre eso."
+    out = []
+    for m in items[:3]:
+        props = "; ".join(f"«{p['title']}» ({p.get('status')})" for p in (m.get("proposals") or [])[:6])
+        out.append(f"- {time.strftime('%d/%m %H:%M', time.localtime(m.get('date') or 0))}: {(m.get('summary') or '')[:600]}"
+                   + (f"\n  Propuestas: {props}" if props else ""))
+    return "Últimas reuniones:\n" + "\n".join(out)
+
+
+async def t_persona(a: dict) -> str:
+    return await _text(["persona", _s(a.get("usuario"), 40), "--anotar", _s(a.get("nota"), 300)])
+
+
+async def t_vista(a: dict) -> str:
+    from . import preview
+    slug = _s(a.get("slug"), 60)
+    try:
+        return f"Vista previa de {slug}: {preview.open_url(slug)}"
+    except Exception as e:  # noqa: BLE001
+        raise ToolError(f"No se pudo: {e}") from None
+
+
+def _obj(props: dict, required: list[str]) -> dict:
+    return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
+
+
+S = {"type": "string"}
+TOOLS: list[Tool] = [
+    Tool("equipo_estado", "Quiénes son los agentes, qué hace cada uno y en qué anda ahora. Usalo antes de asignar.",
+         _obj({}, []), "team", _cli("parte")),
+    Tool("proyectos", "Los proyectos del equipo (slug, nombre, cuántos cambios, quiénes trabajan).",
+         _obj({}, []), "team", _cli("proyectos")),
+    Tool("proyecto_ver", "Notas, estado e historial de un proyecto.", _obj({"slug": S}, ["slug"]), "team_project_detail", t_proyecto),
+    Tool("proyecto_crear", "Crea un proyecto (carpeta con git) con su rumbo y su equipo. Antes preguntá en UNA frase qué no "
+         "quiere que hagan y cuándo está listo, si no lo dijo.",
+         _obj({"nombre": S, "descripcion": {**S, "description": "objetivo en una o dos frases"},
+               "tipo": {"type": "string", "enum": ["static", "flask", "django", "fastapi"],
+                        "description": "static: web sin servidor; los otros, con servidor y base SQLite"},
+               "equipo": {"type": "array", "items": S, "description": "agentes que trabajan en él (de equipo_estado)"},
+               "prioridades": S, "fuera": {**S, "description": "qué NO hacer"}, "terminado": {**S, "description": "cuándo está listo"}},
+              ["nombre", "descripcion"]), "team_project", t_proyecto_crear),
+    Tool("tarea_asignar", "Le encarga una tarea a UN agente. Si el pedido es para varios, una tarea por agente según lo que "
+         "hace cada uno (despues_de encadena: arranca cuando termine la anterior).",
+         _obj({"agente": {**S, "description": "nombre de un agente de equipo_estado (no el nombre de la tarea)"},
+               "titulo": S, "pedido": {**S, "description": "qué hacer, con todo el contexto: el agente no ve esta charla"},
+               "proyecto": {**S, "description": "slug del proyecto"}, "despues_de": {**S, "description": "id t_… de la tarea anterior"}},
+              ["agente", "titulo", "pedido"]), "team_assign", t_tarea),
+    Tool("tarea_ver", "Todo sobre una tarea: pedido, estado, resultado, problema.", _obj({"id": S}, ["id"]), "team", t_tarea_ver),
+    Tool("tarea_comentar", "Deja un comentario en una tarea.", _obj({"id": S, "texto": S}, ["id", "texto"]), "team_task",
+         t_comentar, action="comment"),
+    Tool("tarea_decidir", "Aprueba una tarea en revisión o le pide cambios (con qué cambiar).",
+         _obj({"id": S, "decision": {"type": "string", "enum": ["aprobar", "cambios"]}, "texto": S}, ["id", "decision"]),
+         "team_task", t_decidir, action="approve"),
+    Tool("rumbo_ver", "El rumbo de un proyecto: objetivo, prioridades, fuera de alcance, cuándo está terminado.",
+         _obj({"slug": S}, ["slug"]), "team_project_detail", t_rumbo),
+    Tool("rumbo_cambiar", "Cambia el rumbo de un proyecto (solo lo que la persona pidió explícitamente).",
+         _obj({"slug": S, "motivo": S, "objetivo": S, "prioridades": S, "fuera": S, "terminado": S}, ["slug", "motivo"]),
+         "project_rumbo_set", t_rumbo_cambiar),
+    Tool("reunion_empezar", "Empieza una reunión del equipo en vivo (con voces) sobre un proyecto o todo el trabajo.",
+         _obj({"proyecto": {**S, "description": "slug; vacío: todo el trabajo"}}, []), "meeting_start", t_reunion, who=("principal",)),
+    Tool("reuniones_minutas", "Qué se habló y decidió en las últimas reuniones.", _obj({"proyecto": S}, []), "meeting_minutes", t_minutas),
+    Tool("persona_anotar", "Anota algo que una persona contó de sí (cómo quiere que le hables, gustos, su rol).",
+         _obj({"usuario": S, "nota": S}, ["usuario", "nota"]), "team", t_persona, who=("principal",)),
+    Tool("vista_previa", "La dirección para abrir la app de un proyecto.", _obj({"slug": S}, ["slug"]), "preview_open", t_vista),
+]
+BY_NAME = {t.name: t for t in TOOLS}
+
+
+# ---------------------------------------------------------------- herramientas de los agentes de adentro
+# Con la clave de su tarea (la crea el trabajador al arrancarla y la borra al terminar): solo sobre su carpeta.
+
+async def a_captura(a: dict, key: dict) -> str:
+    from pathlib import Path
+    from . import capture, projects
+    work = Path(key.get("workspace") or "")
+    slug = key.get("slug") or work.name
+    base = projects.path_of(slug) if slug else work
+    try:
+        paths = await asyncio.to_thread(capture.capture, base, _s(a.get("ruta"), 300) or "/", bool(a.get("completa")))
+    except capture.CaptureError as e:
+        raise ToolError(f"No se pudo: {e}") from None
+    return ("Capturas:\n" + "\n".join(f"- {p}" for p in paths)
+            + "\nMiralas con la herramienta mirar (ruta + una pregunta concreta).")
+
+
+async def a_mirar(a: dict, key: dict) -> str:
+    from pathlib import Path
+    from . import nodes, projects
+    from .vision import Vision, VisionError
+    path = Path(_s(a.get("imagen"), 500))
+    roots = [Path(key.get("workspace") or "/nada").resolve(), projects.root().resolve()]
+    try:
+        real = path.resolve()
+    except OSError:
+        raise ToolError("ruta inválida") from None
+    if not any(real == r or r in real.parents for r in roots) or not real.is_file():
+        raise ToolError("solo imágenes de la carpeta de tu tarea o de los proyectos (por ejemplo, las de captura)")
+    found = nodes.vision_models()
+    try:
+        eyes = nodes.agent_eyes(key.get("owner") or "")
+    except Exception:  # noqa: BLE001
+        eyes = {"url": "", "model": ""}
+    node = next((n for n, m in found if eyes.get("url") and nodes.norm_url(n.url) == nodes.norm_url(eyes["url"])), None)
+    if node is None and not found:
+        raise ToolError("no hay ningún servidor con un modelo que vea imágenes (sumalo en Servidores de modelos)")
+    node, model = (node, eyes["model"]) if node else found[0]
+    v = Vision(node.url, model, node.key or "")
+    try:
+        return await v.describe(real.read_bytes(), _s(a.get("pregunta"), 300))
+    except VisionError as e:
+        raise ToolError(f"No pude mirarla: {e}") from None
+    finally:
+        await v.close()
+
+
+async def a_base(a: dict, key: dict) -> str:
+    return await _text(["base-de-datos", "--tarea", key.get("task") or ""])
+
+
+AGENT_TOOLS = [
+    Tool("captura", "Saca capturas de la app del proyecto de tu tarea, en teléfono (390 px) y escritorio (1366 px). Devuelve "
+         "las rutas de las imágenes.", _obj({"ruta": {**S, "description": "página, por defecto /"},
+                                            "completa": {"type": "boolean", "description": "la página larga en teléfono"}}, []),
+         "", a_captura, who=("agente",)),
+    Tool("mirar", "Le muestra una imagen a un modelo de visión y te dice lo que ve. Hacé UNA pregunta concreta por vez "
+         "(«¿se lee el texto del botón?», «¿hay elementos cortados?»).",
+         _obj({"imagen": {**S, "description": "ruta de la imagen (por ejemplo, de captura)"}, "pregunta": S}, ["imagen", "pregunta"]),
+         "", a_mirar, who=("agente",)),
+    Tool("base_de_datos", "Crea (si no existe) una base PostgreSQL propia del proyecto y deja DATABASE_URL en su .env.",
+         _obj({}, []), "", a_base, who=("agente",)),
+]
+BY_NAME.update({t.name: t for t in AGENT_TOOLS})
+
+
+def allowed_tools(key: dict) -> list[Tool]:
+    from .users import allowed
+    _, role = role_for(key)
+    if role == "agente":
+        return list(AGENT_TOOLS)
+    return [t for t in TOOLS if key["kind"] in t.who and allowed(role, t.need, t.action)]
+
+
+# ---------------------------------------------------------------- JSON-RPC
+
+def _ok(rid, result) -> dict:
+    return {"jsonrpc": "2.0", "id": rid, "result": result}
+
+
+def _err(rid, code: int, msg: str) -> dict:
+    return {"jsonrpc": "2.0", "id": rid, "error": {"code": code, "message": msg}}
+
+
+async def handle(msg: dict, key: dict) -> dict | None:
+    """Un mensaje JSON-RPC. None para notificaciones (no llevan respuesta)."""
+    rid, method = msg.get("id"), msg.get("method") or ""
+    if rid is None:
+        return None
+    if method == "initialize":
+        asked = (msg.get("params") or {}).get("protocolVersion") or PROTOCOL
+        return _ok(rid, {"protocolVersion": asked, "capabilities": {"tools": {"listChanged": False}},
+                         "serverInfo": {"name": "hmi", "version": "1"},
+                         "instructions": "La fábrica de software de la HMI: proyectos, agentes, tareas, rumbo y reuniones."})
+    if method == "ping":
+        return _ok(rid, {})
+    if method == "tools/list":
+        return _ok(rid, {"tools": [{"name": t.name, "description": t.description, "inputSchema": t.schema}
+                                   for t in allowed_tools(key)]})
+    if method == "tools/call":
+        p = msg.get("params") or {}
+        tool = BY_NAME.get(p.get("name") or "")
+        if tool is None or tool not in allowed_tools(key):
+            user, role = role_for(key)
+            return _ok(rid, {"isError": True, "content": [{"type": "text", "text":
+                       f"«{p.get('name')}» no está disponible para {user or 'esta clave'} (rol {role})."}]})
+        args = p.get("arguments") or {}
+        missing = [r for r in tool.schema.get("required", []) if not str(args.get(r) or "").strip()]
+        if missing:
+            return _ok(rid, {"isError": True, "content": [{"type": "text", "text": f"Faltan datos: {', '.join(missing)}."}]})
+        try:
+            out = tool.run(args, key) if tool in AGENT_TOOLS else tool.run(args)
+            text = await out if asyncio.iscoroutine(out) else out
+            log.info("mcp: %s (%s) → ok", tool.name, role_for(key)[0])
+            return _ok(rid, {"content": [{"type": "text", "text": str(text)[:20000]}]})
+        except ToolError as e:
+            return _ok(rid, {"isError": True, "content": [{"type": "text", "text": str(e)}]})
+        except Exception as e:  # noqa: BLE001
+            log.exception("mcp: %s falló", tool.name)
+            return _ok(rid, {"isError": True, "content": [{"type": "text", "text": f"Error interno: {e}"}]})
+    return _err(rid, -32601, f"método desconocido: {method}")
+
+
+async def http(request):
+    """POST /mcp (y GET/DELETE: no hay flujo de eventos ni sesiones)."""
+    from starlette.responses import JSONResponse, Response
+    log.debug("mcp: %s %s", request.method, request.url.path)
+    if request.method != "POST":
+        return Response(status_code=405, headers={"Allow": "POST"})
+    auth = request.headers.get("authorization", "")
+    key = who(auth[7:].strip() if auth.lower().startswith("bearer ") else "")
+    if key is None:
+        return JSONResponse({"error": "falta una clave válida (Authorization: Bearer …)"}, status_code=401)
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse(_err(None, -32700, "JSON inválido"), status_code=400)
+    log.debug("mcp: %s", [m.get("method") for m in body] if isinstance(body, list) else body.get("method") if isinstance(body, dict) else body)
+    if isinstance(body, list):
+        out = [r for r in [await handle(m, key) for m in body if isinstance(m, dict)] if r is not None]
+        return JSONResponse(out) if out else Response(status_code=202)
+    res = await handle(body, key) if isinstance(body, dict) else _err(None, -32600, "pedido inválido")
+    return JSONResponse(res) if res is not None else Response(status_code=202)
+
+
+# ---------------------------------------------------------------- puerto interno (sin TLS, solo redes de Docker)
+
+INTERNAL_PORT = 8790
+
+
+def internal_app():
+    from starlette.applications import Starlette
+    from starlette.routing import Route
+    return Starlette(routes=[Route("/mcp", http, methods=["GET", "POST", "DELETE"])])
+
+
+async def serve_internal() -> None:
+    import contextlib
+    import uvicorn
+
+    class Quiet(uvicorn.Server):
+        @contextlib.contextmanager
+        def capture_signals(self):
+            yield
+
+    await Quiet(uvicorn.Config(internal_app(), host="0.0.0.0", port=INTERNAL_PORT, log_level="warning",
+                               lifespan="off")).serve()
+
+
+def connect_main_agent(service_host: str = "hmi") -> bool:
+    """Conecta el Hermes del agente principal a este servidor (mcp_servers.hmi en su config.yaml). Una clave nueva en
+    cada arranque (la anterior deja de valer). Devuelve si cambió la configuración."""
+    import yaml
+    path = settings.hermes_home / "config.yaml"
+    try:
+        cfg = yaml.safe_load(path.read_text()) or {}
+    except (OSError, ValueError):
+        return False
+    keyfile = settings.data_dir / "mcp-principal.key"         # la misma clave entre arranques (Hermes ya la tiene)
+    try:
+        token = keyfile.read_text().strip()
+    except OSError:
+        token = ""
+    if not who(token):
+        token = new_key("principal", "principal", "agente principal")
+        keyfile.parent.mkdir(parents=True, exist_ok=True)
+        keyfile.write_text(token)
+        keyfile.chmod(0o600)
+    servers = dict(cfg.get("mcp_servers") or {})
+    want = {"url": f"http://{service_host}:{INTERNAL_PORT}/mcp", "headers": {"Authorization": f"Bearer {token}"},
+            "enabled": True, "timeout": 300}
+    if servers.get("hmi") == want:
+        return False
+    servers["hmi"] = want
+    cfg["mcp_servers"] = servers
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+    tmp.chmod(path.stat().st_mode & 0o777)
+    tmp.replace(path)
+    return True

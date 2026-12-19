@@ -404,6 +404,7 @@ export class TeamView {
       return false;
     }
     this.busy = false;
+    this.engineBusy = false;
     if (m.ok) {
       const s = this.screen;
       if (s.kind === "form") {
@@ -643,6 +644,16 @@ export class TeamView {
       body: [
         att.length ? this.section(`Para aprobar · ${att.length}`, h("div.tv-list", att)) : null,
         this.subagents.length && can("meeting_start") ? this.meetingCard() : null,
+        (() => {      // los que siguen con Hermes + OpenCode: ofrecer pasarlos todos de una
+          const old = this.subagents.filter((p) => p.engine !== "opencode");
+          if (!old.length || !can("team_engine")) return null;
+          return h("div.tv-card.tv-engcard",
+            h("p", h("b", `${old.length} ${old.length === 1 ? "agente sigue" : "agentes siguen"} con Hermes + OpenCode`), ` (${old.map(display).join(", ")}).`),
+            h("p.tv-hint", "Con OpenCode directo programan ellos mismos y la HMI verifica cada tarea con pruebas: más rápido y se traban menos. Nombre, rol, voz y tareas no cambian; se puede volver atrás en la ficha de cada uno."),
+            this.btn(this.engineBusy ? "Pasando…" : "Pasar todos a OpenCode directo", "tv-btn--sm tv-btn--primary", () => {
+              this.engineBusy = true; this.d.send({ type: "team_engine", agent: "*", engine: "opencode" }); this.render();
+            }, { disabled: !!this.engineBusy }));
+        })(),
         h("div.uf-list", this.people.map((p) => this.unitFrame(p, queued(p.id)))),
         trash.length ? this.section("Papelera del equipo", h("div.tv-list", trash.map((it) => h("div.tv-row.tv-row--static",
           h("span.tv-row__main", h("span.tv-row__title", it.name), h("span.tv-row__meta", `dado de baja ${ago(it.ts)}${it.workspace ? " · con su carpeta" : ""}`)),
@@ -1488,7 +1499,7 @@ export class TeamView {
       this.unitFrame(p, queued, { still: true }),
       h("p.tv-lead.tv-agent__about", p.main ? "Coordina al equipo: reparte tareas, sigue el avance y te cuenta." : p.description || "Sin descripción."),
       h("div.tv-actions.tv-actions--wide",
-        this.btn(h("span", { html: `${svg("chat")} Hablar` }), "tv-btn--primary", () => { this.close(); this.d.onTalk(p.id); }),
+        p.engine === "opencode" ? null : this.btn(h("span", { html: `${svg("chat")} Hablar` }), "tv-btn--primary", () => { this.close(); this.d.onTalk(p.id); }),
         p.main ? null : this.btn(h("span", { html: `${svg("plus")} Asignar tarea` }), "tv-btn--add", () => this.form("task", { agent: p.id }), { needs: "team_assign" })),
     ];
     if (p.main) return { title: display(p), sub: "Agente principal", body: [...top, voice] };
@@ -1496,10 +1507,11 @@ export class TeamView {
     this.agentTab ??= new Map();
     let tab = this.agentTab.get(p.id) || "summary";
     if ((tab === "powers" || tab === "settings") && !can("team_power_set")) tab = "summary";
+    if (tab === "powers" && p.engine === "opencode") tab = "summary";
     const open = mine.filter((t) => ACTIVE.has(t.status)), done = mine.filter((t) => !ACTIVE.has(t.status));
     const tabs = h("div.tv-seg.tv-seg--agent", { role: "tablist", "aria-label": `Secciones de ${display(p)}` },
       [["summary", "Resumen"], ["tasks", `Tareas${open.length ? ` ${open.length}` : ""}`], ["powers", "Poderes"], ["settings", "Ajustes"]]
-        .filter(([id]) => id === "summary" || id === "tasks" || can("team_power_set"))
+        .filter(([id]) => id === "summary" || id === "tasks" || (can("team_power_set") && !(id === "powers" && p.engine === "opencode")))
         .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id),
           on: { click: () => { this.agentTab.set(p.id, id); this.render(true); } } }, label)));
     let content;
@@ -1509,7 +1521,7 @@ export class TeamView {
       content = [
         now ? this.section("Ahora", this.taskRow(now, { showAgent: false })) : null,
         needs.length ? this.section(`Esperan tu decisión · ${needs.length}`, h("div.tv-list", needs.map((t) => this.taskRow(t, { showAgent: false })))) : null,
-        can("team_power_set") ? this.powersSection(p) : null,
+        can("team_power_set") && p.engine !== "opencode" ? this.powersSection(p) : null,
       ];
     } else if (tab === "tasks") {
       content = mine.length ? [
@@ -1519,7 +1531,7 @@ export class TeamView {
     } else if (tab === "powers") {
       content = this.powersBody(p);
     } else {
-      content = [this.agentServer(p), this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
+      content = [this.agentEngine(p), this.agentServer(p), p.engine === "opencode" ? null : this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
     }
     return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
   }
@@ -1600,6 +1612,21 @@ export class TeamView {
         h("p", h("b", me.name || me.username || "—"), " · ", h("span.tv-user__role", me.role_label || "")),
         h("p.tv-hint", ROLE_HINT[me.role] || ""),
         mine),
+      this.section("Conectar un asistente (MCP)",
+        h("p.tv-hint", "Para manejar la fábrica desde otro asistente (tu Hermes, Claude, OpenCode…): creá una clave y configurá en él un "
+          + "servidor MCP por HTTP con esta dirección y el encabezado Authorization: Bearer <clave>. Tiene los permisos de tu rol."),
+        h("p.tv-mono.tv-mcp__url", a.mcp_url || "/mcp"),
+        a.new_key ? h("div.tv-card.tv-mcp__new", h("p", h("b", "Tu clave nueva (copiala ahora, no se vuelve a mostrar):")),
+          h("p.tv-mono.tv-mcp__key", a.new_key),
+          this.btn("Copiar", "tv-btn--sm", () => { navigator.clipboard?.writeText(a.new_key); this.d.toast("Clave copiada."); })) : null,
+        (a.mcp_keys || []).length ? h("div.tv-list", a.mcp_keys.map((k) => h("div.tv-row.tv-row--static",
+          h("span.tv-row__main", h("span.tv-row__title", k.label || "asistente"),
+            h("span.tv-row__meta", `creada ${ago(k.created)}${k.used ? ` · usada ${ago(k.used)}` : " · sin usar"}`)),
+          this.btn("Revocar", "tv-btn--sm tv-btn--danger", (e) => { e.currentTarget.disabled = true; this.d.send({ type: "mcp_key_revoke", id: k.id }); })))) : null,
+        (() => {
+          const name = h("input.tv-input", { maxLength: 60, placeholder: "para qué es (ej. Hermes de casa)", "aria-label": "Nombre de la clave" });
+          return h("div.tv-row2", name, this.btn("Crear clave", "tv-btn--sm tv-btn--primary", () => this.d.send({ type: "mcp_key_new", label: name.value.trim() })));
+        })()),
       this.section(`Lo que ${mainName()} sabe de vos`,
         (a.my_notes || []).length ? h("div.tv-list", a.my_notes.map((n, i) => h("div.tv-row.tv-row--static",
           h("span.tv-row__main", h("span.tv-row__title", n.text), h("span.tv-row__meta", ago(n.ts))),
@@ -2042,6 +2069,20 @@ export class TeamView {
       this.testResult(effective));
   }
 
+  /** Con qué trabaja: OpenCode directo (la HMI corre y verifica sus tareas) o un Hermes que maneja a OpenCode. */
+  agentEngine(p) {
+    if (!can("team_engine")) return null;
+    const direct = p.engine === "opencode";
+    const opts = [["opencode", "OpenCode directo", "Programa él mismo; la HMI verifica cada tarea con pruebas (compila, tests, la app carga sin errores). Más rápido y se traba menos."],
+      ["hermes", "Hermes + OpenCode", "Un Hermes coordina y le pide el código a OpenCode (como antes)."]];
+    return this.section("Motor",
+      h("div.tv-pick.tv-pick--col", opts.map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String((direct ? "opencode" : "hermes") === id),
+        disabled: !!this.engineBusy || !!p.current,
+        on: { click: () => { if ((direct ? "opencode" : "hermes") === id) return; this.engineBusy = true; this.d.send({ type: "team_engine", agent: p.id, engine: id }); this.render(); } } },
+      h("b", label), h("small", desc)))),
+      p.current ? h("p.tv-hint", "Está trabajando: se puede cambiar cuando termine.") : null);
+  }
+
   dangerZone(p) {
     const box = h("section.tv-sec.tv-danger");
     const draw = (confirm) => {
@@ -2149,7 +2190,12 @@ export class TeamView {
       h("b", label), h("small", desc)))));
     // una pantalla por tema (Más → Equipo): avisos, memoria, estadísticas o modelos para programar
     const page = this.page || "models";
-    if (page === "notify") return { title: "Avisos de tareas", body: [notify] };
+    const ps = this.d.push || {};
+    const device = this.section("Avisos en este dispositivo",
+      h("p.tv-hint", ps.supported ? "Te llegan aunque la app esté cerrada: tareas que terminan o se traban, reuniones listas para escuchar."
+        : "Este navegador no recibe avisos. En iPhone o iPad, instalá la app en la pantalla de inicio (Safari → Compartir → Agregar a inicio) y abrila desde ahí."),
+      ps.supported ? this.btn(ps.on ? "Apagar los avisos acá" : "Activar los avisos acá", ps.on ? "" : "tv-btn--primary", () => this.d.pushToggle()) : null);
+    if (page === "notify") return { title: "Avisos de tareas", body: [notify, device] };
     if (page === "memory") return { title: "Memoria de trabajo", body: [this.memorySection()].flat() };
     if (page === "stats") return { title: "Estadísticas del equipo", body: [this.statsSection()].flat() };
     if (page === "users") return { title: "Cuentas y permisos", body: [this.usersSection()].flat() };

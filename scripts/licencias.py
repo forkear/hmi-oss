@@ -40,7 +40,7 @@ COMPONENTS = [
     ("Voces de Piper", "una por voz", "cada voz que se descarga tiene su propia licencia (algunas no permiten uso "
      "comercial); la HMI no incluye voces: se eligen y se descargan desde el catálogo",
      "https://huggingface.co/rhasspy/piper-voices", None),
-    ("Modelos de Whisper", "MIT", "reconocimiento de voz local de respaldo (se descargan al usarlo)",
+    ("Modelos de Whisper", "MIT", "reconocimiento de voz local con faster-whisper (el modelo se descarga al usarlo)",
      "https://github.com/openai/whisper", None),
 ]
 

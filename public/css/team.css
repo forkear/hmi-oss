@@ -1142,3 +1142,15 @@ i.is-mem { background: #a78bfa; }
 @keyframes vfx-rec { 50% { opacity: .25; } }
 @keyframes vfx-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .vfx__spin, .vfx--listening::before { animation: none; } }
+
+/* MCP: clave para un asistente de afuera */
+.tv-mcp__url, .tv-mcp__key { word-break: break-all; font-size: 13px; color: var(--cyan); }
+.tv-mcp__new { display: flex; flex-direction: column; gap: 8px; border-color: rgba(57, 255, 136, 0.45); }
+
+/* reunión: número de cada propuesta (para decidir con la voz) y el botón de voz */
+.mt-num { display: grid; place-items: center; min-width: 26px; height: 26px; margin-right: 8px; font: 700 13px var(--mono);
+  color: var(--bg, #05070d); background: var(--cyan); clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
+.mt-voice { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 12px; }
+.mt-voice .tv-btn { align-self: flex-start; }
+.tv-engcard { display: flex; flex-direction: column; gap: 6px; border-color: rgba(252, 238, 10, 0.4); }
+.tv-engcard .tv-btn { align-self: flex-start; }

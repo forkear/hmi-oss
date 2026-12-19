@@ -93,6 +93,8 @@ class STT:
     def local_available(self) -> bool:
         import importlib.util
         import shutil
+        if importlib.util.find_spec("faster_whisper") is not None:      # sin PyTorch: la imagen pesa ~1,5 GB menos
+            return True
         return importlib.util.find_spec("whisper") is not None and shutil.which("ffmpeg") is not None
 
     async def remote_ok(self) -> bool:
@@ -127,9 +129,14 @@ class STT:
 
     def _load_local_model(self):
         if self._local_model is None:
-            import whisper
-            self._local_model = whisper.load_model("base")
-            log.info("Whisper local cargado (base)")
+            try:
+                from faster_whisper import WhisperModel           # mismo modelo, en CTranslate2 (sin PyTorch)
+                self._local_model = WhisperModel("base", device="cpu", compute_type="int8")
+                log.info("Whisper local cargado (base, faster-whisper)")
+            except ImportError:
+                import whisper
+                self._local_model = whisper.load_model("base")
+                log.info("Whisper local cargado (base)")
         return self._local_model
 
     def _transcribe_local_sync(self, audio: bytes, mime: str) -> str:
@@ -140,6 +147,14 @@ class STT:
             f.write(audio)
             path = f.name
         try:
+            if type(model).__module__.startswith("faster_whisper"):
+                # el audio lo decodifica ffmpeg (16 kHz, mono): así no depende de la versión de PyAV
+                import subprocess
+                import numpy as np
+                raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-f", "f32le", "-ac", "1",
+                                      "-ar", "16000", "-"], capture_output=True, timeout=120, check=True).stdout
+                segments, _ = model.transcribe(np.frombuffer(raw, np.float32), language=self.language, vad_filter=True)
+                return " ".join(seg.text.strip() for seg in segments).strip()
             result = model.transcribe(path, language=self.language, fp16=False)
             return (result.get("text") or "").strip()
         finally:
