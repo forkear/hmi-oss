@@ -28,16 +28,26 @@ log = logging.getLogger("hmi")
 
 LOOP_REPEATS = 6           # el mismo paso, idéntico, tantas veces seguidas = está trabado
 
-def speaker_tag() -> str:
+def speaker_tag(session_id: str = "") -> str:
     """Con varias cuentas, el agente principal sabe quién le habla (y con qué rol) en cada mensaje: así atribuye
-    decisiones y responde según lo que esa persona puede pedir. Con una sola persona no agrega nada."""
+    decisiones y responde según lo que esa persona puede pedir. Además recibe lo que sabe de esa persona (al empezar
+    la charla y cuando cambia: people.py)."""
+    from . import people
     from .runtime import users, who
-    if len(users.listing()) < 2:
-        return ""
     w = who()
+    if not w["username"]:
+        return ""
     from .users import ROLES
-    return f"[Habla {w['name']} · {ROLES.get(w['role'], w['role'])}]\n" if w["name"] else ""
+    tag = f"[Habla {w['name']} ({w['username']}) · {ROLES.get(w['role'], w['role'])}]\n" if len(users.listing()) >= 2 else ""
+    return tag + people.context_for(session_id, w["username"], w["name"] or w["username"])
 
+
+
+async def _learn_person(user: str, text: str) -> None:
+    from . import people
+    saved = await people.learn(user, text)
+    if saved:
+        log.info("persona %s: anoté %s", user, "; ".join(saved))
 
 
 class LoopGuard:
@@ -59,6 +69,7 @@ _MARK = re.compile(r"\x00(\d+)\x00")
 
 async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefix: str = "") -> None:
     """prefix: contexto oculto que va antes del mensaje (al retomar una charla de otro canal)."""
+    said = user_text                         # lo que escribió la persona, para sus notas (people.learn)
     parser = TagParser()
     splitter = SentenceSplitter()
     speech: asyncio.Queue[str | None] = asyncio.Queue()
@@ -123,7 +134,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             user_text = photo_message(summary, user_text)
         if prefix:
             user_text = f"{prefix}\n\n{user_text}"
-        user_text = speaker_tag() + user_text
+        user_text = speaker_tag(state.session_id) + user_text
         t_start = time.monotonic()
         guard = LoopGuard()
         async for ev in hermes.stream_chat(state.session_id, user_text):
@@ -199,6 +210,9 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             except Exception:  # noqa: BLE001 — el medidor nunca corta un turno
                 log.exception("no pude medir el contexto")
         hub.turn = None
+        if not error and not turn.stopped:
+            from .runtime import who
+            asyncio.create_task(_learn_person(who()["username"], said))
         files = media.attachments(turn.text)
         await hub.broadcast({"type": "turn_end", "turn": turn.id, "text": strip_media(turn.text).strip(),
                              "media": files,

@@ -32,7 +32,7 @@ VIEW = {
     "team_project_detail", "team_task_detail", "team_context", "team_powers", "nodes", "opencode",
     "voices", "voice_demo", "settings", "system", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
-    "meeting_get", "meeting_listen", "meeting_minutes", "users", "me_password",
+    "meeting_get", "meeting_listen", "meeting_minutes", "users", "me_password", "me_note_forget",
 }
 DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",

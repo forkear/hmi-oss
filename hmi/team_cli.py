@@ -23,7 +23,9 @@
     equipo detener ID [--motivo M]  frenar a un agente: bloquea la tarea y termina su proceso
     equipo flujo SLUG [--revisor AGENTE] [--corregir] [--reintentar] [--vueltas N] [--apagar]
                               flujo automático del proyecto (sin opciones: muestra el actual)
-    equipo tarea NOMBRE --titulo T --pedido P [--proyecto SLUG] [--modelo proveedor/modelo] [--origen t_…]
+    equipo persona USUARIO [--anotar "…" | --olvidar N]
+                              (agente principal) lo que sabés de una persona; anotar o borrar una nota
+    equipo tarea AGENTE --titulo T --pedido P [--proyecto SLUG] [--modelo proveedor/modelo] [--origen t_…]
     equipo alta NOMBRE --rol ROL [--descripcion D] [--tarea-titulo T --tarea P]   (pide aprobación)
     equipo baja NOMBRE [--con-carpeta]                                           (pide aprobación)
     equipo solicitudes        estado de las altas y bajas pedidas
@@ -501,6 +503,24 @@ def cmd_nombre(a) -> str:
     return f"Listo: en la HMI ahora te llamás {name}."
 
 
+def cmd_persona(a) -> str:
+    """Notas del agente principal sobre cada persona (people.py)."""
+    from . import people
+    _main_only("lo que sabés de las personas")
+    try:
+        if a.anotar:
+            r = people.add(a.usuario, a.anotar)
+            return f"Anotado sobre {a.usuario} ({r['n']} notas)."
+        if a.olvidar:
+            return f"Borrada la nota de {a.usuario}: «{people.forget(a.usuario, a.olvidar)}»."
+        items = people.notes(a.usuario)
+    except people.PeopleError as e:
+        raise TeamError(str(e)) from None
+    if not items:
+        return f"De {a.usuario} no hay notas todavía."
+    return f"Lo que sabés de {a.usuario}:\n" + "\n".join(f"{i}. {n['text']}" for i, n in enumerate(items, 1))
+
+
 def _main_only(what: str) -> None:
     """Lo que define el usuario (rumbo, reuniones) lo guarda solo el agente principal cuando se lo pide:
     un subagente trabajando en una tarea no puede cambiarlo (por ejemplo, aflojar los límites que lo frenan)."""
@@ -720,6 +740,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--completa", action="store_true", help="en teléfono, la página larga y no solo lo que entra en pantalla")
     p.add_argument("--tarea", help="id de la tarea (si no, la del trabajador actual)")
     p.set_defaults(fn=cmd_captura)
+    p = sub.add_parser("persona", help="(agente principal) lo que sabés de una persona: ver, --anotar o --olvidar N")
+    p.add_argument("usuario", help="su usuario de la HMI (el que aparece entre paréntesis en «Habla …»)")
+    p.add_argument("--anotar", help="algo nuevo de esa persona: gustos, cómo quiere que le hables, su rol")
+    p.add_argument("--olvidar", type=int, metavar="N", help="borrar la nota N")
+    p.set_defaults(fn=cmd_persona)
     p = sub.add_parser("detener", help="frenar a un agente: bloquea la tarea y termina su proceso")
     p.add_argument("id")
     p.add_argument("--motivo", help="por qué se detiene (queda en la tarea)")

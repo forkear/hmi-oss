@@ -145,6 +145,13 @@ agente no sirve para saltearlos. Además, **la app no muestra los botones que el
 manda la tabla de permisos al entrar). Todos le hablan al mismo agente principal (que sabe quién le habla y con qué
 rol), cada uno en su charla.
 
+**Lo que el agente principal sabe de cada persona es de esa persona.** Cómo quiere que le digan y que le
+respondan, sus gustos y su rol: cuando alguien lo cuenta charlando, la HMI lo anota sola en sus notas (y el agente
+también puede anotarlo con `equipo persona`). Se le pasan al agente cuando esa persona le habla, nunca con otra.
+Cada uno las ve y las borra en Cuentas y permisos → *Lo que Aurora sabe de vos*. El perfil único de "el usuario" de
+Hermes (USER.md) está apagado; en instalaciones de antes, su contenido pasa a las notas de la única cuenta, o queda
+guardado aparte si había varias (no se sabe de quién era).
+
 **Cambiar el rol de alguien vale enseguida**: sus pantallas abiertas se reacomodan solas y le aparece un aviso, sin
 cerrarle la sesión. Cambiarle la contraseña o darlo de baja sí cierra sus sesiones; en ese caso la app se recarga y
 muestra el ingreso limpio.

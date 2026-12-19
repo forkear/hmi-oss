@@ -1600,6 +1600,12 @@ export class TeamView {
         h("p", h("b", me.name || me.username || "—"), " · ", h("span.tv-user__role", me.role_label || "")),
         h("p.tv-hint", ROLE_HINT[me.role] || ""),
         mine),
+      this.section(`Lo que ${mainName()} sabe de vos`,
+        (a.my_notes || []).length ? h("div.tv-list", a.my_notes.map((n, i) => h("div.tv-row.tv-row--static",
+          h("span.tv-row__main", h("span.tv-row__title", n.text), h("span.tv-row__meta", ago(n.ts))),
+          this.btn("Olvidar", "tv-btn--sm", (e) => { e.currentTarget.disabled = true; this.d.send({ type: "me_note_forget", n: i + 1 }); }))))
+          : h("p.tv-hint", "Todavía nada."),
+        h("p.tv-hint", `Lo que ${mainName()} aprende charlando con vos (cómo querés que te hable, tus gustos, tu rol). Es solo tuyo: no lo usa con las demás personas.`)),
     ];
     if (me.role !== "dueno") return out;
     const row = (u) => {
@@ -1636,7 +1642,7 @@ export class TeamView {
           this.btn("Cancelar", "", () => { this.userForm = null; this.render(); })));
     })() : this.btn(h("span", { html: `${svg("plus")} Sumar a alguien` }), "tv-btn--add tv-btn--wide", () => { this.userForm = {}; this.render(); });
     out.push(this.section(`Equipo humano · ${(a.users || []).length}`,
-      h("p.tv-hint", "Todos le hablan al mismo agente principal, con una sola memoria; cada uno en su charla. Lo que puede "
+      h("p.tv-hint", "Todos le hablan al mismo agente principal, que comparte lo que sabe del equipo y los proyectos, y guarda aparte lo de cada persona; cada uno en su charla. Lo que puede "
         + "hacer cada rol lo controla el sistema, no el agente."),
       h("ul.tv-cap__list", Object.entries(roles).map(([k, v]) => h("li", h("b", v), ` · ${ROLE_HINT[k]}`))),
       h("div.tv-list", (a.users || []).map(row)),

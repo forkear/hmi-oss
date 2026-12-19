@@ -61,6 +61,10 @@ async def lifespan(_app: FastAPI):
             await asyncio.to_thread(stack_init.skills, home)
             if await asyncio.to_thread(stack_init.soul, home, identity.main_name()):
                 log.info("agente principal: instrucciones de coordinadora escritas en SOUL.md")
+            accounts = [u["username"] for u in users.listing()] or [owner_name()]
+            moved = await asyncio.to_thread(stack_init.people_upgrade, home, accounts)
+            if moved:
+                log.info("notas por persona: el USER.md compartido pasó a %s", moved)
         except Exception:  # noqa: BLE001
             log.exception("no pude actualizar skills e instrucciones del agente principal")
     if settings.stack:                        # en el stack, todo subagente trabaja aislado (también los importados)
@@ -326,7 +330,7 @@ async def ws_endpoint(ws: WebSocket):
                 await client.send({"type": "error", "message": f"Tu rol ({ROLES.get(client.role, client.role)}) no "
                                    "permite eso. Pedíselo a un Dueño o a un Líder."})
                 continue
-            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password"):
+            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password", "me_note_forget"):
                 asyncio.create_task(users_action(client, kind, msg))
                 continue
 
@@ -809,7 +813,14 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
     s = lambda k, n=60: str(msg.get(k) or "")[:n]           # noqa: E731
     note = ""
     try:
-        if kind == "me_password":
+        if kind == "me_note_forget":
+            from . import people
+            try:
+                gone = await asyncio.to_thread(people.forget, client.user, int(msg.get("n") or 0))
+            except (people.PeopleError, ValueError) as e:
+                raise UserError(str(e)) from None
+            note = f"Olvidado: «{gone[:60]}»."
+        elif kind == "me_password":
             if not users.any():
                 raise UserError("primero creá tu cuenta de Dueño")
             if not await asyncio.to_thread(users.verify, client.user, s("current", 256)):
@@ -834,7 +845,9 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
             sessions.revoke_user(s("username"))
             note = "Dado de baja: se cerraron sus sesiones."
         me = users.get(client.user) or {"username": client.user, "name": client.user, "role": client.role}
+        from . import people
         await client.send({"type": "users", "me": {**me, "role_label": ROLES.get(me["role"], "")},
+                           "my_notes": await asyncio.to_thread(people.notes, client.user),
                            "users": users.listing() if client.role == "dueno" else [],
                            "roles": ROLES, "message": note})
     except UserError as e:

@@ -50,6 +50,30 @@ def layout(home: Path) -> dict[str, Path]:
     return d
 
 
+def memory_off_shared_profile(cfg: dict) -> bool:
+    """Sin el perfil único de "el usuario" (USER.md) en el agente principal: a la HMI le hablan varias personas y lo
+    de una lo creía de todas. Lo reemplazan las notas por persona (people.py). Devuelve si cambió algo."""
+    mem = dict(cfg.get("memory") or {})
+    if mem.get("user_profile_enabled") is False:
+        return False
+    mem["user_profile_enabled"] = False
+    cfg["memory"] = mem
+    return True
+
+
+def people_upgrade(home: Path, owners: list[str]) -> str:
+    """Instalaciones de antes: apaga el USER.md compartido y pasa lo que tenía a las notas por persona."""
+    from . import people
+    path = home / "hermes" / "config.yaml"
+    cfg = (yaml.safe_load(path.read_text()) or {}) if path.exists() else {}
+    if memory_off_shared_profile(cfg):
+        _write(path, yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
+    user_md = home / "hermes" / "memories" / "USER.md"
+    if user_md.exists() and user_md.read_text().strip():
+        return people.migrate_user_md(user_md, owners)
+    return ""
+
+
 def hermes(home: Path, *, name: str, url: str, model: str, key: str = "") -> None:
     """Configura el Hermes de la HMI: modelo, servidor de API para la app, tablero y nombre del agente principal."""
     h = home / "hermes"
@@ -57,6 +81,7 @@ def hermes(home: Path, *, name: str, url: str, model: str, key: str = "") -> Non
     cfg = (yaml.safe_load(cfg_path.read_text()) or {}) if cfg_path.exists() else {}
     cfg["model"] = {**(cfg.get("model") or {}), "provider": "custom", "base_url": url, "default": model,
                     "api_key": key or "sin-clave"}
+    memory_off_shared_profile(cfg)
     k = dict(cfg.get("kanban") or {})
     k.setdefault("max_in_progress", 1)
     k.setdefault("max_in_progress_per_profile", 1)
@@ -111,8 +136,12 @@ camino ni inventes comandos: `equipo -h` lista los que hay.
 - Respetá el rol de quien habla: crear proyectos, cambiar el rumbo, aprobar o rechazar trabajo y armar reuniones \
 son de un Líder o un Dueño; dar de alta o de baja agentes y cuentas, de un Dueño. Si alguien pide algo que su rol \
 no permite, decile amablemente quién lo puede hacer.
+- Te hablan varias personas, cada una con su cuenta. Cuando alguien te cuenta algo de sí (cómo quiere que le \
+digas o le hables, sus gustos, su rol), anotalo en ese momento con `equipo persona USUARIO --anotar "…"`, antes \
+de responder: tu memoria general es del equipo y de la empresa, no de una persona.
 - Respuestas cortas: qué hiciste, qué queda y qué necesitás de la persona.
 """
+SOUL_V1_MARK = "la coordinadora de un equipo de agentes de software dentro de la HMI"
 
 _HERMES_DEFAULT = "You are Hermes Agent"
 
@@ -125,7 +154,8 @@ def soul(home: Path, name: str, *, force: bool = False) -> bool:
         current = path.read_text()
     except OSError:
         current = ""
-    if not force and current.strip() and not current.lstrip().startswith(_HERMES_DEFAULT):
+    ours_old = SOUL_V1_MARK in current and "equipo persona" not in current      # la de antes, sin las notas por persona
+    if not force and current.strip() and not current.lstrip().startswith(_HERMES_DEFAULT) and not ours_old:
         return False
     _write(path, SOUL.format(name=(name or "Aurora").strip()[:40], equipo=EQUIPO_BIN), 0o644)
     return True
