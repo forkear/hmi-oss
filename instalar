@@ -54,8 +54,9 @@ OS="$(uname -s)"
 ARCH="$(uname -m)"
 case "$OS" in
   Linux)
-    . /etc/os-release 2>/dev/null || true
-    DISTRO="${ID:-linux}"; LIKE="${ID_LIKE:-}"
+    # en un subshell: /etc/os-release define VERSION y pisaría la versión de la HMI
+    DISTRO="$( (. /etc/os-release 2>/dev/null; echo "${ID:-linux}") )"
+    LIKE="$( (. /etc/os-release 2>/dev/null; echo "${ID_LIKE:-}") )"
     ok "Linux ($DISTRO, $ARCH)" ;;
   Darwin)
     ok "macOS $(sw_vers -productVersion 2>/dev/null) ($ARCH)" ;;
@@ -130,14 +131,11 @@ if [ "$OS" = Darwin ]; then
 else
   IPS="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^(10|172|192)\.' | grep -v '^172\.(1[7-9]|2[0-9]|3[01])\.' | tr '\n' ' ' || true)"
 fi
-cat > deploy/.env <<EOF
-HMI_HOME=$HMI_HOME
-HMI_UID=$(id -u)
-HMI_GID=$(id -g)
-HMI_PORT=$PORT
-HMI_IMAGE=hmi:$VERSION
-EOF
-chmod 600 deploy/.env
+# deploy/.env: se actualizan estas claves y se conserva lo demás (por ejemplo, lo que dejó instalar-nginx.sh)
+touch deploy/.env; chmod 600 deploy/.env
+set_env() { if grep -q "^$1=" deploy/.env; then sed -i.bak "s#^$1=.*#$1=$2#" deploy/.env && rm -f deploy/.env.bak; else echo "$1=$2" >> deploy/.env; fi; }
+set_env HMI_HOME "$HMI_HOME"; set_env HMI_UID "$(id -u)"; set_env HMI_GID "$(id -g)"
+set_env HMI_PORT "$PORT"; set_env HMI_IMAGE "hmi:$VERSION"
 if [ -n "$ANSWERS" ]; then
   docker run --rm --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HMI_SETUP_FILE=/respuestas.yaml \
     -v "$ANSWERS:/respuestas.yaml:ro" -v "$HMI_HOME:$HMI_HOME" \
@@ -154,19 +152,47 @@ fi
 MODEL_HOSTS="$(docker run --rm --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HOME="$HMI_HOME" \
   -e HMI_HERMES_HOME="$HMI_HOME/hermes" -e HMI_OPENCODE_CONFIG="$HMI_HOME/.config/opencode/opencode.json" \
   -v "$HMI_HOME:$HMI_HOME:ro" --entrypoint python "hmi:$VERSION" -m hmi.sandbox_setup 2>/dev/null || true)"
-echo "MODEL_HOSTS=$MODEL_HOSTS" >> deploy/.env
+set_env MODEL_HOSTS "$MODEL_HOSTS"
 
 # ---------------------------------------------------------------- 4. arrancar
 paso "Arrancando"
 docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build >/dev/null
 ok "stack en marcha"
 SUBNET="$(sed -n 's/^HMI_SANDBOX_SUBNET=//p' deploy/.env)"; SUBNET="${SUBNET:-172.31.250.0/24}"
-if [ "$OS" = Linux ] && ! $SUDO -n iptables -C INPUT -s "$SUBNET" -m conntrack --ctstate NEW -j DROP 2>/dev/null; then
+if [ "$SUBNET" = 172.31.250.0/24 ]; then FW_UNIT=hmi-sandbox-firewall; else FW_UNIT="hmi-sandbox-firewall-$(printf '%s' "$SUBNET" | tr './' '--')"; fi
+if [ "$OS" = Linux ] && ! systemctl is-active --quiet "$FW_UNIT" 2>/dev/null; then
   aviso "Falta cerrar esta máquina a los contenedores de los agentes (una regla de firewall)."
   correr $SUDO sandbox/install-firewall.sh "$SUBNET" || aviso "sin la regla, los agentes podrían ver servicios de esta máquina"
 fi
-sleep 5
+# Opcional: detrás de tu nginx, con tu dominio y tu certificado (en vez del certificado propio de la HMI)
+if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
+  ok "detrás de nginx (ya configurado)"
+elif [ "$YES" = 0 ] && command -v nginx >/dev/null 2>&1; then
+  paso "Nginx (opcional)"
+  echo "   Tenés nginx. Si ya tenés un dominio y un certificado para él (por ejemplo *.casa.lan), la HMI puede quedar"
+  echo "   en https://hmi.tu-dominio con ese certificado. Si no, sigue con el suyo propio (puerto $PORT)."
+  read -r -p "   Dominio para la HMI (Enter para saltear): " NG_DOM </dev/tty || NG_DOM=""
+  if [ -n "$NG_DOM" ]; then
+    read -r -p "   Certificado (.crt o .pem): " NG_CRT </dev/tty
+    read -r -p "   Clave (.key): " NG_KEY </dev/tty
+    NG_VIS="${NG_DOM#*.}"
+    if ( correr $SUDO deploy/instalar-nginx.sh --dominio "$NG_DOM" --cert "$NG_CRT" --key "$NG_KEY" --vistas "$NG_VIS" --prefijo hp- ); then
+      docker compose -f deploy/compose.yaml --env-file deploy/.env up -d >/dev/null && ok "la HMI ahora va por nginx"
+    else
+      aviso "no se aplicó: sigue con su propio certificado (se puede repetir con deploy/instalar-nginx.sh)"
+    fi
+  fi
+fi
+# Hermes tarda unos segundos en arrancar: se espera antes del diagnóstico (hasta 90 s)
+for _ in $(seq 1 30); do
+  docker exec hmi-app python -c "import urllib.request; urllib.request.urlopen('http://hermes:8642/health', timeout=2)" >/dev/null 2>&1 && break
+  sleep 3
+done
 ./hmictl doctor || true
 FIRST_IP="${IPS%% *}"
-printf '\n   %sListo.%s Abrí %shttps://%s:%s%s\n' "$C$B" "$O" "$B" "${FIRST_IP:-localhost}" "$PORT" "$O"
-printf '   %sPara que el navegador confíe, instalá el certificado: https://%s:%s/ca%s\n\n' "$D" "${FIRST_IP:-localhost}" "$PORT" "$O"
+if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
+  printf '\n   %sListo.%s Abrí la HMI en el dominio que configuraste en nginx (https://…).\n\n' "$C$B" "$O"
+else
+  printf '\n   %sListo.%s Abrí %shttps://%s:%s%s\n' "$C$B" "$O" "$B" "${FIRST_IP:-localhost}" "$PORT" "$O"
+  printf '   %sPara que el navegador confíe, instalá el certificado: https://%s:%s/ca%s\n\n' "$D" "${FIRST_IP:-localhost}" "$PORT" "$O"
+fi

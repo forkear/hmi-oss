@@ -119,7 +119,13 @@ Paso a paso, preguntando antes de cada comando con permisos:
    y te deja elegir el modelo), nombres o IPs para el certificado, y tu cuenta de Dueño.
 4. **Arranque**: levanta el stack; en Linux ofrece la regla de firewall que cierra la máquina a los contenedores
    de los agentes.
-5. **`./hmictl doctor`**: revisa todo y dice cómo arreglar lo que falle.
+5. **Nginx (opcional)**: si la máquina tiene nginx, pregunta si querés la HMI en tu dominio con tu certificado
+   (por ejemplo `https://hmi.casa.lan`); Enter lo saltea y queda con su propio certificado en el puerto 8443.
+   Ver [§7](#detrás-de-nginx-con-tu-dominio-y-tu-certificado).
+6. **`./hmictl doctor`**: revisa todo y dice cómo arreglar lo que falle.
+
+Se puede correr de nuevo cuando quieras (por ejemplo, después de `git pull`): reconstruye las imágenes y conserva
+tu configuración, tus cuentas y tus proyectos.
 
 Todo lo tuyo queda en `~/hmi`: `hermes/` (el Hermes de la HMI), `equipo/proyectos/`, `data/`, `certs/`, `voices/`.
 
