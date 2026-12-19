@@ -662,6 +662,8 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
             raise TeamError(f"no existe el proyecto «{project}» (proyectos: "
                             + (", ".join(p["slug"] for p in projects.listing()) or "ninguno") + ")")
         # las tareas de un proyecto son para su equipo (el flujo automático sigue lo que ya está en marcha)
+        if projects.finished(project):        # algo nuevo para hacer: deja de estar terminado
+            projects.set_finished(project, None)
         from . import members
         if created_by != "flujo" and not members.is_member(project, agent):
             team = members.of(project)

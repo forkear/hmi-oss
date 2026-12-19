@@ -234,6 +234,7 @@ def listing() -> list[dict]:
                     "preview": describe(path.name).get("kind"),
                     "commits": int(count) if count.isdigit() else 0, "history": log_,
                     "archived": _cfg(path, "archived") == "true", "kind": _cfg(path, "kind"),
+                    "finished": finished(path.name),
                     "remote": bool(_git(path, "remote", check=False).strip()),
                     "members": _members(path.name),
                     "updated": log_[0]["ts"] if log_ else int(path.stat().st_mtime)})
@@ -264,7 +265,7 @@ def detail(slug: str) -> dict | None:
     return {"slug": slug, "name": title, "description": desc, "path": str(path),
             "notes": read(NOTES), "agents": read(AGENTS, 6000), "files": files[:60],
             "history": history(slug, 40), "preview": describe(slug),
-            "archived": is_archived(slug), "repo": repo_info(slug), "flow": _flow(slug), "kind": _cfg(path, "kind"),
+            "archived": is_archived(slug), "finished": finished(slug), "repo": repo_info(slug), "flow": _flow(slug), "kind": _cfg(path, "kind"),
             "git": git_state(slug), "rumbo": _rumbo(path), "rumbo_history": _rumbo_history(slug),
             "members": _members(slug)}
 
@@ -494,6 +495,24 @@ def repo_info(slug: str) -> dict:
             "service": service_of(url), "public_key": public_key(slug), "token": has_token(slug),
             "branch": _git(path, "rev-parse", "--abbrev-ref", "HEAD", check=False).strip() or "main",
             "pushed": int(_cfg(path, "pushed") or 0), "push_error": _cfg(path, "pusherror")}
+
+
+def finished(slug: str) -> dict | None:
+    """Terminado: el equipo no ve nada más para hacer (una reunión sin propuestas y sin tareas abiertas).
+    Se reabre solo al pedirle algo nuevo (una tarea o un cambio de rumbo), o a mano."""
+    raw = _cfg(path_of(slug), "finished") if exists(slug) else ""
+    if not raw:
+        return None
+    ts, _, why = raw.partition("|")
+    return {"ts": int(ts) if ts.isdigit() else 0, "why": why}
+
+
+def set_finished(slug: str, why: str | None) -> None:
+    """why=None lo reabre."""
+    if not exists(slug):
+        return
+    _set_cfg(path_of(slug), "finished", None if why is None else f"{int(time.time())}|{why[:300]}")
+    log.info("equipo: proyecto %s %s", slug, "reabierto" if why is None else "terminado")
 
 
 def is_archived(slug: str) -> bool:

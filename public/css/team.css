@@ -1121,3 +1121,11 @@ i.is-mem { background: #a78bfa; }
 
 /* vista previa en otro puerto sin certificado aceptado */
 .tv-certcard { display: flex; flex-direction: column; gap: 10px; margin: 16px; }
+
+/* reunión: propuestas decididas, cierre y proyecto terminado */
+.mt-decided { margin-top: 10px; }
+.mt-alldone { color: var(--cyan); }
+.mt-finished { color: var(--gold); border-left: 2px solid var(--gold); padding-left: 10px; }
+.tv-chip--done { color: var(--ok); background: rgba(57, 255, 136, 0.08); border-color: rgba(57, 255, 136, 0.35); }
+.tv-finished { display: flex; flex-direction: column; gap: 6px; border-color: rgba(57, 255, 136, 0.35); }
+.tv-finished .tv-btn { align-self: flex-start; }

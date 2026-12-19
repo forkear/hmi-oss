@@ -118,6 +118,7 @@ def write(slug: str, r: dict, motivo: str = "") -> dict:
         old = f"# {projects.name_of(slug)}\n"
     new = render(old, r)
     if new != old:
+        projects.set_finished(slug, None)          # rumbo nuevo: hay algo más para hacer
         path.write_text(new)
         try:
             projects._git(path.parent, "add", projects.AGENTS)

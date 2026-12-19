@@ -739,7 +739,8 @@ export class TeamView {
         .filter(Boolean).join(" · ");
       return h(`div.tv-prj${st.working ? ".is-working" : ""}`,
         h("button.tv-prj__tap", { type: "button", on: { click: () => this.push({ kind: "project", id: p.slug }) } },
-          h("span.tv-prj__top", h("span.tv-prj__name", p.name), st.working ? h("span.tv-chip.tv-chip--run", "trabajando") : null,
+          h("span.tv-prj__top", h("span.tv-prj__name", p.name), st.working ? h("span.tv-chip.tv-chip--run", "trabajando")
+            : p.finished ? h("span.tv-chip.tv-chip--done", "terminado") : null,
             p.remote ? h("span.tv-prj__git", { title: "Tiene repositorio remoto", html: svg("upload") }) : null),
           p.description ? h("span.tv-prj__desc", p.description) : null,
           h("span.tv-prj__meta", meta)),
@@ -1004,11 +1005,15 @@ export class TeamView {
       title: p.name, sub: `~/equipo/proyectos/${s.id}${p.archived ? " · archivado" : ""}`,
       body: [
         p.description ? h("p.tv-lead", p.description) : null,
+        p.finished && !st.active ? h("div.tv-card.tv-finished",
+          h("p", h("b", "Terminado"), ` · ${p.finished.why || "el equipo no ve nada más para hacer."}`),
+          h("p.tv-hint", "No hay reuniones automáticas mientras esté terminado. Para seguir, pedile algo nuevo (una tarea o un cambio de rumbo) y se reabre solo."),
+          this.btn("Reabrir", "tv-btn--sm", () => this.d.send({ type: "team_project_action", slug: s.id, action: "reopen" }), { needs: "team_project_action" })) : null,
         this.previewCard(s.id, p),
         this.subagents.length ? this.crewSection(s.id) : null,
         // en un renglón propio: suelto, en pantallas anchas se iba al borde de la ventana en vez de la columna
         this.subagents.length && !p.archived && can("meeting_start") ? h("div.mt-projrow", this.btn(h("span", { html: `${svg("people")} Reunión sobre este proyecto` }), "tv-btn--sm mt-projbtn",
-          () => { this._mtForm = null; this.push({ kind: "meeting", project: s.id }); })) : null,
+          () => { this._mtForm = null; this.push({ kind: "meeting", project: s.id, fresh: true }); })) : null,
         seg, h("div.tv-tabpanel", content),
       ],
       action: this.addBtn("Nueva tarea", () => this.form("task", { project: s.id, lockProject: true }), "team_assign"),

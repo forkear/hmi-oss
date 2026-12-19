@@ -159,7 +159,8 @@ async def _save(mt: Meeting) -> None:
     await asyncio.to_thread(minutes.add, mt.project, minute_of(mt))
     mt.saved = True
     log.info("reunión %s: minuta guardada (%s)", mt.id, minutes.key_for(mt.project))
-    await hub.broadcast({"type": "meeting_saved", "id": mt.id, "summary": mt.summary})
+    done = await _maybe_finished(mt)
+    await hub.broadcast({"type": "meeting_saved", "id": mt.id, "summary": mt.summary, "finished": done})
     if mt.project and not mt.priorities:
         # sin prioridades, las ideas salen a ciegas: que el principal se las pregunte al usuario (charlando, no con un form)
         from . import team_requests
@@ -168,6 +169,27 @@ async def _save(mt: Meeting) -> None:
                                 "reunión las ideas salieron sin rumbo claro. La próxima vez que hables con el usuario, "
                                 "preguntale en UNA pregunta qué es lo más importante ahora para ese proyecto, y guardalo "
                                 f"con `equipo rumbo-cambio {mt.project} --prioridades \"…\" --motivo \"…\"`.")
+
+
+async def _maybe_finished(mt: Meeting) -> bool:
+    """Sin propuestas nuevas, nada pendiente de antes y ninguna tarea abierta: el equipo no ve nada más para
+    hacer y el proyecto queda terminado (no hay más reuniones automáticas) hasta que el usuario pida algo nuevo."""
+    if not mt.project or any(p.get("status") == "pending" or not p.get("carried") for p in mt.proposals):
+        return False
+    from . import projects
+    tasks = await asyncio.to_thread(team.tasks, None, 200)
+    if any(t.get("project") == mt.project and t.get("status") in team.ACTIVE for t in tasks):
+        return False
+    when = time.strftime("%d/%m", time.localtime(mt.started or time.time()))
+    await asyncio.to_thread(projects.set_finished, mt.project,
+                            f"La reunión del {when} terminó sin propuestas nuevas y sin tareas abiertas.")
+    from . import team_requests
+    await asyncio.to_thread(team_requests.add_news,
+                            f"El proyecto «{mt.project_name}» quedó terminado: en la reunión nadie propuso nada nuevo y no "
+                            "quedan tareas abiertas. Si el usuario quiere seguir, que te cuente qué más hacer (tarea nueva o "
+                            "cambio de rumbo) y se reabre solo.")
+    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    return True
 
 
 async def run_auto(slug: str, slot: str) -> None:

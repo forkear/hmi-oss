@@ -658,6 +658,9 @@ _team_lock = asyncio.Lock()
 async def project_action(slug: str, action: str, msg: dict) -> str:
     """Archivar, eliminar, repositorio remoto y subir (ficha del proyecto → Ajustes)."""
     try:
+        if action == "reopen":
+            await asyncio.to_thread(projects.set_finished, slug, None)
+            return "Proyecto reabierto: las reuniones automáticas vuelven a incluirlo."
         if action in ("archive", "unarchive"):
             await asyncio.to_thread(projects.set_archived, slug, action == "archive")
             if action == "archive":

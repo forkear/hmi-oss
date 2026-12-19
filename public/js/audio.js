@@ -79,6 +79,7 @@ export class VoicePlayer {
       this.analyser.smoothingTimeConstant = 0.45;   // espectro ágil para la forma de la boca
       this.gain = c.createGain();
       this.analyser.connect(this.gain).connect(c.destination);
+      if (this.muted) this.gain.gain.value = 0;
       this.buf = new Float32Array(this.analyser.fftSize);
     }
     return c;
@@ -176,7 +177,14 @@ export class VoicePlayer {
 
   /** Baja (o restaura) el volumen del agente principal sin cortarla. */
   duck(level) {
-    if (this.gain && ctx) this.gain.gain.setTargetAtTime(level, ctx.currentTime, 0.04);
+    this._duck = level;
+    if (this.gain && ctx) this.gain.gain.setTargetAtTime(this.muted ? 0 : level, ctx.currentTime, 0.04);
+  }
+
+  /** Silenciar sin cortar: sigue "sonando" en silencio, así lo que se muestra va al mismo ritmo. */
+  setMuted(on) {
+    this.muted = !!on;
+    this.duck(this._duck ?? 1);
   }
 
   stop() {

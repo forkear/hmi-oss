@@ -229,6 +229,9 @@ async def tick(now: datetime | None = None) -> None:
             update(slug, **changes, pending=slot, waiting=busy)
             continue
         update(slug, **changes, pending=None, waiting=None)
+        if await asyncio.to_thread(projects.finished, slug):
+            note(slug, f"{slot[-5:]} · salteada: el proyecto está terminado", "skip")
+            continue
         # ¿cambió algo desde la última reunión?
         past = await asyncio.to_thread(minutes.load, slug)
         tasks = [t for t in await asyncio.to_thread(team.tasks, None, 120) if t.get("project") == slug]
