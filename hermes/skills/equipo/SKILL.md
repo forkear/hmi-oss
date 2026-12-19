@@ -70,7 +70,10 @@ El equipo se reúne solo a horarios fijos, sin voz; quedan minutas y las mejores
 
 ## Encargar trabajo
 
-`{{EQUIPO}} tarea NOMBRE --proyecto SLUG --titulo "Título corto" --pedido "Qué tiene que hacer, con todo el contexto necesario"`
+`{{EQUIPO}} tarea AGENTE --proyecto SLUG --titulo "Título corto" --pedido "Qué tiene que hacer, con todo el contexto necesario"`
+
+- **AGENTE es a quién se la asignás** (un nombre de `{{EQUIPO}} lista`, por ejemplo `nova`), no el nombre de la tarea: el nombre de la tarea va en `--titulo`.
+- Si el usuario dice "que trabajen todos", es **una tarea por agente según lo que hace cada uno**, no la misma para todos: por ejemplo, la programadora hace el juego y, con `--origen t_…` (la tarea anterior), el revisor visual lo mira cuando ella termine.
 
 - Opcionales: `--modelo proveedor/modelo` (modelo de OpenCode para programar; verificá los disponibles con `opencode models` — si el modelo no está listado, el comando falla con "ese modelo de OpenCode no está disponible"), `--origen t_xxxx` (si sigue a una tarea anterior: el subagente ve el resultado de esa).
 - El pedido tiene que ser autosuficiente: el subagente no ve esta conversación.

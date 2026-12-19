@@ -87,8 +87,12 @@ def remember(content: str, tags: list[str] | None = None, category: str = "proye
     if not content:
         return False
     try:
-        import pyarrow as pa
         table = _table(home or settings.hermes_home)
+    except Exception as e:  # noqa: BLE001 — sin memoria larga (no todas las instalaciones la tienen): no es un error
+        log.debug("memoria: sin memoria larga (%s): no guardo «%s»", e, content[:60])
+        return False
+    try:
+        import pyarrow as pa
         h = content_hash(content)
         if table.search().where(f"content_hash = '{h}'").limit(1).to_list():
             return False

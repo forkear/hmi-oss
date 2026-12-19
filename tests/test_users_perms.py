@@ -25,3 +25,14 @@ def test_table_matches_server_rules():
     assert "meeting_start" in t["lead"] and "team_project" not in t["view"]
     assert t["actions"]["team_task"]["high"] == "lider"
     assert t["rank"]["dueno"] > t["rank"]["lider"]
+
+
+def test_assign_to_unknown_agent_explains(monkeypatch):
+    import asyncio
+    import pytest
+    from hmi import team_actions
+    monkeypatch.setattr(team_actions, "existing_profiles", lambda: {"nova", "iris"})
+    with pytest.raises(team_actions.TeamError) as e:
+        asyncio.run(team_actions.assign_task("juego-kaka", "Juego", "Hacer el juego", project="kaka"))
+    msg = str(e.value)
+    assert "juego-kaka" in msg and "iris, nova" in msg and "AGENTE" in msg

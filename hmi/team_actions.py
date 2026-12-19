@@ -641,9 +641,15 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
                       created_by: str = "hmi", project: str = "") -> dict:
     """Crea la tarea en el kanban. Con proyecto, trabaja en la carpeta (git) del proyecto; sin proyecto,
     en una carpeta propia de la tarea (~/equipo/<agente>/<título>-<fecha>)."""
-    agent = check_name(agent)
-    if agent not in existing_profiles():
-        raise TeamError("ese subagente no existe")
+    team_names = sorted(existing_profiles())
+    try:
+        agent = check_name(agent)
+    except TeamError:
+        agent = ""
+    if agent not in team_names:
+        # al agente principal le pasó de poner el nombre de la tarea en lugar del agente: que el error lo diga
+        raise TeamError(f"«{agent or '?'}» no es un agente del equipo. A quién se la asignás va primero "
+                        f"(`equipo tarea AGENTE --titulo … --pedido …`); agentes: {', '.join(team_names) or 'ninguno todavía'}")
     title = re.sub(r"\s+", " ", title or "").strip()[:140]
     body = (body or "").strip()[:6000]
     if len(title) < 3:
