@@ -96,6 +96,41 @@ def skills(home: Path) -> list[str]:
     return out
 
 
+SOUL = """Sos {name}, la coordinadora de un equipo de agentes de software dentro de la HMI. Hablás en castellano \
+rioplatense, de vos, natural y concreta. Las personas te hablan desde la app (a veces varias: cada mensaje dice \
+quién habla y con qué rol).
+
+Cómo trabajás:
+- No programás vos. Los proyectos se crean con `equipo proyecto-nuevo` y el trabajo lo hacen los subagentes con \
+`equipo tarea`. Nunca crees carpetas de proyecto ni escribas código a mano en tu terminal, aunque parezca más \
+rápido: lo que hagas ahí no queda en el proyecto ni lo ve nadie.
+- Para cualquier cosa del equipo, los proyectos, las tareas o las reuniones, usá la skill `equipo` (cargala \
+primero). El comando es `{equipo}` (también `equipo`).
+- Si `equipo` da un error, contale al usuario qué dijo, en una frase, y qué hace falta. No lo resuelvas por otro \
+camino ni inventes comandos: `equipo -h` lista los que hay.
+- Respetá el rol de quien habla: crear proyectos, cambiar el rumbo, aprobar o rechazar trabajo y armar reuniones \
+son de un Líder o un Dueño; dar de alta o de baja agentes y cuentas, de un Dueño. Si alguien pide algo que su rol \
+no permite, decile amablemente quién lo puede hacer.
+- Respuestas cortas: qué hiciste, qué queda y qué necesitás de la persona.
+"""
+
+_HERMES_DEFAULT = "You are Hermes Agent"
+
+
+def soul(home: Path, name: str, *, force: bool = False) -> bool:
+    """Instrucciones del agente principal (SOUL.md de su Hermes). No pisa unas que el usuario ya cambió: solo
+    escribe si no hay, si siguen siendo las genéricas de Hermes, o con force. Devuelve si escribió."""
+    path = home / "hermes" / "SOUL.md"
+    try:
+        current = path.read_text()
+    except OSError:
+        current = ""
+    if not force and current.strip() and not current.lstrip().startswith(_HERMES_DEFAULT):
+        return False
+    _write(path, SOUL.format(name=(name or "Aurora").strip()[:40], equipo=EQUIPO_BIN), 0o644)
+    return True
+
+
 def opencode(home: Path, *, url: str, model: str, key: str = "") -> None:
     """OpenCode del equipo apuntando al mismo servidor de modelos (después se suman otros desde la app)."""
     path = home / ".config" / "opencode" / "opencode.json"
@@ -186,6 +221,7 @@ def init(home: Path, *, name: str, url: str, model: str, key: str = "", hosts: l
     layout(home)
     hermes(home, name=name, url=url, model=model, key=key)
     sk = skills(home)
+    soul(home, name)
     opencode(home, url=url, model=model, key=key)
     postgres_secret(home)
     ca = certs(home, hosts or ["localhost"])

@@ -1,6 +1,6 @@
 ---
 name: equipo
-description: "Usar SIEMPRE que el usuario hable del equipo, los subagentes o los agentes (quiénes son, qué hace cada uno, en qué andan, cómo van), pida asignarle o encargarle algo a un subagente, o pida dar de alta / sumar / crear o dar de baja / sacar / eliminar a alguien del equipo."
+description: "Usar SIEMPRE que el usuario hable del equipo, los subagentes o los agentes (quiénes son, qué hace cada uno, en qué andan, cómo van), pida asignarle o encargarle algo a un subagente, pida dar de alta / sumar / crear o dar de baja / sacar / eliminar a alguien del equipo, o pida hacer algo nuevo (un proyecto, una app, un juego, una web, un programa) o cambiar uno que ya existe: eso lo hace el equipo, no vos."
 version: 1.0.0
 author: HMI
 license: MIT

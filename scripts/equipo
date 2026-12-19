@@ -6,6 +6,8 @@ export EQUIPO_CWD="${EQUIPO_CWD:-$PWD}"
 # el Python de la HMI cargaba librerías compiladas para otra versión y se rompía ("cannot import name 'ArgsKwargs'"),
 # y el agente reintentaba en bucle. -E ignora todas las variables PYTHON*; se sacan también las del venv ajeno.
 unset PYTHONPATH PYTHONHOME VIRTUAL_ENV PYTHONSTARTUP
+# En el stack, los proyectos y el equipo viven en la carpeta de la HMI, aunque quien llame tenga otro HOME.
+[ -n "${HMI_HOME:-}" ] && export HOME="$HMI_HOME"
 cd "$(dirname "$(readlink -f "$0")")/.." || exit 1
 PY=.venv/bin/python; [ -x "$PY" ] || PY=/usr/local/bin/python3      # en la imagen del stack no hay .venv
 exec "$PY" -E -m hmi.team_cli "$@"

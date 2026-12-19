@@ -54,7 +54,7 @@ COPY scripts ./scripts
 COPY sandbox ./sandbox
 COPY deploy ./deploy
 COPY server.py LICENSE THIRD-PARTY-LICENSES.md README.md ./
-RUN chmod -R a+rX /opt/hmi
+RUN chmod -R a+rX /opt/hmi && ln -sf /opt/hmi/scripts/equipo /usr/local/bin/equipo
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HMI_STACK=1 \
     DOCKER_HOST=unix:///run/hmi-docker/docker.sock

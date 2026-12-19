@@ -54,6 +54,15 @@ async def lifespan(_app: FastAPI):
     if not settings.hermes_key:
         log.warning("Sin HERMES_API_KEY: el agente no va a poder responder.")
     await restore_agent()                     # agente con el que se hablaba, su cliente y su voz
+    if settings.stack:                        # al actualizar: las skills de la HMI y las instrucciones del principal
+        try:
+            from . import stack_init
+            home = settings.hermes_home.parent
+            await asyncio.to_thread(stack_init.skills, home)
+            if await asyncio.to_thread(stack_init.soul, home, identity.main_name()):
+                log.info("agente principal: instrucciones de coordinadora escritas en SOUL.md")
+        except Exception:  # noqa: BLE001
+            log.exception("no pude actualizar skills e instrucciones del agente principal")
     if settings.stack:                        # en el stack, todo subagente trabaja aislado (también los importados)
         for name in sorted(team_actions.existing_profiles()):
             try:
