@@ -10,6 +10,7 @@ import { Monitor, splitMonitorBlocks, toolName } from "./monitor.js";
 import { gallery } from "./gallery.js";
 import { Camera, cameraSupported } from "./camera.js";
 import { TeamView } from "./team.js";
+import { setPerms, can } from "./perms.js";
 import { swipeBack } from "./swipeback.js";
 import { APP_NAME, names, mainName } from "./names.js";
 
@@ -828,6 +829,9 @@ function connect() {
     state.connected = false;
     if (state.ws !== ws) return;
     if (e.code === 4401 || e.code === 4403) {
+      // Se cerró la sesión con la app ya abierta (baja, clave nueva, cerrar sesión en otro lado): recargar entera
+      // para que el ingreso aparezca limpio, sin restos de las pantallas de antes.
+      if (was || state.me) { location.reload(); return; }
       showLogin();
       return;
     }
@@ -847,6 +851,13 @@ function connect() {
 }
 
 const handlers = {
+  // Un Dueño le cambió el rol: vale ya, sin volver a entrar.
+  role(m) {
+    state.me = m.user || state.me;
+    setPerms(m.user?.role, m.perms);
+    teamView.render(true);
+    toast(`Tu rol ahora es ${m.user?.role_label || m.user?.role}.`, 4000);
+  },
   ready(m) {
     exitPreview();
     if ("main_name" in m) setMainName(m.main_name);
@@ -2874,7 +2885,7 @@ el.loginForm.addEventListener("submit", async (e) => {
       state.greeted = false;
       fetch("/api/me", { credentials: "same-origin" }).then((x) => x.json()).then((me) => {
         state.me = me.user || null;
-        document.body.dataset.role = me.user?.role || "dueno";
+        setPerms(me.user?.role, me.perms);
       }).catch(() => {});
       connect();
       return;
@@ -2948,7 +2959,7 @@ async function init() {
     const me = await r.json();
     state.accounts = !!me.accounts;
     state.me = me.user || null;
-    document.body.dataset.role = me.user?.role || "dueno";       // la app oculta lo que el rol no puede (el servidor igual lo frena)
+    setPerms(me.user?.role, me.perms);       // la app oculta lo que el rol no puede (el servidor igual lo frena)
     if (me.accounts) {                       // con cuentas: usuario y contraseña (el campo oculto ya no hace falta)
       $("usernameField").hidden = false;
       $("username").required = true;

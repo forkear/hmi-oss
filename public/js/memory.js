@@ -10,6 +10,7 @@ import {
 } from "/vendor/three/three.module.js";
 import { OrbitControls } from "/vendor/three/OrbitControls.js";
 import { mainName } from "./names.js";
+import { can } from "./perms.js";
 
 const CORE = { memory: "#e3be6a", user: "#f6dc96" };
 const PALETTE = ["#00f0ff", "#ff2a6d", "#fcee0a", "#39ff88", "#b48cff", "#ff9b3d", "#4d8dff", "#ff7aa2", "#8cfbff"];
@@ -245,7 +246,7 @@ export class MemoryView {
   setTrash(items) {
     const $ = (s) => this.root.querySelector(s);
     const btn = $("#memTrashBtn");
-    btn.hidden = !items.length;
+    btn.hidden = !items.length || !can("memory_trash");
     btn.textContent = String(items.length);
     btn.setAttribute("aria-label", `Papelera: ${items.length} ${items.length === 1 ? "elemento" : "elementos"}`);
     btn.title = btn.getAttribute("aria-label");

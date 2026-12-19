@@ -35,7 +35,7 @@ from .memory import MemoryUnavailable, start_context
 from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
                       passwords, sessions, state, stt, tts, users, vision, watch_health)
-from .users import ROLES, UserError, allowed as users_allowed
+from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
 from . import agents, flows, identity, live, members, merit, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_memory, projects, system, team, team_actions, team_requests, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
@@ -197,6 +197,7 @@ async def me(request: Request):
         u = users.get(sessions.user_of(token) or owner_name())
         if u:
             out["user"] = {**u, "role_label": ROLES.get(u["role"], "")}
+        out["perms"] = perm_table()
     return out
 
 
@@ -304,7 +305,7 @@ async def ws_endpoint(ws: WebSocket):
             kind = msg.get("type")
             if kind != "ping":
                 hub.active = client
-            if not users_allowed(client.role, str(kind)):
+            if not users_allowed(client.role, str(kind), str(msg.get("action") or "")):
                 await client.send({"type": "error", "message": f"Tu rol ({ROLES.get(client.role, client.role)}) no "
                                    "permite eso. Pedíselo a un Dueño o a un Líder."})
                 continue
@@ -771,6 +772,17 @@ async def draft_task(client: Client, msg: dict) -> None:
     await client.send({"type": "task_draft", "text": text, "draft": draft})
 
 
+async def apply_role(username: str) -> None:
+    """Rol nuevo en vivo: sus conexiones abiertas lo toman ya y la app se reacomoda, sin cerrarle la sesión."""
+    u = users.get(username)
+    if not u:
+        return
+    for c in list(hub.clients):
+        if c.user == username:
+            c.role = u["role"]
+            await c.send({"type": "role", "user": {**u, "role_label": ROLES.get(u["role"], "")}, "perms": perm_table()})
+
+
 async def users_action(client: Client, kind: str, msg: dict) -> None:
     """Cuentas: el Dueño da de alta, cambia roles, resetea claves y da de baja; cada uno cambia su contraseña."""
     s = lambda k, n=60: str(msg.get(k) or "")[:n]           # noqa: E731
@@ -788,8 +800,8 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
             note = f"Listo: {u['name']} ({ROLES[u['role']]}). Pasale su usuario y la contraseña para que entre."
         elif kind == "user_role":
             await asyncio.to_thread(users.set_role, s("username"), s("role", 12))
-            note = "Rol cambiado (vale desde que vuelva a abrir la app)."
-            sessions.revoke_user(s("username"))
+            note = "Rol cambiado: ya vale en sus pantallas abiertas."
+            await apply_role(s("username"))
         elif kind == "user_password":
             await asyncio.to_thread(users.set_password, s("username"), s("password", 256))
             sessions.revoke_user(s("username"))

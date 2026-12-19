@@ -29,25 +29,33 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,30}$")
 # Lo mínimo que hace falta para cada mensaje de la app. Lo que no está acá es solo del Dueño.
 VIEW = {
     "hello", "ping", "agents", "agent", "sessions", "open_session", "team", "team_watch", "team_queue",
-    "team_project", "team_project_detail", "team_task_detail", "team_context", "team_powers", "nodes", "opencode",
+    "team_project_detail", "team_task_detail", "team_context", "team_powers", "nodes", "opencode",
     "voices", "voice_demo", "settings", "system", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
     "meeting_get", "meeting_listen", "meeting_minutes", "users", "me_password",
 }
 DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
-    "summarize_session", "clear_session", "delete_inactive", "task_draft", "team_task", "team_request", "job",
+    "summarize_session", "clear_session", "delete_inactive", "task_draft", "team_task", "job",
     "approve", "approved", "retry", "preview_start", "preview_stop", "opencode_test", "opencode_probe", "team_notify",
     "speedtest",
 }
 LEAD = {
-    "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",
+    "team_project", "team_request", "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",
     "meeting_start", "meeting_stop", "meeting_close", "meeting_proposal", "meeting_schedule",
     "meeting_schedule_draft", "meeting_schedule_set", "meeting_forget", "agent_voice", "agent_opencode",
 }
 
 
-def required(kind: str) -> str:
+# Mensajes cuyo permiso depende de la acción: comentar o pedir cambios a una tarea es de cualquier Desarrollador;
+# aprobar, pausar, detener o eliminar, de un Líder.
+ACTIONS = {"team_task": ({"comment", "followup"}, "dev", "lider")}
+
+
+def required(kind: str, action: str = "") -> str:
+    if kind in ACTIONS:
+        light, low, high = ACTIONS[kind]
+        return low if not action or action in light else high
     if kind in VIEW:
         return "observador"
     if kind in DEV:
@@ -57,8 +65,14 @@ def required(kind: str) -> str:
     return "dueno"
 
 
-def allowed(role: str, kind: str) -> bool:
-    return RANK.get(role, -1) >= RANK[required(kind)]
+def allowed(role: str, kind: str, action: str = "") -> bool:
+    return RANK.get(role, -1) >= RANK[required(kind, action)]
+
+
+def table() -> dict:
+    """Lo que la app necesita para ocultar lo que el rol no puede (el servidor igual lo frena)."""
+    return {"rank": RANK, "view": sorted(VIEW), "dev": sorted(DEV), "lead": sorted(LEAD),
+            "actions": {k: {"light": sorted(v[0]), "low": v[1], "high": v[2]} for k, v in ACTIONS.items()}}
 
 
 class UserError(Exception):
