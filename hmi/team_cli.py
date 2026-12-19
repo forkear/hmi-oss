@@ -442,6 +442,12 @@ def cmd_detener(a) -> str:
     return asyncio.run(stop_task(a.id, a.motivo or "Detenida por el agente principal a pedido del usuario."))
 
 
+def cmd_desbloquear(a) -> str:
+    _main_only("desbloquear tareas")
+    from .team_actions import task_action
+    return asyncio.run(task_action(a.id, "unblock", " ".join(a.nota or [])))
+
+
 def cmd_flujo(a) -> str:
     from . import flows
     try:
@@ -796,6 +802,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("id")
     p.add_argument("--motivo", help="por qué se detiene (queda en la tarea)")
     p.set_defaults(fn=cmd_detener)
+    p = sub.add_parser("desbloquear", help="(agente principal) volver a la cola una tarea bloqueada, como el botón «Desbloquear»")
+    p.add_argument("id")
+    p.add_argument("--nota", nargs="*", help="qué cambiar o tener en cuenta al reintentar (queda como comentario)")
+    p.set_defaults(fn=cmd_desbloquear)
     p = sub.add_parser("flujo", help="flujo automático de un proyecto: revisar, corregir y reintentar solo")
     p.add_argument("slug")
     p.add_argument("--revisor", help="agente que revisa cada tarea terminada")

@@ -214,6 +214,10 @@ async def t_decidir(a: dict) -> str:
     return await _task_action(a.get("id"), action, a.get("texto"))
 
 
+async def t_desbloquear(a: dict) -> str:
+    return await _task_action(a.get("id"), "unblock", a.get("nota"))
+
+
 async def t_rumbo(a: dict) -> str:
     return await _text(["rumbo", _s(a.get("slug"), 60)])
 
@@ -298,6 +302,9 @@ TOOLS: list[Tool] = [
     Tool("tarea_decidir", "Aprueba una tarea en revisión o le pide cambios (con qué cambiar).",
          _obj({"id": S, "decision": {"type": "string", "enum": ["aprobar", "cambios"]}, "texto": S}, ["id", "decision"]),
          "team_task", t_decidir, action="approve"),
+    Tool("tarea_desbloquear", "Vuelve a la cola una tarea bloqueada (igual que el botón «Desbloquear»). La nota dice qué "
+         "cambiar o tener en cuenta al reintentar.", _obj({"id": S, "nota": S}, ["id"]), "team_task", t_desbloquear,
+         action="unblock"),
     Tool("rumbo_ver", "El rumbo de un proyecto: objetivo, prioridades, fuera de alcance, cuándo está terminado.",
          _obj({"slug": S}, ["slug"]), "team_project_detail", t_rumbo),
     Tool("rumbo_cambiar", "Cambia el rumbo de un proyecto (solo lo que la persona pidió explícitamente).",

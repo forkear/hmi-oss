@@ -27,7 +27,8 @@ Cada agente trabaja con un **motor**: OpenCode directo (programa él mismo y la 
 
 - `{{EQUIPO}} tarea-ver ID` → todo sobre una tarea: pedido, resultado, comentarios y qué archivos cambió.
 - `{{EQUIPO}} detener ID --motivo "…"` → frena a un agente que está trabajando en esa tarea (la bloquea con lo hecho y termina su proceso). Usalo cuando el usuario te pida pararlo, o si ves que está trabado repitiendo lo mismo. Después se retoma desbloqueándola.
-- Una tarea bloqueada NO se desbloquea ni se reasigna desde la CLI (`reanudar` solo sirve para pausadas; `detener` sobre una ya bloqueada falla con "cannot block"). Para reintentarla con otro modelo u otra estrategia, creá una tarea nueva con `{{EQUIPO}} tarea` (el pedido puede ser el mismo) y dejá la vieja como registro.
+- `{{EQUIPO}} desbloquear ID --nota "…"` → vuelve a la cola una tarea bloqueada (lo mismo que el botón «Desbloquear»). Cuando el usuario te pida desbloquear o reintentar una tarea: buscá el ID en `parte` (si hay una sola bloqueada, es esa), corré este comando **una vez** y contale el resultado en una frase. No investigues antes ni des vueltas; la nota es opcional (qué tener en cuenta al reintentar). A veces OpenCode revisa el código primero y la tarea vuelve sola a la cola en unos minutos: decíselo así.
+- `reanudar` es para tareas **pausadas**, no bloqueadas. Para reintentar con otro agente u otra estrategia, creá una tarea nueva con `{{EQUIPO}} tarea` y dejá la vieja como registro.
 
 Nunca respondas sobre el equipo de memoria: consultá siempre el comando, el equipo cambia.
 **Nunca crees una tarea para averiguar qué hace o qué hizo alguien** (por ejemplo "contame tu última tarea"): eso gasta el modelo y el turno de trabajo del agente. Toda esa información ya está en `parte` y `tarea-ver`.

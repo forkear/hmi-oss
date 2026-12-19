@@ -66,3 +66,9 @@ def test_missing_arguments_and_cli_errors(monkeypatch):
     monkeypatch.setattr(team_cli, "run_text", lambda argv: (False, "No se pudo: «juego» no es un agente del equipo"))
     r = call(key, "tools/call", {"name": "tarea_asignar", "arguments": {"agente": "juego", "titulo": "t", "pedido": "p"}})
     assert r["result"]["isError"] and "no es un agente" in r["result"]["content"][0]["text"]
+
+
+def test_unblock_tool_for_leads_only():
+    from hmi import mcp_server as m
+    t = m.BY_NAME["tarea_desbloquear"]
+    assert t.action == "unblock" and t.need == "team_task"
