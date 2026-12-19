@@ -70,6 +70,9 @@ _MARK = re.compile(r"\x00(\d+)\x00")
 async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefix: str = "") -> None:
     """prefix: contexto oculto que va antes del mensaje (al retomar una charla de otro canal)."""
     said = user_text                         # lo que escribió la persona, para sus notas (people.learn)
+    from . import mcp_server
+    from .runtime import who as _who
+    mcp_server.set_speaker(_who()["username"])          # las herramientas MCP del agente principal usan su rol
     parser = TagParser()
     splitter = SentenceSplitter()
     speech: asyncio.Queue[str | None] = asyncio.Queue()
@@ -334,6 +337,11 @@ async def start_turn(client: Client, text: str, source: str, image: bytes | None
         news = ""                    # el aviso ya trae las novedades: no repetirlas
     if news:
         context = f"{context}\n\n{news}" if context else news
+    if hermes.agent == "default":    # el estado del equipo armado por código (al empezar y cuando cambia)
+        from . import brief
+        state_now = await asyncio.to_thread(brief.context_for, state.session_id)
+        if state_now:
+            context = f"{state_now}\n{context}" if context else state_now
     turn.task = asyncio.create_task(run_turn(turn, text, image, context))
     turn.task.add_done_callback(lambda _: asyncio.create_task(push_session_info(delay=4)))
 

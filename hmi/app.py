@@ -99,11 +99,18 @@ async def lifespan(_app: FastAPI):
     # HMI_WORKER=0: sin trabajador propio (las tareas de los agentes con OpenCode directo quedan en cola)
     from . import worker
     work_loop = asyncio.create_task(worker.loop()) if os.environ.get("HMI_WORKER", "1") != "0" else None
+    # MCP: el agente principal usa las herramientas de la HMI (puerto interno, sin TLS, solo redes de Docker)
+    from . import mcp_server
+    mcp_internal = asyncio.create_task(mcp_server.serve_internal()) if settings.stack else None
+    if settings.stack and await asyncio.to_thread(mcp_server.connect_main_agent, "hmi"):
+        log.info("agente principal conectado al servidor MCP de la HMI")
     yield
     if meeting_clock:
         meeting_clock.cancel()
     if work_loop:
         work_loop.cancel()
+    if mcp_internal:
+        mcp_internal.cancel()
     watcher.cancel()
     name_watcher.cancel()
     if team_watcher:
@@ -141,7 +148,9 @@ def _from_sandbox(host: str | None) -> bool:
 async def security_headers(request: Request, call_next):
     if _from_sandbox(request.client.host if request.client else None):
         return JSONResponse({"error": "no"}, status_code=403)
-    if request.method not in ("GET", "HEAD") and not _same_origin(
+    # /mcp: asistentes de afuera (sin navegador, sin Origin), con su clave: la revisa el propio servidor MCP
+    mcp_call = request.url.path == "/mcp" and request.headers.get("authorization", "").lower().startswith("bearer ")
+    if request.method not in ("GET", "HEAD") and not mcp_call and not _same_origin(
             request.headers.get("origin"), request.headers.get("host")):
         return JSONResponse({"error": "origen no permitido"}, status_code=403)
     resp: Response = await call_next(request)
@@ -212,6 +221,13 @@ async def ca_certificate():
 async def api_health():
     status = await health()
     return JSONResponse(status, status_code=200 if status["ok"] else 503)
+
+
+@app.api_route("/mcp", methods=["GET", "POST", "DELETE"])
+async def mcp_endpoint(request: Request):
+    """Servidor MCP de la HMI para asistentes de afuera (clave de una cuenta, con los permisos de su rol)."""
+    from . import mcp_server
+    return await mcp_server.http(request)
 
 
 @app.get("/api/me")
@@ -335,7 +351,8 @@ async def ws_endpoint(ws: WebSocket):
                 await client.send({"type": "error", "message": f"Tu rol ({ROLES.get(client.role, client.role)}) no "
                                    "permite eso. Pedíselo a un Dueño o a un Líder."})
                 continue
-            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password", "me_note_forget"):
+            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password", "me_note_forget",
+                        "mcp_key_new", "mcp_key_revoke"):
                 asyncio.create_task(users_action(client, kind, msg))
                 continue
 
@@ -813,12 +830,27 @@ async def apply_role(username: str) -> None:
             await c.send({"type": "role", "user": {**u, "role_label": ROLES.get(u["role"], "")}, "perms": perm_table()})
 
 
+def mcp_keys_of(user: str) -> list[dict]:
+    from . import mcp_server
+    return mcp_server.keys_of(user)
+
+
 async def users_action(client: Client, kind: str, msg: dict) -> None:
     """Cuentas: el Dueño da de alta, cambia roles, resetea claves y da de baja; cada uno cambia su contraseña."""
     s = lambda k, n=60: str(msg.get(k) or "")[:n]           # noqa: E731
     note = ""
     try:
-        if kind == "me_note_forget":
+        new_key = ""
+        if kind == "mcp_key_new":
+            from . import mcp_server
+            new_key = await asyncio.to_thread(mcp_server.new_key, "cuenta", client.user, s("label", 60) or "asistente")
+            note = "Clave nueva: copiala ahora, no se vuelve a mostrar."
+        elif kind == "mcp_key_revoke":
+            from . import mcp_server
+            if not await asyncio.to_thread(mcp_server.revoke, client.user, s("id", 20)):
+                raise UserError("esa clave ya no existe")
+            note = "Clave revocada: ese asistente ya no puede entrar."
+        elif kind == "me_note_forget":
             from . import people
             try:
                 gone = await asyncio.to_thread(people.forget, client.user, int(msg.get("n") or 0))
@@ -853,6 +885,9 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
         from . import people
         await client.send({"type": "users", "me": {**me, "role_label": ROLES.get(me["role"], "")},
                            "my_notes": await asyncio.to_thread(people.notes, client.user),
+                           "mcp_keys": await asyncio.to_thread(mcp_keys_of, client.user),
+                           "new_key": new_key,
+                           "mcp_url": f"https://{client.ws.headers.get('host', '')}/mcp",
                            "users": users.listing() if client.role == "dueno" else [],
                            "roles": ROLES, "message": note})
     except UserError as e:

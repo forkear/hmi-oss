@@ -1602,6 +1602,21 @@ export class TeamView {
         h("p", h("b", me.name || me.username || "—"), " · ", h("span.tv-user__role", me.role_label || "")),
         h("p.tv-hint", ROLE_HINT[me.role] || ""),
         mine),
+      this.section("Conectar un asistente (MCP)",
+        h("p.tv-hint", "Para manejar la fábrica desde otro asistente (tu Hermes, Claude, OpenCode…): creá una clave y configurá en él un "
+          + "servidor MCP por HTTP con esta dirección y el encabezado Authorization: Bearer <clave>. Tiene los permisos de tu rol."),
+        h("p.tv-mono.tv-mcp__url", a.mcp_url || "/mcp"),
+        a.new_key ? h("div.tv-card.tv-mcp__new", h("p", h("b", "Tu clave nueva (copiala ahora, no se vuelve a mostrar):")),
+          h("p.tv-mono.tv-mcp__key", a.new_key),
+          this.btn("Copiar", "tv-btn--sm", () => { navigator.clipboard?.writeText(a.new_key); this.d.toast("Clave copiada."); })) : null,
+        (a.mcp_keys || []).length ? h("div.tv-list", a.mcp_keys.map((k) => h("div.tv-row.tv-row--static",
+          h("span.tv-row__main", h("span.tv-row__title", k.label || "asistente"),
+            h("span.tv-row__meta", `creada ${ago(k.created)}${k.used ? ` · usada ${ago(k.used)}` : " · sin usar"}`)),
+          this.btn("Revocar", "tv-btn--sm tv-btn--danger", (e) => { e.currentTarget.disabled = true; this.d.send({ type: "mcp_key_revoke", id: k.id }); })))) : null,
+        (() => {
+          const name = h("input.tv-input", { maxLength: 60, placeholder: "para qué es (ej. Hermes de casa)", "aria-label": "Nombre de la clave" });
+          return h("div.tv-row2", name, this.btn("Crear clave", "tv-btn--sm tv-btn--primary", () => this.d.send({ type: "mcp_key_new", label: name.value.trim() })));
+        })()),
       this.section(`Lo que ${mainName()} sabe de vos`,
         (a.my_notes || []).length ? h("div.tv-list", a.my_notes.map((n, i) => h("div.tv-row.tv-row--static",
           h("span.tv-row__main", h("span.tv-row__title", n.text), h("span.tv-row__meta", ago(n.ts))),

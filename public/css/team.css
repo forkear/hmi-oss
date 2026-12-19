@@ -1142,3 +1142,7 @@ i.is-mem { background: #a78bfa; }
 @keyframes vfx-rec { 50% { opacity: .25; } }
 @keyframes vfx-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .vfx__spin, .vfx--listening::before { animation: none; } }
+
+/* MCP: clave para un asistente de afuera */
+.tv-mcp__url, .tv-mcp__key { word-break: break-all; font-size: 13px; color: var(--cyan); }
+.tv-mcp__new { display: flex; flex-direction: column; gap: 8px; border-color: rgba(57, 255, 136, 0.45); }

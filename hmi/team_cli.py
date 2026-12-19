@@ -664,7 +664,34 @@ def cmd_solicitudes(_a) -> str:
         + (f" — {r['message']}" if r.get("message") else "") for r in items[:20])
 
 
+def run_text(argv: list[str]) -> tuple[bool, str]:
+    """Un comando como texto, sin imprimir (lo usa el servidor MCP): (salió bien, respuesta)."""
+    import contextlib
+    import io
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            a = parser().parse_args(argv)
+    except SystemExit:
+        return False, (err.getvalue().strip().splitlines() or ["argumentos inválidos"])[-1]
+    try:
+        return True, str(getattr(a, "fn", cmd_lista)(a))
+    except TeamError as e:
+        return False, f"No se pudo: {e}"
+
+
 def main(argv: list[str] | None = None) -> int:
+    a = parser().parse_args(argv)
+    fn = getattr(a, "fn", cmd_lista)
+    try:
+        print(fn(a))
+    except TeamError as e:
+        print(f"No se pudo: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="equipo", description="El equipo del agente principal (subagentes de Hermes).")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("lista", help="quiénes son y qué hace cada uno").set_defaults(fn=cmd_lista)
@@ -804,14 +831,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("nombre", help="(agente principal) ver o cambiar tu nombre en la HMI")
     p.add_argument("nombre", nargs="*", help="el nombre nuevo; sin nombre, muestra el actual")
     p.set_defaults(fn=cmd_nombre)
-    a = ap.parse_args(argv)
-    fn = getattr(a, "fn", cmd_lista)
-    try:
-        print(fn(a))
-    except TeamError as e:
-        print(f"No se pudo: {e}", file=sys.stderr)
-        return 1
-    return 0
+    return ap
 
 
 if __name__ == "__main__":
