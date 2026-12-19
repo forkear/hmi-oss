@@ -17,6 +17,7 @@ resultado es el informe.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import sqlite3
@@ -333,6 +334,33 @@ def verify(workspace: str, changed: list[str], card: dict, slug: str = "") -> tu
     return ok, lines
 
 
+MCP_HOST = "hmi"            # el servicio de la HMI visto desde los contenedores de trabajo
+
+
+def run_config(workspace: str, key: str) -> tuple[dict, Path | None]:
+    """La configuración de OpenCode para esta corrida: la del equipo + el servidor MCP de la HMI con la clave de la tarea
+    (captura, mirar imágenes, base de datos). Va en <tarea>/.hmi/ (fuera de git) y se borra al terminar."""
+    from . import mcp_server
+    from .context_limits import team_opencode_config
+    base = team_opencode_config()
+    try:
+        cfg = json.loads(base.read_text()) if base else {}
+    except (OSError, ValueError):
+        cfg = {}
+    cfg.setdefault("$schema", "https://opencode.ai/config.json")
+    cfg["mcp"] = {**(cfg.get("mcp") or {}), "hmi": {
+        "type": "remote", "url": f"http://{MCP_HOST}:{mcp_server.INTERNAL_PORT}/mcp", "enabled": True,
+        "headers": {"Authorization": f"Bearer {key}"}}}
+    d = Path(workspace) / ".hmi"
+    d.mkdir(exist_ok=True)
+    (d / ".gitignore").write_text("*\n")
+    p = d / "opencode.json"
+    p.write_text(json.dumps(cfg, ensure_ascii=False))
+    p.chmod(0o600)
+    no_proxy = f"localhost,127.0.0.1,proxy,postgres,{MCP_HOST}"
+    return {"OPENCODE_CONFIG": str(p), "NO_PROXY": no_proxy, "no_proxy": no_proxy}, p
+
+
 def run_task(job: Job, task: dict) -> dict:
     """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
     from . import sandbox
@@ -343,6 +371,10 @@ def run_task(job: Job, task: dict) -> dict:
     prompt = build_prompt(task, card)
     before = snapshot(workspace)
     job.container = f"hmi-w-{sandbox.safe_name(job.agent)}-{task['id'][-8:]}"
+    from . import mcp_server
+    key = mcp_server.new_key("agente", job.agent, task["id"], {"task": task["id"], "workspace": workspace,
+                                                               "slug": task.get("slug") or ""})
+    env, cfg_path = run_config(workspace, key) if sandbox.enabled() else ({}, None)
     watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
     watcher.start()
     session, texts, report, ok = "", [], [], False
@@ -351,7 +383,7 @@ def run_task(job: Job, task: dict) -> dict:
         for round_ in range(1, MAX_ROUNDS + 2):
             job.why_stopped = ""
             res = run_opencode(workspace, model, message, session=session, title=task["title"], timeout=RUN_TIMEOUT,
-                               agent="plan" if read_only(card) else "", name=job.container)
+                               agent="plan" if read_only(card) else "", name=job.container, extra_env=env)
             session = res.get("session") or session
             if res.get("text"):
                 texts.append(res["text"][-1])
@@ -380,6 +412,9 @@ def run_task(job: Job, task: dict) -> dict:
                        "volvé a contestar con el resumen corto:\n- " + "\n- ".join(problems))
     finally:
         job.stop.set()
+        mcp_server.revoke_token(key)
+        if cfg_path:
+            cfg_path.unlink(missing_ok=True)
     final = (texts[-1] if texts else "").strip()
     return {"ok": ok, "summary": final[:3000], "report": report,
             "reason": "" if ok else ("; ".join(report)[:600] or "no se pudo verificar el trabajo")}

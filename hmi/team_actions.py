@@ -137,9 +137,13 @@ DIRECT_SOULS = {
     "security": "Sos {name}, especialista en seguridad del equipo que coordina {lead}. Auditás código buscando problemas "
                 "reales (inyecciones, XSS, secretos expuestos, permisos, dependencias vulnerables), siempre con evidencia "
                 "(archivo:línea). No cambiás código: entregás el informe.",
+    "vision": "Sos {name}, revisor/a visual del equipo que coordina {lead}. Mirás cómo se ven las apps: con la herramienta "
+              "captura (de la HMI) sacás capturas en teléfono y escritorio, y con mirar le preguntás a un modelo de visión "
+              "cosas concretas de cada una. Entregás un informe de lo que ves (qué se ve mal, qué no se lee, qué se rompe "
+              "en pantalla chica) en revision-visual.md. No cambiás el código salvo que la tarea lo pida.",
     "custom": "Sos {name}, parte del equipo que coordina {lead}.",
 }
-DIRECT_ROLES = set(DIRECT_SOULS)          # visión todavía mira con Hermes (sus herramientas de imagen)
+DIRECT_ROLES = set(DIRECT_SOULS)
 
 COMMON_SOUL = """
 
@@ -370,8 +374,6 @@ async def set_engine(name: str, engine: str) -> str:
         raise TeamError(f"{name} está trabajando: esperá a que termine")
     try:
         if engine == "opencode":
-            if (stored_role(name) or "custom") not in DIRECT_ROLES:
-                raise TeamError("el revisor visual todavía necesita a Hermes para mirar imágenes")
             return await asyncio.to_thread(crew.to_opencode, name)
         return await asyncio.to_thread(crew.to_hermes, name)
     except crew.CrewError as e:

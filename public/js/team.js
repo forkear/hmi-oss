@@ -2064,7 +2064,7 @@ export class TeamView {
     if (!can("team_engine")) return null;
     const direct = p.engine === "opencode";
     const opts = [["opencode", "OpenCode directo", "Programa él mismo; la HMI verifica cada tarea con pruebas (compila, tests, la app carga sin errores). Más rápido y se traba menos."],
-      ["hermes", "Hermes + OpenCode", "Un Hermes coordina y le pide el código a OpenCode. Hace falta para mirar imágenes (revisor visual)."]];
+      ["hermes", "Hermes + OpenCode", "Un Hermes coordina y le pide el código a OpenCode (como antes)."]];
     return this.section("Motor",
       h("div.tv-pick.tv-pick--col", opts.map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String((direct ? "opencode" : "hermes") === id),
         disabled: !!this.engineBusy || !!p.current,

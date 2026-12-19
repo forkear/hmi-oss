@@ -56,7 +56,7 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def new_key(kind: str, owner: str, label: str = "") -> str:
+def new_key(kind: str, owner: str, label: str = "", extra: dict | None = None) -> str:
     """kind: "principal" (el agente principal), "cuenta" (una persona), "agente" (un agente de adentro).
     Devuelve la clave (solo se ve esta vez)."""
     token = "hmi_" + secrets.token_urlsafe(32)
@@ -64,7 +64,7 @@ def new_key(kind: str, owner: str, label: str = "") -> str:
         data = _load()
         if kind == "principal":                       # una sola: la nueva reemplaza a la anterior
             data = {k: v for k, v in data.items() if v.get("kind") != "principal"}
-        data[_hash(token)] = {"kind": kind, "owner": owner, "label": label[:60], "created": int(time.time())}
+        data[_hash(token)] = {"kind": kind, "owner": owner, "label": label[:60], "created": int(time.time()), **(extra or {})}
         _save(data)
     return token
 
@@ -72,6 +72,13 @@ def new_key(kind: str, owner: str, label: str = "") -> str:
 def keys_of(owner: str) -> list[dict]:
     return [{"id": h[:12], "label": v.get("label") or "", "created": v.get("created"), "used": v.get("used")}
             for h, v in _load().items() if v.get("kind") == "cuenta" and v.get("owner") == owner]
+
+
+def revoke_token(token: str) -> None:
+    with _lock:
+        data = _load()
+        if data.pop(_hash(token), None) is not None:
+            _save(data)
 
 
 def revoke(owner: str, key_id: str) -> bool:
@@ -306,11 +313,77 @@ TOOLS: list[Tool] = [
 BY_NAME = {t.name: t for t in TOOLS}
 
 
+# ---------------------------------------------------------------- herramientas de los agentes de adentro
+# Con la clave de su tarea (la crea el trabajador al arrancarla y la borra al terminar): solo sobre su carpeta.
+
+async def a_captura(a: dict, key: dict) -> str:
+    from pathlib import Path
+    from . import capture, projects
+    work = Path(key.get("workspace") or "")
+    slug = key.get("slug") or work.name
+    base = projects.path_of(slug) if slug else work
+    try:
+        paths = await asyncio.to_thread(capture.capture, base, _s(a.get("ruta"), 300) or "/", bool(a.get("completa")))
+    except capture.CaptureError as e:
+        raise ToolError(f"No se pudo: {e}") from None
+    return ("Capturas:\n" + "\n".join(f"- {p}" for p in paths)
+            + "\nMiralas con la herramienta mirar (ruta + una pregunta concreta).")
+
+
+async def a_mirar(a: dict, key: dict) -> str:
+    from pathlib import Path
+    from . import nodes, projects
+    from .vision import Vision, VisionError
+    path = Path(_s(a.get("imagen"), 500))
+    roots = [Path(key.get("workspace") or "/nada").resolve(), projects.root().resolve()]
+    try:
+        real = path.resolve()
+    except OSError:
+        raise ToolError("ruta inválida") from None
+    if not any(real == r or r in real.parents for r in roots) or not real.is_file():
+        raise ToolError("solo imágenes de la carpeta de tu tarea o de los proyectos (por ejemplo, las de captura)")
+    found = nodes.vision_models()
+    try:
+        eyes = nodes.agent_eyes(key.get("owner") or "")
+    except Exception:  # noqa: BLE001
+        eyes = {"url": "", "model": ""}
+    node = next((n for n, m in found if eyes.get("url") and nodes.norm_url(n.url) == nodes.norm_url(eyes["url"])), None)
+    if node is None and not found:
+        raise ToolError("no hay ningún servidor con un modelo que vea imágenes (sumalo en Servidores de modelos)")
+    node, model = (node, eyes["model"]) if node else found[0]
+    v = Vision(node.url, model, node.key or "")
+    try:
+        return await v.describe(real.read_bytes(), _s(a.get("pregunta"), 300))
+    except VisionError as e:
+        raise ToolError(f"No pude mirarla: {e}") from None
+    finally:
+        await v.close()
+
+
+async def a_base(a: dict, key: dict) -> str:
+    return await _text(["base-de-datos", "--tarea", key.get("task") or ""])
+
+
+AGENT_TOOLS = [
+    Tool("captura", "Saca capturas de la app del proyecto de tu tarea, en teléfono (390 px) y escritorio (1366 px). Devuelve "
+         "las rutas de las imágenes.", _obj({"ruta": {**S, "description": "página, por defecto /"},
+                                            "completa": {"type": "boolean", "description": "la página larga en teléfono"}}, []),
+         "", a_captura, who=("agente",)),
+    Tool("mirar", "Le muestra una imagen a un modelo de visión y te dice lo que ve. Hacé UNA pregunta concreta por vez "
+         "(«¿se lee el texto del botón?», «¿hay elementos cortados?»).",
+         _obj({"imagen": {**S, "description": "ruta de la imagen (por ejemplo, de captura)"}, "pregunta": S}, ["imagen", "pregunta"]),
+         "", a_mirar, who=("agente",)),
+    Tool("base_de_datos", "Crea (si no existe) una base PostgreSQL propia del proyecto y deja DATABASE_URL en su .env.",
+         _obj({}, []), "", a_base, who=("agente",)),
+]
+BY_NAME.update({t.name: t for t in AGENT_TOOLS})
+
+
 def allowed_tools(key: dict) -> list[Tool]:
     from .users import allowed
     _, role = role_for(key)
     if role == "agente":
-        return []
+        return list(AGENT_TOOLS)
     return [t for t in TOOLS if key["kind"] in t.who and allowed(role, t.need, t.action)]
 
 
@@ -351,7 +424,7 @@ async def handle(msg: dict, key: dict) -> dict | None:
         if missing:
             return _ok(rid, {"isError": True, "content": [{"type": "text", "text": f"Faltan datos: {', '.join(missing)}."}]})
         try:
-            out = tool.run(args)
+            out = tool.run(args, key) if tool in AGENT_TOOLS else tool.run(args)
             text = await out if asyncio.iscoroutine(out) else out
             log.info("mcp: %s (%s) → ok", tool.name, role_for(key)[0])
             return _ok(rid, {"content": [{"type": "text", "text": str(text)[:20000]}]})
