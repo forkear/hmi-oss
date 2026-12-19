@@ -511,7 +511,10 @@ export function installProjectAuto(TeamView, k) {
           this.d.send({ type: "rumbo_draft", slug, text: st.tell });
           this.render();
         }, { disabled: !!st.busy }),
-        this.btn("Cancelar", "", () => { set({ telling: false }); this.render(); }))) : null;
+        this.btn("Cancelar", "", () => {
+          if (st.busy === "listening") this.d.dictation?.stop();          // que no quede el micrófono abierto
+          set({ telling: false, busy: null }); this.render();
+        }))) : null;
     const hist = (p.rumbo_history || []);
     const histBox = hist.length ? h("details.am-log.rb-hist", h("summary", `Cómo fue cambiando · ${hist.length}`),
       h("ul.am-hist", hist.map((x) => h("li",
@@ -640,7 +643,10 @@ export function installProjectAuto(TeamView, k) {
           this.d.send({ type: "meeting_schedule_draft", slug, text: tl.text });
           this.render();
         }, { disabled: !!tl.busy }),
-        this.btn("Cancelar", "", () => { setT({ open: false }); this.render(); }))) : null;
+        this.btn("Cancelar", "", () => {
+          if (tl.busy === "listening") this.d.dictation?.stop();
+          setT({ open: false, busy: null }); this.render();
+        }))) : null;
     const days = h("div.tv-filter.am-days", DAYS.map((label, i) => h("button.tv-fchip", { type: "button", "aria-pressed": String(d.days.includes(i)),
       on: { click: () => put({ days: d.days.includes(i) ? d.days.filter((x) => x !== i) : [...d.days, i].sort() }) } }, label)));
     const num = (label, key, opts) => h("label.tv-field.am-num", h("span.tv-field__label", label),
