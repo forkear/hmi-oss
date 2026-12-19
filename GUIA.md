@@ -166,6 +166,26 @@ certificante propia**, limitada a nombres y redes locales (aunque se filtrara su
 por otros sitios), y el certificado del servidor para los nombres e IPs que elegiste. Lo único que hacés vos es
 instalar la CA una vez en cada dispositivo (sección 9).
 
+### Detrás de nginx, con tu dominio y tu certificado
+
+Si ya tenés nginx con un certificado (por ejemplo `*.casa.lan` de tu propia CA, o uno público), la HMI puede quedar
+en `https://hmi.casa.lan` sin certificado propio: nginx pone el HTTPS y la HMI escucha solo en `127.0.0.1`. Una vez,
+como administrador:
+
+```bash
+sudo deploy/instalar-nginx.sh --dominio hmi.casa.lan \
+     --cert /ruta/al/certificado.crt --key /ruta/a/la/clave.key \
+     --vistas casa.lan --prefijo hp-        # vistas previas: https://hp-<proyecto>.casa.lan
+./hmictl arrancar
+```
+
+El script arma la configuración (`/etc/nginx/sites-available/hmi.conf`), la prueba con `nginx -t` antes de aplicarla
+(si falla, no toca nada), redirige http → https y deja en `deploy/.env` `HMI_BIND=127.0.0.1`, `HMI_TLS=0`,
+`HMI_BEHIND_PROXY=1`, `HMI_PREVIEW_DOMAIN` y `HMI_PREVIEW_PREFIX`. Hace falta que el nombre (y, para las vistas
+previas, `*.casa.lan`) resuelva a la máquina, y que el certificado los cubra. La IP real de cada persona se toma de
+nginx, pero solo si viene de él (por la red de salida del stack); un contenedor de trabajo no la puede falsificar. Si
+ya tenés otra HMI en el mismo dominio, usá otro prefijo para las vistas previas.
+
 ---
 
 ## 8. El equipo de agentes, aislado

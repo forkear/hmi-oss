@@ -109,6 +109,10 @@ class Settings:
 
     # Vista previa de los proyectos del equipo: https://p-<proyecto>.<preview_domain> (nginx → preview_port).
     preview_domain: str = _env("HMI_PREVIEW_DOMAIN", "")
+    # prefijo de los nombres de las vistas previas (p-<proyecto>.<dominio>); otro si ese ya lo usa otra HMI del dominio
+    preview_prefix: str = _env("HMI_PREVIEW_PREFIX", "p-")
+    # detrás de un proxy (nginx, Caddy): sin TLS propio aunque escuche en todas las interfaces del contenedor
+    behind_proxy: bool = _env("HMI_BEHIND_PROXY", "0") == "1"
     preview_port: int = int(_env("HMI_PREVIEW_PORT", "8210"))
     # Sin dominio (se entra por IP): cada vista previa abierta usa uno de estos puertos públicos, con su
     # propia sesión y sus cookies, separada de la HMI y de las otras. Vacío y sin dominio: no hay vista previa.

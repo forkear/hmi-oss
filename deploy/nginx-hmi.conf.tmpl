@@ -1,0 +1,63 @@
+# HMI detrás de nginx (lo arma deploy/instalar-nginx.sh). nginx pone el HTTPS con tu certificado; la HMI escucha solo
+# en 127.0.0.1 y sin TLS propio (HMI_BIND=127.0.0.1, HMI_TLS=0, HMI_BEHIND_PROXY=1 en deploy/.env).
+
+map $http_upgrade $hmi_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+# La app: https://@DOMINIO@
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name @DOMINIO@;
+    ssl_certificate     @CERT@;
+    ssl_certificate_key @KEY@;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 16m;            # fotos y audios
+    location / {
+        proxy_pass http://127.0.0.1:@PUERTO@;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;      # se reemplaza: el cliente no la puede falsificar
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade           $http_upgrade;     # la app usa WebSocket
+        proxy_set_header Connection        $hmi_connection_upgrade;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}
+
+# Vistas previas de los proyectos: https://@PREFIJO@<proyecto>.@DOMINIO_VISTAS@ (necesita DNS comodín y un certificado
+# que cubra *.@DOMINIO_VISTAS@)
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ~^@PREFIJO_RX@[a-z0-9-]+\.@DOMINIO_VISTAS_RX@$;
+    ssl_certificate     @CERT@;
+    ssl_certificate_key @KEY@;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 16m;
+    location / {
+        proxy_pass http://127.0.0.1:@PUERTO_VISTAS@;
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        $hmi_connection_upgrade;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+}
+
+# http → https
+server {
+    listen 80;
+    listen [::]:80;
+    server_name @DOMINIO@ ~^@PREFIJO_RX@[a-z0-9-]+\.@DOMINIO_VISTAS_RX@$;
+    return 301 https://$host$request_uri;
+}

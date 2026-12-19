@@ -29,6 +29,20 @@ def set_password() -> int:
     return 0
 
 
+def default_gateway() -> str:
+    """La puerta de enlace de la ruta por defecto (/proc/net/route), o "" si no hay."""
+    import socket
+    import struct
+    try:
+        for line in open("/proc/net/route").read().splitlines()[1:]:
+            f = line.split()
+            if len(f) > 2 and f[1] == "00000000" and f[2] != "00000000":
+                return socket.inet_ntoa(struct.pack("<L", int(f[2], 16)))
+    except OSError:
+        pass
+    return ""
+
+
 def serve() -> int:
     from hmi.config import settings
 
@@ -38,10 +52,13 @@ def serve() -> int:
             print(f"Faltan los certificados ({settings.cert_file}). Ver scripts/make-certs.sh")
             return 1
         tls = {"ssl_certfile": str(settings.cert_file), "ssl_keyfile": str(settings.key_file)}
-    elif settings.host not in ("127.0.0.1", "::1", "localhost"):
+    elif settings.host not in ("127.0.0.1", "::1", "localhost") and not settings.behind_proxy:
         print("Sin HTTPS solo se escucha en 127.0.0.1 (detrás de nginx). Revisá HMI_HOST / HMI_TLS.")
         return 1
     proxies = settings.trusted_proxies.strip()
+    if not proxies and settings.behind_proxy:
+        # en el stack el proxy de la máquina llega por la puerta de enlace de la red con salida: solo a esa se le cree
+        proxies = default_gateway()
     uvicorn.run(
         "hmi.app:app",
         host=settings.host,

@@ -3,6 +3,10 @@
 #              así las carpetas que Hermes le pasa a Docker para los contenedores de trabajo existen en la máquina.
 #   HMI_UID / HMI_GID   el usuario de la máquina (los archivos quedan a su nombre)
 #   HMI_PORT   puerto HTTPS (por defecto 8443)
+#   HMI_BIND   en qué dirección de la máquina se publica (por defecto todas; 127.0.0.1 detrás de nginx/Caddy)
+#   HMI_TLS    0 = sin TLS propio (lo pone el proxy de la máquina); HMI_TRUSTED_PROXIES: de quién creer la IP real
+#   HMI_PREVIEW_DOMAIN / HMI_PREVIEW_PREFIX   vistas previas por nombre (<prefijo><proyecto>.<dominio>) detrás del proxy;
+#              HMI_PREVIEW_PORT_HOST: puerto de la máquina para ese servicio (por defecto 8211)
 #   HMI_PREVIEW_PORTS   puertos de las vistas previas, uno por vista previa abierta (por defecto 8450-8469)
 #   HMI_IMAGE  imagen del stack (hmi:<versión>)
 #
@@ -28,6 +32,10 @@ x-common: &common
     HMI_HERMES_RESTART: docker restart hmi-hermes
     HMI_PORT: "8443"
     HMI_PREVIEW_DOMAIN: ${HMI_PREVIEW_DOMAIN:-}
+    HMI_PREVIEW_PREFIX: ${HMI_PREVIEW_PREFIX:-p-}
+    HMI_TLS: ${HMI_TLS:-1}
+    HMI_BEHIND_PROXY: ${HMI_BEHIND_PROXY:-0}
+    HMI_TRUSTED_PROXIES: ${HMI_TRUSTED_PROXIES:-}
     HMI_PREVIEW_PUBLIC: ${HMI_PREVIEW_PORTS:-8450-8469}
     HMI_STT_URL: ${HMI_STT_URL:-}
     HMI_SANDBOX_SUBNET: ${HMI_SANDBOX_SUBNET:-172.31.250.0/24}
@@ -80,7 +88,9 @@ services:
     command: ["hmi"]
     depends_on: [hermes, guard]
     # la vista previa usa los mismos números adentro y afuera: la dirección que arma la HMI lleva el puerto
-    ports: ["${HMI_PORT:-8443}:8443", "${HMI_PREVIEW_PORTS:-8450-8469}:${HMI_PREVIEW_PORTS:-8450-8469}"]
+    ports: ["${HMI_BIND:-0.0.0.0}:${HMI_PORT:-8443}:8443",
+            "${HMI_BIND:-0.0.0.0}:${HMI_PREVIEW_PORTS:-8450-8469}:${HMI_PREVIEW_PORTS:-8450-8469}",
+            "127.0.0.1:${HMI_PREVIEW_PORT_HOST:-8211}:8210"]
     # sandbox: para ver las vistas previas de los proyectos (la app rechaza pedidos que vengan de esa red)
     networks: [interna, egress, sandbox]
     mem_limit: 3g

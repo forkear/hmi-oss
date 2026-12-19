@@ -63,7 +63,7 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
 # ---------------------------------------------------------------- nombres y sesiones
 
 def host_for(slug: str, token: str = "") -> str:
-    return f"p-{slug}{'--' + token if token else ''}.{settings.preview_domain}"
+    return f"{settings.preview_prefix}{slug}{'--' + token if token else ''}.{settings.preview_domain}"
 
 
 def url_for(slug: str, token: str = "") -> str:
@@ -75,7 +75,7 @@ def parse_host(host: str) -> tuple[str | None, str]:
     host = (host or "").split(":")[0].lower()
     if not settings.preview_domain:
         return None, ""
-    m = re.fullmatch(rf"p-([a-z0-9](?:[a-z0-9]|-(?!-))*?)(?:--([0-9a-f]{{{TOKEN_LEN}}}))?\.{re.escape(settings.preview_domain.lower())}", host)
+    m = re.fullmatch(rf"{re.escape(settings.preview_prefix)}([a-z0-9](?:[a-z0-9]|-(?!-))*?)(?:--([0-9a-f]{{{TOKEN_LEN}}}))?\.{re.escape(settings.preview_domain.lower())}", host)
     return (m[1], m[2] or "") if m and len(m[1]) <= 40 else (None, "")
 
 
@@ -739,8 +739,9 @@ class _Server:
             tls = {"ssl_certfile": str(settings.cert_file), "ssl_keyfile": str(settings.key_file)} if settings.tls else {}
             self.server = Quiet(uvicorn.Config(app, log_level="warning", proxy_headers=False, lifespan="off", **tls))
         else:
-            self.server = Quiet(uvicorn.Config(app, host="127.0.0.1", port=settings.preview_port, log_level="warning",
-                                               proxy_headers=False, lifespan="off"))
+            # en el stack escucha en todo el contenedor: compose lo publica solo en 127.0.0.1 de la máquina (para nginx)
+            self.server = Quiet(uvicorn.Config(app, host="0.0.0.0" if settings.stack else "127.0.0.1", port=settings.preview_port,
+                                               log_level="warning", proxy_headers=False, lifespan="off"))
         self.task: asyncio.Task | None = None
         self.reaper: asyncio.Task | None = None
 
