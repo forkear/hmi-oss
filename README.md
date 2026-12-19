@@ -4,7 +4,7 @@ App web (PWA) para hablar con un agente de IA que corre **en tu propia red**: ch
 
 La HMI es un canal más de [Hermes Agent](https://github.com/NousResearch/hermes-agent): Hermes pone el cerebro (sesiones, herramientas, memoria, tareas, Telegram) y la HMI pone la cara, la voz y los paneles. El nombre del agente principal se toma del perfil de Hermes (`display_name`); si no tiene, el agente lo acuerda con vos en la charla.
 
-> Documentación larga: [GUIA.md](GUIA.md) (armado paso a paso), [EQUIPO.md](EQUIPO.md) (cómo trabajan los subagentes, OpenCode, la memoria de trabajo y el entorno aislado), [INSTALAR-CON-IA.md](INSTALAR-CON-IA.md) (instalación guiada para que la haga un agente de IA), [TECNICO.md](TECNICO.md) (especificación para reconstruirlo). Hay también un documento técnico ilustrado en PDF: [docs/manual/HMI-documento-tecnico.pdf](docs/manual/HMI-documento-tecnico.pdf).
+> Documentación larga: [GUIA.md](GUIA.md) (armado paso a paso), [EQUIPO.md](EQUIPO.md) (cómo trabajan los subagentes, OpenCode, la memoria de trabajo y el entorno aislado), [INSTALAR-CON-IA.md](INSTALAR-CON-IA.md) (instalación guiada para que la haga un agente de IA), [TECNICO.md](TECNICO.md) (especificación para reconstruirlo) y [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md) (lo que viene: instalador, appliance, importar proyectos, otras tecnologías). Hay también un documento técnico ilustrado en PDF: [docs/manual/HMI-documento-tecnico.pdf](docs/manual/HMI-documento-tecnico.pdf).
 
 ---
 

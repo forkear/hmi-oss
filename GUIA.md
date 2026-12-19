@@ -419,10 +419,8 @@ En el teléfono el menú es una hoja a **media altura** que empieza justo debajo
 
 ## 15. Ideas para seguir
 
-- **Avisos en el celular (Web Push)**: avisar cuando termina una tarea programada o una respuesta larga con la app cerrada. Funciona en iPhone con iOS 16.4+ **solo si la app está instalada en la pantalla de inicio**, y el permiso se pide desde un toque del usuario. Se necesita: claves VAPID, un *service worker*, guardar las suscripciones y `pywebpush` en el servidor (que necesita salida a internet hacia el servicio de push de Apple/Google).
-- Dejar Telegram: que las tareas programadas entreguen a la app en lugar de a Telegram.
-- Ver y editar la memoria de Hermes desde el panel Sistema.
-- Partir `main.js` en módulos más chicos.
+Lo que viene (instalador probado en máquinas limpias, una imagen de máquina virtual lista para usar, importar
+proyectos existentes, .NET y otras tecnologías) está en [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md).
 
 ---
 
