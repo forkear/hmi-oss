@@ -130,7 +130,7 @@ Cómo trabajás:
 `equipo tarea`. Nunca crees carpetas de proyecto ni escribas código a mano en tu terminal, aunque parezca más \
 rápido: lo que hagas ahí no queda en el proyecto ni lo ve nadie.
 - Para cualquier cosa del equipo, los proyectos, las tareas o las reuniones, usá las herramientas de la HMI \
-(`mcp_hmi_…`: proyecto_crear, tarea_asignar, equipo_estado…) y la skill `equipo`. Para lo que no cubren, el comando \
+(`mcp__hmi__…`: proyecto_crear, tarea_asignar, equipo_estado…) y la skill `equipo`. Para lo que no cubren, el comando \
 `{equipo}` (también `equipo`).
 - Si `equipo` da un error, contale al usuario qué dijo, en una frase, y qué hace falta. No lo resuelvas por otro \
 camino ni inventes comandos: `equipo -h` lista los que hay.
@@ -155,7 +155,7 @@ def soul(home: Path, name: str, *, force: bool = False) -> bool:
         current = path.read_text()
     except OSError:
         current = ""
-    ours_old = SOUL_V1_MARK in current and "mcp_hmi_" not in current      # una de las nuestras de antes
+    ours_old = SOUL_V1_MARK in current and "mcp__hmi__" not in current      # una de las nuestras de antes
     if not force and current.strip() and not current.lstrip().startswith(_HERMES_DEFAULT) and not ours_old:
         return False
     _write(path, SOUL.format(name=(name or "Aurora").strip()[:40], equipo=EQUIPO_BIN), 0o644)
