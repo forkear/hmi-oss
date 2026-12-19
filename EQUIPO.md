@@ -379,6 +379,15 @@ en la API compatible con OpenAI, así que cada tipo de servidor tiene su **adapt
 - La HMI lo anota en su Hermes (`kanban.max_in_progress`, y como máximo una tarea por agente). Hermes lo lee al
   arrancar: cuando cambia, la pantalla de servidores ofrece **Reiniciar Hermes ahora** (corta las tareas que
   estén trabajando, así que conviene hacerlo con el equipo quieto).
+- **Ejemplo**: Qwen en la PC de la GPU (2 sesiones, una para la charla) y otro Qwen en una segunda máquina
+  (1 sesión). Si el programador piensa en la primera y el de seguridad en la segunda, trabajan los dos a la vez
+  (2). Si los dos piensan en la primera, se turnan (1). Un servidor de **visión** no suma: los agentes solo lo
+  usan para mirar imágenes, no para pensar.
+- **Dónde se ve**: la portada del Equipo dice "hasta N a la vez", y Servidores de modelos muestra el detalle
+  por servidor, con los pasos para sumar más.
+- **Límite conocido**: Hermes cuenta el total, no cada servidor. Si dos agentes comparten un servidor de una
+  sesión y el total es mayor que 1 por otro servidor, pueden arrancar juntos: el servidor los atiende de a uno y
+  el segundo espera (más lento, pero no falla). Repartir los agentes por servidor lo evita.
 - **Estadísticas por servidor**: con más de un servidor en uso, Estadísticas muestra minutos por tarea y cuántas
   terminaron bien en cada servidor + modelo, para comparar hardware.
 - El reinicio usa `HMI_HERMES_RESTART` (en el stack, `docker restart hmi-hermes`, a través del guardián): siempre el

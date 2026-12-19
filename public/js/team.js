@@ -630,13 +630,15 @@ export class TeamView {
   // ------------------------------------------------------------ Equipo (portada)
   vHome() {
     if (!this.data) return { title: "Equipo", body: this.empty("Consultando al equipo…") };
+    if (!this.nodes && !this._nodesAsked && can("nodes")) { this._nodesAsked = true; this.d.send({ type: "nodes" }); }
     const att = this.requests.map((r) => this.requestCard(r));
     const queued = (id) => this.allTasks.filter((t) => t.assignee === id && ["ready", "todo", "scheduled"].includes(t.status)).length;
     const trash = this.data.trash || [];
     const working = this.people.filter((p) => p.current).length;
     return {
       title: "Equipo",
-      sub: `${this.subagents.length} ${this.subagents.length === 1 ? "agente" : "agentes"}${working ? ` · ${working} trabajando` : ""}`,
+      sub: `${this.subagents.length} ${this.subagents.length === 1 ? "agente" : "agentes"}${working ? ` · ${working} trabajando` : ""}`
+        + (this.nodesCap?.total ? ` · hasta ${this.nodesCap.total} a la vez` : ""),
       body: [
         att.length ? this.section(`Para aprobar · ${att.length}`, h("div.tv-list", att)) : null,
         this.subagents.length && can("meeting_start") ? this.meetingCard() : null,
@@ -1738,10 +1740,18 @@ export class TeamView {
     if (!c || !c.by_node?.length) return null;
     return h("div.tv-card.tv-cap",
       h("div.tv-cap__head", h("b", `${c.total}`), h("span", c.total === 1 ? "subagente trabaja a la vez" : "subagentes trabajan a la vez")),
+      h("p.tv-hint", "Cada servidor atiende tantas tareas juntas como sesiones tenga. Los agentes que piensan en servidores distintos "
+        + "trabajan al mismo tiempo; los que comparten un servidor de una sesión, por turnos."),
       h("ul.tv-cap__list", c.by_node.map((n) => h("li",
         h("b", n.name), ` · ${n.agents.join(", ")} · `,
         n.sessions ? `${n.usable} de ${n.sessions} ${n.sessions === 1 ? "sesión" : "sesiones"}${n.reserved ? " (1 queda para la charla)" : ""}` : "no responde"))),
       ...(c.notes || []).map((t) => h("p.tv-hint.tv-cap__note", t)),
+      h("details.tv-cap__how", h("summary", "¿Cómo hago para que trabajen más a la vez?"),
+        h("ol",
+          h("li", "Sumá otro servidor con un modelo de texto (otra PC con GPU, una Mac, o uno de la nube) con «Agregar servidor»."),
+          h("li", "En la ficha de cada agente → Ajustes → «Dónde piensa», elegí ese servidor. Repartí: por ejemplo, el de programar en uno y el de seguridad en otro."),
+          h("li", "Si el número de arriba cambió, reiniciá Hermes cuando no haya tareas trabajando.")),
+        h("p.tv-hint", "Los servidores de visión no suman: con ellos los agentes solo miran imágenes, no piensan.")),
       this.restartPending ? h("div.tv-cap__restart",
         h("p.tv-hint", "Cambió cuántos trabajan a la vez: se aplica al reiniciar Hermes (las tareas que estén trabajando se cortan)."),
         this.btn("Reiniciar Hermes ahora", "tv-btn--sm", () => { this.restartPending = false; this.d.send({ type: "restart_gateway" }); this.render(); })) : null);
