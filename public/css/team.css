@@ -1114,3 +1114,6 @@ i.is-mem { background: #a78bfa; }
 .tv-cap__restart { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
 .tv-user { display: flex; flex-direction: column; gap: 6px; }
 .tv-user__role { font: 600 12px var(--mono); color: var(--cyan-2); letter-spacing: .06em; }
+
+/* vista previa en otro puerto sin certificado aceptado */
+.tv-certcard { display: flex; flex-direction: column; gap: 10px; margin: 16px; }

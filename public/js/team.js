@@ -1070,6 +1070,20 @@ export class TeamView {
     const isStatic = this.projects.get(s.id)?.preview?.kind !== "server";
     // el marco se reusa mientras la dirección no cambie: rehacerlo recargaría la app a cada refresco
     if (pv && this._frame?.url === pv.url && this._frame.slug === s.id) return { ...this._frameOut, keep: true };
+    // Vista previa en otro puerto (instalación por IP): si el navegador no confía en el certificado de la HMI,
+    // el marco queda en blanco sin decir nada. Se prueba antes y, si falla, se explica qué hacer.
+    const trust = pv ? this.certTrust(pv.url) : true;
+    if (pv && trust !== true) {
+      const origin = new URL(pv.url).origin;
+      return { title: p.name, sub: "vista previa", full: false, body: trust === null ? this.empty("Abriendo…") : h("div.tv-card.tv-certcard",
+        h("p", h("b", "Tu navegador todavía no confía en el certificado de la HMI")),
+        h("p.tv-hint", "Por eso no puede mostrar la app acá adentro. Instalá el certificado una vez en este dispositivo (sirve para la HMI y para todas las vistas previas) y tocá «Probar de nuevo»."),
+        h("div.tv-actions.tv-actions--wide",
+          this.btn("Instalar el certificado", "tv-btn--primary", () => window.open("/ca.html", "_blank")),
+          this.btn("Probar de nuevo", "", () => { this._cert?.delete(origin); this.render(); })),
+        h("p.tv-hint", "¿Apurado? «Abrir igual» la abre en otra pestaña: el navegador avisa del certificado; aceptalo, volvé y probá de nuevo."),
+        this.btn(h("span", { html: `${svg("ext")} Abrir igual` }), "tv-btn--sm", () => window.open(pv.url, "_blank"))) };
+    }
     const frame = pv ? h("iframe.tv-frame", { src: pv.url, title: `Vista previa de ${p.name}`,
       sandbox: "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads", allow: "fullscreen; clipboard-write" }) : this.empty("Abriendo…");
     const sel = isStatic && hist.length ? h("select.tv-input.tv-input--sm", { "aria-label": "Versión", on: { change: (e) => {
@@ -1087,6 +1101,21 @@ export class TeamView {
     };
     if (pv) { this._frame = { url: pv.url, slug: s.id }; this._frameOut = out; }
     return out;
+  }
+
+  /** ¿El navegador acepta el certificado de esa dirección? true, false, o null mientras se prueba. */
+  certTrust(url) {
+    let origin;
+    try { origin = new URL(url, location.href).origin; } catch { return true; }
+    if (origin === location.origin) return true;
+    this._cert ??= new Map();
+    if (this._cert.has(origin)) return this._cert.get(origin);
+    this._cert.set(origin, null);
+    // no-cors: no importa la respuesta (sin pase da 401), solo que la conexión TLS se haya podido abrir
+    fetch(`${origin}/favicon.ico`, { mode: "no-cors", credentials: "omit", cache: "no-store" })
+      .then(() => true, () => false)
+      .then((ok) => { this._cert.set(origin, ok); if (this.screen.kind === "preview") this.render(); });
+    return null;
   }
 
   vLogs(s) {
