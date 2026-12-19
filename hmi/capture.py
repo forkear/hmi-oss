@@ -103,11 +103,11 @@ def report(paths: list[Path], route: str) -> str:
 _CONSOLE_ERR = re.compile(r"CONSOLE\(\d+\)\].*(Uncaught|Error|TypeError|ReferenceError|SyntaxError)|Uncaught ", re.I)
 
 
-def smoke(base: Path) -> dict:
+def smoke(base: Path, slug: str = "") -> dict:
     """Prueba de humo de la app de un proyecto: arranca, carga en el navegador sin errores de JavaScript y muestra
     algo. {"ok", "problems": [...], "shots": [...]}. Sin nada que mostrar (ni web ni servidor): ok sin pruebas."""
     base = base.resolve()
-    cfg = preview.config(base.name)
+    cfg = preview.config(slug or base.name)          # slug: la copia de una tarea (rama aparte) usa la config del proyecto
     if not cfg.get("command") and not preview.static_root(base, cfg):
         return {"ok": True, "problems": [], "shots": [], "skipped": True}
     out = base / OUT

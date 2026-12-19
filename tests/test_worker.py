@@ -104,3 +104,22 @@ def test_create_direct_agent(home, monkeypatch):
     soul = (crew.dir_of("orion") / "SOUL.md").read_text()
     assert "Orion" in soul and "equipo programar" not in soul
     assert "base_url: http://gpu/v1" in (crew.dir_of("orion") / "config.yaml").read_text()
+
+
+def test_branch_merges_into_project(tmp_path, monkeypatch):
+    import subprocess
+    from hmi import projects
+    monkeypatch.setattr(projects, "root", lambda: tmp_path)
+    base = tmp_path / "demo"
+    base.mkdir()
+    g = lambda *a, cwd=base: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd, check=True, capture_output=True)  # noqa: E731
+    g("init", "-q", "-b", "main")
+    (base / "a.txt").write_text("uno\n")
+    g("add", "-A"); g("commit", "-qm", "inicio")
+    monkeypatch.setattr(worker, "_git", lambda path, *args, check=True: subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(path), *args], capture_output=True, text=True,
+        check=check).stdout)
+    wt = worker.open_branch(base, "t_1")
+    (wt / "b.txt").write_text("dos\n")
+    assert worker.close_branch(base, wt, {"id": "t_1", "title": "Agregar b"}, "nova", True) == ""
+    assert (base / "b.txt").read_text() == "dos\n" and not wt.exists()

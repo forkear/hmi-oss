@@ -58,6 +58,70 @@ hallazgo en una línea con severidad (crítica, alta, media, baja), archivo:lín
 lo que verificaste. Máximo 400 palabras."""
 
 
+# ---------------------------------------------------------------- una rama por tarea
+# Si otra tarea ya trabaja en el mismo proyecto, esta trabaja en una copia aparte (git worktree, rama tarea/<id>) y al
+# terminar bien se integra al proyecto. Sola, trabaja en la carpeta del proyecto como siempre.
+
+BRANCHES = ".ramas"
+MERGE_WAIT = 15 * 60        # esperar a que el proyecto quede sin cambios a medio hacer para integrar
+
+
+def _git(path: Path, *args: str, check: bool = True) -> str:
+    from .projects import _git as g
+    return g(path, *args, check=check)
+
+
+def busy_workspaces(exclude: str) -> set[str]:
+    con = _kanban()
+    if con is None:
+        return set()
+    try:
+        rows = con.execute("SELECT id, workspace_path FROM tasks WHERE status IN ('running', 'claimed') "
+                           "AND workspace_kind = 'dir'").fetchall()
+    finally:
+        con.close()
+    out = {str(Path(r["workspace_path"]).resolve()) for r in rows if r["id"] != exclude and r["workspace_path"]}
+    return out | {j.workspace for j in jobs.values() if j.task != exclude and j.workspace}
+
+
+def open_branch(base: Path, task_id: str) -> Path:
+    from . import projects
+    wt = projects.root() / BRANCHES / f"{base.name}--{task_id}"
+    wt.parent.mkdir(exist_ok=True)
+    if wt.exists():
+        _git(base, "worktree", "remove", "--force", str(wt), check=False)
+    _git(base, "worktree", "prune", check=False)
+    _git(base, "branch", "-D", f"tarea/{task_id}", check=False)
+    _git(base, "worktree", "add", "-q", "-b", f"tarea/{task_id}", str(wt), "HEAD")
+    return wt
+
+
+def close_branch(base: Path, wt: Path, task: dict, agent: str, ok: bool) -> str:
+    """Integra la rama al proyecto (si salió bien) y borra la copia. Devuelve "" o el problema."""
+    branch = f"tarea/{task['id']}"
+    problem = ""
+    try:
+        if ok:
+            if _git(wt, "status", "--porcelain", check=False).strip():
+                _git(wt, "add", "-A")
+                title = re.sub(r"\s+", " ", task.get("title") or "")[:90]
+                _git(wt, "commit", "-q", "-m", f"{task['id']}: {title} ({agent}, hecha)")
+            deadline = time.time() + MERGE_WAIT
+            while _git(base, "status", "--porcelain", check=False).strip() and time.time() < deadline:
+                time.sleep(20)                       # otra tarea tiene cambios a medio hacer: se integra cuando termine
+            try:
+                _git(base, "merge", "-q", "--no-ff", "--no-edit", "-m", f"Integra {task['id']}: {task.get('title', '')[:80]}", branch)
+            except Exception as e:  # noqa: BLE001
+                _git(base, "merge", "--abort", check=False)
+                problem = (f"el trabajo quedó en la rama {branch} pero no se pudo integrar al proyecto ({e}): choca con "
+                           "cambios de otra tarea. Reintentala para que lo rehaga sobre lo nuevo.")
+    finally:
+        _git(base, "worktree", "remove", "--force", str(wt), check=False)
+        if ok and not problem:
+            _git(base, "branch", "-d", branch, check=False)
+    return problem
+
+
 @dataclass
 class Job:
     task: str
@@ -65,6 +129,7 @@ class Job:
     node: str
     started: float = field(default_factory=time.time)
     container: str = ""
+    workspace: str = ""
     stop: threading.Event = field(default_factory=threading.Event)
     why_stopped: str = ""
 
@@ -242,7 +307,7 @@ def _watch_loops(job: Job, workspace: str) -> None:
             calls.clear()
 
 
-def verify(workspace: str, changed: list[str], card: dict) -> tuple[bool, list[str]]:
+def verify(workspace: str, changed: list[str], card: dict, slug: str = "") -> tuple[bool, list[str]]:
     """Verificación por código. Solo lectura: no hay nada que verificar del código (el resultado es el informe)."""
     from . import capture, projects
     from .opencode_bridge import verify as checks
@@ -250,11 +315,12 @@ def verify(workspace: str, changed: list[str], card: dict) -> tuple[bool, list[s
         return True, []
     ok, lines = checks(workspace, changed) if changed else (True, [])
     base = Path(workspace)
-    web = changed and base.parent.resolve() == projects.root().resolve() and any(
+    slug = slug or (base.name if base.parent.resolve() == projects.root().resolve() else "")
+    web = changed and slug and any(
         f.endswith((".html", ".js", ".css", ".py", ".jsx", ".ts", ".tsx", ".vue", ".json")) for f in changed)
     if web:
         try:
-            sm = capture.smoke(base)
+            sm = capture.smoke(base, slug)
         except Exception as e:  # noqa: BLE001 — sin navegador o sin contenedores: no se prueba eso
             sm = {"ok": True, "problems": [], "skipped": True}
             log.info("trabajador: sin prueba de humo en %s: %s", base.name, e)
@@ -301,7 +367,7 @@ def run_task(job: Job, task: dict) -> dict:
                 problems.append("OpenCode dio error: " + " | ".join(res["errors"][:2]))
             if not problems and not changed and not read_only(card):
                 problems.append("no cambió ningún archivo")
-            vok, report = verify(workspace, changed, card) if not problems else (False, [])
+            vok, report = verify(workspace, changed, card, task.get("slug") or "") if not problems else (False, [])
             if not problems and vok:
                 ok = True
                 break
@@ -363,8 +429,22 @@ async def _work(t: dict) -> None:
             from .team_actions import run_hermes
             await run_hermes("kanban", "block", t["id"], "La tarea no tiene una carpeta de trabajo.")
             return
-        log.info("trabajador: %s empieza %s («%s») en %s", job.agent, t["id"], task["title"][:60], job.node)
+        from . import projects
+        base = Path(task["workspace"]).resolve()
+        job.workspace = str(base)
+        branch = None
+        if base.parent == projects.root().resolve():
+            task["slug"] = base.name
+            if str(base) in busy_workspaces(t["id"]):            # otra tarea trabaja en el mismo proyecto
+                branch = await asyncio.to_thread(open_branch, base, t["id"])
+                task["workspace"] = str(branch)
+        log.info("trabajador: %s empieza %s («%s») en %s%s", job.agent, t["id"], task["title"][:60], job.node,
+                 " (en una rama aparte)" if branch else "")
         res = await asyncio.to_thread(run_task, job, task)
+        if branch is not None:
+            problem = await asyncio.to_thread(close_branch, base, branch, task, job.agent, res["ok"])
+            if problem:
+                res = {**res, "ok": False, "reason": problem}
         log.info("trabajador: %s %s: %s en %d s", job.agent, t["id"], "terminó" if res["ok"] else "no pudo",
                  int(time.time() - job.started))
         await _finish(job, task, res)
