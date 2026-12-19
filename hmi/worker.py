@@ -1,0 +1,418 @@
+"""El trabajador de la HMI: corre las tareas de los agentes que trabajan con OpenCode directo (crew.py).
+
+Por cada tarea lista de uno de esos agentes, cuando su servidor de modelos tiene lugar:
+  1. la toma del tablero de Hermes (`kanban claim`): queda "trabajando", igual que las de Hermes;
+  2. arma el pedido (quién es el agente, la tarea, lo que dejaron las anteriores y los comentarios) y corre OpenCode
+     en el entorno aislado, en la carpeta del proyecto (el rumbo, AGENTS.md, OpenCode lo lee solo);
+  3. mientras trabaja, mira sus pasos: si repite lo mismo, lo corta;
+  4. VERIFICA CON CÓDIGO, no con otro modelo: sintaxis, tests y, si el proyecto muestra algo, la app arranca y carga en
+     el navegador sin errores. Si falla, le devuelve los errores en la misma sesión (hasta MAX_ROUNDS vueltas);
+  5. cierra la tarea con el resumen (o la bloquea con el motivo) y deja la verificación como comentario.
+El guardado en git, los avisos y la memoria siguen siendo los de siempre (el vigía del equipo, en app.py).
+
+Los agentes de solo lectura (seguridad, revisión) corren con el agente "plan" de OpenCode: no cambian archivos, y su
+resultado es el informe.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from .config import settings
+
+log = logging.getLogger("hmi.worker")
+
+TICK = 5                    # segundos entre vueltas del despachador
+MAX_ROUNDS = 3              # vueltas de corregir después de una verificación fallida
+RUN_TIMEOUT = 25 * 60       # una corrida de OpenCode
+CLAIM_TTL = 4 * 3600        # que el despachador de Hermes no la dé por abandonada mientras trabaja
+LOOP_TIMES = 5              # la misma acción seguida tantas veces = trabado
+READ_ONLY_ROLES = {"security", "review", "research"}
+
+PERSONA = """Sos {name}, del equipo de software. {description}
+
+{soul}"""
+
+WRITE_RULES = """
+---
+Cómo trabajar:
+- Trabajá solo dentro de esta carpeta (el proyecto). El AGENTS.md del proyecto tiene su rumbo: respetalo (sobre todo
+  "Fuera de alcance").
+- Hacé el pedido completo, sin dejar TODO ni partes para después. Probá lo que puedas con comandos rápidos.
+- Al terminar, agregá 2 a 4 renglones al final de NOTAS.md: qué hiciste y qué conviene saber para seguir.
+- No hagas commits (los hace el sistema) ni cambies AGENTS.md.
+- Tu última respuesta, en castellano y corta: qué cambiaste, qué hace ahora y cómo se prueba."""
+
+READ_RULES = """
+---
+Esto es una revisión: solo leés y, si hace falta, corrés comandos que no cambian nada (tests, linters, grep). No
+modifiques archivos. Tu última respuesta es el INFORME en castellano: primero una frase de conclusión; después cada
+hallazgo en una línea con severidad (crítica, alta, media, baja), archivo:línea, el problema y cómo corregirlo. Solo
+lo que verificaste. Máximo 400 palabras."""
+
+
+@dataclass
+class Job:
+    task: str
+    agent: str
+    node: str
+    started: float = field(default_factory=time.time)
+    container: str = ""
+    stop: threading.Event = field(default_factory=threading.Event)
+    why_stopped: str = ""
+
+
+jobs: dict[str, Job] = {}            # tarea → trabajo en curso
+
+
+# ---------------------------------------------------------------- qué hay para hacer
+
+def _kanban() -> sqlite3.Connection | None:
+    path = settings.hermes_home / "kanban.db"
+    if not path.exists():
+        return None
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=3)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def ready_tasks(agents: set[str]) -> list[dict]:
+    if not agents:
+        return []
+    con = _kanban()
+    if con is None:
+        return []
+    try:
+        q = ",".join("?" * len(agents))
+        rows = con.execute(f"SELECT id, title, assignee, priority, created_at FROM tasks WHERE status = 'ready' "
+                           f"AND claim_lock IS NULL AND assignee IN ({q}) ORDER BY priority DESC, created_at", (*agents,)).fetchall()
+        return [dict(r) for r in rows]
+    except sqlite3.Error as e:
+        log.warning("tablero: %s", e)
+        return []
+    finally:
+        con.close()
+
+
+def running_by_node() -> dict[str, int]:
+    """Tareas trabajando ahora en cada servidor (de cualquier motor), por la dirección del servidor de su agente."""
+    from .nodes import agent_node, norm_url, NodeError
+    con = _kanban()
+    if con is None:
+        return {}
+    try:
+        rows = con.execute("SELECT assignee FROM tasks WHERE status IN ('running', 'claimed')").fetchall()
+    except sqlite3.Error:
+        rows = []
+    finally:
+        con.close()
+    out: dict[str, int] = {}
+    for r in rows:
+        try:
+            url = norm_url(agent_node(r["assignee"] or "")["url"])
+        except (NodeError, Exception):  # noqa: BLE001
+            continue
+        out[url] = out.get(url, 0) + 1
+    return out
+
+
+def node_slots() -> dict[str, int]:
+    """Cuántas tareas puede atender cada servidor a la vez (sus sesiones, menos la que queda para la charla)."""
+    from .nodes import capacity
+    try:
+        cap = capacity()
+    except Exception:  # noqa: BLE001
+        return {}
+    return {n["url"]: max(1, int(n.get("usable") or 0)) if n.get("sessions") else 0 for n in cap.get("by_node", [])}
+
+
+def pick(ready: list[dict]) -> list[dict]:
+    """Las que pueden arrancar ya: una por agente, y en cada servidor hasta sus lugares libres."""
+    from .nodes import agent_node, norm_url, NodeError
+    slots, busy = node_slots(), running_by_node()
+    busy_agents = {j.agent for j in jobs.values()}
+    out = []
+    for t in ready:
+        a = t["assignee"]
+        if a in busy_agents or t["id"] in jobs:
+            continue
+        try:
+            url = norm_url(agent_node(a)["url"])
+        except (NodeError, Exception):  # noqa: BLE001
+            continue
+        if busy.get(url, 0) >= slots.get(url, 1):
+            continue
+        busy[url] = busy.get(url, 0) + 1
+        busy_agents.add(a)
+        out.append({**t, "node": url})
+    return out
+
+
+# ---------------------------------------------------------------- el pedido
+
+def _yaml(path: Path) -> dict:
+    import yaml
+    try:
+        return yaml.safe_load(path.read_text()) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def agent_card(name: str) -> dict:
+    from .team_actions import profile_dir, stored_role
+    d = profile_dir(name)
+    try:
+        soul = re.sub(r"<!-- hmi:[\s\S]*?-->[\s\S]*?(?=\n#|\Z)", "", (d / "SOUL.md").read_text()).strip()
+    except OSError:
+        soul = ""
+    return {"name": name, "description": str(_yaml(d / "profile.yaml").get("description") or ""),
+            "soul": soul[:2500], "role": stored_role(name) or ""}
+
+
+def read_only(card: dict) -> bool:
+    return card["role"] in READ_ONLY_ROLES
+
+
+def build_prompt(task: dict, card: dict) -> str:
+    """Quién es, qué hay que hacer, lo que dejaron las tareas anteriores y lo que se comentó."""
+    parts = [PERSONA.format(name=card["name"].capitalize(), description=card["description"], soul=card["soul"]).strip(),
+             f"\n# Tarea {task['id']}: {task['title']}\n\n{task.get('body') or ''}".rstrip()]
+    done_parents = [p for p in task.get("parents") or [] if p.get("status") == "done" and p.get("summary")]
+    if done_parents:
+        parts.append("\n## Lo que dejaron las tareas anteriores\n" + "\n".join(
+            f"- «{p['title']}»: {p['summary'][:700]}" for p in done_parents[:4]))
+    notes = [c for c in task.get("comments") or [] if c.get("author") not in (card["name"], "hmi")]
+    if notes:
+        parts.append("\n## Comentarios (tenelos en cuenta: si piden cambios, eso es lo que hay que hacer)\n" + "\n".join(
+            f"- {c['author']}: {c['body'][:800]}" for c in notes[-6:]))
+    parts.append(READ_RULES if read_only(card) else WRITE_RULES)
+    return "\n".join(parts)
+
+
+def model_for(agent: str, body: str = "") -> str:
+    """El modelo de OpenCode: el elegido para la tarea; si no, el elegido para el agente; si no, el de su servidor
+    (Dónde piensa) si OpenCode lo conoce; si no, el predeterminado del equipo."""
+    from .nodes import agent_node, norm_url
+    from .team import opencode_config
+    from .team_actions import TASK_MODEL, agent_opencode
+    m = re.search(re.escape(TASK_MODEL) + r"\s*([\w./:-]+/[\w./:-]+)", body or "")
+    chosen = m[1] if m else agent_opencode(agent)
+    if chosen:
+        return chosen
+    cfg = opencode_config()
+    try:
+        node = agent_node(agent)
+        url, model = norm_url(node["url"]), node["model"]
+    except Exception:  # noqa: BLE001
+        url = model = ""
+    for p in cfg.get("providers") or []:
+        if url and model and norm_url(p.get("url") or "") == url:
+            ids = [m["id"] for m in p["models"]]
+            want = f"{p['id']}/{model}"
+            if want in ids:
+                return want
+    return cfg.get("model") or ""
+
+
+# ---------------------------------------------------------------- correr y verificar
+
+def _watch_loops(job: Job, workspace: str) -> None:
+    """Mira los pasos de OpenCode mientras trabaja; si repite la misma acción, corta la corrida."""
+    from . import live, sandbox
+    after = 0
+    calls: list[tuple] = []
+    while not job.stop.wait(10):
+        items, after = live.opencode_steps(workspace, job.started, after)
+        for it in items:
+            if it.get("kind") == "call" and it.get("status") in ("completed", "error"):
+                calls.append((it.get("tool"), it.get("args")))
+        tail = calls[-LOOP_TIMES:]
+        if len(tail) == LOOP_TIMES and len(set(tail)) == 1:
+            job.why_stopped = f"repetía lo mismo ({tail[0][0]}: {str(tail[0][1])[:80]})"
+            log.warning("trabajador: %s %s: %s", job.task, job.agent, job.why_stopped)
+            if job.container:
+                sandbox.kill(job.container)
+            calls.clear()
+
+
+def verify(workspace: str, changed: list[str], card: dict) -> tuple[bool, list[str]]:
+    """Verificación por código. Solo lectura: no hay nada que verificar del código (el resultado es el informe)."""
+    from . import capture, projects
+    from .opencode_bridge import verify as checks
+    if read_only(card):
+        return True, []
+    ok, lines = checks(workspace, changed) if changed else (True, [])
+    base = Path(workspace)
+    web = changed and base.parent.resolve() == projects.root().resolve() and any(
+        f.endswith((".html", ".js", ".css", ".py", ".jsx", ".ts", ".tsx", ".vue", ".json")) for f in changed)
+    if web:
+        try:
+            sm = capture.smoke(base)
+        except Exception as e:  # noqa: BLE001 — sin navegador o sin contenedores: no se prueba eso
+            sm = {"ok": True, "problems": [], "skipped": True}
+            log.info("trabajador: sin prueba de humo en %s: %s", base.name, e)
+        if not sm.get("skipped"):
+            if sm["ok"]:
+                lines.append("la app arranca y carga en el navegador sin errores")
+            else:
+                ok = False
+                lines += [f"prueba en el navegador: {p}" for p in sm["problems"]]
+    return ok, lines
+
+
+def run_task(job: Job, task: dict) -> dict:
+    """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
+    from . import sandbox
+    from .opencode_bridge import changed_files, run_opencode, snapshot
+    workspace = task["workspace"]
+    card = agent_card(job.agent)
+    model = model_for(job.agent, task.get("body") or "")
+    prompt = build_prompt(task, card)
+    before = snapshot(workspace)
+    job.container = f"hmi-w-{sandbox.safe_name(job.agent)}-{task['id'][-8:]}"
+    watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
+    watcher.start()
+    session, texts, report, ok = "", [], [], False
+    try:
+        message = prompt
+        for round_ in range(1, MAX_ROUNDS + 2):
+            job.why_stopped = ""
+            res = run_opencode(workspace, model, message, session=session, title=task["title"], timeout=RUN_TIMEOUT,
+                               agent="plan" if read_only(card) else "", name=job.container)
+            session = res.get("session") or session
+            if res.get("text"):
+                texts.append(res["text"][-1])
+            if job.stop.is_set() and not job.why_stopped:
+                return {"ok": False, "reason": "detenida", "summary": "", "report": report}
+            changed = changed_files(workspace, before)
+            problems = []
+            if res.get("timed_out"):
+                problems.append(f"OpenCode tardó más de {RUN_TIMEOUT // 60} min")
+            if job.why_stopped:
+                problems.append(f"se cortó porque {job.why_stopped}")
+            if res.get("errors"):
+                problems.append("OpenCode dio error: " + " | ".join(res["errors"][:2]))
+            if not problems and not changed and not read_only(card):
+                problems.append("no cambió ningún archivo")
+            vok, report = verify(workspace, changed, card) if not problems else (False, [])
+            if not problems and vok:
+                ok = True
+                break
+            problems += [r for r in report if "FALLÓ" in r or "prueba en el navegador" in r or "inválido" in r]
+            log.info("trabajador: %s vuelta %d: %s", task["id"], round_, "; ".join(problems)[:300])
+            if round_ > MAX_ROUNDS or not session:
+                report = problems + report
+                break
+            message = ("La verificación automática encontró problemas. Corregilos (son errores reales, no sugerencias) y "
+                       "volvé a contestar con el resumen corto:\n- " + "\n- ".join(problems))
+    finally:
+        job.stop.set()
+    final = (texts[-1] if texts else "").strip()
+    return {"ok": ok, "summary": final[:3000], "report": report,
+            "reason": "" if ok else ("; ".join(report)[:600] or "no se pudo verificar el trabajo")}
+
+
+# ---------------------------------------------------------------- tablero
+
+async def _claim(task_id: str) -> str:
+    from .team_actions import run_hermes
+    out = await run_hermes("kanban", "claim", task_id, "--ttl", str(CLAIM_TTL))
+    m = re.search(r"(/\S+)", out)
+    return m[1] if m else ""
+
+
+async def _finish(job: Job, task: dict, res: dict) -> None:
+    from .team_actions import TeamError, run_hermes
+    note = "Verificación automática:\n" + ("\n".join(f"- {r}" for r in res["report"]) if res["report"] else "- sin cambios para verificar")
+    try:
+        await run_hermes("kanban", "comment", task["id"], note, "--author", job.agent)
+        if res["ok"]:
+            await run_hermes("kanban", "complete", task["id"], "--summary", res["summary"] or "Hecho.", "--result",
+                             (res["summary"] or "Hecho.")[:500], "--force")
+        elif res["reason"] == "detenida":
+            pass                                     # la detuvo una persona: ya la bloqueó quien la detuvo
+        else:
+            await run_hermes("kanban", "block", task["id"], f"No pude terminarla: {res['reason']}")
+    except TeamError as e:
+        log.warning("trabajador: no pude cerrar %s: %s", task["id"], e)
+
+
+async def _work(t: dict) -> None:
+    from . import team
+    job = Job(task=t["id"], agent=t["assignee"], node=t["node"])
+    jobs[t["id"]] = job
+    try:
+        try:
+            ws = await _claim(t["id"])
+        except Exception as e:  # noqa: BLE001
+            log.warning("trabajador: no pude tomar %s: %s", t["id"], e)
+            return
+        detail = await asyncio.to_thread(team.task_detail, t["id"]) or {}
+        for p in detail.get("parents") or []:            # lo que dejaron las anteriores
+            if p.get("status") == "done":
+                p["summary"] = ((await asyncio.to_thread(team.task_detail, p["id"])) or {}).get("summary") or ""
+        task = {**detail, "id": t["id"], "title": detail.get("title") or t["title"], "workspace": ws or detail.get("workspace")}
+        if not task.get("workspace") or not Path(task["workspace"]).is_dir():
+            from .team_actions import run_hermes
+            await run_hermes("kanban", "block", t["id"], "La tarea no tiene una carpeta de trabajo.")
+            return
+        log.info("trabajador: %s empieza %s («%s») en %s", job.agent, t["id"], task["title"][:60], job.node)
+        res = await asyncio.to_thread(run_task, job, task)
+        log.info("trabajador: %s %s: %s en %d s", job.agent, t["id"], "terminó" if res["ok"] else "no pudo",
+                 int(time.time() - job.started))
+        await _finish(job, task, res)
+    except Exception:  # noqa: BLE001 — una tarea rota no frena al trabajador
+        log.exception("trabajador: %s falló", t["id"])
+    finally:
+        jobs.pop(t["id"], None)
+
+
+async def stop(task_id: str) -> bool:
+    """La persona tocó Detener: corta la corrida de OpenCode de esa tarea."""
+    from . import sandbox
+    job = jobs.get(task_id)
+    if not job:
+        return False
+    job.stop.set()
+    if job.container:
+        await asyncio.to_thread(sandbox.kill, job.container)
+    return True
+
+
+async def recover() -> None:
+    """Al arrancar: las tareas que quedaron tomadas por este trabajador (se reinició la HMI) vuelven a la cola."""
+    from . import crew
+    from .team_actions import run_hermes
+    con = _kanban()
+    if con is None:
+        return
+    try:
+        rows = con.execute("SELECT id, assignee FROM tasks WHERE status IN ('running', 'claimed')").fetchall()
+    finally:
+        con.close()
+    for r in rows:
+        if r["assignee"] in crew.names() and r["id"] not in jobs:
+            try:
+                await run_hermes("kanban", "reclaim", r["id"])
+                log.info("trabajador: %s vuelve a la cola (se cortó con el reinicio)", r["id"])
+            except Exception as e:  # noqa: BLE001
+                log.warning("trabajador: no pude devolver %s a la cola: %s", r["id"], e)
+
+
+async def loop() -> None:
+    from . import crew
+    await recover()
+    while True:
+        try:
+            for t in pick(await asyncio.to_thread(ready_tasks, crew.names())):
+                asyncio.create_task(_work(t))
+        except Exception:  # noqa: BLE001
+            log.exception("trabajador")
+        await asyncio.sleep(TICK)

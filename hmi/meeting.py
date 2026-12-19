@@ -55,7 +55,8 @@ def _read(path: Path, n: int) -> str:
 def persona(agent: dict, home: Path | None = None) -> str:
     """Quién es: descripción + su SOUL.md (recortado)."""
     home = home or settings.hermes_home
-    path = home if agent.get("main") else home / "profiles" / agent["id"]
+    from .team_actions import profile_dir
+    path = home if agent.get("main") else (profile_dir(agent["id"]) if home == settings.hermes_home else home / "profiles" / agent["id"])
     soul = _read(path / "SOUL.md", 1800)
     return f"{agent.get('description') or ''}\n\n{soul}".strip()
 

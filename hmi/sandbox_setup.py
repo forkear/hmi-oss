@@ -55,8 +55,8 @@ def model_hosts() -> list[str]:
 
 def main(argv: list[str]) -> int:
     if "--aislar" in argv:
-        from .team_actions import existing_profiles, isolate_profile
-        for name in existing_profiles():
+        from .team_actions import hermes_profiles, isolate_profile
+        for name in hermes_profiles():
             print(f"{name}: {'aislado' if isolate_profile(name) else 'ya estaba aislado'}")
         return 0
     print(" ".join(model_hosts()))

@@ -145,7 +145,7 @@ def parse_events(lines) -> dict:
 
 
 def run_opencode(workdir: str, model: str, message: str, session: str = "", title: str = "",
-                 timeout: float = RUN_TIMEOUT, agent: str = "") -> dict:
+                 timeout: float = RUN_TIMEOUT, agent: str = "", name: str = "") -> dict:
     """Corre OpenCode en la carpeta de la tarea, dentro del entorno aislado (ver sandbox.py)."""
     from . import sandbox
     exe = "opencode" if sandbox.enabled() else _opencode_bin()
@@ -167,7 +167,7 @@ def run_opencode(workdir: str, model: str, message: str, session: str = "", titl
         env = {"OPENCODE_CONFIG": str(team_cfg)} if team_cfg else None
     try:
         r = sandbox.run(cmd, workdir, timeout=timeout, opencode=True, env=env,
-                        name=f"hmi-oc-{sandbox.safe_name(Path(workdir).name)}-{os.getpid()}")
+                        name=name or f"hmi-oc-{sandbox.safe_name(Path(workdir).name)}-{os.getpid()}")
     except sandbox.SandboxError as e:
         raise BridgeError(str(e)) from None
     res = parse_events(r.stdout.splitlines())

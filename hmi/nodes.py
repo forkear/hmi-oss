@@ -245,8 +245,9 @@ def _discovered() -> list[Node]:
     """Los servidores que ya usan Hermes (principal y subagentes) y OpenCode."""
     import yaml
     out: list[Node] = []
-    homes = [settings.hermes_home] + sorted((settings.hermes_home / "profiles").glob("*")) \
-        if (settings.hermes_home / "profiles").is_dir() else [settings.hermes_home]
+    from . import crew
+    homes = ([settings.hermes_home] + sorted((settings.hermes_home / "profiles").glob("*"))
+             if (settings.hermes_home / "profiles").is_dir() else [settings.hermes_home]) + [crew.dir_of(n) for n in sorted(crew.names())]
     for home in homes:
         try:
             m = (yaml.safe_load((home / "config.yaml").read_text()) or {}).get("model") or {}

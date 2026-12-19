@@ -179,13 +179,21 @@ async def run_hermes(*args: str, timeout: float = 120) -> str:
 
 
 def profile_dir(name: str) -> Path:
-    return settings.hermes_home / "profiles" / name
+    """La ficha del agente: su perfil de Hermes, o la de la HMI si trabaja con OpenCode directo (crew.py)."""
+    from . import crew
+    return crew.dir_of(name) if crew.is_crew(name) else settings.hermes_home / "profiles" / name
 
 
-def existing_profiles() -> set[str]:
+def hermes_profiles() -> set[str]:
     base = settings.hermes_home / "profiles"
     from .team import is_profile
     return {p.name for p in base.iterdir() if is_profile(p)} if base.is_dir() else set()
+
+
+def existing_profiles() -> set[str]:
+    """Todos los subagentes: los de Hermes y los que trabajan con OpenCode directo."""
+    from . import crew
+    return hermes_profiles() | crew.names()
 
 
 def check_name(name: str) -> str:
@@ -587,6 +595,9 @@ async def ensure_rules(task_id: str) -> bool:
     t = await asyncio.to_thread(_raw_task, task_id)
     if not t or t["workspace_kind"] != "dir" or not (t["workspace_path"] or "").startswith("/"):
         return False
+    from . import crew
+    if crew.is_crew(t["assignee"] or ""):
+        return False                                     # OpenCode directo: las reglas las pone el trabajador
     body, work = t["body"] or "", Path(t["workspace_path"])
     analysis = is_analysis(t["assignee"] or "", t["title"] or "")
     if not has_rules(body):
@@ -681,9 +692,14 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
     else:
         work = team_root() / agent / f"{slug(title)}-{time.strftime('%m%d-%H%M')}"
         work.mkdir(parents=True, exist_ok=True)
-    body += task_rules(agent, title, work, opencode_model)   # sin modelo propio: el del agente, al momento de programar
+    from . import crew
+    direct = crew.is_crew(agent)                 # con OpenCode directo: sin las reglas para un Hermes ni pre-revisión
+    if not direct:
+        body += task_rules(agent, title, work, opencode_model)   # sin modelo propio: el del agente, al momento de programar
+    elif opencode_model:
+        body += f"\n\n{TASK_MODEL} {opencode_model}"
     # las de análisis nacen frenadas: primero la HMI le pide el análisis a OpenCode (prereview) y después la libera
-    analysis = is_analysis(agent, title)
+    analysis = is_analysis(agent, title) and not direct
     args = ["kanban", "create", title, "--assignee", agent, "--workspace", f"dir:{work}", "--body", body,
             "--created-by", created_by, "--max-runtime", "1800", "--max-retries", "2", "--json"]
     if analysis:
@@ -809,6 +825,9 @@ async def stop_task(task_id: str, reason: str = "") -> str:
     pid = await asyncio.to_thread(_worker_pid, task_id)
     reason = (reason or "").strip()[:500] or "Detenida por el usuario desde el HMI."
     await run_hermes("kanban", "block", task_id, reason, "--kind", "needs_input")
+    from . import worker
+    if await worker.stop(task_id):                       # la corría la HMI con OpenCode directo
+        log.info("equipo: tarea %s detenida (OpenCode directo)", task_id)
     killed = await asyncio.to_thread(_kill_worker, pid)
     log.info("equipo: tarea %s detenida%s", task_id, "" if killed else " (no había proceso vivo)")
     return "Tarea detenida: quedó bloqueada con lo que llevaba hecho. Desbloqueala para que siga, o comentale qué cambiar."

@@ -68,7 +68,7 @@ async def lifespan(_app: FastAPI):
         except Exception:  # noqa: BLE001
             log.exception("no pude actualizar skills e instrucciones del agente principal")
     if settings.stack:                        # en el stack, todo subagente trabaja aislado (también los importados)
-        for name in sorted(team_actions.existing_profiles()):
+        for name in sorted(team_actions.hermes_profiles()):
             try:
                 await asyncio.to_thread(team_actions.isolate_profile, name)
             except Exception:  # noqa: BLE001 — un perfil roto no frena el arranque
@@ -96,9 +96,14 @@ async def lifespan(_app: FastAPI):
     meeting_clock = asyncio.create_task(meeting_schedule.loop()) \
         if os.environ.get("HMI_MEETING_SCHEDULE", "1") != "0" else None
     preview.server.start()                    # https://p-<proyecto>.<dominio>, detrás de nginx
+    # HMI_WORKER=0: sin trabajador propio (las tareas de los agentes con OpenCode directo quedan en cola)
+    from . import worker
+    work_loop = asyncio.create_task(worker.loop()) if os.environ.get("HMI_WORKER", "1") != "0" else None
     yield
     if meeting_clock:
         meeting_clock.cancel()
+    if work_loop:
+        work_loop.cancel()
     watcher.cancel()
     name_watcher.cancel()
     if team_watcher:

@@ -24,7 +24,8 @@ _KEY_LINE = re.compile(r"^\s*API_SERVER_KEY\s*=\s*(.+?)\s*$", re.M)
 
 
 def profile_dir(name: str) -> Path:
-    return settings.hermes_home / "profiles" / name
+    from .team_actions import profile_dir as pd
+    return pd(name)
 
 
 def names() -> list[str]:
