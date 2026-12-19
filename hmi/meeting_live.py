@@ -334,9 +334,6 @@ async def proposal(client: Client, n: int, action: str, edit: dict | None = None
             await hub.broadcast({"type": "meeting_proposals", "id": mt.id, "proposals": meeting.rank(list(mt.proposals)), "dropped": list(mt.dropped)})
             return
         p.update(status="approved", task=r["id"], agent=r["agent"])
-        from . import merit                         # la aprobó el usuario: mérito para quien la propuso
-        await asyncio.to_thread(merit.add, p["by"], "propuesta", r["id"] or "", p["title"],
-                                f"propuesta:{p.get('from') or mt.id}:{p.get('orig_n', p['n'])}")
         await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
     else:
         return

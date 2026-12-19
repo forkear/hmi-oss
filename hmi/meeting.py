@@ -5,7 +5,7 @@ Rondas fijas, con final:
   2. reportes: cada subagente cuenta qué hizo, qué encontró y en qué se trabó
   3. ideas: cada uno le pone un reparo a alguna propuesta de los otros y propone hasta 2 mejoras
   4. votación: todos puntúan (1 a 5) las propuestas de los demás, viendo los reparos; cada voto pesa según el
-     mérito (merit.py)
+     votos (todos valen lo mismo)
 
 Para que sea corta: intervenciones breves, en las de seguimiento no reporta quien no tuvo tareas nuevas, y la voz
 de cada intervención se sintetiza mientras el modelo ya escribe la siguiente.
@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from . import llm, merit
+from . import llm
 from .config import settings
 
 log = logging.getLogger("hmi.meeting")
@@ -409,12 +409,10 @@ def parse_votes(raw: str, proposals: list[dict], me: str) -> dict[int, dict]:
 
 
 def rank(proposals: list[dict]) -> list[dict]:
-    """Promedio de los votos ponderado por el mérito de cada votante ("w", ver merit.py; sin votos queda en 0),
-    de mayor a menor; el orden de llegada desempata."""
+    """Promedio de los votos (sin votos queda en 0), de mayor a menor; el orden de llegada desempata."""
     for p in proposals:
         votes = p.get("votes") or []
-        total = sum(v.get("w", 1.0) for v in votes)
-        p["score"] = round(sum(v["score"] * v.get("w", 1.0) for v in votes) / total, 1) if votes and total else 0
+        p["score"] = round(sum(v["score"] for v in votes) / len(votes), 1) if votes else 0
     return sorted(proposals, key=lambda p: (-p["score"], p["n"]))
 
 
@@ -615,9 +613,8 @@ async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, 
                     continue
                 raw = await complete([sys_for(p), {"role": "user", "content": vote_prompt(mt.proposals, p["id"], ids)}],
                                      500, temperature=0.3)
-                w = merit.weight(p["id"])                 # quien viene haciendo bien las cosas pesa un poco más
                 for n, v in parse_votes(raw, mt.proposals, p["id"]).items():
-                    mt.proposals[n]["votes"].append({"by": p["id"], "name": p["name"], "w": w, **v})
+                    mt.proposals[n]["votes"].append({"by": p["id"], "name": p["name"], **v})
                 proposals_changed()
 
         phase("closing")

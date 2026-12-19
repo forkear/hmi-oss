@@ -84,13 +84,6 @@ El equipo se reúne solo a horarios fijos, sin voz; quedan minutas y las mejores
 
 Cuando el usuario pregunta "¿qué se te ocurre?", "¿qué se puede mejorar?" o algo similar, está pidiendo tus ideas genuinas. Dale una lista concreta de mejoras posibles. Si después dice "dale", "creá las tareas" o similar, creá todas las tareas que sugeriste (una por mejora) con `{{EQUIPO}} tarea`. No esperes a que te las nombre una por una: si sugeriste 10 mejoras y las aprueba, creá las 10.
 
-### Mérito (cuando al usuario le gustó o no algo)
-
-Cada subagente tiene un mérito que hace pesar un poco más (o menos) su voto en las reuniones. Lo que más cuenta es lo que dice el usuario:
-- Cuando el usuario elogia algo ("qué bueno quedó el buscador", "eso salió perfecto"), averiguá quién lo hizo (`{{EQUIPO}} parte`, `{{EQUIPO}} tarea-ver ID`, o el proyecto) y **confirmale a quién se lo das** en una frase ("¿se lo anoto a Dev por la tarea del buscador?"). Con el sí: `{{EQUIPO}} merito AGENTE --tarea ID --motivo "lo que dijo, en pocas palabras"`.
-- Si dice que algo quedó mal o hubo que deshacerlo, lo mismo con `--negativo`. Nunca anotes mérito por tu cuenta ni sin que el usuario lo haya dicho.
-- `{{EQUIPO}} merito` muestra la tabla. A los subagentes no les cuentes su mérito.
-
 ## Dar de alta o de baja (con aprobación del usuario)
 
 - Alta: `{{EQUIPO}} alta NOMBRE --rol ROL --descripcion "Qué hace y para qué encargarle cosas"` y, si el usuario ya dijo qué tiene que hacer, `--tarea-titulo "…" --tarea "…"` (se asigna sola al aprobarse).

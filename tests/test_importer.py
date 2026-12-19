@@ -25,7 +25,6 @@ def test_import_plan_and_copy(tmp_path):
     (new / "hermes").mkdir(parents=True)
     (new / "hermes" / "config.yaml").write_text(yaml.safe_dump({"model": {"base_url": "http://x/v1"}, "terminal": {"backend": "local"}}))
     (new / "data").mkdir()
-    (new / "data" / "merit.json").write_text("{}")
 
     items = I.plan(old_hmi, old_hermes, old_team, new)
     targets = {str(b.relative_to(new)) for _, _, b in items}

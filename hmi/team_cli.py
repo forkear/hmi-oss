@@ -20,8 +20,6 @@
     equipo revisar "QUÉ REVISAR" [--tarea ID] [--nueva]
                               (para los subagentes) revisión/auditoría con OpenCode de solo lectura: devuelve un informe
     equipo base-de-datos      (para los subagentes) PostgreSQL propio para el proyecto de la tarea (DATABASE_URL en .env)
-    equipo merito [AGENTE --tarea ID --motivo "…" [--negativo]]
-                              mérito de cada subagente; con AGENTE anota un elogio (o crítica) del usuario
     equipo detener ID [--motivo M]  frenar a un agente: bloquea la tarea y termina su proceso
     equipo flujo SLUG [--revisor AGENTE] [--corregir] [--reintentar] [--vueltas N] [--apagar]
                               flujo automático del proyecto (sin opciones: muestra el actual)
@@ -437,37 +435,6 @@ def cmd_captura(a) -> str:
     return capture.report(paths, a.ruta or "/")
 
 
-def cmd_merito(a) -> str:
-    """Mérito de los subagentes. Sin agente: la tabla. Con agente: anota un elogio (o una crítica) del usuario."""
-    from . import merit
-    from .team_actions import existing_profiles
-    if not a.agente:
-        rows = []
-        for name in sorted(existing_profiles()):
-            m = merit.summary(name, recent=2)
-            last = "; ".join(f"{e['label']}" + (f" ({e['note'][:50]})" if e.get("note") else "") for e in m["recent"])
-            rows.append(f"- {name}: mérito {m['score']:+.1f}, su voto pesa {m['weight']:.2f}"
-                        + (f", {m['praise']} elogios" if m["praise"] else "")
-                        + (f". Último: {last}" if last else ""))
-        return "Mérito del equipo (el voto en las reuniones pesa entre 0,75 y 1,5):\n" + ("\n".join(rows) or "- (sin subagentes)")
-    _main_only("el mérito")
-    name = a.agente.strip().lower()
-    if name not in existing_profiles():
-        raise TeamError(f"no existe el subagente «{name}»")
-    if a.tarea and not re.fullmatch(r"t_[0-9a-f]{6,}", a.tarea):
-        raise TeamError("tarea inválida")
-    motivo = " ".join(a.motivo or []).strip()
-    if len(motivo) < 3:
-        raise TeamError("decí por qué (lo que dijo el usuario, en pocas palabras)")
-    kind = "critica" if a.negativo else "elogio"
-    ev = merit.add(name, kind, a.tarea or "", motivo)
-    if not ev:
-        raise TeamError("no se pudo anotar")
-    m = merit.summary(name)
-    return (f"Anotado: {'crítica' if a.negativo else 'elogio'} para {name} ({ev['points']:+.0f})"
-            + (f" por la tarea {a.tarea}" if a.tarea else "") + f". Mérito ahora {m['score']:+.1f}; su voto pesa {m['weight']:.2f}.")
-
-
 def cmd_detener(a) -> str:
     from .team_actions import stop_task
     return asyncio.run(stop_task(a.id, a.motivo or "Detenida por el agente principal a pedido del usuario."))
@@ -753,12 +720,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--completa", action="store_true", help="en teléfono, la página larga y no solo lo que entra en pantalla")
     p.add_argument("--tarea", help="id de la tarea (si no, la del trabajador actual)")
     p.set_defaults(fn=cmd_captura)
-    p = sub.add_parser("merito", help="mérito de los subagentes; con AGENTE anota un elogio (o crítica) del usuario")
-    p.add_argument("agente", nargs="?", help="a quién (sin agente: la tabla de mérito)")
-    p.add_argument("--tarea", help="la tarea que salió bien (o mal)")
-    p.add_argument("--motivo", nargs="+", help="qué dijo el usuario, en pocas palabras")
-    p.add_argument("--negativo", action="store_true", help="es una crítica (algo quedó mal o hubo que deshacerlo)")
-    p.set_defaults(fn=cmd_merito)
     p = sub.add_parser("detener", help="frenar a un agente: bloquea la tarea y termina su proceso")
     p.add_argument("id")
     p.add_argument("--motivo", help="por qué se detiene (queda en la tarea)")

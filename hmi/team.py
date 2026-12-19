@@ -263,8 +263,7 @@ def team(home: Path | None = None) -> dict:
         if t["status"] == "done":
             t["comments"] = []
     people = profiles(home)
-    done_all = done_counts(home)
-    from . import merit, voices
+    from . import voices
     have = voices.installed()
     for p in people:
         mine = [t for t in items if t["assignee"] == p["id"]]
@@ -276,8 +275,6 @@ def team(home: Path | None = None) -> dict:
         p["last"] = {"title": last["title"], "at": last["completed"]} if last else None
         p["voice"] = voices.current(p["id"])["key"]
         p["opencode"] = agent_opencode(p["id"]) if not p["main"] else ""
-        p["merit"] = merit.summary(p["id"]) if not p["main"] else None
-        p["level"] = merit.level(done_all.get(p["id"], 0), merit.counts(p["id"])) if not p["main"] else None
         p["class"] = role_of(p)
         p["waiting"] = sum(t["status"] in ("blocked", "review", "triage") and not t.get("prep") for t in mine)  # espera una decisión tuya
     from .team_actions import ROLES, trash_listing

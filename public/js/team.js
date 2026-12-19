@@ -668,13 +668,11 @@ export class TeamView {
     const sleeping = !p.main && !p.current && !queued && !p.waiting && !p.pending;     // el principal siempre atiende el chat
     const [bubble, bubbleTitle] = inMeeting ? ["💬", "en la reunión"] : p.current ? ["⚙", "trabajando"]
       : p.waiting ? ["!", "algo espera tu decisión"] : queued ? ["…", "tiene tareas en cola"] : sleeping ? ["z", "descansando"] : [null, ""];
-    const lv = p.level;
     const face = h("span.uf__face", { "aria-hidden": "true" }, p.main ? "★" : (p.id[0] || "?").toUpperCase());
     const portrait = h("span.uf__portrait",
       face,
       bubble ? h(`span.uf__bubble.uf__bubble--${p.current ? "work" : p.waiting ? "alert" : sleeping ? "sleep" : inMeeting ? "talk" : "wait"}`,
-        { title: bubbleTitle }, sleeping ? [h("i", "z"), h("i", "z"), h("i", "z")] : bubble) : null,
-      lv ? h("span.uf__lvl", { title: `Nivel ${lv.level}` }, String(lv.level)) : null);
+        { title: bubbleTitle }, sleeping ? [h("i", "z"), h("i", "z"), h("i", "z")] : bubble) : null);
     // barra 1: lo que hace (verde trabajando, dorada si espera tu decisión, gris libre)
     const doing = p.main ? ["Coordina al equipo", "", 100]
       : p.current ? [p.current.title, "work", 100]
@@ -682,16 +680,13 @@ export class TeamView {
           : queued ? [`${queued} en cola`, "wait", 100]
             : [p.last ? `Libre · terminó ${ago(p.last.at)}` : "Libre", "idle", 0];
     const bar1 = h(`span.uf__bar.uf__bar--hp${doing[1] ? `.is-${doing[1]}` : ""}`, h("i", { style: `width:${doing[2]}%` }), h("b", doing[0]));
-    const pct = lv ? Math.round(((lv.xp - lv.from) / Math.max(1, lv.to - lv.from)) * 100) : 0;
-    const bar2 = lv ? h("span.uf__bar.uf__bar--xp", h("i", { style: `width:${pct}%` }),
-      h("b", `Nivel ${lv.level}`), h("em", `${lv.xp - lv.from}/${lv.to - lv.from}`)) : null;
-    const label = `${display(p)}, ${cls.label}${lv ? `, nivel ${lv.level}` : ""}${bubbleTitle ? `, ${bubbleTitle}` : ""}`;
+    const label = `${display(p)}, ${cls.label}${bubbleTitle ? `, ${bubbleTitle}` : ""}`;
     return h(`${still ? "div" : "button"}.uf${still ? ".uf--still" : ""}${p.main ? ".is-main" : ""}${p.current ? ".is-working" : ""}${sleeping ? ".is-asleep" : ""}`, still
       ? { style: `--uf:${cls.color}`, role: "group", "aria-label": label }
       : { type: "button", style: `--uf:${cls.color}`, "aria-label": label, on: { click: () => this.push({ kind: "agent", id: p.id }) } },
     portrait, h("span.uf__bars",
       h("span.uf__name", h("b", display(p)), h("small", cls.label)),
-      bar1, bar2));
+      bar1));
   }
 
   /** Un proyecto en una fila: tocar abre la ficha; "Abrir" va directo a la vista previa. */
@@ -1514,7 +1509,6 @@ export class TeamView {
       content = [
         now ? this.section("Ahora", this.taskRow(now, { showAgent: false })) : null,
         needs.length ? this.section(`Esperan tu decisión · ${needs.length}`, h("div.tv-list", needs.map((t) => this.taskRow(t, { showAgent: false })))) : null,
-        this.meritSection(p),
         can("team_power_set") ? this.powersSection(p) : null,
       ];
     } else if (tab === "tasks") {
@@ -1967,28 +1961,6 @@ export class TeamView {
     }
     return [head, seg, ...[list].flat(Infinity),
       h("p.tv-hint.tv-pw__foot", st.pending ? "Guardando…" : "Los cambios valen desde su próxima tarea.")];
-  }
-
-  // Mérito: tus elogios (por chat, al agente principal), propuestas que aprobaste, tareas al primer intento y bucles.
-  // Hace pesar un poco más (o menos) su voto en las reuniones.
-  meritSection(p) {
-    const m = p.merit;
-    if (!m) return null;
-    const sign = (x) => (x > 0 ? "+" : "") + x.toFixed(1).replace(".", ",");
-    const pts = (x) => (x > 0 ? "+" : "") + String(x).replace(".", ",");
-    return this.section("Mérito", h("div",
-      h("div.tv-stats.tv-stats--4",
-        h("div", h("b", String(p.done)), h("small", "hechas")),
-        h("div", h("b", sign(m.score)), h("small", "mérito")),
-        h("div", h("b", `×${m.weight.toFixed(2).replace(".", ",")}`), h("small", "peso del voto")),
-        h("div", h("b", String(m.praise)), h("small", m.praise === 1 ? "elogio" : "elogios"))),
-      h("p.tv-hint", "El nivel (arriba) solo sube: tareas terminadas, al primer intento, propuestas que aprobaste y tus elogios. "
-        + `El mérito sube y baja, y pesa en sus votos de las reuniones. Para elogiarlo, contale a ${mainName()} qué te gustó.`),
-      m.recent.length ? h("details.tv-more", h("summary", `Lo último que sumó · ${m.recent.length}`),
-        h("div.tv-list", m.recent.map((e) => h("div.tv-row.tv-row--static",
-          h("span.tv-row__main",
-            h("span.tv-row__title", `${e.label} · ${pts(e.points)}`),
-            h("span.tv-row__meta", [e.note, ago(e.ts)].filter(Boolean).join(" · "))))))) : null));
   }
 
   // En qué servidor de modelos piensa este subagente (nodes.assign)

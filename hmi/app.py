@@ -36,7 +36,7 @@ from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
                       passwords, sessions, state, stt, tts, users, vision, watch_health)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, flows, identity, live, members, merit, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_memory, projects, system, team, team_actions, team_requests, voices
+from . import agents, flows, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_memory, projects, system, team, team_actions, team_requests, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .turn import parse_image, shot_id, start_turn
@@ -69,6 +69,12 @@ async def lifespan(_app: FastAPI):
                 await asyncio.to_thread(team_actions.isolate_profile, name)
             except Exception:  # noqa: BLE001 — un perfil roto no frena el arranque
                 log.exception("no pude aislar a %s", name)
+    old_merit = settings.data_dir / "merit.json"         # el mérito y los niveles ya no existen: queda archivado
+    if old_merit.exists():
+        try:
+            old_merit.replace(settings.data_dir / "merit-archivado.json")
+        except OSError:
+            pass
     asyncio.create_task(tts.warm_up())
     status = await health()
     log.info("arranque: %s", status)
@@ -1082,7 +1088,6 @@ async def watch_team(every: float = 5) -> None:
                 await hub.broadcast(summary)
             await check_loops(tasks, notify_mode())
             await prereview.tick(tasks, prereview_done)
-            await asyncio.to_thread(merit.sweep, tasks)          # tareas terminadas al primer intento
             changes = await asyncio.to_thread(team_requests.task_changes, tasks)
             mode = notify_mode()
             for t in changes:
@@ -1262,7 +1267,6 @@ async def check_loops(tasks: list[dict], mode: str) -> None:
         if loop["times"] >= stop_at and seen.get(key) != "stopped":
             seen[key] = "stopped"
             changed = True
-            await asyncio.to_thread(merit.add, t["assignee"] or "", "bucle", t["id"], t["title"], f"bucle:{key}")
             # Primer corte: se vuelve a encolar UNA vez, con sesión nueva y una nota (si OpenCode ya había terminado,
             # la nota dice que solo falta cerrar; si no, qué no repetir y cómo seguir). Segundo corte: queda para el
             # usuario (Hermes la pasa a "sin clasificar" y ya no se divide sola en subtareas).

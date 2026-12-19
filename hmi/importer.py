@@ -29,7 +29,7 @@ import shutil
 import sys
 from pathlib import Path
 
-DATA_FILES = ["agent-roles.json", "project-members.json", "meeting-schedules.json", "merit.json", "team-news.json", "context-limits.json",
+DATA_FILES = ["agent-roles.json", "project-members.json", "meeting-schedules.json", "team-news.json", "context-limits.json",
               "flows.json", "team-watch.json"]
 DATA_DIRS = ["meetings", "team-requests"]
 PROFILE_FILES = ["SOUL.md", "profile.yaml", "memories/MEMORY.md", "memories/USER.md", "hmi-role"]
