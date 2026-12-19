@@ -90,3 +90,17 @@ def test_gives_up_after_max_rounds(monkeypatch, tmp_path):
     monkeypatch.setattr(worker, "_watch_loops", lambda *a: None)
     res = worker.run_task(worker.Job(task="t", agent="nova", node=""), {"id": "t", "title": "x", "workspace": str(tmp_path)})
     assert not res["ok"] and len(n) == worker.MAX_ROUNDS + 1 and "FALLÓ" in res["reason"]
+
+
+def test_create_direct_agent(home, monkeypatch):
+    import asyncio
+    from hmi import team_actions as A
+    (home / "hermes" / "config.yaml").write_text("model: {provider: custom, base_url: http://gpu/v1, default: qwen, api_key: k}\n")
+    monkeypatch.setattr(A, "settings", crew.settings)
+    monkeypatch.setattr(A, "team_root", lambda: home / "equipo")
+    monkeypatch.setattr(A, "store_role", lambda *a: None)
+    r = asyncio.run(A.create_agent("orion", "dev"))
+    assert r["engine"] == "opencode" and crew.is_crew("orion")
+    soul = (crew.dir_of("orion") / "SOUL.md").read_text()
+    assert "Orion" in soul and "equipo programar" not in soul
+    assert "base_url: http://gpu/v1" in (crew.dir_of("orion") / "config.yaml").read_text()

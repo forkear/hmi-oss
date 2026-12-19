@@ -126,6 +126,21 @@ ROLES = {
     "custom": {"label": "Personalizado", "description": "", "soul": "Sos **{name}**, parte del equipo que coordina {lead}. Recibís tareas por el kanban de Hermes."},
 }
 
+# Con OpenCode directo el agente ES el que programa: su personalidad no habla de comandos de Hermes.
+DIRECT_SOULS = {
+    "dev": "Sos {name}, desarrollador/a del equipo que coordina {lead}. Programás vos: leés lo que ya existe antes de "
+           "cambiar, hacés cambios completos y prolijos, y probás lo que hacés.",
+    "research": "Sos {name}, investigador/a del equipo que coordina {lead}. Buscás y leés documentación y páginas web, "
+                "comparás opciones y entregás un informe con fuentes. No cambiás código.",
+    "writer": "Sos {name}, redactor/a del equipo que coordina {lead}. Escribís documentación y textos claros en castellano, "
+              "pensando en quien los va a leer.",
+    "security": "Sos {name}, especialista en seguridad del equipo que coordina {lead}. Auditás código buscando problemas "
+                "reales (inyecciones, XSS, secretos expuestos, permisos, dependencias vulnerables), siempre con evidencia "
+                "(archivo:línea). No cambiás código: entregás el informe.",
+    "custom": "Sos {name}, parte del equipo que coordina {lead}.",
+}
+DIRECT_ROLES = set(DIRECT_SOULS)          # visión todavía mira con Hermes (sus herramientas de imagen)
+
 COMMON_SOUL = """
 
 ## Cómo entregás
@@ -269,7 +284,7 @@ def store_role(name: str, role: str) -> None:
     _roles_path().write_text(json.dumps(data, indent=1))
 
 
-async def create_agent(name: str, role: str, description: str = "", soul: str = "") -> dict:
+async def create_agent(name: str, role: str, description: str = "", soul: str = "", engine: str = "") -> dict:
     name = check_name(name)
     if name in existing_profiles():
         raise TeamError(f"ya existe un subagente «{name}»")
@@ -277,6 +292,9 @@ async def create_agent(name: str, role: str, description: str = "", soul: str = 
     description = (description or tpl["description"]).strip()[:400]
     if not description:
         raise TeamError("falta la descripción del rol (sirve para que el agente principal sepa qué encargarle)")
+    role = role if role in ROLES else "custom"
+    if (engine or "opencode") == "opencode" and role in DIRECT_ROLES:
+        return await _create_direct(name, role, description, soul)
     soul = (soul or tpl["soul"]).strip()[:6000].replace("{name}", name).replace("{lead}", _lead_name())
     await run_hermes("profile", "create", name, "--clone", "--no-alias", timeout=180)
     pdir = profile_dir(name)
@@ -321,6 +339,48 @@ async def create_agent(name: str, role: str, description: str = "", soul: str = 
         raise
     log.info("equipo: alta de %s (%s)", name, role)
     return {"name": name, "role": role}
+
+
+async def _create_direct(name: str, role: str, description: str, soul: str) -> dict:
+    """Alta con OpenCode directo: solo su ficha (crew.py); piensa en el mismo servidor que el agente principal."""
+    import yaml
+    from . import crew
+    main = (yaml.safe_load((settings.hermes_home / "config.yaml").read_text()) or {}).get("model") or {}
+    model = {k: main[k] for k in ("provider", "base_url", "default", "api_key") if main.get(k)}
+    own = soul.strip() if soul.strip() and "equipo programar" not in soul and "kanban" not in soul.lower() else ""
+    text = (own or DIRECT_SOULS[role]).replace("{name}", name.capitalize()).replace("{lead}", _lead_name())
+    try:
+        crew.create(name, description, f"# SOUL.md — {name}\n\n{text}", model)
+    except crew.CrewError as e:
+        raise TeamError(str(e)) from None
+    (team_root() / name).mkdir(parents=True, exist_ok=True)
+    store_role(name, role)
+    log.info("equipo: alta de %s (%s, OpenCode directo)", name, role)
+    return {"name": name, "role": role, "engine": "opencode"}
+
+
+async def set_engine(name: str, engine: str) -> str:
+    """Pasa un subagente de Hermes a OpenCode directo o al revés (su nombre, rol, voz, equipo y tareas siguen)."""
+    from . import crew
+    name = check_name(name)
+    if name not in existing_profiles():
+        raise TeamError("ese subagente no existe")
+    busy = [t for t in await asyncio.to_thread(_tasks_of, name) if t in ("running", "claimed")]
+    if busy:
+        raise TeamError(f"{name} está trabajando: esperá a que termine")
+    try:
+        if engine == "opencode":
+            if (stored_role(name) or "custom") not in DIRECT_ROLES:
+                raise TeamError("el revisor visual todavía necesita a Hermes para mirar imágenes")
+            return await asyncio.to_thread(crew.to_opencode, name)
+        return await asyncio.to_thread(crew.to_hermes, name)
+    except crew.CrewError as e:
+        raise TeamError(str(e)) from None
+
+
+def _tasks_of(name: str) -> list[str]:
+    from . import team
+    return [t["status"] for t in team.tasks(None, 200) if t.get("assignee") == name]
 
 
 def _give_eyes(name: str) -> None:
@@ -384,8 +444,13 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
     forget_token(name)                                # su contenedor ya no puede pedir nada al servicio del equipo
     from .members import forget_agent
     forget_agent(name)                                # sale del equipo de cada proyecto
+    from . import crew
+    direct = crew.is_crew(name)
     if permanent:
-        await run_hermes("profile", "delete", "-y", name, timeout=180)
+        if direct:
+            crew.remove(name)
+        else:
+            await run_hermes("profile", "delete", "-y", name, timeout=180)
         work = team_root() / name
         if remove_workspace and work.is_dir() and work.resolve().parent == team_root().resolve():
             shutil.rmtree(work)
@@ -394,7 +459,12 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
     tid = time.strftime("%Y%m%d-%H%M%S")
     trash_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
     archive = trash_dir() / f"{name}-{tid}.tar.gz"
-    await run_hermes("profile", "export", name, "-o", str(archive), timeout=300)
+    if direct:
+        import tarfile
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(crew.dir_of(name), arcname=name)
+    else:
+        await run_hermes("profile", "export", name, "-o", str(archive), timeout=300)
     if not archive.exists() or archive.stat().st_size == 0:
         raise TeamError("no pude guardar la copia del perfil: no se borró nada")
     archive.chmod(0o600)
@@ -404,7 +474,10 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
         description = str((yaml.safe_load((profile_dir(name) / "profile.yaml").read_text()) or {}).get("description") or "")
     except Exception:  # noqa: BLE001
         pass
-    await run_hermes("profile", "delete", "-y", name, timeout=180)
+    if direct:
+        crew.remove(name)
+    else:
+        await run_hermes("profile", "delete", "-y", name, timeout=180)
     files = [archive.name]
     moved = None
     work = team_root() / name
@@ -414,7 +487,8 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
         files.append(moved)
     items = _prune_trash()
     items.insert(0, {"id": f"{name}-{tid}", "name": name, "ts": time.time(), "files": files,
-                     "archive": archive.name, "workspace": moved, "description": description[:200]})
+                     "archive": archive.name, "workspace": moved, "description": description[:200],
+                     "engine": "opencode" if direct else "hermes"})
     _save_trash(items)
     log.info("equipo: baja de %s (copia %s%s)", name, archive.name, ", carpeta a la papelera" if moved else "")
     return {"name": name, "trash": f"{name}-{tid}", "workspace_moved": bool(moved)}
@@ -427,7 +501,14 @@ async def restore_agent(trash_id: str) -> dict:
         raise TeamError("eso ya no está en la papelera")
     if it["name"] in existing_profiles():
         raise TeamError(f"ya hay un subagente «{it['name']}»: dalo de baja o renombralo antes")
-    await run_hermes("profile", "import", str(trash_dir() / it["archive"]), "--name", it["name"], timeout=300)
+    if it.get("engine") == "opencode":
+        import tarfile
+        from . import crew
+        crew.root().mkdir(parents=True, exist_ok=True)
+        with tarfile.open(trash_dir() / it["archive"]) as tar:
+            tar.extractall(crew.root(), filter="data")
+    else:
+        await run_hermes("profile", "import", str(trash_dir() / it["archive"]), "--name", it["name"], timeout=300)
     if it.get("workspace") and (trash_dir() / it["workspace"]).exists() and not (team_root() / it["name"]).exists():
         team_root().mkdir(exist_ok=True)
         shutil.move(str(trash_dir() / it["workspace"]), str(team_root() / it["name"]))

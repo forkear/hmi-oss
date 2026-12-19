@@ -404,6 +404,7 @@ export class TeamView {
       return false;
     }
     this.busy = false;
+    this.engineBusy = false;
     if (m.ok) {
       const s = this.screen;
       if (s.kind === "form") {
@@ -1488,7 +1489,7 @@ export class TeamView {
       this.unitFrame(p, queued, { still: true }),
       h("p.tv-lead.tv-agent__about", p.main ? "Coordina al equipo: reparte tareas, sigue el avance y te cuenta." : p.description || "Sin descripción."),
       h("div.tv-actions.tv-actions--wide",
-        this.btn(h("span", { html: `${svg("chat")} Hablar` }), "tv-btn--primary", () => { this.close(); this.d.onTalk(p.id); }),
+        p.engine === "opencode" ? null : this.btn(h("span", { html: `${svg("chat")} Hablar` }), "tv-btn--primary", () => { this.close(); this.d.onTalk(p.id); }),
         p.main ? null : this.btn(h("span", { html: `${svg("plus")} Asignar tarea` }), "tv-btn--add", () => this.form("task", { agent: p.id }), { needs: "team_assign" })),
     ];
     if (p.main) return { title: display(p), sub: "Agente principal", body: [...top, voice] };
@@ -1496,10 +1497,11 @@ export class TeamView {
     this.agentTab ??= new Map();
     let tab = this.agentTab.get(p.id) || "summary";
     if ((tab === "powers" || tab === "settings") && !can("team_power_set")) tab = "summary";
+    if (tab === "powers" && p.engine === "opencode") tab = "summary";
     const open = mine.filter((t) => ACTIVE.has(t.status)), done = mine.filter((t) => !ACTIVE.has(t.status));
     const tabs = h("div.tv-seg.tv-seg--agent", { role: "tablist", "aria-label": `Secciones de ${display(p)}` },
       [["summary", "Resumen"], ["tasks", `Tareas${open.length ? ` ${open.length}` : ""}`], ["powers", "Poderes"], ["settings", "Ajustes"]]
-        .filter(([id]) => id === "summary" || id === "tasks" || can("team_power_set"))
+        .filter(([id]) => id === "summary" || id === "tasks" || (can("team_power_set") && !(id === "powers" && p.engine === "opencode")))
         .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id),
           on: { click: () => { this.agentTab.set(p.id, id); this.render(true); } } }, label)));
     let content;
@@ -1509,7 +1511,7 @@ export class TeamView {
       content = [
         now ? this.section("Ahora", this.taskRow(now, { showAgent: false })) : null,
         needs.length ? this.section(`Esperan tu decisión · ${needs.length}`, h("div.tv-list", needs.map((t) => this.taskRow(t, { showAgent: false })))) : null,
-        can("team_power_set") ? this.powersSection(p) : null,
+        can("team_power_set") && p.engine !== "opencode" ? this.powersSection(p) : null,
       ];
     } else if (tab === "tasks") {
       content = mine.length ? [
@@ -1519,7 +1521,7 @@ export class TeamView {
     } else if (tab === "powers") {
       content = this.powersBody(p);
     } else {
-      content = [this.agentServer(p), this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
+      content = [this.agentEngine(p), this.agentServer(p), p.engine === "opencode" ? null : this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
     }
     return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
   }
@@ -2040,6 +2042,20 @@ export class TeamView {
         this.btn(this.ocTesting === effective ? "Probando…" : "Probar", "", () => this.test(effective), { disabled: !!this.ocTesting }),
         changed ? this.btn("Guardar", "tv-btn--primary", () => { this.d.send({ type: "agent_opencode", agent: p.id, model: chosen || "" }); this.drafts.delete(key); }) : null),
       this.testResult(effective));
+  }
+
+  /** Con qué trabaja: OpenCode directo (la HMI corre y verifica sus tareas) o un Hermes que maneja a OpenCode. */
+  agentEngine(p) {
+    if (!can("team_engine")) return null;
+    const direct = p.engine === "opencode";
+    const opts = [["opencode", "OpenCode directo", "Programa él mismo; la HMI verifica cada tarea con pruebas (compila, tests, la app carga sin errores). Más rápido y se traba menos."],
+      ["hermes", "Hermes + OpenCode", "Un Hermes coordina y le pide el código a OpenCode. Hace falta para mirar imágenes (revisor visual)."]];
+    return this.section("Motor",
+      h("div.tv-pick.tv-pick--col", opts.map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String((direct ? "opencode" : "hermes") === id),
+        disabled: !!this.engineBusy || !!p.current,
+        on: { click: () => { if ((direct ? "opencode" : "hermes") === id) return; this.engineBusy = true; this.d.send({ type: "team_engine", agent: p.id, engine: id }); this.render(); } } },
+      h("b", label), h("small", desc)))),
+      p.current ? h("p.tv-hint", "Está trabajando: se puede cambiar cuando termine.") : null);
   }
 
   dangerZone(p) {

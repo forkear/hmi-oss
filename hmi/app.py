@@ -518,7 +518,7 @@ async def ws_endpoint(ws: WebSocket):
             elif kind == "team":
                 asyncio.create_task(send_team(client))
             elif kind in ("team_create", "team_delete", "team_restore", "team_purge", "team_assign", "team_task", "team_queue", "team_request",
-                          "team_project", "team_project_action"):
+                          "team_project", "team_project_action", "team_engine"):
                 asyncio.create_task(team_do(client, kind, msg))
             elif kind.startswith("meeting_"):
                 asyncio.create_task(meeting_live.handle(client, kind, msg))
@@ -936,7 +936,8 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
     async with _team_lock:
         try:
             if kind == "team_create":
-                r = await team_actions.create_agent(s("name", 40), s("role", 20), s("description", 400), s("soul", 6000))
+                r = await team_actions.create_agent(s("name", 40), s("role", 20), s("description", 400), s("soul", 6000),
+                                                    s("engine", 12))
                 message = f"Listo: {r['name']} se sumó al equipo."
             elif kind == "team_delete":
                 name = s("name", 40)
@@ -952,6 +953,8 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
             elif kind == "team_restore":
                 r = await team_actions.restore_agent(s("id", 80))
                 message = f"{r['name']} volvió al equipo."
+            elif kind == "team_engine":
+                message = await team_actions.set_engine(s("agent", 40), s("engine", 12))
             elif kind == "team_request":
                 req = team_requests.get(s("id", 40)) or {}
                 busy = req.get("kind") == "baja" and any(

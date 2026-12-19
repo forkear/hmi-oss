@@ -57,7 +57,7 @@ def test_names_are_normalized():
 
 
 def test_create_agent_replaces_cloned_memory(env):
-    r = run(A.create_agent("investigador", "research"))
+    r = run(A.create_agent("investigador", "research", engine="hermes"))
     p = env["hermes"] / "profiles" / "investigador"
     assert r["name"] == "investigador"
     assert ["profile", "create", "investigador", "--clone", "--no-alias"] in env["calls"]
@@ -69,11 +69,11 @@ def test_create_agent_replaces_cloned_memory(env):
     assert "investigador" in soul and "{name}" not in soul and "MEDIA:" in soul
     assert (env["home"] / "equipo" / "investigador").is_dir()
     with pytest.raises(TeamError, match="ya existe"):
-        run(A.create_agent("investigador", "research"))
+        run(A.create_agent("investigador", "research", engine="hermes"))
 
 
 def test_delete_exports_before_deleting(env):
-    run(A.create_agent("dev2", "dev"))
+    run(A.create_agent("dev2", "dev", engine="hermes"))
     work = env["home"] / "equipo" / "dev2"
     (work / "algo.txt").write_text("x")
     env["calls"].clear()
@@ -95,7 +95,7 @@ def test_delete_exports_before_deleting(env):
 
 
 def test_delete_permanent_leaves_nothing(env):
-    run(A.create_agent("dev3", "dev"))
+    run(A.create_agent("dev3", "dev", engine="hermes"))
     work = env["home"] / "equipo" / "dev3"
     (work / "algo.txt").write_text("x")
     env["calls"].clear()
@@ -107,7 +107,7 @@ def test_delete_permanent_leaves_nothing(env):
 
 
 def test_purge_trash_removes_copy_and_folder(env):
-    run(A.create_agent("dev4", "dev"))
+    run(A.create_agent("dev4", "dev", engine="hermes"))
     r = run(A.delete_agent("dev4", True, running=False))
     assert len(list(env["trash"].iterdir())) == 3                              # index + copia + carpeta
     A.purge_trash(r["trash"])
@@ -125,7 +125,7 @@ def test_delete_refuses_unknown_or_main(env):
 
 
 def test_assign_task(env, monkeypatch):
-    run(A.create_agent("dev2", "dev"))
+    run(A.create_agent("dev2", "dev", engine="hermes"))
     env["calls"].clear()
 
     async def models(refresh=False):
