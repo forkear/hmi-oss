@@ -1,7 +1,7 @@
 
 <!-- ======================================================= 5 -->
 <section class="ch" id="c5">
-  <div class="ch-head"><div class="ch-num">5</div><div><h2>El equipo de agentes</h2><p>Un agente principal que coordina y subagentes con oficio, nivel y mérito.</p></div></div>
+  <div class="ch-head"><div class="ch-num">5</div><div><h2>El equipo de agentes</h2><p>Un agente principal que coordina y subagentes con oficio, que programan con OpenCode.</p></div></div>
 
   <p>Cada subagente es un <b>perfil de Hermes</b>: tiene su propia personalidad (<code>SOUL.md</code>), su memoria, su configuración y su
   carpeta de trabajo. El agente principal —Aurora— coordina: recibe tus pedidos, arma las tareas, sigue el avance y te cuenta. Los
@@ -350,4 +350,35 @@
   </figure>
 
   <div class="callout"><span class="t">Varios servidores</span><p>Cada máquina que corre modelos es un <b>servidor</b> (Más → Equipo → Servidores de modelos). La HMI reconoce si es llama.cpp, Ollama, LM Studio, MLX o una API cualquiera y le lee el contexto y las sesiones; lo que no informa, lo anotás. Cada subagente elige el suyo en su ficha ("Dónde piensa"), y trabajan <b>tantos a la vez como sesiones haya</b>, dejando siempre una libre para la charla. La memoria de trabajo se guarda por servidor + modelo, y las estadísticas comparan servidores.</p></div>
+</section>
+
+<section class="ch" id="c9n">
+  <div class="ch-head"><div class="ch-num">9+</div><div><h2>Arquitectura 3: menos piezas, todo verificado</h2><p>Hermes para charlar, OpenCode para trabajar y la HMI para verificar.</p></div></div>
+  <p>Un subagente de Hermes era un modelo dándole órdenes a otro modelo (OpenCode): dos ciclos que se podían trabar, dos instrucciones que se podían ignorar y unos 6K de memoria gastados antes de empezar. Ahora <b>cada agente trabaja con OpenCode directo</b> y la HMI hace lo que mejor hace el código: elegir cuándo arranca cada tarea, verificarla y avisar. Hermes se queda para lo que hace bien: la charla con el agente principal.</p>
+  <figure>
+    <svg viewBox="0 0 540 150">
+      <g font-size="8.4" fill="#e4efff">
+        <rect x="6" y="10" width="92" height="40" fill="none" stroke="#fcee0a"/><text x="14" y="27">Tarea lista</text><text x="14" y="40" fill="#8f9db6">en el tablero</text>
+        <rect x="116" y="10" width="110" height="40" fill="none" stroke="#00f0ff"/><text x="124" y="27">Trabajador HMI</text><text x="124" y="40" fill="#8f9db6">lugar en su servidor</text>
+        <rect x="244" y="10" width="110" height="40" fill="none" stroke="#00f0ff"/><text x="252" y="27">OpenCode</text><text x="252" y="40" fill="#8f9db6">personalidad + pedido</text>
+        <rect x="372" y="10" width="150" height="40" fill="none" stroke="#39ff88"/><text x="380" y="27">Verificación por código</text><text x="380" y="40" fill="#8f9db6">tests · la app carga sin errores</text>
+        <path d="M98 30h18M226 30h18M354 30h18" stroke="#8cfbff"/>
+        <path d="M447 50v26H299V50" fill="none" stroke="#ff2a6d" stroke-dasharray="3 2"/><text x="318" y="70" fill="#ff2a6d">falló: se lo devuelve (hasta 3 vueltas)</text>
+        <rect x="372" y="96" width="150" height="40" fill="none" stroke="#39ff88"/><text x="380" y="113">Hecha + commit + aviso</text><text x="380" y="126" fill="#8f9db6">también en el teléfono</text>
+        <path d="M497 50v46" stroke="#39ff88"/>
+        <rect x="6" y="96" width="220" height="40" fill="none" stroke="#b48cff"/><text x="14" y="113">Servidor MCP de la HMI</text><text x="14" y="126" fill="#8f9db6">principal · tus asistentes · captura y visión</text>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 13</b>El camino de una tarea con OpenCode directo. Si otra tarea ya trabaja en el mismo proyecto, esta va en una rama aparte y se integra al terminar.</figcaption>
+  </figure>
+  <table>
+    <thead><tr><th>Misma app Flask</th><th>Hermes + OpenCode</th><th>OpenCode directo</th></tr></thead>
+    <tbody>
+      <tr><td><b>Tiempo</b></td><td>67 s</td><td>55 s</td></tr>
+      <tr><td><b>Tests escritos</b></td><td>4</td><td>9</td></tr>
+      <tr><td><b>Verificada por el sistema</b></td><td>no</td><td>sí: tests y la app en el navegador</td></tr>
+      <tr><td><b>Resumen en la tarea</b></td><td>vacío</td><td>completo</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><span class="t">Lo que suma</span><p><b>Servidor MCP</b>: el agente principal usa funciones con datos validados (no comandos de texto) y actúa con el rol de quien le habla; tus otros asistentes se conectan con una clave por cuenta. <b>Estado del equipo</b> armado por código en cada charla. <b>Reuniones</b> que se vuelven a escuchar y se deciden con la voz. <b>Avisos en el teléfono</b> con la app cerrada. Imagen más liviana (3,8 GB): voz local sin PyTorch y memoria en lista.</p></div>
 </section>
