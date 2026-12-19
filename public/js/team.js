@@ -12,6 +12,7 @@ import { toolName } from "./monitor.js";
 import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
 import { can, applyNeeds } from "./perms.js";
+import { voiceStatus } from "./voicefx.js";
 
 const STATUS = {
   running: ["Trabajando", "run"], claimed: ["Arrancando", "run"], ready: ["En cola", "wait"], todo: ["En cola", "wait"],
@@ -2313,9 +2314,10 @@ export class TeamView {
     const sayBox = h("section.tv-say",
       h("div.tv-say__head", h("b", "Contalo con tus palabras"), h("small", "o tocá el micrófono y hablá")),
       h("div.tv-say__row", say, mic),
+      voiceStatus(d, { level: this.d.dictation?.level, since: this.dictSince, heard: this.dictHeard,
+        thinking: this.dictVoice ? "Procesando lo que dijiste…" : `${mainName()} está armando la tarea…` }),
       h("div.tv-say__foot",
-        h("span.tv-hint", d === "listening" ? "Escuchando… tocá ■ cuando termines." : d === "thinking" ? `${mainName()} está armando la tarea…`
-          : "Completa abajo a quién, el título y el pedido, y los pasos que siguen. Revisalo antes de asignar."),
+        h("span.tv-hint", d ? "" : "Completa abajo a quién, el título y el pedido, y los pasos que siguen. Revisalo antes de asignar."),
         this.btn(d === "thinking" ? "Armando…" : "Armar la tarea", "tv-btn--sm tv-btn--primary", () => this.draftFrom(st), { disabled: !!d })));
     const thenRows = st.then.map((x, i) => h("div.tv-then",
       h("div.tv-then__head", h("b", `${i + 2}. Cuando termine lo anterior`),
@@ -2368,6 +2370,7 @@ export class TeamView {
       if (rec.duration < 0.6) { this.drafting = null; this.d.toast("Muy corto: hablá un poco más."); return this.render(); }
       this.drafting = "thinking";
       this.draftFor = st;
+      this.dictVoice = true; this.dictHeard = "";
       this.render();
       this.d.send({ type: "task_draft", data: rec.data, mime: rec.mime, project: st.lockProject ? st.project : "" });
       return;
@@ -2376,6 +2379,7 @@ export class TeamView {
     try { await this.d.dictation.start(); }
     catch (e) { return this.d.toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado." : "No pude abrir el micrófono."); }
     this.drafting = "listening";
+    this.dictSince = Date.now(); this.dictHeard = "";
     this.render();
   }
 
@@ -2383,7 +2387,7 @@ export class TeamView {
     const text = (st.say || "").trim();
     if (this.drafting) return;
     if (!text) return this.d.toast("Escribí arriba qué querés que haga el equipo, o tocá el micrófono.");
-    this.drafting = "thinking";
+    this.drafting = "thinking"; this.dictVoice = false; this.dictHeard = "";
     this.draftFor = st;
     this.render();
     this.d.send({ type: "task_draft", text, project: st.lockProject ? st.project : "" });
@@ -2393,7 +2397,7 @@ export class TeamView {
   onDraft(m) {
     const st = this.draftFor;
     if (!st) return;
-    if (m.heard != null) { st.say = m.heard; return this._soft(); }
+    if (m.heard != null) { st.say = m.heard; this.dictHeard = m.heard; return this._soft(); }
     this.drafting = null;
     if (m.error) { this.d.toast(m.error, 6000); return this.render(); }
     const [first, ...rest] = m.draft?.steps || [];

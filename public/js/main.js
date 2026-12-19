@@ -1913,6 +1913,7 @@ const teamView = new TeamView($("teamApp"), {
       const r = await recorder.stop(false);
       return r ? { duration: r.duration, mime: r.mime, data: await blobToBase64(r.blob) } : null;
     },
+    level: () => recorder.level(),          // para animar mientras se dicta
   },
   embedded: true,
   onTalk: (id) => { setSection("chat"); chooseAgent(id); },

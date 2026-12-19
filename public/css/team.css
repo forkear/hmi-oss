@@ -1129,3 +1129,21 @@ i.is-mem { background: #a78bfa; }
 .tv-chip--done { color: var(--ok); background: rgba(57, 255, 136, 0.08); border-color: rgba(57, 255, 136, 0.35); }
 .tv-finished { display: flex; flex-direction: column; gap: 6px; border-color: rgba(57, 255, 136, 0.35); }
 .tv-finished .tv-btn { align-self: flex-start; }
+
+/* dictado: escuchando (barras con la voz + reloj) y procesando */
+.vfx { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 12px; margin: 8px 0;
+  border: 1px solid rgba(255, 42, 109, 0.45); border-radius: 10px; background: rgba(255, 42, 109, 0.07); font-size: 13.5px; }
+.vfx--thinking { border-color: rgba(0, 240, 255, 0.4); background: rgba(0, 240, 255, 0.06); }
+.vfx__bars { display: inline-flex; align-items: center; gap: 3px; height: 26px; }
+.vfx__bars i { display: block; width: 4px; height: 26px; border-radius: 2px; background: var(--mag);
+  box-shadow: 0 0 6px rgba(255, 42, 109, 0.6); transform: scaleY(0.15); transform-origin: center; transition: transform 60ms linear; }
+.vfx__txt { flex: 1; min-width: 160px; color: var(--text); }
+.vfx__clock { font: 600 13px var(--mono, monospace); color: var(--mag); }
+.vfx--listening::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--mag);
+  box-shadow: 0 0 8px var(--mag); animation: vfx-rec 1.1s ease-in-out infinite; }
+.vfx__spin { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(0, 240, 255, 0.25); border-top-color: var(--cyan);
+  animation: vfx-spin .8s linear infinite; }
+.vfx__heard { flex-basis: 100%; color: var(--muted); font-style: italic; }
+@keyframes vfx-rec { 50% { opacity: .25; } }
+@keyframes vfx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .vfx__spin, .vfx--listening::before { animation: none; } }

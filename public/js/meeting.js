@@ -8,6 +8,7 @@
 
 import { VoicePlayer } from "./audio.js";
 import { can } from "./perms.js";
+import { voiceStatus } from "./voicefx.js";
 
 const KIND_LABEL = { feature: "Funcionalidad", quality: "Calidad", security: "Seguridad" };
 const PHASES = {
@@ -460,7 +461,7 @@ export function installProjectAuto(TeamView, k) {
   P.onProjectAuto = function (m) {
     if (m.type === "meeting_schedule_draft") {
       const tl = (this._amTell ??= new Map()).get(m.slug) || {};
-      if (m.heard != null) tl.text = m.heard;
+      if (m.heard != null) { tl.text = m.heard; tl.heard = m.heard; }
       if (m.error) { tl.busy = null; this.d.toast(m.error, 5000); }
       if (m.draft) {
         tl.busy = null; tl.open = false;
@@ -477,8 +478,8 @@ export function installProjectAuto(TeamView, k) {
       if (d?.saving) this._schedDraft.delete(m.slug);
     } else if (m.type === "project_rumbo") {
       const st = (this._rb ??= new Map()).get(m.slug) || {};
-      if (m.heard != null) st.tell = m.heard;
-      if (m.error) { st.busy = null; this.d.toast(m.error, 5000); }
+      if (m.heard != null) { st.tell = m.heard; st.heard = m.heard; }
+      if (m.error) { st.busy = null; st.heard = ""; this.d.toast(m.error, 5000); }
       if (m.draft) { st.busy = null; st.fields = { ...m.draft }; st.telling = false; this.d.toast("Revisá el rumbo y guardalo.", 4000); }
       if (m.saved) { this._rb.delete(m.slug); this.d.toast("Rumbo guardado.", 2500); this._soft(); return; }
       this._rb.set(m.slug, st);
@@ -500,11 +501,13 @@ export function installProjectAuto(TeamView, k) {
     const tell = st.telling ? h("div.rb-tell",
       h("p.tv-hint", "Contale con tus palabras hacia dónde querés llevar el proyecto, qué no querés y cuándo estaría listo. Lo ordena en las cuatro partes y vos lo revisás antes de guardar."),
       h("textarea.tv-input", { rows: 3, value: st.tell || "", placeholder: "Quiero que…", on: { input: (e) => { st.tell = e.target.value; set({ tell: e.target.value }); k.grow(e.target); } } }),
+      voiceStatus(st.busy, { level: this.d.dictation?.level, since: st.since, heard: st.heard,
+        thinking: st.dictated ? "Procesando lo que dijiste…" : `${k.mainName()} lo está ordenando…` }),
       h("div.tv-actions",
         this.btn(h("span", { html: `${svg("mic")} ${st.busy === "listening" ? "Terminar de hablar" : "Dictar"}` }), st.busy === "listening" ? "tv-btn--danger" : "", () => this._rbDictate(slug), { disabled: st.busy === "thinking" }),
         this.btn(st.busy === "thinking" ? "Ordenando…" : "Ordenarlo", "tv-btn--primary", () => {
           if (!(st.tell || "").trim()) return this.d.toast("Escribí o dictá hacia dónde querés llevarlo.");
-          set({ busy: "thinking" });
+          set({ busy: "thinking", dictated: false, heard: "" });
           this.d.send({ type: "rumbo_draft", slug, text: st.tell });
           this.render();
         }, { disabled: !!st.busy }),
@@ -548,7 +551,7 @@ export function installProjectAuto(TeamView, k) {
     if (st.busy === "listening") {
       const rec = await this.d.dictation?.stop();
       if (!rec || rec.duration < 0.6) { st.busy = null; this.d.toast("Muy corto: hablá un poco más."); return this.render(); }
-      st.busy = "thinking";
+      Object.assign(st, { busy: "thinking", dictated: true, heard: "" });
       this.render();
       this.d.send({ type: "rumbo_draft", slug, data: rec.data, mime: rec.mime });
       return;
@@ -556,7 +559,7 @@ export function installProjectAuto(TeamView, k) {
     if (st.busy) return;
     try { await this.d.dictation.start(); }
     catch (e) { return this.d.toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado." : "No pude abrir el micrófono."); }
-    st.busy = "listening";
+    Object.assign(st, { busy: "listening", since: Date.now(), heard: "" });
     this._rb.set(slug, st);
     this.render();
   };
@@ -566,7 +569,7 @@ export function installProjectAuto(TeamView, k) {
     if (tl.busy === "listening") {
       const rec = await this.d.dictation?.stop();
       if (!rec || rec.duration < 0.6) { tl.busy = null; this.d.toast("Muy corto: hablá un poco más."); return this.render(); }
-      tl.busy = "thinking";
+      Object.assign(tl, { busy: "thinking", dictated: true, heard: "" });
       this.render();
       this.d.send({ type: "meeting_schedule_draft", slug, data: rec.data, mime: rec.mime });
       return;
@@ -574,7 +577,7 @@ export function installProjectAuto(TeamView, k) {
     if (tl.busy) return;
     try { await this.d.dictation.start(); }
     catch (e) { return this.d.toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado." : "No pude abrir el micrófono."); }
-    tl.busy = "listening";
+    Object.assign(tl, { busy: "listening", since: Date.now(), heard: "" });
     this._amTell.set(slug, tl);
     this.render();
   };
@@ -627,6 +630,8 @@ export function installProjectAuto(TeamView, k) {
     const tell = tl.open ? h("div.rb-tell",
       h("p.tv-hint", "Decilo como te salga: «de lunes a viernes a las 9 y a las 3 de la tarde», «solo los martes a las 10». Lo ordena y lo revisás antes de guardar."),
       h("textarea.tv-input", { rows: 2, value: tl.text || "", placeholder: "Quiero reuniones…", on: { input: (e) => { tl.text = e.target.value; setT({ text: e.target.value }); k.grow(e.target); } } }),
+      voiceStatus(tl.busy, { level: this.d.dictation?.level, since: tl.since, heard: tl.heard,
+        thinking: tl.dictated ? "Procesando lo que dijiste…" : "Ordenando los días y horarios…" }),
       h("div.tv-actions",
         this.btn(h("span", { html: `${svg("mic")} ${tl.busy === "listening" ? "Terminar de hablar" : "Dictar"}` }), tl.busy === "listening" ? "tv-btn--danger" : "", () => this._amDictate(slug), { disabled: tl.busy === "thinking" }),
         this.btn(tl.busy === "thinking" ? "Ordenando…" : "Ordenarlo", "tv-btn--primary", () => {
