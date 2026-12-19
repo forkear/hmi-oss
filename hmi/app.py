@@ -156,7 +156,9 @@ async def security_headers(request: Request, call_next):
     resp: Response = await call_next(request)
     host = request.headers.get("host", "")
     # por puerto: la app prueba si el navegador acepta el certificado en el puerto de la vista previa
-    pv_connect = f" https://{host.rsplit(':', 1)[0]}:*" if not settings.preview_domain and preview.port_mode() and host else ""
+    # (con dominio: la misma prueba contra https://<prefijo><proyecto>.<dominio>)
+    pv_connect = (f" https://*.{settings.preview_domain}" if settings.preview_domain
+                  else f" https://{host.rsplit(':', 1)[0]}:*" if preview.port_mode() and host else "")
     resp.headers["Content-Security-Policy"] = (
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; "
         f"media-src 'self' blob: data:; connect-src 'self' wss://{host}{pv_connect}; font-src 'self'; "
