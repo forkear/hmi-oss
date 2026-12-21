@@ -64,7 +64,7 @@ contrasena: "…"             # la escribe el humano
 ## 3. Instalar
 
 ```bash
-git clone <este-repo> hmi && cd hmi
+git clone https://github.com/forkear/hmi-oss.git hmi && cd hmi
 ./instalar --respuestas ~/hmi-respuestas.yaml
 ```
 

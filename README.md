@@ -86,7 +86,7 @@ Todo corre en contenedores (`deploy/compose.yaml`); los modelos, no: son tuyos y
 ## Instalación
 
 ```bash
-git clone <este-repo> hmi && cd hmi
+git clone https://github.com/forkear/hmi-oss.git hmi && cd hmi
 ./instalar
 ```
 

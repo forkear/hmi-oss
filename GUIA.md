@@ -106,7 +106,7 @@ curl http://192.168.1.20:8080/v1/models -H "Authorization: Bearer TU_CLAVE"
 ## 5. Instalación
 
 ```bash
-git clone <este-repo> hmi && cd hmi
+git clone https://github.com/forkear/hmi-oss.git hmi && cd hmi
 ./instalar
 ```
 
