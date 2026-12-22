@@ -551,7 +551,10 @@ def _headers(host: str = "") -> dict:
     else:
         ancestors = f"https://*.{settings.preview_domain}"
     return {"Content-Security-Policy": f"frame-ancestors {ancestors}",
-            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff",
+            # nada sale a otros sitios, pero la app sí recibe el suyo: con no-referrer el navegador manda «Origin: null»
+            # en los formularios y Django los rechaza
+            "Referrer-Policy": "same-origin",
             "Cache-Control": "no-store"}
 
 
@@ -634,6 +637,10 @@ async def _proxy(request: Request, port: int, host: str = "127.0.0.1", pub: int 
     if _client is None:
         _client = httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=300, write=60, pool=10))
     headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP and not (pub and k.lower() == "cookie")]
+    # Un pedido de la app a sí misma: la app se cree en 127.0.0.1 y no reconocería la dirección de la vista previa como
+    # propia (el 403 de CSRF de Django). Los que vienen de otro sitio llevan su Origin tal cual y los rechaza ella.
+    if request.headers.get("origin") == f"https://{request.headers.get('host', '')}":
+        headers = [(k, v) for k, v in headers if k.lower() != "origin"]
     if pub and (jar := _app_cookies(request.headers.get("cookie", ""), pub)):
         headers.append(("cookie", jar))
     headers += [("host", f"127.0.0.1:{port}"), ("x-forwarded-proto", "https"),

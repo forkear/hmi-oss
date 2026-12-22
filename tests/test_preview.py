@@ -142,3 +142,30 @@ def test_without_a_domain_previews_are_off(monkeypatch):
     assert PV.parse_host("p-clima.miservidor.lan") == (None, "")
     with pytest.raises(RuntimeError, match="HMI_PREVIEW_DOMAIN"):
         PV.open_url("clima")
+
+
+def test_forms_of_the_app_reach_it_as_its_own_and_others_do_not(monkeypatch):
+    """Django compara el Origin con su dirección (127.0.0.1): el de la propia vista previa no se le pasa; uno ajeno, sí."""
+    import httpx
+    from starlette.requests import Request
+    seen = []
+
+    def app(req):
+        seen.append(req.headers.get("origin"))
+        return httpx.Response(200, text="ok", headers={"Referrer-Policy": "no-referrer"})
+    monkeypatch.setattr(V, "_client", httpx.AsyncClient(transport=httpx.MockTransport(app)))
+
+    async def post(origin):
+        async def receive():
+            return {"type": "http.request", "body": b"a=1", "more_body": False}
+        req = Request({"type": "http", "method": "POST", "path": "/", "query_string": b"", "scheme": "http", "server": ("x", 80),
+                       "headers": [(b"host", b"p-juego--ab.casa.lan"), (b"origin", origin.encode())]}, receive)
+        return await V._proxy(req, 9000)
+
+    async def go():
+        r = await post("https://p-juego--ab.casa.lan")
+        assert r.headers["referrer-policy"] == "same-origin"      # con no-referrer el navegador manda «Origin: null»
+        await post("https://malo.example")
+        await post("https://p-otro--cd.casa.lan")
+    asyncio.run(go())
+    assert seen == [None, "https://malo.example", "https://p-otro--cd.casa.lan"]
