@@ -535,10 +535,38 @@ export class TeamView {
     });
     const liveStick = (s.kind === "live" && this._liveStick) || (s.kind === "meeting" && this._mtStick && this.meetingActive() && this._mt.tab === "log");
     this._mtStick = false;
-    this.body.scrollTop = liveStick ? this.body.scrollHeight : fresh ? 0 : same ? keepY : this.scroll.get(key) || 0;
+    if (!same) this._tabKey = "";
+    if (same && this._tabKey === key && !liveStick) this._holdTab(keepY);
+    else this.body.scrollTop = liveStick ? this.body.scrollHeight : fresh ? 0 : same ? keepY : this.scroll.get(key) || 0;
     this._syncWatch();
     applyNeeds(this.root);
     if (keepX.length) this.body.querySelectorAll(".tv-code, .tv-md pre, .tv-md table").forEach((el, i) => { if (keepX[i]) el.scrollLeft = keepX[i]; });
+  }
+
+  /** Cambió la pestaña de adentro de la pantalla: la barra de pestañas queda donde estaba, sin saltar arriba. */
+  renderTab() {
+    this._tabKey = this._key();
+    this._tabMoved = true;
+    this.render();
+  }
+
+  /** Deja el scroll en `y`. Si lo nuevo es más corto (o todavía está cargando), agrega el aire que falta abajo. */
+  _holdTab(y) {
+    const b = this.body;
+    b.querySelector(".tv-hold")?.remove();
+    if (this._tabMoved) {                    // con la barra pegada arriba, lo nuevo se ve desde su comienzo
+      this._tabMoved = false;
+      const bar = b.querySelector(".tv-seg");
+      b.scrollTop = 0;
+      if (bar) y = Math.min(y, Math.max(0, Math.ceil(bar.getBoundingClientRect().top - b.getBoundingClientRect().top)));
+    }
+    // se mide dónde termina lo escrito: si no llena la pantalla, scrollHeight no lo dice
+    const hold = h("div.tv-hold", { "aria-hidden": "true" });
+    b.append(hold);
+    const end = hold.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop + parseFloat(getComputedStyle(b).paddingBottom);
+    const lack = Math.ceil(y + b.clientHeight - end);
+    if (lack > 0) hold.style.height = `${lack}px`; else hold.remove();
+    b.scrollTop = y;
   }
 
   _badge(tab, n) {
@@ -1154,7 +1182,7 @@ export class TeamView {
     const st = this.projectStats(s.id);
     const seg = h("div.tv-seg", { role: "tablist" }, [["tasks", `Tareas${mine.length ? ` ${mine.length}` : ""}`], ["notes", "Notas"], ["code", "Código"], ["history", "Historial"], ["usage", "Consumo"], ["settings", "Ajustes"]]
       .filter(([id]) => id !== "settings" || can("team_project_action"))
-      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.projectTab.set(s.id, id); this.render(); } } }, label)));
+      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.projectTab.set(s.id, id); this.renderTab(); } } }, label)));
     let content;
     if (tab === "tasks") {
       const act = mine.filter((t) => ACTIVE.has(t.status)), rest = mine.filter((t) => !ACTIVE.has(t.status));
@@ -1703,7 +1731,7 @@ export class TeamView {
       [["summary", "Resumen"], ["tasks", `Tareas${open.length ? ` ${open.length}` : ""}`], ["usage", "Consumo"], ["powers", "Poderes"], ["settings", "Ajustes"]]
         .filter(([id]) => ["summary", "tasks", "usage"].includes(id) || (can("team_power_set") && !(id === "powers" && p.engine === "opencode")))
         .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id),
-          on: { click: () => { this.agentTab.set(p.id, id); this.render(true); } } }, label)));
+          on: { click: () => { this.agentTab.set(p.id, id); this.renderTab(); } } }, label)));
     let content;
     if (tab === "summary") {
       const needs = mine.filter((t) => needsYou(t));
@@ -1713,6 +1741,7 @@ export class TeamView {
         needs.length ? this.section(`Esperan tu decisión · ${needs.length}`, h("div.tv-list", needs.map((t) => this.taskRow(t, { showAgent: false })))) : null,
         can("team_power_set") && p.engine !== "opencode" ? this.powersSection(p) : null,
       ];
+      if (!content.some(Boolean)) content = [this.empty("Está libre y no hay nada esperando tu decisión.")];
     } else if (tab === "tasks") {
       content = mine.length ? [
         open.length ? this.section(`En marcha · ${open.length}`, h("div.tv-list", taskChains(open).map((g) => this.chainBlock(g, { showAgent: false })))) : null,

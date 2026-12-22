@@ -167,7 +167,7 @@ export function installUsage(TeamView, k) {
   P.statsPage = function () {
     const tab = this.statsTab || "usage";
     const seg = h("div.tv-seg", { role: "tablist" }, [["usage", "Consumo"], ["models", "Modelos"], ["config", "Configuración"]].map(([id, label]) =>
-      h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.statsTab = id; this.render(true); } } }, label)));
+      h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.statsTab = id; this.renderTab(); } } }, label)));
     let content;
     if (tab === "config") content = this.statsSection();
     else if (tab === "models") { const u = this._usage({}); content = [this._usageRange(), ...(u ? this._usageModels(u) : [h("p.tv-hint", "Sumando…")])]; }
