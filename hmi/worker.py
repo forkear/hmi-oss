@@ -51,6 +51,14 @@ Cómo trabajar:
 - No hagas commits (los hace el sistema) ni cambies AGENTS.md.
 - Tu última respuesta, en castellano y corta: qué cambiaste, qué hace ahora y cómo se prueba."""
 
+IMPORTED_RULES = """
+---
+Este proyecto ya existía antes de que llegara el equipo:
+- Leé primero .hmi/AGENTS.md (el rumbo) y .hmi/NOTAS.md (mapa del código, cómo se corre y se prueba, convenciones).
+- Seguí sus convenciones y hacé el cambio más chico que resuelva el pedido: sin reformatear, renombrar ni actualizar
+  dependencias que no te pidieron. Si tiene tests, sumá o ajustá los de lo que cambies.
+- No cambies de rama. No copies valores de los .env en el código, las notas ni tu respuesta."""
+
 READ_RULES = """
 ---
 Esto es una revisión: solo leés y, si hace falta, corrés comandos que no cambian nada (tests, linters, grep). No
@@ -70,6 +78,13 @@ MERGE_WAIT = 15 * 60        # esperar a que el proyecto quede sin cambios a medi
 def _git(path: Path, *args: str, check: bool = True) -> str:
     from .projects import _git as g
     return g(path, *args, check=check)
+
+
+def _read(f: Path) -> str:
+    try:
+        return f.read_text(errors="replace")
+    except OSError:
+        return ""
 
 
 def busy_workspaces(exclude: str) -> set[str]:
@@ -94,15 +109,20 @@ def open_branch(base: Path, task_id: str) -> Path:
     _git(base, "worktree", "prune", check=False)
     _git(base, "branch", "-D", f"tarea/{task_id}", check=False)
     _git(base, "worktree", "add", "-q", "-b", f"tarea/{task_id}", str(wt), "HEAD")
+    from .project_import import for_branch
+    for_branch(base, wt)
     return wt
 
 
-def close_branch(base: Path, wt: Path, task: dict, agent: str, ok: bool) -> str:
-    """Integra la rama al proyecto (si salió bien) y borra la copia. Devuelve "" o el problema."""
+def close_branch(base: Path, wt: Path, task: dict, agent: str, ok: bool, notes: str = "") -> str:
+    """Integra la rama al proyecto (si salió bien) y borra la copia. Devuelve "" o el problema. `notes`: las notas de
+    un importado como estaban al empezar (no están en git: lo agregado vuelve aparte)."""
     branch = f"tarea/{task['id']}"
     problem = ""
     try:
         if ok:
+            from .project_import import notes_back
+            notes_back(base, wt, notes)
             if _git(wt, "status", "--porcelain", check=False).strip():
                 _git(wt, "add", "-A")
                 title = re.sub(r"\s+", " ", task.get("title") or "")[:90]
@@ -260,7 +280,13 @@ def build_prompt(task: dict, card: dict) -> str:
     if notes:
         parts.append("\n## Comentarios (tenelos en cuenta: si piden cambios, eso es lo que hay que hacer)\n" + "\n".join(
             f"- {c['author']}: {c['body'][:800]}" for c in notes[-6:]))
-    parts.append(READ_RULES if read_only(card) else WRITE_RULES)
+    from .projects import AGENTS, META
+    if (Path(task.get("workspace") or "/nada") / META / AGENTS).is_file():          # importado: lo de la HMI está aparte
+        parts.append(IMPORTED_RULES + (READ_RULES if read_only(card) else WRITE_RULES).replace(
+            "El AGENTS.md del proyecto", ".hmi/AGENTS.md").replace("final de NOTAS.md", "final de .hmi/NOTAS.md").replace(
+            "ni cambies AGENTS.md", "ni cambies .hmi/AGENTS.md ni el AGENTS.md del proyecto"))
+    else:
+        parts.append(READ_RULES if read_only(card) else WRITE_RULES)
     return "\n".join(parts)
 
 
@@ -297,13 +323,13 @@ def _watch_loops(job: Job, workspace: str) -> None:
             calls.clear()
 
 
-def verify(workspace: str, changed: list[str], card: dict, slug: str = "") -> tuple[bool, list[str]]:
+def verify(workspace: str, changed: list[str], card: dict, slug: str = "", known: set[str] | None = None) -> tuple[bool, list[str]]:
     """Verificación por código. Solo lectura: no hay nada que verificar del código (el resultado es el informe)."""
-    from . import capture, projects
+    from . import capture, project_import, projects
     from .opencode_bridge import verify as checks
     if read_only(card):
         return True, []
-    ok, lines = checks(workspace, changed) if changed else (True, [])
+    ok, lines = checks(workspace, changed, known) if changed else (True, [])
     base = Path(workspace)
     slug = slug or (base.name if base.parent.resolve() == projects.root().resolve() else "")
     web = changed and slug and any(
@@ -317,6 +343,12 @@ def verify(workspace: str, changed: list[str], card: dict, slug: str = "") -> tu
         if not sm.get("skipped"):
             if sm["ok"]:
                 lines.append("la app arranca y carga en el navegador sin errores")
+                if known is not None:
+                    project_import.set_seen(slug)
+            elif known is not None and not project_import.seen(slug):
+                # importado y nunca se la vio andar acá (falta una base, un servicio…): no es culpa de la tarea
+                lines.append("la app todavía no arranca en la vista previa, desde antes de esta tarea (no la frena): "
+                             + sm["problems"][0].strip().splitlines()[-1][:200])
             else:
                 ok = False
                 lines += [f"prueba en el navegador: {p}" for p in sm["problems"]]
@@ -340,11 +372,15 @@ def run_config(workspace: str, key: str) -> tuple[dict, Path | None]:
 def run_task(job: Job, task: dict) -> dict:
     """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
     from . import sandbox
-    from .opencode_bridge import changed_files, run_opencode, snapshot
+    from . import project_import
+    from .opencode_bridge import changed_files, known_failures, run_opencode, snapshot
     workspace = task["workspace"]
     card = agent_card(job.agent)
     model = model_for(job.agent, task.get("body") or "")
     prompt = build_prompt(task, card)
+    known = None                             # importado: qué fallaba ya, para no cargárselo a esta tarea
+    if task.get("slug") and project_import.info(task["slug"]) and not read_only(card):
+        known = known_failures(workspace)
     before = snapshot(workspace)
     job.container = f"hmi-w-{sandbox.safe_name(job.agent)}-{task['id'][-8:]}"
     from . import mcp_server
@@ -375,7 +411,7 @@ def run_task(job: Job, task: dict) -> dict:
                 problems.append("OpenCode dio error: " + " | ".join(res["errors"][:2]))
             if not problems and not changed and not read_only(card):
                 problems.append("no cambió ningún archivo")
-            vok, report = verify(workspace, changed, card, task.get("slug") or "") if not problems else (False, [])
+            vok, report = verify(workspace, changed, card, task.get("slug") or "", known) if not problems else (False, [])
             if not problems and vok:
                 ok = True
                 break
@@ -443,17 +479,18 @@ async def _work(t: dict) -> None:
         from . import projects
         base = Path(task["workspace"]).resolve()
         job.workspace = str(base)
-        branch = None
+        branch, notes = None, ""
         if base.parent == projects.root().resolve():
             task["slug"] = base.name
             if str(base) in busy_workspaces(t["id"]):            # otra tarea trabaja en el mismo proyecto
                 branch = await asyncio.to_thread(open_branch, base, t["id"])
                 task["workspace"] = str(branch)
+                notes = _read(branch / projects.guide_names(branch)[1])
         log.info("trabajador: %s empieza %s («%s») en %s%s", job.agent, t["id"], task["title"][:60], job.node,
                  " (en una rama aparte)" if branch else "")
         res = await asyncio.to_thread(run_task, job, task)
         if branch is not None:
-            problem = await asyncio.to_thread(close_branch, base, branch, task, job.agent, res["ok"])
+            problem = await asyncio.to_thread(close_branch, base, branch, task, job.agent, res["ok"], notes)
             if problem:
                 res = {**res, "ok": False, "reason": problem}
         log.info("trabajador: %s %s: %s en %d s", job.agent, t["id"], "terminó" if res["ok"] else "no pudo",

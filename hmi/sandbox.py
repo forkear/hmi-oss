@@ -348,6 +348,8 @@ def write_env_var(project: Path, key: str, value: str) -> None:
     lines = [ln for ln in lines if not ln.startswith(f"{key}=")] + [f"{key}={value}"]
     env.write_text("\n".join(lines) + "\n")
     env.chmod(0o600)
+    if (project / ".hmi").is_dir():           # importado: su .env ya está excluido (.git/info/exclude), su .gitignore no se toca
+        return
     gi = project / ".gitignore"
     have = gi.read_text().splitlines() if gi.is_file() else []
     if ".env" not in [h.strip() for h in have]:

@@ -129,6 +129,10 @@ class Settings:
     # de trabajo, y el socket del equipo vive en un volumen de Docker (anda igual en Linux y en Mac).
     stack: bool = _env("HMI_STACK", "0") == "1"
     run_volume: str = _env("HMI_RUN_VOLUME", "hmi-run")
+    # Carpeta de esta máquina con proyectos para importar (project_import.py). En el stack se monta en /importar, solo
+    # de lectura y solo en la app: los agentes no la ven. Vacío = importar desde una carpeta, apagado.
+    import_dir: str = _env("HMI_IMPORT_DIR", "")
+    import_mount: str = _env("HMI_IMPORT_MOUNT", "")
 
     # Voz
     stt_url: str = _env("HMI_STT_URL", "")

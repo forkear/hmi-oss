@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Manejo diario de la HMI instalada con ./instalar
 #   ./hmictl estado | arrancar | parar | reiniciar [servicio] | logs [servicio] | doctor | actualizar
+#   ./hmictl importar-desde ~/codigos     la carpeta de donde se importan proyectos (la app la ve solo de lectura)
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -f deploy/.env ] || { echo "Todavía no está instalada: corré ./instalar" >&2; exit 1; }
@@ -12,6 +13,17 @@ case "${1:-estado}" in
   reiniciar)  "${DC[@]}" restart ${2:-} ;;
   logs)       "${DC[@]}" logs --tail 200 -f ${2:-} ;;
   doctor)     if [ -t 1 ]; then docker exec -it hmi-app /opt/hmi/deploy/entry.sh doctor; else docker exec hmi-app /opt/hmi/deploy/entry.sh doctor; fi ;;
+  importar-desde)
+    [ -n "${2:-}" ] && [ -d "$2" ] || { echo "Uso: ./hmictl importar-desde CARPETA (la que contiene tus proyectos)" >&2; exit 1; }
+    DIR="$(cd "$2" && pwd -P)"
+    HOME_HMI="$(sed -n 's/^HMI_HOME=//p' deploy/.env)"
+    case "$DIR" in /|/home|/Users|/etc*|/var*|/proc*|/sys*|/dev*|/root) echo "Esa carpeta es demasiado amplia: elegí la de tus proyectos." >&2; exit 1 ;;
+      *[\$\"\'\#:\`]*) echo "El nombre de la carpeta tiene caracteres que no se pueden usar acá." >&2; exit 1 ;; esac
+    case "$HOME_HMI/" in "$DIR"/*) echo "Esa carpeta contiene los datos de la HMI: elegí una más específica (ej. ~/codigos)." >&2; exit 1 ;; esac
+    TMP="$(mktemp deploy/.env.XXXXXX)"; chmod 600 "$TMP"
+    { grep -v '^HMI_IMPORT_DIR=' deploy/.env || true; echo "HMI_IMPORT_DIR=$DIR"; } > "$TMP" && mv "$TMP" deploy/.env
+    "${DC[@]}" up -d --no-deps hmi
+    echo "Listo: en Proyectos → Importar aparecen las carpetas de $DIR (solo lectura; los agentes no las ven)." ;;
   actualizar) git pull --ff-only && ./instalar ;;
-  *) sed -n 2,3p "$0"; exit 2 ;;
+  *) sed -n 2,4p "$0"; exit 2 ;;
 esac

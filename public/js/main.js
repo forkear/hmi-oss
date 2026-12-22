@@ -2271,6 +2271,7 @@ function renderVoices() {
 }
 
 handlers.help = (m) => teamView.setHelp(m);
+for (const k of ["import_options", "import_browse", "import_inspect", "import_key", "import_done"]) handlers[k] = (m) => teamView.onImport(m);
 handlers.voices = (m) => {
   state.voices = m;
   for (const k of Object.keys(voxProgress)) if (!m.downloading.includes(k)) delete voxProgress[k];

@@ -20,60 +20,18 @@ El objetivo inmediato: que alguien clone el repositorio, corra `./instalar` y te
 
 ## 2. Importar proyectos existentes
 
-Hoy los proyectos se crean desde la HMI. La idea: traer uno que ya existe y seguir trabajándolo con el equipo.
-
-### Primera versión (simple)
-
-Un comando en la máquina de la HMI:
-
-```
-./hmictl importar ~/codigos/mi-proyecto
-```
-
-1. **Copia** la carpeta dentro de los proyectos de la HMI, con todo (también el `.env` de desarrollo, que los agentes
-   necesitan para arrancar la app), salvo lo que se regenera: `venv/`, `.venv/`, `node_modules/`, `__pycache__/`.
-2. **Si no es un repositorio git**, lo crea: `git init`, un `.gitignore` según el tipo de proyecto (`.env`, entornos,
-   `__pycache__/`, `db.sqlite3`, `media/`, `staticfiles/`, `node_modules/`, logs) y un primer commit. Antes muestra
-   qué queda afuera. Si ya es un repositorio, conserva su historial y su `.gitignore` (avisa si el `.env` no está
-   ignorado).
-3. Agrega `AGENTS.md` y `NOTAS.md` si no existen, sin tocar nada del proyecto.
-4. **Detecta el tipo** (Django, Flask, FastAPI, web estática) y configura la vista previa con lo que ya existe.
-5. El proyecto aparece en la HMI y el agente principal pregunta el rumbo en la charla.
-
-El trabajo vuelve al original con git, porque están en la misma máquina:
-
-```
-cd ~/codigos/mi-proyecto && git pull ~/hmi/equipo/proyectos/mi-proyecto
-```
-
-Va por `hmictl` (en la máquina) y no por el agente porque la app y los agentes corren en contenedores que no ven tus
-carpetas: es parte del aislamiento.
-
-**Ventajas:** el original no se toca nunca; no cambia nada del aislamiento (guardián de Docker, firewall); reusa vista
-previa, base de datos, tareas, reuniones y verificación; es chico.
-
-**Desventajas:** dos copias que pueden divergir (se mezclan con git); el editor no ve los cambios en vivo; más disco.
-
-**Límites (de cualquier versión):**
-- Los agentes no alcanzan servidores de la red local (el firewall los aísla): si el `.env` apunta a una base de datos
-  en la red, no llegan. Por ahora, SQLite o la base PostgreSQL de la HMI. Ojo: `localhost` dentro del contenedor es
-  el contenedor, no la máquina.
-- En proyectos grandes, el modelo no puede leer todo: rinde con tareas acotadas y con los tests del proyecto como
-  verificación.
-- Vista previa automática solo para Django, Flask, FastAPI y web estática.
-- La base de la vista previa arranca vacía, salvo migraciones y datos de ejemplo.
+**Hecho**: importar desde una carpeta de la máquina (copia) y clonar desde un repositorio, con la rama `hmi` y lo de la HMI
+fuera del git del proyecto. Cómo funciona y sus límites: [EQUIPO.md, sección 20](EQUIPO.md#20-importar-un-proyecto-que-ya-existe).
 
 ### Después, iterando
 
-1. **Clonar desde una URL** de git, con una clave del proyecto.
-2. **Trabajar sobre la misma carpeta** (sin copia): el contenedor del agente monta solo esa carpeta (el guardián la
+1. **Trabajar sobre la misma carpeta** (sin copia): el contenedor del agente monta solo esa carpeta (el guardián la
    permite porque se registró al importar), la HMI guarda una foto antes de cada tarea, los agentes trabajan en una
    rama `hmi`, y avisa si hay cambios tuyos sin guardar.
-3. **Servidores de la red por proyecto**: permitir los que nombre el `.env` (como ya se hace con los servidores de
+2. **Servidores de la red por proyecto**: permitir los que nombre el `.env` (como ya se hace con los servidores de
    modelos).
-4. **Mapa del proyecto** para proyectos grandes: estructura, módulos y convenciones, para que cada tarea arranque
-   sabiendo dónde tocar.
-5. **Importar pidiéndoselo al agente**, desde una carpeta "para importar" dentro de la HMI.
+3. **Comparar los tests uno por uno**, para frenar también un test nuevo roto cuando ya había otros fallando.
+4. **Git LFS y submódulos.**
 
 ---
 

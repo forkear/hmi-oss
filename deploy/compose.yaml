@@ -39,6 +39,8 @@ x-common: &common
     HMI_PREVIEW_PUBLIC: ${HMI_PREVIEW_PORTS:-8450-8469}
     HMI_STT_URL: ${HMI_STT_URL:-}
     HMI_SANDBOX_SUBNET: ${HMI_SANDBOX_SUBNET:-172.31.250.0/24}
+    HMI_IMPORT_DIR: ${HMI_IMPORT_DIR:-${HMI_HOME}/importar}
+    HMI_IMPORT_MOUNT: /importar
   volumes:
     - ${HMI_HOME}:${HMI_HOME}
     - guard:/run/hmi-docker
@@ -86,6 +88,11 @@ services:
     <<: *common
     container_name: hmi-app
     command: ["hmi"]
+    volumes:
+      - ${HMI_HOME}:${HMI_HOME}
+      - guard:/run/hmi-docker
+      # proyectos para importar: solo lectura y solo en la app, no en los contenedores de los agentes. Ver ./hmictl importar-desde
+      - ${HMI_IMPORT_DIR:-${HMI_HOME}/importar}:/importar:ro
     depends_on: [hermes, guard]
     # la vista previa usa los mismos números adentro y afuera: la dirección que arma la HMI lleva el puerto
     ports: ["${HMI_BIND:-0.0.0.0}:${HMI_PORT:-8443}:8443",

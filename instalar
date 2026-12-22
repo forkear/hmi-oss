@@ -109,7 +109,7 @@ docker_ok || falla "Docker no responde (docker info)"
 
 # ---------------------------------------------------------------- 2. carpeta e imágenes
 paso "Carpeta de la HMI"
-mkdir -p "$HMI_HOME"
+mkdir -p "$HMI_HOME" "$HMI_HOME/importar"
 HMI_HOME="$(cd "$HMI_HOME" && pwd)"
 ok "$HMI_HOME"
 if [ "$OS" = Darwin ] && case "$HMI_HOME" in "$HOME"/*) false ;; *) true ;; esac; then

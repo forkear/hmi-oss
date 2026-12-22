@@ -29,6 +29,7 @@ falta para instalarlo en otra máquina.
 17. [La reunión en la pantalla y los proyectos terminados](#17-la-reunión-en-la-pantalla-y-los-proyectos-terminados)
 18. [El agente principal coordina, no programa](#18-el-agente-principal-coordina-no-programa)
 19. [Arquitectura 3: OpenCode directo, verificación, MCP, episodios y avisos](#19-arquitectura-3-opencode-directo-verificación-mcp-episodios-y-avisos)
+20. [Importar un proyecto que ya existe](#20-importar-un-proyecto-que-ya-existe)
 
 ---
 
@@ -544,3 +545,74 @@ faster-whisper (sin PyTorch): la imagen de la HMI pasó de 4,75 GB a 3,8 GB.
 **Decisión sobre Hermes**: con estos datos se queda **solo para el agente principal** (charla, resumen de charlas largas,
 skills, memoria, Telegram). Los subagentes trabajan con OpenCode directo, que es el motor con que nacen los nuevos.
 
+---
+
+## 20. Importar un proyecto que ya existe
+
+En **Proyectos → Importar uno que ya existe**, de dos formas:
+
+| | Carpeta de esta máquina | Repositorio Git |
+|---|---|---|
+| De dónde | una carpeta de las que la app puede leer | GitHub, GitLab, Gitea… por https (con token si es privado) o ssh (con una clave del proyecto) |
+| Quién puede | el Dueño | Dueño y Líder |
+| Qué trae | todo el historial, las ramas y también lo que no guardaste en git | todo el historial, desde su rama principal |
+| El `.env` | se copia (se puede elegir que no) | no viene: se pega en la misma pantalla |
+
+A Aurora también se le puede pedir que importe un repositorio público. Los privados y las carpetas se importan desde
+la pantalla, porque ahí se cargan las claves y se elige qué se lee.
+
+### Qué se respeta
+
+- **El original no se toca.** El equipo trabaja en su copia. De la carpeta solo se lee.
+- **Tu rama principal tampoco.** El equipo trabaja en la rama `hmi`, con un commit por tarea. En un importado no se puede
+  cambiar de rama desde la app, para que nadie termine trabajando sobre la principal.
+- **Tu git queda limpio.** La guía, las notas y la configuración de la vista previa viven en `.hmi/`, afuera del git del
+  proyecto. Si ya tenés un `AGENTS.md`, los agentes lo siguen y no lo cambian.
+- **Los `.env` nunca van a git**, aunque tu `.gitignore` no los nombre. Las claves privadas sueltas (`*.pem`, `id_rsa`…) no se
+  copian. Los agentes sí pueden leer el `.env`: que sea el de desarrollo.
+- **Tus convenciones.** Cada tarea lleva la indicación de seguirlas y de hacer el cambio más chico que resuelva el pedido.
+
+No se copia lo que se regenera (`venv`, `node_modules`, cachés), ni enlaces que lleven afuera de la carpeta, ni otros
+repositorios que haya adentro. Al terminar, la app dice qué quedó afuera.
+
+### El primer paso: conocerlo
+
+Si queda marcado, un agente que programa recorre el proyecto sin cambiar el código y completa las notas: qué hay en cada
+carpeta, cómo se corre y se prueba, y qué convenciones usa. Los demás arrancan leyendo eso.
+
+### La verificación no te cobra lo que ya estaba roto
+
+Antes de cada tarea, la HMI corre las verificaciones del proyecto (check y tests de Django, pytest, `npm test`). Lo que ya
+fallaba se informa pero no frena la tarea ni se le pide al agente que lo arregle. **Límite:** se compara por
+verificación, no test por test: si pytest ya fallaba, un test nuevo roto queda avisado en el informe, pero no frena la
+tarea. Conviene que el primer trabajo sea dejar los tests en verde.
+
+### Llevarte el trabajo y traer lo nuevo
+
+En el proyecto, **Ajustes → Código**:
+
+- **De una carpeta:** muestra el comando exacto para traerlo, por ejemplo
+  `cd ~/codigos/tienda && git pull --no-rebase ~/hmi/equipo/proyectos/tienda hmi`. Si tenés cambios sin guardar,
+  guardalos antes en git (si no, git se niega y no toca nada).
+- **De un repositorio:** *Subir ahora* sube la rama `hmi`; ahí la revisás y la integrás con un pull request.
+- **Traer lo nuevo:** suma a la rama del equipo lo que hayas guardado en tu rama principal. Si algo choca no toca nada y dice
+  qué archivos.
+
+### Elegir qué carpeta puede leer la app
+
+La app corre aislada y no ve tus carpetas. En la máquina de la HMI, una vez:
+
+```
+./hmictl importar-desde ~/codigos
+```
+
+La monta de solo lectura y solo en la app: ni los contenedores de los agentes ni Hermes la ven. Sin eso, se puede importar
+lo que se deje en la carpeta `importar/` de la HMI.
+
+### Límites
+
+- Vista previa automática para Django, Flask, FastAPI y web estática. Con otras tecnologías las tareas funcionan igual.
+- Los agentes no llegan a servidores de tu red: si el `.env` apunta a una base de ahí, usá SQLite o la base PostgreSQL de la
+  HMI. `localhost` adentro del contenedor es el contenedor.
+- Si un agente programa con un modelo de internet, el código que lee sale de tu red. La pantalla lo avisa.
+- Sin Git LFS (desde una carpeta) ni submódulos. Hasta 3 GB o 200.000 archivos.

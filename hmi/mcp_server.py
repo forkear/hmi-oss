@@ -180,6 +180,21 @@ async def t_proyecto_crear(a: dict) -> str:
     return await _text(argv)
 
 
+async def t_proyecto_importar(a: dict) -> str:
+    """Solo clonar: leer carpetas de la máquina y cargar claves lo hace la persona en la pantalla."""
+    from . import members, project_import, projects
+    who = [_s(x, 40) for x in a.get("equipo") or []]
+    try:
+        r = await asyncio.to_thread(project_import.import_clone, _s(a.get("url"), 400), _s(a.get("nombre"), 80),
+                                    _s(a.get("objetivo"), 1000))
+        await asyncio.to_thread(members.set_members, r["slug"], who)
+        first = await project_import.start_team(r["slug"], who)
+    except (projects.ProjectError, members.MembersError) as e:
+        raise ToolError(f"{e}. Si es privado o es una carpeta de la máquina, se importa desde Proyectos → Importar") from None
+    return (f"Importado: slug {r['slug']}. El equipo trabaja en la rama {r['work']}; {r['base']} no se toca. "
+            + (f"{first} está haciendo el reconocimiento. " if first else "") + "Preguntá en una frase qué quiere avanzar y qué no tocar.")
+
+
 async def t_tarea(a: dict) -> str:
     argv = ["tarea", _s(a.get("agente"), 40), "--titulo", _s(a.get("titulo"), 140), "--pedido", _s(a.get("pedido"), 6000)]
     if a.get("proyecto"):
@@ -286,6 +301,11 @@ TOOLS: list[Tool] = [
     Tool("proyectos", "Los proyectos del equipo (slug, nombre, cuántos cambios, quiénes trabajan).",
          _obj({}, []), "team", _cli("proyectos")),
     Tool("proyecto_ver", "Notas, estado e historial de un proyecto.", _obj({"slug": S}, ["slug"]), "team_project_detail", t_proyecto),
+    Tool("proyecto_importar", "Suma un proyecto que YA existe clonando su repositorio git (público, https). Los privados y las "
+         "carpetas de la máquina los importa la persona en Proyectos → Importar.",
+         _obj({"url": S, "nombre": S, "objetivo": {**S, "description": "qué quiere lograr con el proyecto"},
+               "equipo": {"type": "array", "items": S, "description": "agentes que trabajan en él (de equipo_estado)"}},
+              ["url", "equipo"]), "import_clone", t_proyecto_importar),
     Tool("proyecto_crear", "Crea un proyecto (carpeta con git) con su rumbo y su equipo. Antes preguntá en UNA frase qué no "
          "quiere que hagan y cuándo está listo, si no lo dijo.",
          _obj({"nombre": S, "descripcion": {**S, "description": "objetivo en una o dos frases"},

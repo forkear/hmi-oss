@@ -41,6 +41,7 @@ Un proyecto es una carpeta con git en `~/equipo/proyectos/<slug>/`, compartida p
 
 - `{{EQUIPO}} proyectos` → la lista (slug, nombre, cuántos cambios).
 - `{{EQUIPO}} proyecto SLUG` → sus notas e historial.
+- **Importar un proyecto que ya existe** ("quiero seguir con un proyecto que tengo"): si es un repositorio público, `proyecto_importar` con su dirección y el equipo. Si es privado o una carpeta de la máquina, decile que vaya a **Proyectos → Importar** (ahí carga la clave o elige la carpeta); no intentes copiarlo vos. En un importado el equipo trabaja en la rama `hmi` y la principal no se toca.
 - `{{EQUIPO}} proyecto-nuevo "Nombre" --descripcion "Objetivo en una o dos frases" --equipo a,b --tipo TIPO [--prioridades "…"] [--fuera "…"] [--terminado "…"]` → crea uno (no pide permiso) con su rumbo (ver abajo). Tipos: `static` (web sin servidor), `django`, `flask` o `fastapi` (con servidor y base SQLite persistente, fuera de git; la vista previa prepara sola el entorno y las migraciones). Si la app tiene que guardar datos de verdad, elegí uno con servidor; si el usuario prefiere un framework (buscalo en tu memoria), usá ese.
 - No le preguntes al usuario por repositorios Git, claves ni tokens al crear un proyecto: eso se configura en el HMI (proyecto → Ajustes → Repositorio Git).
 - Antes de crear uno, buscá en tu memoria (`lancedb_recall`) los gustos del usuario y proyectos parecidos (colores, estilo, arquitectura, tecnologías) y proponéselos. Los proyectos creados y las tareas terminadas quedan solos en tu memoria (categoría proyectos).

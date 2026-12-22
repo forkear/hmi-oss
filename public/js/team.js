@@ -770,13 +770,168 @@ export class TeamView {
       title: "Proyectos", sub: all.length ? `${all.length} en ~/equipo/proyectos` : null,
       body: [
         all.length ? seg : null,
+        all.length && !this.projArchived ? this.btn(h("span", { html: `${svg("folder")} Importar uno que ya existe` }), "tv-btn--wide", () => this.openImport(), { needs: "import_clone" }) : null,
         show.length ? h("div.tv-list.tv-prjs", show.map(row))
           : all.length ? this.empty(this.projArchived ? "No hay proyectos archivados. Se archivan desde Ajustes de cada proyecto." : "Todos los proyectos están archivados.")
           : this.empty("Todavía no hay proyectos. Un proyecto es una carpeta con git donde trabajan todas sus tareas.",
-            this.btn(h("span", { html: `${svg("plus")} Crear el primero` }), "tv-btn--add", () => this.form("project"), { needs: "team_project" })),
+            h("div.tv-actions",
+              this.btn(h("span", { html: `${svg("plus")} Crear el primero` }), "tv-btn--add", () => this.form("project"), { needs: "team_project" }),
+              this.btn(h("span", { html: `${svg("folder")} Importar uno que ya existe` }), "", () => this.openImport(), { needs: "import_clone" }))),
       ],
       action: all.length ? this.addBtn("Nuevo proyecto", () => this.form("project"), "team_project") : null,
     };
+  }
+
+  // ------------------------------------------------------------ Importar un proyecto que ya existe
+  openImport() {
+    this.imp = { mode: can("import_folder") ? "folder" : "clone" };
+    this.d.send({ type: "import_options" });
+    if (can("import_folder")) this.d.send({ type: "import_browse", path: "" });
+    this.drafts.set("form:import", { name: "", objective: "", members: [], url: "", token: "", env: "", withEnv: true, learn: true });
+    this.push({ kind: "form", form: "import" });
+  }
+
+  onImport(m) {
+    const imp = (this.imp ??= { mode: "clone" });
+    if (m.type === "import_options") { imp.root = m.root; imp.cloud = m.cloud || []; if (!m.root && imp.mode === "folder" && !imp.dirs) imp.noRoot = true; }
+    if (m.type === "import_browse") { imp.dirs = m; imp.found = null; imp.loading = false; }
+    if (m.type === "import_inspect") {
+      imp.found = m;
+      imp.loading = false;
+      const st = this.drafts.get("form:import");
+      if (st) st.name = m.name;
+    }
+    if (m.type === "import_key") { imp.key = m; imp.loading = false; }
+    if (m.type === "import_done") {
+      imp.loading = false;
+      if (!m.ok) {
+        if (m.step === "import_browse" && !imp.dirs) imp.noRoot = m.message;      // sin carpeta configurada: lo dice la pantalla
+        else this.d.toast(m.message, 7000);
+        imp.busy = false;
+      } else {
+        const r = m.report || {};
+        const left = [r.keys?.length ? `no copié ${r.keys.length === 1 ? "una clave privada" : `${r.keys.length} claves privadas`} (${r.keys.slice(0, 3).join(", ")})` : "",
+          r.skipped?.length ? `${r.skipped.length} ${r.skipped.length === 1 ? "elemento quedó" : "elementos quedaron"} afuera (${r.skipped.slice(0, 3).join(", ")})` : "",
+          r.big?.length ? `${r.big.length} ${r.big.length === 1 ? "archivo pesado está" : "archivos pesados están"} en la copia pero no en git` : "", ...(r.warnings || [])].filter(Boolean);
+        this.d.toast(m.message + (left.length ? ` Ojo: ${left.join("; ")}.` : ""), left.length ? 12000 : 7000);
+        this.drafts.delete("form:import");
+        this.imp = null;
+        if (this.screen.kind === "form" && this.screen.form === "import") { this.stack.pop(); this.push({ kind: "project", id: m.slug }); return; }
+      }
+    }
+    if (this.screen.kind === "form" && this.screen.form === "import") this.render();
+  }
+
+  vImport(st) {
+    const imp = (this.imp ??= { mode: "clone" });
+    const redraw = () => { this.drafts.set("form:import", st); this.render(); };
+    const field = (label, ctl, hint) => h("label.tv-field", h("span.tv-field__label", label), ctl, hint ? h("p.tv-hint", hint) : null);
+    const ask = (msg) => { imp.loading = true; this.d.send(msg); this.render(); };
+    const folder = imp.mode === "folder";
+    const seg = can("import_folder") ? h("div.tv-seg", { role: "tablist" }, [["folder", "Carpeta de esta máquina"], ["clone", "Repositorio Git"]].map(([id, label]) =>
+      h("button", { type: "button", role: "tab", "aria-selected": String(imp.mode === id), disabled: !!imp.busy, on: { click: () => { imp.mode = id; redraw(); } } }, label))) : null;
+    const out = [seg];
+    let ready = false;
+    if (folder) {
+      const d = imp.dirs, f = imp.found;
+      if (imp.noRoot || (!d && imp.root === "")) {
+        out.push(this.section("Falta elegir de dónde",
+          h("p.tv-hint", "La app corre aislada y no ve tus carpetas. Elegí cuál puede leer (solo leer; los agentes no la ven) corriendo esto una vez en la máquina de la HMI, en su carpeta:"),
+          h("pre.tv-code", h("code", "./hmictl importar-desde ~/codigos")),
+          h("p.tv-hint", "Después volvé a esta pantalla. Si el proyecto está en GitHub o similar, también podés usar «Repositorio Git».")));
+      } else if (f) {
+        ready = true;
+        const facts = [f.tech.join(", ") || "Tecnología por reconocer",
+          f.git ? `${f.commits} ${f.commits === 1 ? "commit" : "commits"} · rama ${f.branch || "suelta"}` : "Sin git: se le crea a la copia"];
+        out.push(this.section("Proyecto", h("div.tv-card.tv-imp",
+          h("b", f.name), h("p.tv-mono.tv-imp__path", f.path), h("p.tv-hint", facts.join(" · ")),
+          f.pending ? h("p.tv-hint", `Tenés ${f.pending} ${f.pending === 1 ? "cambio" : "cambios"} sin guardar en git: también se ${f.pending === 1 ? "copia" : "copian"}, en un commit aparte.`) : null,
+          f.preview ? null : h("p.tv-hint", "La vista previa automática no reconoce este tipo de proyecto. Las tareas funcionan igual."),
+          f.warnings.map((w) => h("p.tv-hint.tv-hint--err", w)),
+          h("div.tv-actions", this.btn("Elegir otra carpeta", "", () => { imp.found = null; redraw(); }, { disabled: !!imp.busy })))));
+        if (f.env.length) out.push(h("label.tv-check", h("input", { type: "checkbox", checked: st.withEnv, on: { change: (e) => { st.withEnv = e.target.checked; redraw(); } } }),
+          ` Copiar ${f.env.join(", ")}`), h("p.tv-hint", "Los agentes lo necesitan para arrancar la app, y lo pueden leer. Nunca va a git. Que sea el de desarrollo, sin claves de producción."));
+      } else if (d) {
+        out.push(this.section("Elegí la carpeta",
+          h("p.tv-mono.tv-imp__path", d.path),
+          h("div.tv-list", d.parent ? h("button.tv-card.tv-imp__dir", { type: "button", disabled: !!imp.loading, on: { click: () => ask({ type: "import_browse", path: d.parent }) } }, h("span", "↑ Subir un nivel")) : null,
+            d.dirs.map((x) => h("div.tv-imp__row",
+              h("button.tv-card.tv-imp__dir", { type: "button", disabled: !!imp.loading,
+                on: { click: () => ask({ type: x.git || x.tech.length ? "import_inspect" : "import_browse", path: x.path }) } },
+              h("b", x.name), h("small", [x.tech.join(", "), x.git ? "git" : ""].filter(Boolean).join(" · ") || "carpeta")),
+              x.git || x.tech.length ? this.btn("Abrir", "tv-btn--sm", () => ask({ type: "import_browse", path: x.path }), { disabled: !!imp.loading, "aria-label": `Ver qué hay en ${x.name}` }) : null))),
+          d.dirs.length ? null : h("p.tv-hint", "No hay carpetas acá."),
+          d.parent ? this.btn("Importar esta carpeta", "tv-btn--wide", () => ask({ type: "import_inspect", path: d.path }), { disabled: !!imp.loading }) : null));
+      } else out.push(this.empty("Buscando carpetas…"));
+    } else {
+      const u = (st.url || "").trim(), ssh = !!u && !/^https:/i.test(u);
+      ready = !!u;
+      const url = h("input.tv-input", { type: "text", value: st.url, placeholder: "https://github.com/usuario/repo.git · git@…", autocapitalize: "off", autocomplete: "off", spellcheck: "false",
+        on: { input: (e) => { st.url = e.target.value; imp.key = null; }, change: redraw } });
+      out.push(field("Dirección del repositorio", url));
+      if (ssh) {
+        const k = imp.key;
+        out.push(this.section("Acceso",
+          h("p.tv-hint", "Con una dirección ssh hace falta una clave solo para este proyecto. Se carga en el repositorio (Deploy keys) antes de importar; con permiso de escritura si querés que el equipo suba su rama."),
+          k ? [(() => { const t = h("textarea.tv-input.tv-key", { readonly: true, rows: 3, spellcheck: "false" }); t.value = k.key; return t; })(),
+            this.btn("Copiar clave", "", async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(k.key); b.textContent = "¡Copiada!"; } catch { this.d.toast("Seleccionala y copiala a mano."); } })]
+            : this.btn(imp.loading ? "Generando…" : "Generar la clave", "tv-btn--wide", () => ask({ type: "import_key", url: u, name: st.name }), { disabled: !!imp.loading })));
+      } else if (u) {
+        const tok = h("input.tv-input", { type: "password", value: st.token, placeholder: "solo si es privado", autocomplete: "off", spellcheck: "false", on: { input: (e) => { st.token = e.target.value; } } });
+        out.push(field("Token de acceso (opcional)", tok, "Con permiso sobre este repositorio nada más. Queda guardado en el servidor y no se vuelve a mostrar."));
+      }
+      const env = h("textarea.tv-input.tv-mono", { rows: 3, value: st.env, spellcheck: "false", placeholder: "SECRET_KEY=…\nDEBUG=1", on: { input: (e) => { st.env = e.target.value; grow(e.target); } } });
+      out.push(h("details.tv-more", { open: !!st.env }, h("summary", "Variables de entorno (.env)"),
+        h("p.tv-hint", "El .env no viene al clonar. Si la app lo necesita, pegá el de desarrollo, sin claves de producción: los agentes lo pueden leer. Nunca va a git."), env));
+    }
+    if (ready) {
+      const cloud = (st.members || []).filter((a) => (imp.cloud || []).includes(a));
+      out.push(
+        field("Nombre", h("input.tv-input", { value: st.name, maxLength: 80, placeholder: folder ? "" : "el del repositorio", autocomplete: "off", on: { input: (e) => { st.name = e.target.value; imp.key = null; } } })),
+        field("¿Qué querés lograr con él? (opcional)", h("textarea.tv-input", { rows: 3, maxLength: 1000, value: st.objective, placeholder: "Ej.: terminar los pagos en cuotas y ordenar los tests.", on: { input: (e) => { st.objective = e.target.value; grow(e.target); } } }),
+          `Es el rumbo que leen los agentes. Si lo dejás vacío, ${mainName()} te lo pregunta.`),
+        h("div.tv-field", h("span.tv-field__label", "¿Quiénes trabajan en él?"), h("div.tv-crew", this.subagents.map((a) => {
+          const on = st.members.includes(a.id);
+          return h("button.tv-fchip", { type: "button", "aria-pressed": String(on), on: { click: () => { st.members = on ? st.members.filter((x) => x !== a.id) : [...st.members, a.id]; redraw(); } } }, this.avatar(a, "sm"), display(a));
+        })), cloud.length ? h("p.tv-hint.tv-hint--err", `${cloud.map((a) => display(this.person(a) || { id: a })).join(", ")} ${cloud.length === 1 ? "programa" : "programan"} con un modelo de internet: el código que lean sale de tu red.`) : null,
+          st.members.length && st.members.every((a) => ["security", "research", "review", "vision"].includes(this.person(a)?.class))
+            ? h("p.tv-hint.tv-hint--err", "Ninguno de los elegidos programa: sumá a alguien que lo haga para el reconocimiento y los cambios.") : null),
+        h("label.tv-check", h("input", { type: "checkbox", checked: st.learn, on: { change: (e) => { st.learn = e.target.checked; } } }), " Que un agente lo conozca primero"),
+        h("p.tv-hint", "Recorre el proyecto sin cambiar el código y anota cómo está armado, cómo se prueba y qué convenciones usa, para todo el equipo."),
+        this.section("Cómo se trabaja",
+          h("ul.tv-imp__how", h("li", folder ? "Tu carpeta no se toca: el equipo trabaja en una copia." : "Tu repositorio no cambia hasta que vos subas algo."),
+            h("li", "Trabajan en la rama ", h("b", "hmi"), ", con un commit por tarea. Tu rama principal queda como está."),
+            h("li", "Lo de la HMI (notas, guía) no entra a tu git."))));
+    }
+    return { title: "Importar proyecto", body: out.flat(), action: this.helpBtn("equipo", "20-importar-un-proyecto-que-ya-existe"),
+      bar: ready ? this.btn(imp.busy ? "Importando… (puede tardar unos minutos)" : h("span", { html: `${svg("folder")} Importar proyecto` }), "tv-btn--add tv-btn--wide", () => {
+        if (this.subagents.length && !st.members.length) return this.d.toast("Elegí quiénes trabajan en el proyecto.");
+        imp.busy = true;
+        this.d.send({ type: folder ? "import_folder" : "import_clone", path: imp.found?.path, url: st.url.trim(), name: st.name, objective: st.objective,
+          members: st.members, learn: st.learn, ...(folder ? { env: st.withEnv } : { token: /^https:/i.test(st.url.trim()) ? st.token.trim() : "", env: st.env }) });
+        this.render();
+      }, { disabled: !!imp.busy }) : null };
+  }
+
+  /** Ajustes → Código de un importado: de dónde salió, cómo vuelve el trabajo y su .env. */
+  importedSection(slug, p, busy, act) {
+    const i = p.imported, fromDir = i.from === "carpeta";
+    const cmd = fromDir ? (i.git ? `cd "${i.source}" && git pull --no-rebase "${i.path}" ${i.work}` : `git clone -b ${i.work} "${i.path}" "${i.source}-equipo"`) : "";
+    const ekey = `env:${slug}`;
+    const env = h("textarea.tv-input.tv-mono", { rows: 3, value: this.drafts.get(ekey) || "", spellcheck: "false", placeholder: "SECRET_KEY=…", on: { input: (e) => { this.drafts.set(ekey, e.target.value); grow(e.target); } } });
+    return [this.section("Proyecto importado",
+      h("p.tv-hint", `Salió de ${i.source}. El equipo trabaja en la rama ${i.work}; ${i.base} es tuya y no se toca.`),
+      h("h4.tv-sublabel", "Llevarte el trabajo del equipo"),
+      cmd ? [h("p.tv-hint", i.git ? "En la máquina de la HMI, parado en la rama donde lo querés (si tenés cambios sin guardar, guardalos antes en git):" : "Tu carpeta no usa git. Esto te deja una copia con el trabajo del equipo al lado:"),
+        h("pre.tv-code", h("code", cmd))]
+        : h("p.tv-hint", `Con «Subir ahora» se sube la rama ${i.work} a tu repositorio. Ahí la revisás y la integrás con un pull request.`),
+      fromDir && !i.git ? null : [h("h4.tv-sublabel", `Traer lo nuevo de ${i.base}`),
+        h("p.tv-hint", `Suma a la rama del equipo lo que hayas guardado en ${i.base}. Si algo choca, no toca nada y te dice qué archivos.`),
+        this.btn(busy === "import_sync" ? "Trayendo…" : `Traer lo nuevo de ${i.base}`, "", () => act("import_sync"), { disabled: !!busy })]),
+    this.section("Variables de entorno",
+      h("p.tv-hint", i.env.length ? `La copia tiene ${i.env.join(", ")}. No va a git ni se muestra acá.` : "La copia no tiene .env."),
+      h("details.tv-more", h("summary", i.env.includes(".env") ? "Reemplazar el .env" : "Cargar un .env"), env,
+        this.btn(busy === "import_env" ? "Guardando…" : "Guardar", "tv-btn--primary", () => { const text = env.value; if (!text.trim()) return this.d.toast("Pegá el contenido del .env."); this.drafts.delete(ekey); act("import_env", { text }); }, { disabled: !!busy })))];
   }
 
   /** Ajustes de un proyecto: repositorio remoto, archivar y eliminar. */
@@ -907,7 +1062,7 @@ export class TeamView {
       this.fold(slug, "rumbo", "Rumbo", `${r.fuera || r.terminado ? "" : "Sin límites · "}${objetivo.length > 70 ? objetivo.slice(0, 68) + "…" : objetivo}`,
         () => [this.rumboSection(slug, p)]),
       this.fold(slug, "team", "Cómo trabaja el equipo", teamSum, () => [this.autoMeetSection(slug, p), flowSec]),
-      this.fold(slug, "code", "Código", repoSum, () => [repoSec, syncSec, branchSec]),
+      this.fold(slug, "code", "Código", repoSum, () => p.imported ? [...this.importedSection(slug, p, busy, act), repoSec] : [repoSec, syncSec, branchSec]),
       this.fold(slug, "end", archived ? "Archivado · eliminar" : "Archivar o eliminar", "", () => [archSec, delSec]),
     ];
   }
@@ -2395,6 +2550,7 @@ export class TeamView {
   vForm(s) {
     const st = this.drafts.get(`form:${s.form}`) || {};
     const bind = (field) => (e) => { st[field] = e.target.value; if (e.target.tagName === "TEXTAREA") grow(e.target); };
+    if (s.form === "import") return this.vImport(st);
     if (s.form === "project") {
       return {
         title: "Nuevo proyecto",

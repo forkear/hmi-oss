@@ -41,7 +41,7 @@ DEV = {
     "speedtest",
 }
 LEAD = {
-    "team_project", "team_request", "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",
+    "team_project", "import_options", "import_clone", "import_key", "team_request", "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",
     "meeting_start", "meeting_stop", "meeting_close", "meeting_proposal", "meeting_voice", "meeting_schedule",
     "meeting_schedule_draft", "meeting_schedule_set", "meeting_forget", "agent_voice", "agent_opencode",
 }

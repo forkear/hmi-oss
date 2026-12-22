@@ -221,11 +221,13 @@ def config(slug: str) -> dict:
         base = projects.path_of(slug)
     except projects.ProjectError:
         return {}
-    try:
-        cfg = json.loads((base / CONFIG).read_text())
-        return cfg if isinstance(cfg, dict) else {}
-    except (OSError, ValueError):
-        pass
+    own = projects.meta(base)
+    for f in ([own / "preview.json"] if own != base else []) + [base / CONFIG]:      # importado: .hmi/preview.json
+        try:
+            cfg = json.loads(f.read_text())
+            return cfg if isinstance(cfg, dict) else {}
+        except (OSError, ValueError):
+            continue
     if (base / "index.html").is_file():
         return {}
     kind = projects.detect_kind(base)
@@ -452,7 +454,8 @@ class Runner:
         """Huella de lo que hace falta preparar: el comando de setup, dependencias y migraciones."""
         import hashlib
         h = hashlib.sha256(setup.encode())
-        names = ("requirements.txt", "requirements-dev.txt", "pyproject.toml", "poetry.lock", "Pipfile.lock",
+        names = ("requirements.txt", "requirements-dev.txt", "requirements/base.txt", "requirements/dev.txt",
+                 "requirements/local.txt", "requirements/development.txt", "pyproject.toml", "poetry.lock", "Pipfile.lock",
                  "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "manage.py")
         files = [base / n for n in names] + sorted(base.glob("*/migrations/*.py")) + sorted(base.glob("*/*/migrations/*.py"))
         for f in files:

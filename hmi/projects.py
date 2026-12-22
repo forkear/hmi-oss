@@ -12,6 +12,10 @@
 
 Las tareas de un proyecto usan la carpeta del proyecto como workspace (kanban `dir:`), no una copia.
 Como el despachador corre una tarea a la vez, no se pisan.
+
+Los proyectos importados (project_import.py) ya tenían su código, su git y quizás su propio AGENTS.md: lo de la HMI
+vive aparte, en `.hmi/` (AGENTS.md, NOTAS.md, preview.json), con su propio historial y afuera del git del proyecto.
+`meta()` dice dónde está en cada caso.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 AUTHOR = ["-c", "user.name=Equipo HMI", "-c", "user.email=equipo@localhost", "-c", "commit.gpgsign=false"]
 AGENTS = "AGENTS.md"
 NOTES = "NOTAS.md"
+META = ".hmi"                # lo de la HMI en los proyectos importados (afuera del git del proyecto)
 
 TEMPLATE = """# {name}
 
@@ -145,6 +150,18 @@ def path_of(slug: str) -> Path:
     return root() / slug
 
 
+def meta(path: Path) -> Path:
+    """La carpeta de los archivos de la HMI (AGENTS.md, NOTAS.md): la del proyecto o, en los importados, `.hmi/`."""
+    own = path / META
+    return own if not own.is_symlink() and (own / AGENTS).is_file() else path
+
+
+def guide_names(path: Path) -> tuple[str, str]:
+    """Cómo se nombran el AGENTS.md y el NOTAS.md de la HMI vistos desde la carpeta del proyecto."""
+    pre = f"{META}/" if meta(path) != path else ""
+    return pre + AGENTS, pre + NOTES
+
+
 def _gitcmd(path: Path, *args: str) -> list[str]:
     """git seguro sobre un proyecto (ver gitsafe): sin hooks ni nada que el proyecto pueda hacer ejecutar acá."""
     from . import gitsafe
@@ -181,7 +198,7 @@ def project_of(workspace: str | None) -> str | None:
 
 def _title_and_description(path: Path) -> tuple[str, str]:
     try:
-        lines = (path / AGENTS).read_text(errors="replace").splitlines()
+        lines = (meta(path) / AGENTS).read_text(errors="replace").splitlines()
     except OSError:
         return path.name, ""
     title = next((ln.lstrip("# ").strip() for ln in lines if ln.startswith("# ")), path.name)
@@ -263,11 +280,16 @@ def detail(slug: str) -> dict | None:
                       "size": f.stat().st_size if f.is_file() else None})
     from .preview import describe
     return {"slug": slug, "name": title, "description": desc, "path": str(path),
-            "notes": read(NOTES), "agents": read(AGENTS, 6000), "files": files[:60],
+            "notes": read(guide_names(path)[1]), "agents": read(guide_names(path)[0], 6000), "files": files[:60],
             "history": history(slug, 40), "preview": describe(slug),
             "archived": is_archived(slug), "finished": finished(slug), "repo": repo_info(slug), "flow": _flow(slug), "kind": _cfg(path, "kind"),
             "git": git_state(slug), "rumbo": _rumbo(path), "rumbo_history": _rumbo_history(slug),
-            "members": _members(slug)}
+            "members": _members(slug), "imported": _imported(slug)}
+
+
+def _imported(slug: str) -> dict | None:
+    from .project_import import info
+    return info(slug)
 
 
 def _members(slug: str) -> list[str]:
@@ -283,7 +305,7 @@ def _rumbo_history(slug: str) -> list[dict]:
 def _rumbo(path: Path) -> dict:
     from .rumbo import parse
     try:
-        return parse((path / AGENTS).read_text(errors="replace"))
+        return parse((meta(path) / AGENTS).read_text(errors="replace"))
     except OSError:
         return {}
 
@@ -429,11 +451,17 @@ def commit_task(task: dict) -> str | None:
 def task_preamble(slug: str) -> str:
     path = path_of(slug)
     title, _ = _title_and_description(path)
+    agents, notes = guide_names(path)
+    own = ("- Es un proyecto que ya existía: seguí SUS convenciones (estilo, estructura, nombres, idioma, cómo se testea), "
+           "hacé el cambio más chico que resuelva el pedido y no reformatees, renombres ni actualices dependencias que la "
+           "tarea no pida. Si tiene su propio AGENTS.md, CLAUDE.md o CONTRIBUTING.md, respetalo y no lo cambies.\n"
+           "- Trabajá en la rama en la que está: no cambies de rama ni toques la principal. Los .env son de desarrollo: "
+           "no los subas a git ni copies sus valores en código, notas o respuestas.\n") if agents != AGENTS else ""
     return (f"Proyecto: {title}. Carpeta de trabajo: {path} (repositorio git compartido del proyecto).\n"
-            f"- Antes de empezar leé {AGENTS} y {NOTES} y mirá los archivos que ya existen: trabajá sobre ellos, "
-            "no crees copias ni carpetas nuevas para la misma cosa.\n"
-            f"- Al terminar actualizá {NOTES}: estado, cómo se prueba y una línea en Avances con lo que hiciste. "
-            f"No modifiques {AGENTS} (está protegido: pedirías un permiso que nadie va a dar).\n"
+            f"- Antes de empezar leé {agents} y {notes} y mirá los archivos que ya existen: trabajá sobre ellos, "
+            "no crees copias ni carpetas nuevas para la misma cosa.\n" + own +
+            f"- Al terminar actualizá {notes}: estado, cómo se prueba y una línea en Avances con lo que hiciste. "
+            f"No modifiques {agents} (está protegido: pedirías un permiso que nadie va a dar).\n"
             "- No hace falta hacer commits: el sistema hace uno al cerrar la tarea.\n\n")
 
 
@@ -538,6 +566,8 @@ def delete(slug: str) -> None:
     shutil.rmtree(keys_dir(slug), ignore_errors=True)        # sus claves y token también
     from .members import forget_project
     forget_project(slug)
+    from .project_import import forget
+    forget(slug)
     log.info("equipo: proyecto %s eliminado", slug)
 
 
@@ -592,9 +622,10 @@ def public_key(slug: str) -> str:
         return ""
 
 
-def generate_key(slug: str) -> str:
-    """Crea (o reemplaza) la clave SSH del proyecto. Devuelve la parte pública para cargar en el servidor."""
-    if not exists(slug):
+def generate_key(slug: str, pending: bool = False) -> str:
+    """Crea (o reemplaza) la clave SSH del proyecto. Devuelve la parte pública para cargar en el servidor.
+    `pending`: el proyecto todavía no existe (se va a clonar con ella)."""
+    if not pending and not exists(slug):
         raise ProjectError("ese proyecto ya no existe")
     d = keys_dir(slug)
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -615,9 +646,9 @@ def delete_key(slug: str) -> None:
         (d / f).unlink(missing_ok=True)
 
 
-def set_token(slug: str, token: str) -> None:
+def set_token(slug: str, token: str, pending: bool = False) -> None:
     """Token para https (GitHub, GitLab, Gitea…). Vacío = quitarlo."""
-    if not exists(slug):
+    if not pending and not exists(slug):
         raise ProjectError("ese proyecto ya no existe")
     token = (token or "").strip()
     d = keys_dir(slug)
@@ -809,11 +840,19 @@ def pull(slug: str) -> str:
     return f"traje {st['behind']} cambio{'s' if st['behind'] != 1 else ''} y los tuyos quedaron encima"
 
 
+def _keep_work_branch(slug: str) -> None:
+    """En un importado el equipo trabaja siempre en su rama: así la principal queda como la dejó su dueño."""
+    imp = _imported(slug)
+    if imp:
+        raise ProjectError(f"en un proyecto importado el equipo trabaja siempre en la rama «{imp['work']}»")
+
+
 def create_branch(slug: str, name: str) -> str:
     name = (name or "").strip()
     if not BRANCH.match(name):
         raise ProjectError("nombre de rama inválido (letras, números, - _ . /)")
     path = path_of(slug)
+    _keep_work_branch(slug)
     if name in git_state(slug)["branches"]:
         raise ProjectError("ya existe esa rama")
     _git(path, "switch", "-c", name)
@@ -824,6 +863,8 @@ def create_branch(slug: str, name: str) -> str:
 def switch_branch(slug: str, name: str) -> str:
     path = path_of(slug)
     st = git_state(slug)
+    if name != st["branch"]:
+        _keep_work_branch(slug)
     if name not in st["branches"]:
         raise ProjectError("esa rama no existe")
     if st["dirty"]:

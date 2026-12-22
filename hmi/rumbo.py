@@ -99,7 +99,7 @@ def read(slug: str) -> dict:
     if not projects.exists(slug):
         raise RumboError("ese proyecto no existe")
     try:
-        return parse((projects.path_of(slug) / projects.AGENTS).read_text(errors="replace"))
+        return parse((projects.meta(projects.path_of(slug)) / projects.AGENTS).read_text(errors="replace"))
     except OSError:
         return parse("")
 
@@ -111,7 +111,7 @@ def write(slug: str, r: dict, motivo: str = "") -> dict:
     r = clean(r)
     if len(r["objetivo"]) < 5:
         raise RumboError("escribí el objetivo del proyecto")
-    path = projects.path_of(slug) / projects.AGENTS
+    path = projects.meta(projects.path_of(slug)) / projects.AGENTS       # en un importado, .hmi/ (con su propio git)
     try:
         old = path.read_text(errors="replace")
     except OSError:
@@ -135,7 +135,7 @@ def history(slug: str, limit: int = 20) -> list[dict]:
     if not projects.exists(slug):
         return []
     try:
-        out = projects._git(projects.path_of(slug), "log", f"-{limit}", "--format=%h%x1f%ct%x1f%s%x1f%b%x1e",
+        out = projects._git(projects.meta(projects.path_of(slug)), "log", f"-{limit}", "--format=%h%x1f%ct%x1f%s%x1f%b%x1e",
                             "--", projects.AGENTS, check=False)
     except Exception:  # noqa: BLE001
         return []
@@ -167,7 +167,7 @@ def undo(slug: str) -> dict:
     if last is None:
         raise RumboError("el rumbo no tiene cambios para deshacer")
     try:
-        old = projects._git(projects.path_of(slug), "show", f"{last['hash']}^:{projects.AGENTS}")
+        old = projects._git(projects.meta(projects.path_of(slug)), "show", f"{last['hash']}^:{projects.AGENTS}")
     except projects.ProjectError as e:
         raise RumboError(f"no encontré la versión anterior ({e})") from None
     before = parse(old)

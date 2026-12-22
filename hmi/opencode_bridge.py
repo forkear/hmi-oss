@@ -227,6 +227,9 @@ def snapshot(workdir: str) -> dict:
             files[name] = p.stat().st_mtime_ns if p.is_file() else None
         except OSError:
             files[name] = None
+    for p in Path(workdir).glob(".hmi/*"):            # importado: la guía y las notas no están en su git
+        if p.is_file():
+            files[f".hmi/{p.name}"] = p.stat().st_mtime_ns
     return {"head": _git(workdir, "rev-parse", "HEAD").strip(), "files": files, "git": True}
 
 
@@ -259,10 +262,33 @@ def _run_check(label: str, cmd: list[str], workdir: str, timeout: int = CHECK_TI
     return False, f"{label}: FALLÓ\n{tail}"
 
 
-def verify(workdir: str, changed: list[str]) -> tuple[bool, list[str]]:
-    """Verificaciones automáticas. Devuelve (todo bien, renglones del informe)."""
+def _python(base: Path) -> str:
+    return str(base / ".venv" / "bin" / "python") if (base / ".venv" / "bin" / "python").exists() else "python3"
+
+
+_known: dict[tuple, set[str]] = {}
+
+
+def known_failures(workdir: str) -> set[str]:
+    """Qué verificaciones del proyecto ya fallan ANTES de la tarea (tests rotos de antes, dependencias que faltan). En
+    un proyecto que ya existía no es culpa de la tarea: se informa, pero no se le pide que lo arregle."""
     base = Path(workdir)
-    py = str(base / ".venv" / "bin" / "python") if (base / ".venv" / "bin" / "python").exists() else "python3"
+    key = (str(base.resolve()), _git(workdir, "rev-parse", "HEAD").strip(), (base / ".venv").exists())
+    if key not in _known:
+        if len(_known) > 50:
+            _known.clear()
+        _known[key] = {_label(txt) for ok, txt in _project_checks(base, True, True) if not ok}
+    return _known[key]
+
+
+def _label(text: str) -> str:
+    return re.split(r": (?:FALLÓ|tardó|no se pudo)", text, maxsplit=1)[0]
+
+
+def verify(workdir: str, changed: list[str], known: set[str] | None = None) -> tuple[bool, list[str]]:
+    """Verificaciones automáticas. Devuelve (todo bien, renglones del informe). `known`: las que ya fallaban antes."""
+    base = Path(workdir)
+    py = _python(base)
     checks: list[tuple[bool, str]] = []
     js = [f for f in changed if f.endswith((".js", ".mjs", ".cjs")) and (base / f).is_file()]
     for f in js[:30]:
@@ -277,6 +303,21 @@ def verify(workdir: str, changed: list[str]) -> tuple[bool, list[str]]:
         except ValueError as e:
             checks.append((False, f"JSON inválido en {f}: {e}"))
     touched_py = bool(pys) or any(f.endswith(("requirements.txt", "pyproject.toml")) for f in changed)
+    touched_js = any(f.endswith((".js", ".ts", ".tsx", ".jsx", ".vue")) for f in changed)
+    for ok, txt in _project_checks(base, touched_py, touched_js):
+        if not ok and _label(txt) in (known or ()):
+            tail = txt.strip().splitlines()[-1][:200]
+            checks.append((True, f"{_label(txt)}: ya no pasaba antes de esta tarea, así que no la frena (conviene mirarlo): {tail}"))
+        else:
+            checks.append((ok, txt))
+    checks = [c for c in checks if c[1]]
+    return all(ok for ok, _ in checks), [txt for _, txt in checks]
+
+
+def _project_checks(base: Path, touched_py: bool, touched_js: bool) -> list[tuple[bool, str]]:
+    """Las del proyecto entero: check y tests de Django, pytest, npm test."""
+    workdir, py = str(base), _python(base)
+    checks: list[tuple[bool, str]] = []
     if (base / "manage.py").is_file() and touched_py:
         checks.append(_run_check("manage.py check", [py, "manage.py", "check"], workdir, 120))
         has_tests = any(base.glob("*/tests.py")) and any(len(t.read_text(errors="ignore")) > 80 for t in base.glob("*/tests.py")) \
@@ -286,14 +327,13 @@ def verify(workdir: str, changed: list[str]) -> tuple[bool, list[str]]:
     elif touched_py and (any(base.glob("tests/test_*.py")) or any(base.glob("test_*.py"))):
         checks.append(_run_check("pytest", [py, "-m", "pytest", "-q", "-x"], workdir))
     pkg = base / "package.json"
-    if pkg.is_file() and (base / "node_modules").is_dir() and any(f.endswith((".js", ".ts", ".tsx", ".jsx", ".vue")) for f in changed):
+    if pkg.is_file() and (base / "node_modules").is_dir() and touched_js:
         try:
             if "test" in (json.loads(pkg.read_text()).get("scripts") or {}):
                 checks.append(_run_check("npm test", ["npm", "test", "--silent"], workdir))
         except ValueError:
             pass
-    checks = [c for c in checks if c[1]]
-    return all(ok for ok, _ in checks), [txt for _, txt in checks]
+    return [c for c in checks if c[1]]
 
 
 # ---------------------------------------------------------------- el comando

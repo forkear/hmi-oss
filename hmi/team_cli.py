@@ -191,7 +191,7 @@ def cmd_proyecto(a) -> str:
         raise TeamError(f"no existe el proyecto «{a.slug}»")
     path = projects.path_of(a.slug)
     notes = ""
-    for name in (projects.AGENTS, projects.NOTES):
+    for name in projects.guide_names(path):
         try:
             notes += f"--- {name} ---\n" + (path / name).read_text(errors="replace").strip()[:3000] + "\n\n"
         except OSError:

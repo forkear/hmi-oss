@@ -1164,3 +1164,13 @@ i.is-mem { background: #a78bfa; }
 .tv-help__body .md-doclink { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
 .tv-help__body table { display: block; overflow-x: auto; }
 .tv-help__body .is-found { outline: 1px solid var(--yel, #fcee0a); outline-offset: 4px; transition: outline-color 1s; }
+
+/* Importar un proyecto que ya existe */
+.tv-imp { display: grid; gap: 6px; padding: 12px 14px; }
+.tv-imp p { margin: 0; }
+.tv-imp__path { font-size: 13px; color: var(--cyan-2); overflow-wrap: anywhere; margin: 0 0 8px; }
+.tv-imp__row { display: flex; gap: 8px; align-items: stretch; }
+.tv-imp__dir { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px; text-align: left; color: var(--text); }
+.tv-imp__dir b { overflow-wrap: anywhere; }
+.tv-imp__dir small { color: var(--muted); font: 12px/1.3 var(--mono); text-align: right; }
+.tv-imp__how { margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: 14px; line-height: 1.45; }

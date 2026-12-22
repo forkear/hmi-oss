@@ -36,7 +36,7 @@ from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
                       passwords, sessions, state, stt, tts, users, vision, watch_health)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, flows, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_memory, projects, system, team, team_actions, team_requests, voices
+from . import agents, flows, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, system, team, team_actions, team_requests, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .turn import parse_image, shot_id, start_turn
@@ -608,6 +608,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(opencode_servers(client, kind, msg))
             elif kind == "voices":
                 asyncio.create_task(send_voices(client))
+            elif kind.startswith("import_"):     # Proyectos → Importar (project_import.py)
+                asyncio.create_task(project_importing(client, kind, msg))
             elif kind == "help":                 # Más → Ayuda: las guías del proyecto que puede leer su rol
                 from . import help as help_docs
                 await client.send({"type": "help", "docs": await asyncio.to_thread(help_docs.docs, client.role),
@@ -797,15 +799,20 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
         if action == "token":
             await asyncio.to_thread(projects.set_token, slug, str(msg.get("token") or "")[:400])
             return "Token guardado." if msg.get("token") else "Token quitado."
-        if action in ("pull", "branch", "switch"):
+        if action in ("pull", "branch", "switch", "import_sync"):
             busy = [t for t in await asyncio.to_thread(team.tasks) if t.get("project") == slug and t["status"] in ("running", "claimed")]
             if busy:
                 raise team_actions.TeamError("hay una tarea trabajando en este proyecto: esperá a que termine")
+            if action == "import_sync":
+                return (await asyncio.to_thread(project_import.sync, slug)).capitalize() + "."
             if action == "pull":
                 return (await asyncio.to_thread(projects.pull, slug)).capitalize() + "."
             if action == "branch":
                 return f"Rama «{await asyncio.to_thread(projects.create_branch, slug, str(msg.get('name') or '')[:60])}» creada: el proyecto trabaja ahí ahora."
             return f"Ahora el proyecto trabaja en «{await asyncio.to_thread(projects.switch_branch, slug, str(msg.get('name') or '')[:60])}»."
+        if action == "import_env":
+            await asyncio.to_thread(project_import.set_env, slug, str(msg.get("text") or "")[:project_import.MAX_ENV + 1])
+            return "Variables guardadas en la copia del equipo. No van a git."
         if action == "fetch":
             st = await asyncio.to_thread(projects.git_state, slug, True)
             if st["fetch_error"]:
@@ -1027,6 +1034,58 @@ async def team_tuning(client: Client, kind: str, msg: dict) -> None:
         log.exception("equipo: %s falló", kind)
         await client.send({"type": "team_powers" if "power" in kind else "team_context", "agent": agent,
                            "error": f"falló ({type(e).__name__})"})
+
+
+async def project_importing(client: Client, kind: str, msg: dict) -> None:
+    """Importar un proyecto que ya existe. Clonar puede tardar: va aparte de las acciones del equipo."""
+    s = lambda k, n=200: str(msg.get(k) or "")[:n]           # noqa: E731
+    try:
+        if kind == "import_options":
+            await client.send({"type": "import_options", "root": await asyncio.to_thread(project_import.import_root),
+                               "cloud": await asyncio.to_thread(project_import.cloud_agents)})
+        elif kind == "import_browse":
+            await client.send({"type": "import_browse", **await asyncio.to_thread(project_import.browse, s("path", 1000))})
+        elif kind == "import_inspect":
+            await client.send({"type": "import_inspect", **await asyncio.to_thread(project_import.inspect, s("path", 1000))})
+        elif kind == "import_key":
+            await client.send({"type": "import_key", **await asyncio.to_thread(project_import.clone_key, s("url", 400), s("name", 80))})
+        elif kind in ("import_folder", "import_clone"):
+            who = [str(x)[:40] for x in (msg.get("members") or []) if isinstance(x, str)][:20]
+            if kind == "import_folder":
+                r = await asyncio.to_thread(project_import.import_folder, s("path", 1000), s("name", 80), s("objective", 1000),
+                                            msg.get("env") is not False)
+            else:
+                r = await asyncio.to_thread(project_import.import_clone, s("url", 400), s("name", 80), s("objective", 1000),
+                                            s("token", 400), s("env", project_import.MAX_ENV + 1))
+            message = await project_imported(r, who, msg.get("learn") is not False)
+            await client.send({"type": "import_done", "ok": True, "slug": r["slug"], "message": message, "report": r["report"]})
+            await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    except (projects.ProjectError, team_actions.TeamError, members.MembersError) as e:
+        await client.send({"type": "import_done", "ok": False, "step": kind, "message": str(e)})
+    except Exception as e:  # noqa: BLE001 — que la pantalla no quede esperando
+        log.exception("importar: %s falló", kind)
+        await client.send({"type": "import_done", "ok": False, "step": kind, "message": f"falló ({type(e).__name__})"})
+
+
+async def project_imported(r: dict, who: list[str], learn: bool) -> str:
+    """Ya está importado: su equipo, la primera tarea (conocerlo), la memoria y el aviso al agente principal."""
+    message = f"«{r['name']}» importado: el equipo trabaja en la rama {r['work']} y {r['base']} queda como está."
+    try:
+        first = await project_import.start_team(r["slug"], who, learn)
+    except (team_actions.TeamError, members.MembersError, projects.ProjectError) as e:
+        first = ""
+        message += f" No pude ponerlo en marcha: {e}."
+    if first:
+        message += f" {agents.label(first)} lo está conociendo."
+    elif learn and who:
+        message += " Nadie de los elegidos puede hacer el reconocimiento (hace falta alguien que programe)."
+    asyncio.create_task(asyncio.to_thread(project_memory.project_created, r["name"], r["slug"],
+                                          rumbo.read(r["slug"]).get("objetivo") or ""))
+    _notices.append((time.time(), f"Se importó el proyecto «{r['name']}» (slug {r['slug']}), que ya existía"
+                     + (f"; {agents.label(first)} está haciendo el reconocimiento" if first else "")
+                     + ". Preguntale en UNA frase qué quiere avanzar y qué no hay que tocar, para guardarlo en su rumbo."))
+    asyncio.create_task(deliver_notices())
+    return message
 
 
 async def team_do(client: Client, kind: str, msg: dict) -> None:
