@@ -110,6 +110,8 @@ Se puede correr de nuevo cuando quieras: no borra nada.
 ./hmictl logs hermes   # mensajes de un servicio (hmi, hermes, equipo, guard, proxy, postgres)
 ./hmictl reiniciar     # reinicia el stack
 ./hmictl actualizar    # trae la versión nueva y reinstala (tus datos quedan)
+./hmictl actualizar hermes   # prueba y pone la última versión de Hermes (./hmictl volver hermes la deshace)
+./hmictl limpiar       # borra las imágenes viejas de la HMI
 ```
 
 **Notas por plataforma:**

@@ -43,6 +43,8 @@ hmi/conversations.py          sesiones: listar, historial, cambiar, borrar, reto
 hmi/turn.py                   run_turn(), start_turn(), turn_stats(), parse_image()
 hmi/speech.py                 handle_audio(), handle_voice(), decide()
 hmi/system.py                 panel Sistema: status, jobs, config, speed_test, restart_gateway
+hmi/versions.py               versiones de OpenCode y Hermes; actualizar OpenCode y volver atrás
+hmi/hermes_check.py           prueba previa de una versión nueva de Hermes
 hmi/usage.py                  consumo: libro de tokens (data/usage.db), informes y comparación de modelos
 hmi/effort.py                 cuánto piensa cada agente: niveles que acepta cada modelo
 hmi/voices.py                 voces de Piper: instaladas, catálogo oficial, muestras, descarga, elección
@@ -489,6 +491,24 @@ Muestra la memoria de Hermes como una lista con búsqueda por texto (la versión
 - `job_action(id, action)`: `action ∈ {run,pause,resume}` y `id` que matchee `[\w.:-]{1,120}`; si no, False sin llamar.
 - `restart_gateway()`: `settings.hermes_restart` (`HMI_HERMES_RESTART`, partido con `shlex`) con `create_subprocess_exec` (sin shell). El servicio de la HMI tiene `XDG_RUNTIME_DIR`/`DBUS_SESSION_BUS_ADDRESS` por ser servicio de usuario.
 - `speed_test(target)`: POST stream directo al modelo (sin Hermes) con prompt fijo `"Contá en unas 120 palabras, en español, cómo funciona un faro. Texto corrido, sin listas."`, `max_tokens 300`, `temperature 0.3`, `stream_options: {include_usage: true}`. Si responde 400 → reintentar **sin** `stream_options` (LM Studio no lo acepta). Mide `ttft`, `tokens` (de `usage.completion_tokens`, o cantidad de chunks con contenido/razonamiento → `estimated: true`), `tps` (si la generación duró > 0,05 s) y `total`. Errores: `HTTP <code>: <error.message del cuerpo>` o `sin conexión (<Excepción>)`. Timeout `connect 5, read 120`.
+
+### Versiones y actualizaciones (`hmi/versions.py`, `deploy/hermes.sh`)
+
+- `deploy/versions` fija las versiones probadas (`OPENCODE_VERSION`, `HERMES_REF`, `HERMES_COMMIT`). `deploy/construir.sh`
+  arma todo con ellas; `deploy/lib.sh` tiene lo compartido con `hmictl` e `instalar`. Si el usuario eligió otra versión y
+  después la HMI trae una más nueva, gana la de la HMI.
+- **Imágenes**: Hermes se instala en la etapa `hermes-build`, se achica (sin interfaces gráficas ni `node_modules`, con
+  el ffmpeg del sistema) y se copia a `hmi-hermes:<versión>`; `hmi:<versión>` se construye encima y comparte sus capas. Todas
+  llevan la etiqueta `hmi.image=1`, que es lo único que borra `limpiar_imagenes` (sin forzar).
+- **OpenCode**: mensajes `versions` (Observador), `opencode_update` y `opencode_revert` (Dueño). El ejecutable se baja del
+  registro de npm (`opencode-linux-{x64,x64-baseline,arm64}`), se verifica su `integrity` sha512 y queda en
+  `sandbox/opencode-bin/<versión>/opencode`; `sandbox.opencode_mounts` lo monta de solo lectura sobre el de la imagen. `try_out`
+  corre una tarea real con una copia de `opencode.db` y comprueba la salida JSON, el archivo creado y que `usage.py` y
+  `live.py` puedan leer la base. Al volver, la copia de la base se usa solo si cambió el formato. Estado: `data/versions.json`.
+- **Hermes**: la app no puede construir imágenes (`docker_guard.py`), por eso es un comando. `hmi/hermes_check.py` copia
+  los datos en línea y prueba, en la imagen candidata y con `--network none`: el CLI, las funciones internas que usa la HMI,
+  la API del gateway, las columnas que lee la HMI y que no se pierdan tareas ni mensajes. La copia para volver queda en
+  `respaldos/hermes-antes.tar`.
 
 ---
 
@@ -1052,7 +1072,7 @@ oficial, fijado por commit + la HMI) para cuatro servicios, más el proxy y Post
   `display_name`; skills con la ruta de `equipo`; OpenCode del equipo; CA y certificado; cuenta del Dueño). Se
   puede correr de nuevo: no pisa claves, certificados ni cuentas.
 - `./instalar` (sistema → Docker → imágenes → `hmi.installer` → `compose up` → firewall en Linux → doctor) y
-  `./hmictl` (estado, arrancar, parar, reiniciar, logs, doctor, actualizar). `hmi/doctor.py`: carpeta y disco,
+  `./hmictl` (estado, arrancar, parar, reiniciar, logs, doctor, versiones, actualizar, volver, limpiar). `hmi/doctor.py`: carpeta y disco,
   Hermes, cada servidor de modelos, guardián (y que rechace un contenedor privilegiado), imagen de trabajo,
   aislamiento probado desde un taller contra la puerta de la red sandbox (22, 80, 443, 8443, 8642), salida por el
   proxy y vencimiento del certificado.

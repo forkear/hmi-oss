@@ -112,11 +112,15 @@ def common_mounts() -> list[str]:
             "-v", f"{_state('cache', 'pip')}:{home}/.cache/pip"]
 
 
-def opencode_mounts() -> list[str]:
+def opencode_mounts(trial: tuple[Path, Path] | None = None) -> list[str]:
+    """`trial` = (ejecutable, carpeta de datos) para probar otra versión sin tocar la que se usa (versions.py)."""
     home = Path.home()
-    # en el stack, OpenCode ya está en la imagen de trabajo; si no, el de la máquina
-    out = [] if settings.stack else ["-v", f"{opencode_bin()}:/usr/local/bin/opencode:ro"]
-    out += ["-v", f"{opencode_data_dir()}:{home}/.local/share/opencode",
+    # en el stack, OpenCode ya está en la imagen de trabajo (salvo que se haya elegido otra versión desde la app);
+    # si no, el de la máquina
+    from . import versions
+    exe = trial[0] if trial else versions.active_bin() if settings.stack else opencode_bin()
+    out = ["-v", f"{exe}:/usr/local/bin/opencode:ro"] if exe else []
+    out += ["-v", f"{trial[1] if trial else opencode_data_dir()}:{home}/.local/share/opencode",
            "-v", f"{_state('opencode-cache')}:{home}/.cache/opencode"]
     # la copia del equipo (con la memoria elegida en Ajustes del equipo); sin ella, la de la máquina
     from .context_limits import team_opencode_config
@@ -200,7 +204,7 @@ def image_ready() -> bool:
     return ok
 
 
-def run_tool(cmd: list[str], *, timeout: float = 120) -> Result:
+def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path] | None = None) -> Result:
     """Corre una herramienta suelta con OpenCode (`opencode models`, una prueba de modelo) en una
     carpeta vacía que se borra al terminar: no toca ningún proyecto."""
     check()
@@ -209,7 +213,7 @@ def run_tool(cmd: list[str], *, timeout: float = 120) -> Result:
     args = [_docker(), "run", "--rm", "--init", "--network", settings.sandbox_network,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--memory", MEMORY, "--cpus", CPUS, "--pids-limit", PIDS, "--label", LABEL,
-            "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(), "--name", name, settings.sandbox_image,
+            "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(opencode), "--name", name, settings.sandbox_image,
             *[str(c).replace("{dir}", str(d)) for c in cmd]]
     try:
         r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)

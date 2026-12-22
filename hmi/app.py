@@ -36,7 +36,7 @@ from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
                       passwords, sessions, state, stt, tts, users, vision, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, flows, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, system, team, team_actions, team_requests, voice_services, voices
+from . import agents, flows, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .turn import parse_image, shot_id, start_turn
@@ -104,6 +104,7 @@ async def lifespan(_app: FastAPI):
     from . import worker
     work_loop = asyncio.create_task(worker.loop()) if os.environ.get("HMI_WORKER", "1") != "0" else None
     from . import usage
+    versions_check = asyncio.create_task(versions.report())      # qué OpenCode trae la imagen y si hay versiones nuevas
     usage_loop = asyncio.create_task(usage.loop())            # el libro de tokens al día (usage.py)
     # MCP: el agente principal usa las herramientas de la HMI (puerto interno, sin TLS, solo redes de Docker)
     from . import mcp_server
@@ -528,6 +529,10 @@ async def ws_endpoint(ws: WebSocket):
                 await client.send({"type": "pong"})
             elif kind == "system":
                 asyncio.create_task(send_system(client))
+            elif kind == "versions":
+                asyncio.create_task(send_versions(client, bool(msg.get("check"))))
+            elif kind in ("opencode_update", "opencode_revert"):
+                asyncio.create_task(change_opencode(client, kind))
             elif kind == "system_config":
                 await client.send({"type": "system_config", "text": await asyncio.to_thread(system.config_text)})
             elif kind == "speedtest":
@@ -655,6 +660,24 @@ async def send_system(client: Client, delay: float = 0) -> None:
     data = await system.status()
     data["models"] = {k: {"label": v["label"], "model": v["model"]} for k, v in system.models().items()}
     await client.send({"type": "system", **data})
+
+
+async def send_versions(client: Client, check: bool = False) -> None:
+    await client.send({"type": "versions", **await versions.report(check)})
+
+
+async def change_opencode(client: Client, kind: str) -> None:
+    async def progress(_text: str) -> None:
+        await hub.broadcast({"type": "versions", **await versions.report()})
+    try:
+        text, ok = await (versions.update_opencode(progress) if kind == "opencode_update" else versions.revert_opencode()), True
+    except (versions.VersionError, sandbox.SandboxError) as e:
+        text, ok = str(e), False
+    except Exception:
+        log.exception("versiones de OpenCode")
+        text, ok = "falló de forma inesperada: mirá los mensajes con ./hmictl logs hmi", False
+    await client.send({"type": "versions_done", "ok": ok, "message": text})
+    await hub.broadcast({"type": "versions", **await versions.report()})
 
 
 async def run_speedtest(client: Client, target: str) -> None:

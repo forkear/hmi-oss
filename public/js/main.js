@@ -2210,6 +2210,7 @@ function openSys(open) {
   clearInterval(sysTimer);
   if (!open) return;
   send({ type: "system" });
+  send({ type: "versions" });
   sysTimer = setInterval(() => !$("sys").hidden && send({ type: "system" }), 15000);
   $("sysClose").focus({ preventScroll: true });
 }
@@ -2231,6 +2232,47 @@ $("sysConfigBtn").addEventListener("click", () => {
   }
   send({ type: "system_config" });
 });
+
+/* ---------- Versiones: qué hay puesto, qué hay nuevo; OpenCode se cambia acá y Hermes, en la máquina ---------- */
+$("sysVerCheck").addEventListener("click", () => {
+  $("sysVerCheck").disabled = true;
+  send({ type: "versions", check: true });
+});
+handlers.versions = (m) => {
+  $("sysVerCheck").disabled = !!m.busy;
+  const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text) x.textContent = text; return x; };
+  const row = (name, v, actions) => {
+    const state = !v.latest || !v.now ? "no pude consultarla" : v.new ? `hay una nueva: ${v.latest}` : "al día";
+    const { row: r } = sysRow(name, `${v.now || "?"} · ${state}`, actions);
+    r.classList.toggle("sys-ver--new", !!v.new);
+    if (v.new) {
+      const a = el("a", "sys-ver__notes", "Qué trae");
+      a.href = v.notes; a.target = "_blank"; a.rel = "noopener noreferrer";
+      r.querySelector(".sys-row__main").append(a);
+    }
+    return r;
+  };
+  const change = (type, label, busy, ask) => [label, (b) => {
+    if (!confirm(ask)) return;
+    b.disabled = true; b.textContent = busy;
+    send({ type });
+  }];
+  const oc = m.opencode, he = m.hermes, acts = [];
+  if (!m.busy && can("opencode_update")) {
+    if (oc.previous) acts.push(change("opencode_revert", `Volver a ${oc.previous}`, "Volviendo…", `¿Volver a OpenCode ${oc.previous}?`));
+    if (oc.new && m.stack) acts.push(change("opencode_update", "Actualizar", "Empezando…",
+      `¿Actualizar OpenCode de ${oc.now} a ${oc.latest}? Primero se prueba con una tarea chiquita (usa tu modelo unos minutos). Si falla, seguís con la que tenés.`));
+  }
+  const out = [row("OpenCode (programa)", oc, acts)];
+  if (m.busy) out.push(el("p", "sys-row__res", m.busy));
+  else if (oc.result?.text && Date.now() / 1000 - oc.result.at < 86400) out.push(el("p", `sys-row__res${oc.result.ok ? "" : " sys-bad"}`, oc.result.text));
+  out.push(row(`Hermes (${mainName()})`, he, []));
+  if (he.new && can("opencode_update")) out.push(el("p", "sheet__hint", "Hermes guarda las charlas y la memoria, y va dentro de la imagen: se actualiza en la máquina, con una prueba previa y una copia de los datos."),
+    el("pre", "sys-ver__cmd", "./hmictl actualizar hermes"));
+  if (m.app) out.push(sysRow("HMI", m.app).row);
+  $("sysVersions").replaceChildren(...out);
+};
+handlers.versions_done = (m) => toast(m.ok ? m.message : `No se pudo: ${m.message}`, m.ok ? 6000 : 12000);
 
 const fmtWhen = (iso) => {
   if (!iso) return "—";

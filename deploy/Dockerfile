@@ -2,29 +2,33 @@
 # Los mismos archivos sirven para los servicios hmi, hermes, equipo y guard (ver deploy/compose.yaml).
 #
 #   docker build -f deploy/Dockerfile -t hmi:latest .
-FROM python:3.13-slim-trixie
-
-ARG HERMES_REPO=https://github.com/NousResearch/hermes-agent.git
-ARG HERMES_REF=v1.0.5
-ARG HERMES_COMMIT=e84079c39520fd83a678a41cbeaab2c01dc4c114
-
+# Hermes se arma aparte y se copia solo el resultado, ya achicado, a hmi-hermes:<versión>: la app se construye encima
+# (comparten el espacio) y la versión anterior queda guardada para poder volver. Las versiones salen de deploy/versions:
+# no la construyas a mano, usá deploy/construir.sh.
+ARG HERMES_IMAGE=hermes
+FROM python:3.13-slim-trixie AS base
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git curl ca-certificates docker-cli openssh-client openssl procps tini \
       xz-utils ffmpeg libsndfile1 \
  && rm -rf /var/lib/apt/lists/*
-
 # El usuario de la máquina (lo pasa ./instalar): Hermes se instala a su nombre porque escribe su estado
 # (bloqueos, entornos) en ejecución, y los servicios corren con ese usuario.
 ARG HMI_UID=1000
 ARG HMI_GID=1000
 RUN groupadd -o -g "$HMI_GID" hmi && useradd -o -u "$HMI_UID" -g "$HMI_GID" -M -d /opt/hermes/install-home hmi \
  && mkdir -p /opt/hermes && chown "$HMI_UID:$HMI_GID" /opt/hermes
-
-# Hermes Agent con su instalador oficial, en /opt/hermes. Sus datos (perfiles, tablero, memoria) NO van acá:
+# Hermes Agent queda en /opt/hermes. Sus datos (perfiles, tablero, memoria) NO van acá:
 # van en HERMES_HOME, la carpeta de la HMI en la máquina.
 ENV HERMES_RUNTIME_DIR=/opt/hermes/tools
+
+# ---------------------------------------------------------------- Hermes, con su instalador oficial
+FROM base AS hermes-build
+ARG HERMES_REPO=https://github.com/NousResearch/hermes-agent.git
+ARG HERMES_REF
+ARG HERMES_COMMIT
 USER $HMI_UID:$HMI_GID
-RUN git clone --depth 1 --branch "$HERMES_REF" "$HERMES_REPO" /opt/hermes/hermes-agent \
+RUN test -n "$HERMES_REF" && test -n "$HERMES_COMMIT" \
+ && git clone --depth 1 --branch "$HERMES_REF" "$HERMES_REPO" /opt/hermes/hermes-agent \
  && test "$(git -C /opt/hermes/hermes-agent rev-parse HEAD)" = "$HERMES_COMMIT" \
  && for stage in prerequisites venv python-deps products complete; do \
       HOME=/opt/hermes/install-home bash /opt/hermes/hermes-agent/scripts/install.sh --stage "$stage" \
@@ -32,26 +36,39 @@ RUN git clone --depth 1 --branch "$HERMES_REF" "$HERMES_REPO" /opt/hermes/hermes
         --non-interactive --skip-browser --skip-computer-use --no-gateway-service || exit 1; \
     done \
  && find /opt/hermes/seed -mindepth 1 -maxdepth 1 ! -name installs -exec rm -rf {} + \
- && rm -rf /opt/hermes/install-home /opt/hermes/hermes-agent/tests /opt/hermes/hermes-agent/.git \
+ && rm -rf /opt/hermes/install-home /opt/hermes/hermes-agent/tests /opt/hermes/hermes-agent/.git
+# Lo que la HMI no usa (~1,1 GB): las interfaces gráficas de Hermes y sus paquetes de JavaScript, y su ffmpeg,
+# que se reemplaza por el del sistema. pnpm queda: Hermes avisa que la instalación está rota si falta.
+RUN cd /opt/hermes/hermes-agent && rm -rf node_modules web/node_modules ui-tui/node_modules apps website contributors tests-js evals \
+ && rm -rf /opt/hermes/tools/node-*/include /opt/hermes/tools/ffmpeg-*/doc \
+ && for f in /opt/hermes/tools/ffmpeg-*/bin/*; do \
+      n="$(basename "$f")"; if [ -x "/usr/bin/$n" ]; then ln -sf "/usr/bin/$n" "$f"; fi; done \
  && chmod -R a+rX /opt/hermes
-USER root
-RUN ln -sf /opt/hermes/hermes-agent/.hermes/bin/hermes /usr/local/bin/hermes
+
+FROM base AS hermes
+LABEL hmi.image=1
+COPY --from=hermes-build --chown=$HMI_UID:$HMI_GID /opt/hermes /opt/hermes
 # Su entorno de dependencias queda en la imagen (/opt/hermes/seed/installs); entry.sh lo enlaza en HERMES_HOME.
-RUN mkdir -p /tmp/h && ln -s /opt/hermes/seed/installs /tmp/h/installs \
+RUN ln -sf /opt/hermes/hermes-agent/.hermes/bin/hermes /usr/local/bin/hermes \
+ && mkdir -p /tmp/h && ln -s /opt/hermes/seed/installs /tmp/h/installs \
  && HERMES_HOME=/tmp/h hermes --version && rm -rf /tmp/h
 
-# La HMI
+# ---------------------------------------------------------------- la imagen final
+FROM ${HERMES_IMAGE}
+LABEL hmi.image=1
 WORKDIR /opt/hmi
 COPY requirements.txt .
 # El reconocimiento de voz local usa faster-whisper (el mismo modelo de Whisper, sin PyTorch: ~1,5 GB menos)
 RUN pip install --no-cache-dir -r requirements.txt
+
+# La HMI
 COPY hmi ./hmi
 COPY public ./public
 COPY hermes ./hermes
 COPY scripts ./scripts
 COPY sandbox ./sandbox
 COPY deploy ./deploy
-COPY server.py LICENSE THIRD-PARTY-LICENSES.md README.md GUIA.md EQUIPO.md TECNICO.md HOJA-DE-RUTA.md ./
+COPY server.py VERSION LICENSE THIRD-PARTY-LICENSES.md README.md GUIA.md EQUIPO.md TECNICO.md HOJA-DE-RUTA.md ./
 COPY docs/manual/HMI-documento-tecnico.pdf ./docs/manual/
 RUN chmod -R a+rX /opt/hmi && ln -sf /opt/hmi/scripts/equipo /usr/local/bin/equipo
 

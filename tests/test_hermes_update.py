@@ -1,0 +1,103 @@
+"""deploy/hermes.sh con un Docker y un git simulados: qué queda puesto y qué pasa con los datos en cada caso."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCKER = r"""#!/usr/bin/env bash
+echo "$*" >> "$SIM/docker.log"
+case "$*" in
+  *"-i hmi-app python -"*) cat >/dev/null; cat "$SIM/tareas" 2>/dev/null ;;
+  *hermes_check\ copiar*) mkdir -p "${@: -1}" ;;
+  *hermes_check\ probar*) [ ! -e "$SIM/prueba-falla" ] ;;
+  "exec hmi-app python -c"*) [ ! -e "$SIM/no-arranca" ] || grep -q "HERMES_REF=v1.0.5" deploy/.env ;;
+  *" up -d") echo cambio > "$HMI_CASA/hermes/usado-por-$(sed -n 's/^HERMES_REF=//p' deploy/.env)" ;;
+  "image inspect"*) exit 1 ;;
+  "images --format"*) printf 'v1.0.5\nv1.0.8\nv1.0.1\n' ;;
+esac
+"""
+GIT = r"""#!/usr/bin/env bash
+printf 'aaa\trefs/tags/v1.0.5\nbbb\trefs/tags/v1.0.8\nccc\trefs/tags/v1.0.8^{}\nddd\trefs/tags/v1.0.10-rc1\neee\trefs/tags/canary-v2.0.0\n'
+"""
+
+
+@pytest.fixture
+def sim(tmp_path):
+    repo, home, bin_ = tmp_path / "repo", tmp_path / "hmi", tmp_path / "bin"
+    (repo / "deploy").mkdir(parents=True)
+    for f in ("hermes.sh", "lib.sh", "construir.sh"):
+        shutil.copy(ROOT / "deploy" / f, repo / "deploy" / f)
+    (repo / "deploy" / "versions").write_text("OPENCODE_VERSION=1.0.0\nHERMES_REF=v1.0.5\nHERMES_COMMIT=aaa\n")
+    (repo / "deploy" / ".env").write_text(f"HMI_HOME={home}\n")
+    (repo / "VERSION").write_text("0.1\n")
+    (home / "hermes").mkdir(parents=True)
+    (home / "hermes" / "config.yaml").write_text("a: 1")
+    (home / "hermes" / "charlas").write_text("las de antes")
+    bin_.mkdir()
+    for name, text in (("docker", DOCKER), ("git", GIT), ("sleep", "#!/bin/sh\n"),
+                       ("df", "#!/bin/sh\necho cabecera\necho x 1 1 99999999 1% /\n")):
+        (bin_ / name).write_text(text)
+        (bin_ / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "SIM": str(tmp_path), "HMI_CASA": str(home), "HMI_SI": "1"}
+
+    def run(*args):
+        r = subprocess.run([str(repo / "deploy" / "hermes.sh"), *args], capture_output=True, text=True, env=env, timeout=120)
+        dot = dict(ln.split("=", 1) for ln in (repo / "deploy" / ".env").read_text().splitlines())
+        log = (tmp_path / "docker.log").read_text() if (tmp_path / "docker.log").exists() else ""
+        return r, dot, log
+    return run, home, tmp_path
+
+
+def test_update_and_back(sim):
+    run, home, _ = sim
+    r, env, log = run("actualizar")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert env["HERMES_REF"] == "v1.0.8" and env["HERMES_COMMIT"] == "ccc" and env["HERMES_ANTERIOR"] == "v1.0.5"
+    assert "--network none" in log and "rmi hmi-hermes:v1.0.1" in log and "rmi hmi-hermes:v1.0.5" not in log
+    (home / "hermes" / "charlas").write_text("con cosas nuevas")
+    r, env, _ = run("volver")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert env["HERMES_REF"] == "v1.0.5" and "HERMES_ANTERIOR" not in env
+    assert (home / "hermes" / "charlas").read_text() == "las de antes"
+    assert (home / "respaldos" / "hermes-descartado" / "charlas").read_text() == "con cosas nuevas"
+    assert run("volver")[0].returncode == 1
+
+
+def test_failed_trial_touches_nothing(sim):
+    run, home, tmp = sim
+    (tmp / "prueba-falla").touch()
+    r, env, log = run("actualizar")
+    assert r.returncode == 1 and "no pasó la prueba" in r.stderr
+    assert "HERMES_REF" not in env and " stop " not in log and not (home / "respaldos" / "prueba-hermes").exists()
+
+
+def test_comes_back_alone_if_it_does_not_start(sim):
+    run, home, tmp = sim
+    (tmp / "no-arranca").touch()
+    r, env, _ = run("actualizar")
+    assert r.returncode == 1 and "Quedaste en v1.0.5" in r.stderr, r.stdout + r.stderr
+    assert env["HERMES_REF"] == "v1.0.5" and (home / "hermes" / "charlas").read_text() == "las de antes"
+    assert not (home / "hermes" / "usado-por-v1.0.8").exists()
+
+
+def test_waits_for_running_tasks(sim):
+    run, _, tmp = sim
+    (tmp / "tareas").write_text("2\n")
+    r, env, log = run("actualizar")
+    assert r.returncode == 1 and "2 tarea(s) en curso" in r.stderr and "HERMES_REF" not in env and " stop " not in log
+
+
+def test_a_newer_hmi_wins_over_an_old_choice(sim):
+    run, _, tmp = sim
+    run("actualizar", "v1.0.8")
+    out = lambda: subprocess.run(["bash", "-c", ". deploy/lib.sh; elegir_hermes; echo $HERMES_REF"], cwd=tmp / "repo",
+                                 capture_output=True, text=True).stdout.strip()
+    v = tmp / "repo" / "deploy" / "versions"
+    v.write_text("HERMES_REF=v1.0.7\nHERMES_COMMIT=x\n")
+    assert out() == "v1.0.8"
+    v.write_text("HERMES_REF=v1.1.0\nHERMES_COMMIT=y\n")
+    assert out() == "v1.1.0"

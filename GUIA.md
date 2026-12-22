@@ -393,12 +393,38 @@ En el teléfono el menú es una hoja a **media altura** que empieza justo debajo
 ./hmictl doctor          # revisa todo (Hermes, modelos, guardián, aislamiento, certificado)
 ./hmictl logs hmi        # mensajes de un servicio: hmi, hermes, equipo, guard, proxy, postgres
 ./hmictl reiniciar       # todo; o un servicio: ./hmictl reiniciar hermes
-./hmictl actualizar      # trae la versión nueva y reinstala (tus datos en ~/hmi quedan)
+./hmictl actualizar      # trae la versión nueva de la HMI y reinstala (tus datos en ~/hmi quedan)
+./hmictl versiones       # qué versiones de OpenCode y Hermes hay puestas, y cuáles se publicaron
+./hmictl limpiar         # borra las imágenes viejas de la HMI (con --cache, también la caché de Docker)
 ```
 
 - **Reiniciar corta las respuestas en curso** y, si es Hermes, las tareas que estén trabajando: hacelo con el
   equipo quieto. Cuando cambia cuántos agentes trabajan a la vez, la app ofrece reiniciar Hermes.
 - **Copia de seguridad**: alcanza con copiar `~/hmi` con el stack parado (`./hmictl parar`).
+- **Espacio en disco**: cada actualización deja imágenes viejas. `./hmictl limpiar` borra solo las de la HMI y nunca
+  algo en uso. Con `--cache` vacía además la caché de construcción de Docker, que es de toda la máquina: no toca
+  datos, solo hace más lenta la próxima construcción.
+
+### Actualizar OpenCode y Hermes, y volver atrás
+
+La HMI viene con las versiones con las que se probó y **nada se actualiza solo**. En **Más → Sistema → Versiones** se ve
+qué hay puesto, si salió algo nuevo y qué trae.
+
+- **OpenCode**: el Dueño toca **Actualizar**. Se baja la versión nueva, se comprueba su firma y se prueba con una tarea
+  chiquita sobre una copia de sus datos. Si pasa, queda activa; si no, seguís con la que tenías y te dice por qué. Para
+  volver, está el botón **Volver a…**. No se puede cambiar mientras un agente está programando.
+- **Hermes**: guarda las charlas, la memoria y el tablero, y va dentro de la imagen, así que se cambia en la máquina:
+
+```bash
+./hmictl actualizar hermes           # la última versión (o una puntual: … hermes v1.0.8)
+./hmictl volver hermes               # la anterior, con los datos de ese momento
+```
+
+  Arma la versión nueva mientras la HMI sigue andando y la prueba con una copia de tus datos, sin red. Recién ahí
+  pregunta, corta alrededor de un minuto, guarda una copia y cambia; si no arranca, vuelve sola. Hacen falta 6 GB libres.
+  **Volver a la anterior pierde las charlas, la memoria y las tareas de después del cambio** (quedan guardadas en
+  `~/hmi/respaldos/hermes-descartado`); tus proyectos no se tocan.
+
 - **Desarrollo**: `python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt` y
   `.venv/bin/python -m pytest -q` (Hermes simulado, no toca nada real).
 

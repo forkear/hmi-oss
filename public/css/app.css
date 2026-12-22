@@ -793,6 +793,10 @@ body.is-locked .app { --stage-h: 58dvh; }
 .sys-row.is-current .sys-row__name { color: var(--cyan); }
 .sys-row.is-current .sys-row__name::before { content: "● "; color: var(--ok); }
 .sys-row .sys-btn.is-confirm { background: var(--mag-deep); color: #fff; }
+.sys-ver--new .sys-row__sub { color: var(--yel); }
+.sys-ver__notes { display: inline-block; padding: 6px 0; color: var(--cyan); font-size: 13px; }
+.sys-ver__cmd { margin: 6px 0 12px; padding: 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); font: 12.5px var(--mono); color: var(--text); overflow-x: auto; user-select: all; }
+#sysVerCheck { margin-top: 10px; }
 .sys-config { max-height: 50dvh; overflow: auto; margin: 10px 0 0; padding: 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); font: 11.5px/1.45 var(--mono); white-space: pre; color: var(--text); }
 .msg__stats { margin-left: 8px; letter-spacing: 0.04em; color: var(--faint); }
 .sheet__head + .sheet__section { border-top: 0; }

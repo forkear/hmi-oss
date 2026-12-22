@@ -5,6 +5,7 @@
 # Se construye en cada máquina con su usuario y sus rutas (sandbox/setup.sh), para que las carpetas de los
 # proyectos tengan la MISMA ruta adentro y afuera: las tareas, los comandos y los mensajes no se traducen.
 FROM nikolaik/python-nodejs:python3.13-nodejs22-slim
+LABEL hmi.image=1
 
 ARG HOST_HOME=/home/agente
 ARG HOST_UID=1000

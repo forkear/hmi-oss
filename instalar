@@ -117,12 +117,9 @@ if [ "$OS" = Darwin ] && case "$HMI_HOME" in "$HOME"/*) false ;; *) true ;; esac
 fi
 
 paso "Imágenes (la primera vez tarda unos minutos)"
-docker build -q -f deploy/Dockerfile -t "hmi:$VERSION" -t hmi:latest \
-  --build-arg HMI_UID="$(id -u)" --build-arg HMI_GID="$(id -g)" . >/dev/null && ok "hmi:$VERSION (app + Hermes)"
-OPENCODE_VERSION="$(sed -n 's/^OPENCODE_VERSION=//p' deploy/versions 2>/dev/null || echo 1.19.6)"
-docker build -q -t hmi-sandbox:1 \
-  --build-arg HOST_HOME="$HMI_HOME" --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" \
-  --build-arg HMI_DIR=/opt/hmi --build-arg OPENCODE_VERSION="$OPENCODE_VERSION" sandbox >/dev/null && ok "hmi-sandbox:1 (trabajo de los agentes, con OpenCode)"
+. deploy/lib.sh
+export HMI_HOME
+deploy/construir.sh todo | while read -r l; do ok "$l"; done
 
 # ---------------------------------------------------------------- 3. asistente
 IPS=""
