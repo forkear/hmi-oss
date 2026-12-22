@@ -199,6 +199,8 @@ async def draft(slug: str, text: str) -> dict:
     if len(text) < 8:
         raise RumboError("contá un poco más hacia dónde querés llevar el proyecto")
     cur = read(slug)
+    from . import usage
+    usage.scope.set({"slug": slug})
     try:
         raw = await complete([{"role": "user", "content": PROMPT.format(
             name=projects.name_of(slug), current=cur.get("objetivo") or "(sin definir)", text=text[:3000])}],

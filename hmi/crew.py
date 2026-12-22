@@ -21,7 +21,7 @@ from .config import settings
 log = logging.getLogger("hmi.crew")
 
 ENGINE_HERMES, ENGINE_OPENCODE = "hermes", "opencode"
-_KEEP = ("profile.yaml", "config.yaml", "SOUL.md")      # lo que define al agente; lo demás de Hermes queda archivado
+_KEEP = ("profile.yaml", "config.yaml", "SOUL.md", "effort.json")      # lo que define al agente; lo demás de Hermes queda archivado
 
 
 class CrewError(Exception):

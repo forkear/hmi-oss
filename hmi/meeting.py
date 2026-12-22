@@ -477,6 +477,8 @@ def plan_turns(n_subs: int) -> int:
 
 async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, say: Say) -> None:
     """Corre la reunión de punta a punta. `say` publica (y hace sonar) cada intervención; `emit`, los cambios de fase."""
+    from . import usage
+    usage.scope.set({"kind": "meeting", "slug": mt.project or ""})
     since = bool(mt.history)
     brief = f"Hoy es {today(mt.started)}.\n" + project_brief(project) + (f"\n\n{mt.history}" if since else "")
     brief_title = f"sobre {mt.project_name}" if mt.project else "sobre el trabajo del equipo"

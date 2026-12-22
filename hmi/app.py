@@ -103,6 +103,8 @@ async def lifespan(_app: FastAPI):
     # HMI_WORKER=0: sin trabajador propio (las tareas de los agentes con OpenCode directo quedan en cola)
     from . import worker
     work_loop = asyncio.create_task(worker.loop()) if os.environ.get("HMI_WORKER", "1") != "0" else None
+    from . import usage
+    usage_loop = asyncio.create_task(usage.loop())            # el libro de tokens al día (usage.py)
     # MCP: el agente principal usa las herramientas de la HMI (puerto interno, sin TLS, solo redes de Docker)
     from . import mcp_server
     mcp_internal = asyncio.create_task(mcp_server.serve_internal()) if settings.stack else None
@@ -113,6 +115,7 @@ async def lifespan(_app: FastAPI):
         meeting_clock.cancel()
     if work_loop:
         work_loop.cancel()
+    usage_loop.cancel()
     if mcp_internal:
         mcp_internal.cancel()
     watcher.cancel()
@@ -582,6 +585,10 @@ async def ws_endpoint(ws: WebSocket):
                 watch_task(client, str(msg.get("id") or "")[:60] if msg.get("on") else "")
             elif kind in ("team_powers", "team_power_set", "team_context", "team_context_set"):
                 asyncio.create_task(team_tuning(client, kind, msg))
+            elif kind == "usage":
+                asyncio.create_task(send_usage(client, msg))
+            elif kind in ("agent_effort", "agent_effort_set"):
+                asyncio.create_task(agent_effort(client, kind, msg))
             elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_assign", "node_eyes"):
                 asyncio.create_task(nodes_action(client, kind, msg))
             elif kind == "team_task_detail":
@@ -1002,6 +1009,34 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
             await send_opencode(client, refresh=True)
     except (nodes.NodeError, team.OpenCodeError, ValueError, TypeError) as e:
         await client.send({"type": "nodes", "error": str(e)})
+
+
+async def send_usage(client: Client, msg: dict) -> None:
+    """Tokens del equipo, de un proyecto o de un agente (usage.py)."""
+    from . import usage
+    try:
+        days, tz = min(3650, max(0, int(msg.get("days") or 0))), min(900, max(-900, int(msg.get("tz") or 0)))
+    except (TypeError, ValueError):
+        days, tz = 30, 0
+    data = await asyncio.to_thread(usage.report, str(msg.get("slug") or "")[:60], str(msg.get("agent") or "")[:40], days, tz)
+    await client.send({"type": "usage", "key": str(msg.get("key") or "")[:120], **data})
+
+
+async def agent_effort(client: Client, kind: str, msg: dict) -> None:
+    """Cuánto piensa un agente: los niveles que acepta su modelo y el elegido (effort.py)."""
+    from . import effort, worker
+    agent = str(msg.get("agent") or "")[:40]
+    note = ""
+    try:
+        agent = team_actions.check_name(agent)
+        if kind == "agent_effort_set":
+            label = await asyncio.to_thread(effort.choose, agent, str(msg.get("level") or "")[:12])
+            note = f"{agents.label(agent)} piensa: {label.lower()}. Vale desde su próxima tarea."
+        model = await asyncio.to_thread(worker.model_for, agent)
+        await client.send({"type": "agent_effort", "agent": agent, "model": model, "message": note,
+                           "level": await asyncio.to_thread(effort.chosen, agent), "options": await asyncio.to_thread(effort.options, model)})
+    except (effort.EffortError, team_actions.TeamError, OSError) as e:
+        await client.send({"type": "agent_effort", "agent": agent, "error": str(e)})
 
 
 async def team_tuning(client: Client, kind: str, msg: dict) -> None:

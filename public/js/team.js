@@ -12,6 +12,7 @@ import { toolName } from "./monitor.js";
 import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
 import { installVoices } from "./voices.js";
+import { installUsage } from "./usage.js";
 import { can, applyNeeds } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
 
@@ -1151,7 +1152,7 @@ export class TeamView {
     if (tab === "settings" && !can("team_project_action")) tab = "tasks";
     const mine = this.projectTasks(s.id);
     const st = this.projectStats(s.id);
-    const seg = h("div.tv-seg", { role: "tablist" }, [["tasks", `Tareas${mine.length ? ` ${mine.length}` : ""}`], ["notes", "Notas"], ["code", "Código"], ["history", "Historial"], ["settings", "Ajustes"]]
+    const seg = h("div.tv-seg", { role: "tablist" }, [["tasks", `Tareas${mine.length ? ` ${mine.length}` : ""}`], ["notes", "Notas"], ["code", "Código"], ["history", "Historial"], ["usage", "Consumo"], ["settings", "Ajustes"]]
       .filter(([id]) => id !== "settings" || can("team_project_action"))
       .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.projectTab.set(s.id, id); this.render(); } } }, label)));
     let content;
@@ -1167,6 +1168,8 @@ export class TeamView {
     } else if (tab === "notes") {
       content = !this.projects.has(s.id) ? this.empty("Cargando…")
         : p.notes ? h("div.tv-md", { html: renderMarkdown(p.notes) }) : this.empty("Sin NOTAS.md todavía: cada agente lo completa al terminar una tarea.");
+    } else if (tab === "usage") {
+      content = this.usageBoard({ slug: s.id });
     } else if (tab === "code") {
       content = this.codeBrowser(s.id);
     } else if (tab === "settings") {
@@ -1189,7 +1192,8 @@ export class TeamView {
         p.finished && !st.active ? h("div.tv-card.tv-finished",
           h("p", h("b", "Terminado"), ` · ${p.finished.why || "el equipo no ve nada más para hacer."}`),
           h("p.tv-hint", "No hay reuniones automáticas mientras esté terminado. Para seguir, pedile algo nuevo (una tarea o un cambio de rumbo) y se reabre solo."),
-          this.btn("Reabrir", "tv-btn--sm", () => this.d.send({ type: "team_project_action", slug: s.id, action: "reopen" }), { needs: "team_project_action" })) : null,
+          h("div.tv-actions", this.btn("Ver el balance", "tv-btn--sm", () => { this.projectTab.set(s.id, "usage"); this.render(); }),
+            this.btn("Reabrir", "tv-btn--sm", () => this.d.send({ type: "team_project_action", slug: s.id, action: "reopen" }), { needs: "team_project_action" }))) : null,
         this.previewCard(s.id, p),
         this.subagents.length ? this.crewSection(s.id) : null,
         // en un renglón propio: suelto, en pantallas anchas se iba al borde de la ventana en vez de la columna
@@ -1688,7 +1692,7 @@ export class TeamView {
         p.engine === "opencode" ? null : this.btn(h("span", { html: `${svg("chat")} Hablar` }), "tv-btn--primary", () => { this.close(); this.d.onTalk(p.id); }),
         p.main ? null : this.btn(h("span", { html: `${svg("plus")} Asignar tarea` }), "tv-btn--add", () => this.form("task", { agent: p.id }), { needs: "team_assign" })),
     ];
-    if (p.main) return { title: display(p), sub: "Agente principal", body: [...top, voice] };
+    if (p.main) return { title: display(p), sub: "Agente principal", body: [...top, voice, this.section("Consumo", ...this.usageBoard({ agent: "default" }))] };
 
     this.agentTab ??= new Map();
     let tab = this.agentTab.get(p.id) || "summary";
@@ -1696,8 +1700,8 @@ export class TeamView {
     if (tab === "powers" && p.engine === "opencode") tab = "summary";
     const open = mine.filter((t) => ACTIVE.has(t.status)), done = mine.filter((t) => !ACTIVE.has(t.status));
     const tabs = h("div.tv-seg.tv-seg--agent", { role: "tablist", "aria-label": `Secciones de ${display(p)}` },
-      [["summary", "Resumen"], ["tasks", `Tareas${open.length ? ` ${open.length}` : ""}`], ["powers", "Poderes"], ["settings", "Ajustes"]]
-        .filter(([id]) => id === "summary" || id === "tasks" || (can("team_power_set") && !(id === "powers" && p.engine === "opencode")))
+      [["summary", "Resumen"], ["tasks", `Tareas${open.length ? ` ${open.length}` : ""}`], ["usage", "Consumo"], ["powers", "Poderes"], ["settings", "Ajustes"]]
+        .filter(([id]) => ["summary", "tasks", "usage"].includes(id) || (can("team_power_set") && !(id === "powers" && p.engine === "opencode")))
         .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id),
           on: { click: () => { this.agentTab.set(p.id, id); this.render(true); } } }, label)));
     let content;
@@ -1714,11 +1718,13 @@ export class TeamView {
         open.length ? this.section(`En marcha · ${open.length}`, h("div.tv-list", taskChains(open).map((g) => this.chainBlock(g, { showAgent: false })))) : null,
         done.length ? this.section(`Terminadas · ${done.length}`, this.paged(done, `agent:${p.id}`, 10, (t) => this.taskRow(t, { showAgent: false }))) : null,
       ] : [this.empty("Todavía no tiene tareas.")];
+    } else if (tab === "usage") {
+      content = this.usageBoard({ agent: p.id });
     } else if (tab === "powers") {
       content = this.powersBody(p);
     } else {
       content = p.engine === "opencode"
-        ? [this.agentEngine(p), this.agentModel(p), this.agentEyes(p), voice, this.dangerZone(p)]   // Programa con · Mira con
+        ? [this.agentEngine(p), this.agentModel(p), this.agentEffort(p), this.agentEyes(p), voice, this.dangerZone(p)]   // Programa con · Mira con
         : [this.agentEngine(p), this.agentServer(p), this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
     }
     return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
@@ -1762,7 +1768,7 @@ export class TeamView {
         h("p.tv-nowcard__title", "Así está ahora"),
         h("p", `Subagentes ${cur.label.agents} · OpenCode ${cur.label.opencode}`),
         h("p.tv-hint", `Servidor: ${cur.label.server}. ${cur.runs ? `${cur.runs} ${cur.runs === 1 ? "tarea" : "tareas"} con esta configuración.` : "Todavía ninguna tarea con esta configuración."}`),
-        this.btn("Ver estadísticas", "tv-btn--sm", () => { this.page = "stats"; this.render(true); })) : null,
+        this.btn("Ver estadísticas", "tv-btn--sm", () => { this.page = "stats"; this.statsTab = "config"; this.render(true); })) : null,
       h("p.tv-hint", `Si cambiás algo del servidor de modelos (cuantización, temperatura…), contáselo a ${mainName()}: lo anota y las `
         + "estadísticas arrancan un período nuevo para comparar."),
     ];
@@ -2465,7 +2471,7 @@ export class TeamView {
       ps.supported ? this.btn(ps.on ? "Apagar los avisos acá" : "Activar los avisos acá", ps.on ? "" : "tv-btn--primary", () => this.d.pushToggle()) : null);
     if (page === "notify") return { title: "Avisos de tareas", body: [notify, device] };
     if (page === "memory") return { title: "Memoria de trabajo", body: [this.memorySection()].flat(), action: this.helpBtn("equipo", "6-memoria-de-trabajo-contexto") };
-    if (page === "stats") return { title: "Estadísticas del equipo", body: [this.statsSection()].flat() };
+    if (page === "stats") return this.statsPage();
     if (page === "users") return { title: "Cuentas y permisos", body: [this.usersSection()].flat(), action: this.helpBtn("guia", "6-cuentas-y-roles") };
     if (page === "help") return this.vHelp();
     if (page === "voices") return this.vVoices();
@@ -2800,4 +2806,5 @@ function size(n) {
 
 installMeeting(TeamView, { h, svg, display, hue, mainName });
 installVoices(TeamView, { h, svg, display, mainName, field });
+installUsage(TeamView, { h, svg, display });
 installProjectAuto(TeamView, { h, svg, display, grow, mainName });

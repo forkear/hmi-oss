@@ -237,6 +237,18 @@ async def t_reasignar(a: dict) -> str:
     return await _task_action(a.get("id"), "reassign", f"{_s(a.get('agente'), 40)}: {_s(a.get('nota'), 1000)}")
 
 
+async def t_consumo(a: dict) -> str:
+    argv = ["consumo"]
+    for k in ("proyecto", "agente", "dias"):
+        if _s(a.get(k), 60):
+            argv += [f"--{k}={_s(a.get(k), 60)}"]
+    return await _text(argv)
+
+
+async def t_esfuerzo(a: dict) -> str:
+    return await _text(["esfuerzo", "--", _s(a.get("agente"), 40), *_s(a.get("nivel"), 20).split()])
+
+
 async def t_rumbo(a: dict) -> str:
     return await _text(["rumbo", _s(a.get("slug"), 60)])
 
@@ -332,6 +344,12 @@ TOOLS: list[Tool] = [
     Tool("tarea_reasignar", "Le pasa una tarea a otro agente del equipo. Solo si no está trabajando (en cola, pausada, "
          "frenada o bloqueada): si trabaja, primero frenala. Conserva lo hecho; el agente nuevo usa su modelo.",
          _obj({"id": S, "agente": S, "nota": S}, ["id", "agente"]), "team_task", t_reasignar, action="reassign"),
+    Tool("consumo", "Cuántos tokens gastó el equipo, un proyecto o un agente, y cómo le fue a cada modelo (bien a la primera, "
+         "minutos y tokens por tarea). Para comparar modelos.",
+         _obj({"proyecto": {**S, "description": "slug"}, "agente": S, "dias": {**S, "description": "cuántos días para atrás; 0: todo"}}, []),
+         "usage", t_consumo),
+    Tool("agente_esfuerzo", "Cuánto piensa un agente antes de contestar. Sin nivel: dice los que acepta su modelo. Con nivel, lo "
+         "cambia (solo si la persona lo pidió).", _obj({"agente": S, "nivel": S}, ["agente"]), "agent_effort_set", t_esfuerzo),
     Tool("rumbo_ver", "El rumbo de un proyecto: objetivo, prioridades, fuera de alcance, cuándo está terminado.",
          _obj({"slug": S}, ["slug"]), "team_project_detail", t_rumbo),
     Tool("rumbo_cambiar", "Cambia el rumbo de un proyecto (solo lo que la persona pidió explícitamente).",
@@ -386,6 +404,8 @@ async def a_mirar(a: dict, key: dict) -> str:
         raise ToolError("no hay ningún servidor con un modelo que vea imágenes (sumalo en Más → Modelos)")
     node, model = (node, eyes["model"]) if node else found[0]
     v = Vision(node.url, model, node.key or "")
+    from . import usage
+    usage.scope.set({"agent": key.get("owner") or "", "task": key.get("task") or "", "slug": key.get("slug") or ""})
     try:
         return await v.describe(real.read_bytes(), _s(a.get("pregunta"), 300))
     except VisionError as e:

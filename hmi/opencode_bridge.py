@@ -133,7 +133,9 @@ def parse_events(lines) -> dict:
         kind = e.get("type")
         if kind == "error" or p.get("type") == "error":
             err = e.get("error") or p.get("error") or e
-            out["errors"].append(str(err.get("message") if isinstance(err, dict) else err)[:400])
+            if isinstance(err, dict):              # el motivo suele venir adentro: {"name", "data": {"message"}}
+                err = err.get("message") or (err.get("data") or {}).get("message") or err.get("name") or err
+            out["errors"].append(str(err)[:400])
         if p.get("type") == "text" and (p.get("text") or "").strip():
             out["text"].append(p["text"].strip())
         elif p.get("type") == "tool":
@@ -145,13 +147,16 @@ def parse_events(lines) -> dict:
 
 
 def run_opencode(workdir: str, model: str, message: str, session: str = "", title: str = "",
-                 timeout: float = RUN_TIMEOUT, agent: str = "", name: str = "", extra_env: dict | None = None) -> dict:
+                 timeout: float = RUN_TIMEOUT, agent: str = "", name: str = "", extra_env: dict | None = None,
+                 variant: str = "") -> dict:
     """Corre OpenCode en la carpeta de la tarea, dentro del entorno aislado (ver sandbox.py)."""
     from . import sandbox
     exe = "opencode" if sandbox.enabled() else _opencode_bin()
     cmd = [exe, "run", "--format", "json", "--dir", workdir]
     if model:
         cmd += ["-m", model]
+    if variant:
+        cmd += ["--variant", variant]
     if agent:
         cmd += ["--agent", agent]
     if session:

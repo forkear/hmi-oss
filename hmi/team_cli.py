@@ -276,6 +276,56 @@ def cmd_memoria(a) -> str:
     return "\n".join(lines)
 
 
+def _tok(n: int) -> str:
+    return f"{n / 1e6:.1f} M".replace(".", ",") if n >= 1e6 else f"{round(n / 1000)} mil" if n >= 1000 else str(n)
+
+
+def cmd_consumo(a) -> str:
+    """Tokens que gastó el equipo, un proyecto o un agente, y cómo le fue a cada modelo."""
+    from . import usage
+    if a.proyecto and not projects.exists(a.proyecto):
+        raise TeamError(f"no existe el proyecto «{a.proyecto}»")
+    days = max(0, int(a.dias)) if a.dias is not None else (0 if a.proyecto else 30)
+    r = usage.report(a.proyecto or "", (a.agente or "").lower(), days)
+    t = r["total"]
+    if not t["calls"]:
+        return "Sin consumo registrado" + (f" en los últimos {days} días." if days else ".")
+    lines = [f"Consumo {'de los últimos ' + str(days) + ' días' if days else 'desde el principio'}: leyó {_tok(t['input'])} tokens nuevos, "
+             f"escribió {_tok(t['output'])} y releyó {_tok(t['cached'])} (lo releído cuesta mucho menos)"
+             + (f"; costo US$ {t['cost']:.2f}." if t["cost"] else "."),
+             f"Tareas: {r['tasks']['done']} terminadas de {r['tasks']['tried']}."]
+    for title, rows, name in (("Por agente", r["agents"], lambda g: g["key"]), ("Por proyecto", [] if a.proyecto else r["projects"], lambda g: g["name"])):
+        if rows:
+            lines.append(f"{title} (leído nuevo + escrito): " + ", ".join(f"{name(g)} {_tok(g['input'] + g['output'])}" for g in rows[:8]) + ".")
+    for m in [m for m in r["models"] if m["tasks"]]:
+        lines.append(f"- Modelo {m['model']}{' (piensa ' + m['effort'] + ')' if m['effort'] else ''}: {m['tasks']} tareas, "
+                     f"{round(100 * m['first'] / m['tried']) if m['tried'] else 0} % bien a la primera, {m['minutes']} min y "
+                     f"{_tok(m['per_task'] or 0)} tokens por tarea, {m['loops']} bucles, {m['blocked']} bloqueos."
+                     + (" Son pocas tareas: no alcanza para sacar conclusiones." if m["few"] else ""))
+    return "\n".join(lines)
+
+
+def cmd_esfuerzo(a) -> str:
+    """Cuánto piensa un agente: ver los niveles que acepta su modelo o elegir uno."""
+    from . import effort
+    from .worker import model_for
+    name = a.agente.lower()
+    if name not in _subagent_ids():
+        raise TeamError(f"«{a.agente}» no es un agente del equipo")
+    names = {o["label"].lower(): o["id"] for o in effort.options(model_for(name))}
+    if a.nivel:
+        _main_only("cuánto piensa un agente")
+        want = " ".join(a.nivel).strip().lower()
+        if want not in names:
+            raise TeamError(f"el modelo de {name} acepta: " + ", ".join(names))
+        try:
+            effort.choose(name, names[want])
+        except effort.EffortError as e:
+            raise TeamError(str(e)) from None
+    now = effort.LABELS.get(effort.chosen(name), "Normal")
+    return f"{name} piensa: {now.lower()}. Su modelo acepta: {', '.join(names)}. Los cambios valen desde su próxima tarea."
+
+
 def cmd_nodos(a) -> str:
     """Servidores de modelos: cuáles hay, si responden, contexto y sesiones; declarar lo que no informan."""
     from . import nodes as N
@@ -770,6 +820,15 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--modelo", help="a qué modelo se aplica (si hay más de uno)")
     p.add_argument("--servidor", help="anotar un cambio en el servidor de modelos (las estadísticas empiezan un grupo nuevo)")
     p.set_defaults(fn=cmd_memoria)
+    p = sub.add_parser("consumo", help="tokens gastados (del equipo, un proyecto o un agente) y cómo le fue a cada modelo")
+    p.add_argument("--proyecto", help="slug del proyecto (entero, de principio a fin)")
+    p.add_argument("--agente")
+    p.add_argument("--dias", help="cuántos días para atrás (0: todo)")
+    p.set_defaults(fn=cmd_consumo)
+    p = sub.add_parser("esfuerzo", help="cuánto piensa un agente antes de contestar")
+    p.add_argument("agente")
+    p.add_argument("nivel", nargs="*", help="uno de los que acepta su modelo (solo si el usuario lo pide)")
+    p.set_defaults(fn=cmd_esfuerzo)
     p = sub.add_parser("nodos", help="servidores de modelos: si responden, contexto y sesiones")
     p.add_argument("--declarar", help="dirección del servidor al que declararle datos que no informa (solo si el usuario lo pide)")
     p.add_argument("--contexto", help="contexto por sesión, p. ej. 64K")

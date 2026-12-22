@@ -43,6 +43,8 @@ hmi/conversations.py          sesiones: listar, historial, cambiar, borrar, reto
 hmi/turn.py                   run_turn(), start_turn(), turn_stats(), parse_image()
 hmi/speech.py                 handle_audio(), handle_voice(), decide()
 hmi/system.py                 panel Sistema: status, jobs, config, speed_test, restart_gateway
+hmi/usage.py                  consumo: libro de tokens (data/usage.db), informes y comparación de modelos
+hmi/effort.py                 cuánto piensa cada agente: niveles que acepta cada modelo
 hmi/voices.py                 voces de Piper: instaladas, catálogo oficial, muestras, descarga, elección
 hmi/app.py                    FastAPI: middleware, rutas HTTP, WebSocket
 public/index.html             una sola página; <script type="module" src="/js/main.js">
@@ -555,6 +557,8 @@ Mensajes **cliente → servidor**:
 | `voice_demo` | `key`, `speaker?` | `voice_demo {key, speaker, mime, data}`: instalada → WAV de Piper con la frase de `DEMO`; de un servicio → mp3; si no → muestra oficial mp3 |
 | `agent_voice` | `agent`, `key`, `speaker?` | voz de un agente, de Piper o `srv:…`; se guarda para todos y manda la demo |
 | `speech_lang` | `lang` | idioma en que habla esa persona (`""`, `auto` o un código) |
+| `usage` | `slug`, `agent`, `days`, `tz` | consumo del equipo, un proyecto o un agente (`usage.report`) |
+| `agent_effort` / `agent_effort_set` | `agent`, `level` | niveles de pensamiento de su modelo y el elegido (`effort.py`); cambiarlo, Líder |
 | `voice_service_add` / `_refresh` / `_set` / `_remove` | datos del servicio | servicios de voz (`voice_services.py`), solo el Dueño |
 | `voice_download` | `key` | `voice_progress {key, pct}` … `{done}` o `{error}`, luego `voices` |
 | `voice_delete` | `key` | borra de `voices_dir` (nunca la voz en uso), luego `voices` |

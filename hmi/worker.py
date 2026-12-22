@@ -358,7 +358,7 @@ def verify(workspace: str, changed: list[str], card: dict, slug: str = "", known
 MCP_HOST = "hmi"            # el servicio de la HMI visto desde los contenedores de trabajo
 
 
-def run_config(workspace: str, key: str) -> tuple[dict, Path | None]:
+def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dict, Path | None]:
     """Para esta corrida, OpenCode suma el servidor MCP de la HMI con la clave de la tarea (captura, mirar imágenes,
     base de datos). Va en la variable OPENCODE_CONFIG_CONTENT (se combina con la configuración del equipo): no queda
     ningún archivo. La conexión pasa por el proxy de los contenedores, que deja pasar solo ese puerto de la HMI."""
@@ -366,13 +366,12 @@ def run_config(workspace: str, key: str) -> tuple[dict, Path | None]:
     # oauth: False — si no, OpenCode intenta un registro OAuth que en el contenedor falla y da el servidor por caído
     mcp = {"hmi": {"type": "remote", "url": f"http://{MCP_HOST}:{mcp_server.INTERNAL_PORT}/mcp", "enabled": True,
                    "oauth": False, "headers": {"Authorization": f"Bearer {key}"}}}
-    return {"OPENCODE_CONFIG_CONTENT": json.dumps({"mcp": mcp})}, None
+    return {"OPENCODE_CONFIG_CONTENT": json.dumps({"mcp": mcp, **(extra or {})})}, None
 
 
 def run_task(job: Job, task: dict) -> dict:
     """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
-    from . import sandbox
-    from . import project_import
+    from . import effort, project_import, sandbox, usage
     from .opencode_bridge import changed_files, known_failures, run_opencode, snapshot
     workspace = task["workspace"]
     card = agent_card(job.agent)
@@ -386,7 +385,12 @@ def run_task(job: Job, task: dict) -> dict:
     from . import mcp_server
     key = mcp_server.new_key("agente", job.agent, task["id"], {"task": task["id"], "workspace": workspace,
                                                                "slug": task.get("slug") or ""})
-    env, cfg_path = run_config(workspace, key) if sandbox.enabled() else ({}, None)
+    level, thinks, variant = effort.for_run(job.agent, model)            # cuánto piensa (Ajustes del agente)
+    usage.set_effort(task["id"], level)
+    if sandbox.enabled():
+        env, cfg_path = run_config(workspace, key, thinks)
+    else:
+        env, cfg_path = ({"OPENCODE_CONFIG_CONTENT": json.dumps(thinks)} if thinks else {}), None
     watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
     watcher.start()
     session, texts, report, ok = "", [], [], False
@@ -395,7 +399,8 @@ def run_task(job: Job, task: dict) -> dict:
         for round_ in range(1, MAX_ROUNDS + 2):
             job.why_stopped = ""
             res = run_opencode(workspace, model, message, session=session, title=task["title"], timeout=RUN_TIMEOUT,
-                               agent="plan" if read_only(card) else "", name=job.container, extra_env=env)
+                               agent="plan" if read_only(card) else "", name=job.container, extra_env=env,
+                               variant=variant)
             session = res.get("session") or session
             if res.get("text"):
                 texts.append(res["text"][-1])

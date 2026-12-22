@@ -2174,6 +2174,8 @@ handlers.team_done = (m) => {
 };
 handlers.opencode = (m) => teamView.setOpenCode(m);
 handlers.team_powers = (m) => teamView.setPowers(m);
+handlers.usage = (m) => teamView.setUsage(m);
+handlers.agent_effort = (m) => teamView.setEffort(m);
 handlers.team_context = (m) => teamView.setContext(m);
 handlers.nodes = (m) => teamView.setNodes(m);
 handlers.users = (m) => teamView.setUsers(m);

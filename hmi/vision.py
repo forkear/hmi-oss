@@ -58,7 +58,7 @@ def split_photo(text: str) -> tuple[str, str | None]:
 
 class Vision:
     def __init__(self, base_url: str, model: str, api_key: str = ""):
-        self.model = model
+        self.url, self.model = base_url, model
         self.available = bool(base_url and model)
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
         self.client = httpx.AsyncClient(base_url=base_url or "http://vision.invalid", headers=headers,
@@ -89,6 +89,8 @@ class Vision:
         if r.status_code != 200:
             raise VisionError(f"HTTP {r.status_code}: {r.text[:200]}")
         try:
+            from . import usage
+            usage.record(self.url, self.model, r.json().get("usage"), kind="vision")
             text = r.json()["choices"][0]["message"]["content"] or ""
         except (ValueError, KeyError, IndexError, TypeError) as e:
             raise VisionError("respuesta inválida") from e

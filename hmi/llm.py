@@ -7,7 +7,7 @@ import logging
 
 import httpx
 
-from . import system
+from . import system, usage
 
 log = logging.getLogger("hmi.llm")
 
@@ -35,6 +35,7 @@ async def complete(messages: list[dict], max_tokens: int = 500, temperature: flo
         log.warning("modelo: HTTP %s: %s", r.status_code, r.text[:200])
         raise LLMError(f"el modelo principal respondió con error ({r.status_code})")
     try:
+        usage.record(m["url"], m["model"], r.json().get("usage"))
         return r.json()["choices"][0]["message"]["content"] or ""
     except (ValueError, KeyError, IndexError, TypeError) as e:
         raise LLMError("respuesta inválida del modelo") from e

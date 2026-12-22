@@ -31,6 +31,7 @@ falta para instalarlo en otra máquina.
 19. [Arquitectura 3: OpenCode directo, verificación, MCP, episodios y avisos](#19-arquitectura-3-opencode-directo-verificación-mcp-episodios-y-avisos)
 20. [Importar un proyecto que ya existe](#20-importar-un-proyecto-que-ya-existe)
 21. [Voces: idiomas y servicios](#21-voces-idiomas-y-servicios)
+22. [Consumo, modelos y cuánto piensa cada agente](#22-consumo-modelos-y-cuánto-piensa-cada-agente)
 
 ---
 
@@ -210,7 +211,7 @@ repite.
 `equipo memoria --servidor "qué cambiaste"` y las estadísticas arrancan un grupo nuevo con esa nota, así se compara
 antes y después aunque el slider no se mueva.
 
-**Estadísticas** (Más → Equipo → *Estadísticas del equipo*): arriba, la configuración de **ahora** con sus números; debajo, gráficos que comparan cada período (cada cambio de memoria o del servidor abre uno) y una tira con un cuadradito de color por tarea. En detalle: por cada combinación de valores, cuántas ejecuciones hubo, qué porcentaje
+**Estadísticas** (Más → Equipo → *Estadísticas del equipo* → *Configuración*): arriba, la configuración de **ahora** con sus números; debajo, gráficos que comparan cada período (cada cambio de memoria o del servidor abre uno) y una tira con un cuadradito de color por tarea. En detalle: por cada combinación de valores, cuántas ejecuciones hubo, qué porcentaje
 terminó bien, cuántas se cortaron por bucle o fallaron, el tiempo promedio y hasta dónde llegó la conversación del
 subagente y la de OpenCode. Cada cambio arranca un grupo nuevo: para comparar bien, dejá cada valor unas 20 tareas.
 
@@ -320,6 +321,7 @@ agente.
 | Archivo | Qué guarda |
 |---|---|
 | `~/hmi/hermes/profiles/<agente>/config.yaml` | modelo, memoria (`model.context_length`), skills apagadas, herramientas, terminal aislada |
+| `data/usage.db` | consumo: tokens por llamada, con su agente, proyecto y modelo (sección 22) |
 | `data/context-limits.json` | memoria elegida por modelo y el historial de cambios (para las estadísticas) |
 | `data/opencode-team.json` | la copia de la configuración de OpenCode para el equipo |
 | `data/prereview.json` | revisiones previas: en espera, en curso, hechas o fallidas |
@@ -666,3 +668,53 @@ lo usan** se manda a ese servicio. Tu voz no: lo que decís lo escucha el Whispe
 - El idioma de la voz no cambia el idioma en que contesta el agente: para que hable inglés, hablale o pedíselo en inglés.
 - Algunas voces de Piper (japonés, tailandés y dos en chino) necesitan piezas que la HMI no trae: no aparecen en el catálogo.
 - Los menús y las instrucciones internas de los agentes están en castellano.
+
+## 22. Consumo, modelos y cuánto piensa cada agente
+
+### Qué se cuenta
+
+Los modelos miden el texto en **tokens** (pedacitos de palabra). La HMI anota cada llamada con cuatro números:
+
+| | Qué es |
+|---|---|
+| **Leyó** | texto nuevo que le llegó al modelo: el pedido, los archivos, lo que devolvió cada herramienta |
+| **Escribió** | lo que contestó, incluido lo que pensó |
+| **Releyó** | lo mismo de antes, que se reenvía en cada paso. El modelo ya lo tiene y cuesta mucho menos: por eso va aparte |
+| **Costo** | en dólares, solo con modelos pagos de los que OpenCode sabe el precio |
+
+Sale de tres lugares: la base de OpenCode (las tareas), las sesiones de Hermes (la charla con el agente principal y los
+agentes con motor Hermes) y lo que la HMI le pide directo a un modelo (reuniones, borradores, mirar imágenes). Lo último
+se cuenta desde esta versión; lo demás, también para atrás, mientras esas bases lo tengan. Un modelo que no informa sus
+tokens no se puede contar. Los títulos que OpenCode les pone a sus sesiones no quedan en su base y no se suman.
+
+El historial es propio (`data/usage.db`): queda aunque se borre la tarea o el proyecto.
+
+### Dónde se ve
+
+- **Más → Estadísticas → Consumo:** todo el equipo, por día, agente, proyecto y modelo. 7 días, 30 días o todo.
+- **En cada proyecto, pestaña Consumo:** el proyecto entero, de principio a fin, con su balance: tareas, tiempo y modelos.
+- **En cada agente, pestaña Consumo.**
+- **Por chat:** «¿cuánto gastó tal proyecto?», «¿qué modelo anda mejor?» (`equipo consumo`).
+
+### Comparar modelos
+
+**Más → Estadísticas → Modelos.** De cada modelo: cuántas tareas salieron **bien a la primera**, minutos por tarea, tokens
+por tarea terminada, bucles y bloqueos. Conviene mirar primero lo que sale bien a la primera: el que menos gasta no es
+necesariamente el que mejor trabaja. Minutos y tokens son la mediana. Lo que pausó o detuvo una persona no cuenta como error.
+Con menos de 8 tareas la app avisa que no alcanza para comparar. Si un agente trabaja con distintos niveles de pensamiento,
+cada nivel se compara por separado.
+
+### Cuánto piensa
+
+En la ficha del agente → **Ajustes → Cuánto piensa** (Líder y Dueño), o por chat (`equipo esfuerzo AGENTE NIVEL`). Vale
+desde su próxima tarea. Solo aparecen los niveles que el modelo acepta, porque pedirle otro puede dar error:
+
+- **llama.cpp:** los que dice la plantilla del modelo.
+- **Ollama:** si el modelo piensa, se le puede pedir que no lo haga.
+- **Modelos de internet:** los que informa OpenCode.
+- **Los demás servidores** (LM Studio, MLX…) no lo informan: piensan como vienen.
+
+Con los servidores de tu red, al elegir un nivel la HMI le hace un pedido mínimo al modelo: si lo rechaza, no se guarda.
+
+*Normal* es no pedirle nada. Si después el agente cambia a un modelo que no tiene el nivel elegido, trabaja en Normal.
+Vale para los agentes con OpenCode directo.

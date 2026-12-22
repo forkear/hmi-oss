@@ -31,6 +31,7 @@ Los modelos locales a veces se pierden. La HMI vigila a cada subagente:
 - **Servidor MCP:** la fábrica como herramientas para el agente principal, para tus otros asistentes (con una clave por cuenta y los permisos de su rol) y para los agentes de adentro (capturas, mirar imágenes, base de datos).
 - **Reuniones que se escuchan después** y se deciden con la voz, y **avisos en el teléfono** (Web Push) aunque la app esté cerrada.
 - **Memoria de trabajo y poderes:** sliders por modelo para el contexto de los subagentes y de OpenCode, con estadísticas de cómo anduvieron las tareas; y en la ficha de cada agente, qué skills y herramientas tiene y cuánto le ocupan.
+- **Consumo y comparación de modelos:** cuántos tokens gasta cada agente, cada proyecto y cada modelo, con gráficos; qué modelo resuelve mejor las tareas; y cuánto piensa cada agente antes de contestar.
 - **Cualquier servidor de modelos:** llama.cpp, Ollama, LM Studio, MLX o cualquier API compatible con OpenAI (también en la nube), varios a la vez; cada uno con su contexto y sus sesiones.
 - **Entorno aislado:** el código de los proyectos (OpenCode, la terminal de los subagentes, las vistas previas) corre en contenedores Docker sin acceso a la máquina ni a la red local.
 

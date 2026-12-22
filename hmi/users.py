@@ -29,7 +29,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,30}$")
 # Lo mínimo que hace falta para cada mensaje de la app. Lo que no está acá es solo del Dueño.
 VIEW = {
     "hello", "ping", "agents", "agent", "sessions", "open_session", "team", "team_watch", "team_queue",
-    "team_project_detail", "team_task_detail", "team_context", "team_powers", "nodes", "opencode",
+    "team_project_detail", "team_task_detail", "team_context", "team_powers", "nodes", "opencode", "usage", "agent_effort",
     "voices", "help", "settings", "system", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
     "meeting_get", "meeting_listen", "meeting_minutes", "meeting_replay", "users", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
@@ -43,7 +43,7 @@ DEV = {
 LEAD = {
     "team_project", "import_options", "import_clone", "import_key", "team_request", "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",
     "meeting_start", "meeting_stop", "meeting_close", "meeting_proposal", "meeting_voice", "meeting_schedule",
-    "meeting_schedule_draft", "meeting_schedule_set", "meeting_forget", "agent_voice", "agent_opencode",
+    "meeting_schedule_draft", "meeting_schedule_set", "meeting_forget", "agent_voice", "agent_opencode", "agent_effort_set",
 }
 
 

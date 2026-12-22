@@ -112,6 +112,8 @@ async def _complete(prompt: str) -> str:
         log.warning("borrador de tarea: HTTP %s: %s", r.status_code, r.text[:200])
         raise DraftError(f"el modelo principal respondió con error ({r.status_code})")
     try:
+        from . import usage
+        usage.record(m["url"], m["model"], r.json().get("usage"))
         return r.json()["choices"][0]["message"]["content"] or ""
     except (ValueError, KeyError, IndexError, TypeError) as e:
         raise DraftError("respuesta inválida del modelo") from e
