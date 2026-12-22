@@ -2610,7 +2610,10 @@ export class TeamView {
     let html = this._helpHtml.get(d.id);
     if (!html) { html = renderMarkdownDoc(d.text, { links: true }); this._helpHtml.set(d.id, html); }
     const content = h("div.tv-md.tv-md--doc.tv-help__body", { html });
-    const go = (anchor) => (this.body.querySelector(".tv-help__body") || content).querySelector(`[id="h-${CSS.escape(anchor)}"]`)?.scrollIntoView({ block: "start" });
+    // la sección pedida; si la guía está en otro idioma, la del mismo número («6-memoria…» y «6-working…»)
+    const section = (root, anchor) => root.querySelector(`[id="h-${CSS.escape(anchor)}"]`)
+      || (/^\d+-/.test(anchor) && root.querySelector(`h2[id^="h-${anchor.match(/^\d+-/)[0]}"]`)) || null;
+    const go = (anchor) => section(this.body.querySelector(".tv-help__body") || content, anchor)?.scrollIntoView({ block: "start" });
     content.addEventListener("click", (e) => {
       const a = e.target.closest(".md-doclink");
       if (!a) return;
@@ -2621,7 +2624,7 @@ export class TeamView {
       if (target.id === d.id) { if (anchor) go(anchor); return; }
       this.push({ kind: "doc", id: target.id, anchor });
     });
-    const heads = [...d.text.matchAll(/^##\s+(.*?)\s*$/gm)].map((m) => m[1]).filter((t) => !/^índice$/i.test(t.trim()));
+    const heads = [...d.text.matchAll(/^##\s+(.*?)\s*$/gm)].map((m) => m[1]).filter((t) => !/^(índice|contents)$/i.test(t.trim()));
     const toc = heads.length > 2 ? h("details.tv-fold.tv-help__toc", h("summary", T`Índice · ${heads.length}`),
       h("ol.tv-help__toclist", heads.map((t) => h("li", h("button.tv-link", { type: "button", on: { click: (e) => {
         e.currentTarget.closest("details").open = false; go(headingSlug(t)); } } }, t.replace(/^\d+\.\s*/, "").replace(/[`*_]/g, "")))))) : null;
@@ -2629,7 +2632,7 @@ export class TeamView {
       s.placed = true;
       setTimeout(() => {                               // en lo que está en pantalla (un redibujo reemplaza el contenido)
         const now = this.body.querySelector(".tv-help__body") || content;
-        const sec = s.anchor && now.querySelector(`[id="h-${CSS.escape(s.anchor)}"]`);
+        const sec = s.anchor && section(now, s.anchor);
         const hit = s.find && [...now.querySelectorAll("h1,h2,h3,h4,p,li,td")].filter((x) => this._fold(x.textContent).includes(this._fold(s.find)));
         // lo buscado dentro de su sección (si no, la primera vez que aparece); si no, el título de la sección
         const el = (hit?.length && (sec ? hit.find((x) => sec.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) : hit[0])) || sec || hit?.[0];

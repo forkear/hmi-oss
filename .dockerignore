@@ -7,5 +7,5 @@ voices
 **/__pycache__
 .pytest_cache
 docs/manual/*
-!docs/manual/HMI-documento-tecnico.pdf
+!docs/manual/*.pdf
 deploy/.env

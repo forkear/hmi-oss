@@ -4,16 +4,16 @@ Qué pasa por dentro cuando el agente principal (en los ejemplos, Aurora) le pas
 qué, cómo se cuida la memoria de trabajo de un modelo local, qué puede y qué no puede tocar cada uno, y qué hace
 falta para instalarlo en otra máquina.
 
-> Resumen: los subagentes **coordinan** y **OpenCode hace el trabajo pesado** (escribir y leer código), cada uno con
-> su propia memoria. Trabajan **de a uno por vez** sobre una sola GPU. Todo el código de los proyectos corre
-> **dentro de contenedores Docker**, sin acceso a tu máquina ni a tu red.
+> Resumen: los subagentes trabajan con **OpenCode**, cada uno con su propia memoria, y la HMI verifica lo que entregan.
+> Trabajan tantos a la vez como permitan tus servidores de modelos; con una sola GPU, **de a uno**. Todo el código de los
+> proyectos corre **dentro de contenedores Docker**, sin acceso a tu máquina ni a tu red.
 
 ## Índice
 
 1. [Las piezas](#1-las-piezas)
 2. [Una tarea, paso a paso](#2-una-tarea-paso-a-paso)
 3. [Estados de una tarea y el flujo](#3-estados-de-una-tarea-y-el-flujo)
-4. [`equipo programar` y `equipo revisar`](#4-equipo-programar-y-equipo-revisar)
+4. [`equipo programar` y `equipo revisar`](#4-equipo-programar-y-equipo-revisar-agentes-con-motor-hermes--opencode)
 5. [Por turnos: una GPU, un subagente a la vez](#5-por-turnos-una-gpu-un-subagente-a-la-vez)
 6. [Memoria de trabajo (contexto)](#6-memoria-de-trabajo-contexto)
 7. [Poderes: skills y herramientas de cada agente](#7-poderes-skills-y-herramientas-de-cada-agente)
@@ -94,9 +94,9 @@ Se crea la tarea
                                                                      (si es de análisis, pasa por Preparando)
 ```
 
-**Un caso real** (busco-techo, 18/12): dos auditorías de Darkbit llevaban horas trabadas porque leía el código a mano.
+**Un caso real**: dos auditorías de seguridad llevaban horas trabadas porque el agente leía el código a mano.
 Con la revisión previa, cada una terminó en 1 o 2 minutos, y la cadena que dependía de ellas (consolidar el informe,
-las correcciones de Dev, actualizar NOTAS.md) siguió sola. La última auditoría era vieja, creada antes de la revisión
+las correcciones, actualizar NOTAS.md) siguió sola. La última auditoría era vieja, creada antes de la revisión
 previa: arrancó sin informe, volvió a leer a mano, la detección de relecturas la frenó a los 6 minutos (antes eran 25 o
 más), y como ya se había trabado el día anterior quedó "Por definir". Al volverla a la cola pasó por "Preparando" y
 terminó en 5 minutos.
@@ -195,7 +195,7 @@ Se pierde detalle, pero no se corta.
 con lugar de sobra. Si el subagente cree tener 128K, recién resume a los ~96K: ya adentro de la zona donde el modelo
 repite.
 
-**Los sliders** (Más → Equipo → *Memoria de trabajo*):
+**Los sliders** (Más → *Memoria de trabajo*):
 
 - Uno por cada modelo que usan los subagentes y uno por cada modelo de OpenCode. El límite va **por modelo**: un modelo
   de afuera con 1M de contexto tiene el suyo (ahí el límite sirve para gastar menos, porque cada token releído se paga).
@@ -211,7 +211,7 @@ repite.
 `equipo memoria --servidor "qué cambiaste"` y las estadísticas arrancan un grupo nuevo con esa nota, así se compara
 antes y después aunque el slider no se mueva.
 
-**Estadísticas** (Más → Equipo → *Estadísticas del equipo* → *Configuración*): arriba, la configuración de **ahora** con sus números; debajo, gráficos que comparan cada período (cada cambio de memoria o del servidor abre uno) y una tira con un cuadradito de color por tarea. En detalle: por cada combinación de valores, cuántas ejecuciones hubo, qué porcentaje
+**Estadísticas** (Más → *Estadísticas del equipo*): arriba, la configuración de **ahora** con sus números; debajo, gráficos que comparan cada período (cada cambio de memoria o del servidor abre uno) y una tira con un cuadradito de color por tarea. En detalle: por cada combinación de valores, cuántas ejecuciones hubo, qué porcentaje
 terminó bien, cuántas se cortaron por bucle o fallaron, el tiempo promedio y hasta dónde llegó la conversación del
 subagente y la de OpenCode. Cada cambio arranca un grupo nuevo: para comparar bien, dejá cada valor unas 20 tareas.
 
@@ -250,8 +250,8 @@ Por chat: `equipo poderes <agente>` (ver) y `equipo poderes <agente> --apagar br
 - **Relecturas**: el bucle largo de las tareas de análisis. El agente lee 15 o 20 archivos o fragmentos, la charla se
   llena, se resume, se olvida de lo leído y vuelve a leer lo mismo. Cada vuelta es larga y no es idéntica, así que lo
   anterior no la ve. La HMI cuenta cuántas lecturas distintas se repiten en lo último que hizo: con 6 leídas 2 veces,
-  aviso; con 6 leídas 3 veces, corte. (Repasado sobre las sesiones reales: habría frenado a Darkbit en el paso 57 de
-  204, y no habría cortado ninguna de las 112 sesiones de Dev.)
+  aviso; con 6 leídas 3 veces, corte. (Repasado sobre las sesiones reales: habría frenado al de seguridad en el paso 57 de
+  204, y no habría cortado ninguna de las 112 sesiones del de desarrollo.)
 - **Primer corte**: la tarea vuelve a la cola **una vez**, con una sesión nueva y una nota de qué no repetir. Si es de
   análisis, antes pasa por la revisión previa.
 - **Segundo corte**: Hermes aparta la tarea como **"por definir"** (`triage`). Lo hace con toda tarea que se bloquea
@@ -313,7 +313,7 @@ Lo que pone cada uno:
 El tablero se configura solo: `kanban.max_in_progress` según las sesiones de los servidores (sección 14) y
 `kanban.auto_decompose: false` (si no, Hermes divide solo las tareas que se traban, sin las reglas del equipo).
 
-Después, en Más → Equipo → Memoria de trabajo, elegí la memoria (64K es un buen comienzo) y revisá los poderes de cada
+Después, en Más → Memoria de trabajo, elegí la memoria (64K es un buen comienzo) y revisá los poderes de cada
 agente.
 
 ## 12. Dónde queda cada cosa
@@ -543,7 +543,7 @@ Llegan con la app cerrada: tareas terminadas, trabadas o a revisar, y reuniones 
 en la pantalla de inicio.
 
 **Más liviano**: la memoria se ve en una lista (no la constelación 3D) y el reconocimiento de voz local usa
-faster-whisper (sin PyTorch): la imagen de la HMI pasó de 4,75 GB a 3,8 GB.
+faster-whisper (sin PyTorch).
 
 **Decisión sobre Hermes**: con estos datos se queda **solo para el agente principal** (charla, resumen de charlas largas,
 skills, memoria, Telegram). Los subagentes trabajan con OpenCode directo, que es el motor con que nacen los nuevos.
@@ -667,7 +667,7 @@ lo usan** se manda a ese servicio. Tu voz no: lo que decís lo escucha el Whispe
 
 - El idioma de la voz no cambia el idioma en que contesta el agente: para que hable inglés, hablale o pedíselo en inglés.
 - Algunas voces de Piper (japonés, tailandés y dos en chino) necesitan piezas que la HMI no trae: no aparecen en el catálogo.
-- Los menús y las instrucciones internas de los agentes están en castellano.
+- Las instrucciones internas de los agentes están en castellano, aunque la app se use en inglés.
 
 ## 22. Consumo, modelos y cuánto piensa cada agente
 

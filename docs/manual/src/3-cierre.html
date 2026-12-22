@@ -27,7 +27,7 @@
           </g>
         </g>
       </svg>
-      <figcaption><b>FIG. 13</b>Tokens medidos con el tokenizador del servidor.</figcaption>
+      <figcaption><b>FIG. 14</b>Tokens medidos con el tokenizador del servidor.</figcaption>
     </figure>
     <div>
       <h4 style="margin-top:0">Herramientas</h4>
@@ -80,7 +80,7 @@
         <text x="272" y="78" fill="#6ff7a8" font-weight="700">filtro de equilibrio</text><text x="272" y="90" font-size="6.9">tipo · cupo de revisiones · parecidas · prioridad</text>
       </g>
     </svg>
-    <figcaption><b>FIG. 14</b>Las fases de una reunión. En las de seguimiento, cada uno cuenta solo lo nuevo y quien no tuvo tareas no reporta.</figcaption>
+    <figcaption><b>FIG. 15</b>Las fases de una reunión. En las de seguimiento, cada uno cuenta solo lo nuevo y quien no tuvo tareas no reporta.</figcaption>
   </figure>
 
   <div class="two">
@@ -93,7 +93,7 @@
       <h4 style="margin-top:0">Reuniones automáticas</h4>
       <p>En horarios fijos, o <b>cuando no haya trabajo</b>: apenas el proyecto se queda sin tareas, se reúnen, votan y siguen, hasta
       terminarlo. Corren sin voz y <b>aprueban solas</b> las 3 mejores con puntaje ≥ 3,5, sin tope por día. Una reunión sin propuestas
-      deja el proyecto terminado; nunca se repiten en bucle. Exigen que el rumbo diga qué queda fuera o cuándo está terminado.</p>
+      deja el proyecto terminado; nunca se repiten en bucle. Exigen que el rumbo diga qué queda fuera o cuándo está terminado. Se configuran con el botón <b>Automáticas</b> de cada proyecto.</p>
     </div>
   </div>
 
@@ -111,7 +111,7 @@
         <text x="4" y="62" font-size="7.4" fill="#8f9db6">Además: dos auditorías casi iguales aprobadas en la misma reunión, y una auditoría trabada que Hermes dividió sola en 6 subtareas.</text>
       </g>
     </svg>
-    <figcaption><b>FIG. 15</b>Solo un tercio del trabajo fue producto.</figcaption>
+    <figcaption><b>FIG. 16</b>Solo un tercio del trabajo fue producto.</figcaption>
   </figure>
   <table>
     <thead><tr><th style="width:24%">Regla</th><th>Cómo funciona</th></tr></thead>
@@ -150,6 +150,9 @@
     </div>
   </div>
 
+  <h3>Importar un proyecto que ya existe</h3>
+  <p>Desde una <b>carpeta de la máquina</b> o un <b>repositorio Git</b>. El equipo trabaja en una copia, en su propia rama: tu carpeta y tu rama principal no se tocan. Se puede pedir que un agente lo recorra primero y anote cómo está armado, cómo se prueba y qué convenciones usa. Las claves privadas no se copian; el <code>.env</code> solo si lo elegís, y nunca va a git.</p>
+
   <h3>La vista previa</h3>
   <figure>
     <svg viewBox="0 0 540 120">
@@ -162,7 +165,7 @@
         <line x1="94" y1="58" x2="132" y2="58" stroke="#00f0ff" marker-end="url(#a12)"/><path d="M264 52 L304 30" stroke="#00f0ff" fill="none" marker-end="url(#a12)"/><path d="M264 64 L304 88" stroke="#00f0ff" fill="none" marker-end="url(#a12)"/>
       </g>
     </svg>
-    <figcaption><b>FIG. 16</b>Cada sesión de vista previa es otro "sitio" para el navegador: el código del proyecto no ve tu sesión de la HMI ni otros proyectos.</figcaption>
+    <figcaption><b>FIG. 17</b>Cada sesión de vista previa es otro "sitio" para el navegador: el código del proyecto no ve tu sesión de la HMI ni otros proyectos.</figcaption>
   </figure>
 
   <h3>Flujo automático</h3>
@@ -204,7 +207,7 @@
         <text x="236" y="150" font-size="7" fill="#ff7aa2" text-anchor="start">firewall: ningún contenedor abre</text><text x="236" y="160" font-size="7" fill="#ff7aa2" text-anchor="start">conexiones hacia tu máquina</text>
       </g>
     </svg>
-    <figcaption><b>FIG. 17</b>El entorno aislado. Lo que tu máquina le pide a un contenedor (la vista previa) sigue andando, porque son respuestas; lo que un contenedor intente abrir hacia ella, se descarta.</figcaption>
+    <figcaption><b>FIG. 18</b>El entorno aislado. Lo que tu máquina le pide a un contenedor (la vista previa) sigue andando, porque son respuestas; lo que un contenedor intente abrir hacia ella, se descarta.</figcaption>
   </figure>
 
   <table>
@@ -226,7 +229,7 @@
 <section class="ch" id="c14">
   <div class="ch-head"><div class="ch-num">14</div><div><h2>Medir para mejorar</h2><p>Cada cambio abre un período; las tareas dicen si sirvió.</p></div></div>
 
-  <p>En Más → Equipo → <b>Estadísticas del equipo</b>, cada ejecución de una tarea se registra con su resultado (bien, bucle, bloqueada,
+  <p>En Más → <b>Estadísticas del equipo</b>, cada ejecución de una tarea se registra con su resultado (bien, bucle, bloqueada,
   falló), cuánto tardó y hasta dónde llegó la memoria del subagente y la de OpenCode. Se agrupan por <b>período de configuración</b>:
   cada vez que se mueve un slider o se anota un cambio en el servidor de modelos, empieza un período nuevo.</p>
 
@@ -253,7 +256,7 @@
         <g transform="translate(0 22)" font-size="7.4" fill="#e4efff"><rect width="9" height="9" fill="#2bd97a"/><text x="13" y="8">bien</text><rect x="48" width="9" height="9" fill="#ff2a6d"/><text x="61" y="8">bucle</text><rect x="100" width="9" height="9" fill="#e3be6a"/><text x="113" y="8">bloqueada</text><rect x="168" width="9" height="9" fill="#6b7a96"/><text x="181" y="8">falló</text></g>
       </g>
     </svg>
-    <figcaption><b>FIG. 18</b>Así se ve en la app. Con 5 tareas todavía no alcanza para comparar: conviene llegar a unas 20 por período.</figcaption>
+    <figcaption><b>FIG. 19</b>Así se ve en la app. Con 5 tareas todavía no alcanza para comparar: conviene llegar a unas 20 por período.</figcaption>
   </figure>
 
   <div class="kpis">
@@ -263,11 +266,65 @@
     <div class="kpi mag"><b>63K → 49K</b><small>memoria del subagente al terminar (mediana)</small></div>
   </div>
   <div class="callout gold"><span class="t">Cómo usarlo</span><p>Cambiá una sola cosa por vez y dejá correr unas 20 tareas. Si cambiás algo del servidor de modelos, contáselo a Aurora: lo anota y empieza un período nuevo aunque el slider no se mueva. Si un cambio no mejora, se vuelve atrás: cada configuración queda anotada.</p></div>
+
+  <h3>El consumo, en tokens</h3>
+  <p>Los modelos miden el texto en <b>tokens</b> (pedacitos de palabra). La HMI anota cada llamada y la reparte por día, agente, proyecto y modelo: en Más → Estadísticas, en la pestaña Consumo de cada proyecto (con su balance final) y en la de cada agente.</p>
+  <table>
+    <thead><tr><th style="width:20%">Número</th><th>Qué es</th></tr></thead>
+    <tbody>
+      <tr><td><b>Leyó</b></td><td>texto nuevo que le llegó al modelo: el pedido, los archivos, lo que devolvió cada herramienta</td></tr>
+      <tr><td><b>Escribió</b></td><td>lo que contestó, incluido lo que pensó</td></tr>
+      <tr><td><b>Releyó</b></td><td>lo mismo de antes, reenviado en cada paso; cuesta mucho menos, por eso va aparte</td></tr>
+      <tr><td><b>Costo</b></td><td>en dólares, solo con modelos pagos de los que se sabe el precio</td></tr>
+    </tbody>
+  </table>
+  <div class="two">
+    <div class="card"><h4 style="margin-top:0">Comparar modelos</h4><p>De cada uno: cuántas tareas salieron <b>bien a la primera</b>, minutos y tokens por tarea, bucles y bloqueos. Un modelo que gasta poco pero hay que corregir termina costando más. Con menos de 8 tareas, la app avisa que todavía no alcanza.</p></div>
+    <div class="card"><h4 style="margin-top:0">Cuánto piensa</h4><p>En la ficha de cada agente se elige cuánto piensa antes de actuar, entre los niveles que acepta su modelo. Pensar más ayuda en lo difícil, pero tarda y gasta más. Cada nivel se compara por separado.</p></div>
+  </div>
 </section>
 
 <!-- ======================================================= 15 -->
 <section class="ch" id="c15">
-  <div class="ch-head"><div class="ch-num">15</div><div><h2>Instalarlo en tu máquina</h2><p>Linux o Mac, un comando, un asistente con menús. Los modelos los ponés vos.</p></div></div>
+  <div class="ch-head"><div class="ch-num">15</div><div><h2>Voces e idiomas</h2><p>Cada agente con su voz, y cada persona con la app en su idioma.</p></div></div>
+
+  <p>Cada agente tiene una voz, la misma para todos y en las reuniones. <b>Piper</b> viene incluido y corre sin internet; además se puede sumar un servicio. La HMI se conecta: no lo instala.</p>
+  <table>
+    <thead><tr><th style="width:22%">Voz</th><th style="width:30%">Dónde corre</th><th>Qué hace falta</th></tr></thead>
+    <tbody>
+      <tr><td><b>Piper</b></td><td>en la HMI, sin internet</td><td>nada; se bajan más voces del catálogo, en más de 50 idiomas</td></tr>
+      <tr><td><b>Servidor de voz</b></td><td>donde lo tengas</td><td>su dirección; cualquiera con el formato de OpenAI (Kokoro-FastAPI, LocalAI…)</td></tr>
+      <tr><td><b>ElevenLabs</b></td><td>en internet, pago</td><td>la clave de tu cuenta; arranca con un tope de 30.000 caracteres por mes</td></tr>
+    </tbody>
+  </table>
+
+  <figure>
+    <svg viewBox="0 0 540 104">
+      <defs><marker id="v15" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7z" fill="#00f0ff"/></marker></defs>
+      <g font-size="8.4" text-anchor="middle" fill="#e4efff">
+        <rect x="6" y="30" width="110" height="44" fill="#111729" stroke="#00f0ff" stroke-opacity=".6"/><text x="61" y="49" font-weight="700" fill="#8cfbff">Una frase</text><text x="61" y="62" fill="#8f9db6">del agente</text>
+        <rect x="160" y="30" width="130" height="44" fill="#111729" stroke="#e3be6a" stroke-opacity=".8"/><text x="225" y="49" font-weight="700" fill="#f6dc96">Su voz</text><text x="225" y="62" fill="#8f9db6">servicio o Piper</text>
+        <rect x="410" y="6" width="124" height="38" fill="#0d1a17" stroke="#39ff88" stroke-opacity=".7"/><text x="472" y="23" font-weight="700" fill="#6ff7a8">Suena</text><text x="472" y="35" fill="#8f9db6">con sus gestos</text>
+        <rect x="410" y="60" width="124" height="38" fill="#1a0f1a" stroke="#ff2a6d" stroke-opacity=".8"/><text x="472" y="77" font-weight="700" fill="#ff7aa2">Habla Piper</text><text x="472" y="89" fill="#8f9db6">y queda el aviso</text>
+        <g stroke="#00f0ff" stroke-width="1.2" fill="none" marker-end="url(#v15)"><path d="M116 52H158"/><path d="M290 46L408 26"/><path d="M290 58L408 78"/></g>
+        <text x="346" y="28" font-size="7.6" fill="#6ff7a8">responde</text><text x="340" y="84" font-size="7.6" fill="#ff7aa2">falla o llegó al tope</text>
+      </g>
+    </svg>
+    <figcaption><b>FIG. 20</b>Si el servicio de voz falla, se queda sin crédito o llega al tope, la frase la dice Piper: el agente nunca se queda mudo.</figcaption>
+  </figure>
+
+  <h3>El idioma de la app</h3>
+  <p>El instalador pregunta <b>español o inglés</b>, y ese es el idioma de la instalación. Después cada persona elige el suyo en Más → Cuentas y permisos, sin cambiar el de las demás. El idioma en que hablás por micrófono es aparte: se elige en Más → Voz.</p>
+  <div class="two">
+    <div class="card"><h4 style="margin-top:0">En los dos idiomas</h4><p>Las pantallas, el instalador, <code>hmictl</code>, el diagnóstico, las guías, la ayuda y este documento.</p></div>
+    <div class="card"><h4 style="margin-top:0">Todavía en castellano</h4><p>Algunos avisos del servidor y las instrucciones internas de los agentes, así que las reuniones y los informes salen en castellano.</p></div>
+  </div>
+  <div class="callout"><span class="t">Qué sale de tu red</span><p>Con Piper o un servidor tuyo, nada. Con ElevenLabs u otro servicio de internet, el texto que dicen los agentes que lo usan. Tu voz no: la escucha Whisper, en la HMI o en el servidor que hayas configurado.</p></div>
+</section>
+
+<!-- ======================================================= 16 -->
+<section class="ch" id="c16">
+  <div class="ch-head"><div class="ch-num">16</div><div><h2>Instalarlo en tu máquina</h2><p>Linux o Mac, un comando, un asistente con menús. Los modelos los ponés vos.</p></div></div>
 
   <table>
     <thead><tr><th style="width:24%">Qué</th><th style="width:30%">Para qué</th><th>Cómo</th></tr></thead>
@@ -280,12 +337,7 @@
   </table>
 
   <pre><code>git clone https://github.com/forkear/hmi-oss.git hmi &amp;&amp; cd hmi
-./instalar            # sistema → Docker → imágenes → asistente → arranque → doctor
-
-./hmictl estado       # el día a día
-./hmictl doctor       # revisa todo y dice cómo arreglar lo que falle
-./hmictl logs hermes
-./hmictl actualizar</code></pre>
+./instalar            # idioma → sistema → Docker → imágenes → asistente → arranque → doctor</code></pre>
 
   <figure>
     <svg viewBox="0 0 540 92">
@@ -298,7 +350,7 @@
         <g stroke="#00f0ff" stroke-width="1.2"><line x1="100" y1="46" x2="112" y2="46"/><line x1="208" y1="46" x2="220" y2="46"/><line x1="316" y1="46" x2="328" y2="46"/><line x1="424" y1="46" x2="436" y2="46"/></g>
       </g>
     </svg>
-    <figcaption><b>FIG. 15</b>El asistente del instalador, con flechas y Enter. Con <code>--respuestas archivo.yaml</code> lo hace sin preguntar (así lo puede instalar un agente de IA: <code>INSTALAR-CON-IA.md</code>).</figcaption>
+    <figcaption><b>FIG. 21</b>El asistente del instalador, con flechas y Enter. Con <code>--respuestas archivo.yaml</code> lo hace sin preguntar (así lo puede instalar un agente de IA: <code>INSTALAR-CON-IA.md</code>).</figcaption>
   </figure>
   <div class="two">
     <div class="card"><h4 style="margin-top:0">En Mac</h4><p>El modelo corre directo en la Mac (ningún motor de contenedores usa la GPU de Apple); para la HMI su dirección es <code>http://host.docker.internal:&lt;puerto&gt;/v1</code>. Dejá la carpeta de la HMI dentro de tu carpeta personal.</p></div>
@@ -306,9 +358,42 @@
   </div>
 </section>
 
-<!-- ======================================================= 16 -->
-<section class="ch" id="c16">
-  <div class="ch-head"><div class="ch-num">16</div><div><h2>Mapa del código y lecciones</h2><p>Dónde está cada cosa, un glosario corto y lo aprendido.</p></div></div>
+<!-- ======================================================= 17 -->
+<section class="ch" id="c17">
+  <div class="ch-head"><div class="ch-num">17</div><div><h2>Mantenerla al día</h2><p>Un comando para el día a día, y actualizar siempre con vuelta atrás.</p></div></div>
+
+  <pre><code>  ██╗  ██╗███╗   ███╗██╗        ╷
+  ██║  ██║████╗ ████║██║   ╭────┴────╮
+  ███████║██╔████╔██║██║   │  ◉   ◉  │
+  ██╔══██║██║╚██╔╝██║██║   │  ╰───╯  │
+  ██║  ██║██║ ╚═╝ ██║██║   ╰──┬───┬──╯
+  ╚═╝  ╚═╝╚═╝     ╚═╝╚═╝   ═══╧═══╧═══</code></pre>
+  <table>
+    <thead><tr><th style="width:38%">Comando</th><th>Qué hace</th></tr></thead>
+    <tbody>
+      <tr><td><code>./hmictl</code></td><td>todos los comandos y cómo está la HMI (el robotito cambia de cara)</td></tr>
+      <tr><td><code>./hmictl estado</code></td><td>qué servicios están corriendo</td></tr>
+      <tr><td><code>./hmictl doctor</code></td><td>revisa todo y dice cómo arreglar lo que falle</td></tr>
+      <tr><td><code>./hmictl versiones</code></td><td>qué hay puesto y qué salió</td></tr>
+      <tr><td><code>./hmictl actualizar</code></td><td>la HMI; tus datos quedan</td></tr>
+      <tr><td><code>./hmictl actualizar hermes</code></td><td>prueba la versión nueva y, si anda, la pone</td></tr>
+      <tr><td><code>./hmictl volver hermes</code></td><td>la versión anterior, con sus datos de ese momento</td></tr>
+      <tr><td><code>./hmictl limpiar</code></td><td>borra las imágenes viejas (con <code>--cache</code>, también la caché de Docker)</td></tr>
+      <tr><td><code>./hmictl importar-desde DIR</code></td><td>la carpeta de donde se importan proyectos, en solo lectura</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Actualizar sin miedo</h3>
+  <div class="two">
+    <div class="card"><h4 style="margin-top:0">OpenCode, desde la app</h4><p>En Más → Sistema. Se baja la versión nueva, se verifica y se prueba con una tarea chiquita y tu modelo, sin tocar la que está en uso. Si falla, seguís con la que tenías.</p></div>
+    <div class="card"><h4 style="margin-top:0">Hermes, por comando</h4><p>Se arma aparte y se prueba sin red con una copia de tus datos. Recién ahí pregunta, guarda una copia y cambia. Si no arranca, vuelve sola a la anterior.</p></div>
+  </div>
+  <div class="callout gold"><span class="t">Por qué Hermes no se actualiza desde la web</span><p>Haría falta darle a la app el Docker de la máquina, y eso sería darle la máquina entera. La app avisa que hay una versión nueva; el cambio se hace en la máquina. Volver atrás deja los datos como estaban antes de actualizar: lo posterior queda guardado aparte.</p></div>
+</section>
+
+<!-- ======================================================= 18 -->
+<section class="ch" id="c18">
+  <div class="ch-head"><div class="ch-num">18</div><div><h2>Mapa del código y lecciones</h2><p>Dónde está cada cosa, un glosario corto y lo aprendido.</p></div></div>
 
   <div class="two">
     <div>
@@ -323,6 +408,10 @@
         <tr><td><code>meeting*.py</code> · <code>proposals.py</code></td><td>reuniones y equilibrio</td></tr>
         <tr><td><code>context_*.py</code> · <code>powers.py</code></td><td>memoria, estadísticas, poderes</td></tr>
         <tr><td><code>sandbox.py</code> · <code>preview.py</code></td><td>contenedores, vistas previas</td></tr>
+        <tr><td><code>usage.py</code> · <code>effort.py</code></td><td>consumo, cuánto piensa cada uno</td></tr>
+        <tr><td><code>voices.py</code> · <code>voice_services.py</code></td><td>voces y servicios de voz</td></tr>
+        <tr><td><code>versions.py</code> · <code>hermes_check.py</code></td><td>actualizar y probar antes</td></tr>
+        <tr><td><code>i18n.py</code></td><td>los idiomas</td></tr>
         <tr><td><code>nodes.py</code></td><td>servidores de modelos y capacidad</td></tr>
         <tr><td><code>users.py</code></td><td>cuentas, roles y permisos</td></tr>
         <tr><td><code>docker_guard.py</code></td><td>el guardián de Docker</td></tr>
@@ -338,10 +427,11 @@
         <tr><td><code>opencode-team.json</code></td><td>la copia de OpenCode del equipo</td></tr>
         <tr><td><code>prereview.json</code></td><td>revisiones previas</td></tr>
         <tr><td><code>project-members.json</code></td><td>equipo de cada proyecto</td></tr>
+        <tr><td><code>usage.db</code></td><td>historial de consumo</td></tr>
         <tr><td><code>meetings/</code></td><td>minutas</td></tr>
       </tbody></table>
       <h4>Documentos</h4>
-      <p style="font-size:8.8pt"><code>README.md</code> (resumen) · <code>GUIA.md</code> (armado paso a paso) · <code>EQUIPO.md</code> (el equipo por dentro) · <code>TECNICO.md</code> (especificación) · <code>memorias/</code> (bitácora).</p>
+      <p style="font-size:8.8pt"><code>README.md</code> (resumen) · <code>GUIA.md</code> (armado paso a paso) · <code>EQUIPO.md</code> (el equipo por dentro) · <code>TECNICO.md</code> (especificación).</p>
     </div>
   </div>
 
@@ -350,7 +440,7 @@
     <tr><td style="width:24%"><b>Contexto</b></td><td>La memoria de trabajo del modelo: todo lo que tiene presente al responder.</td></tr>
     <tr><td><b>Compactar</b></td><td>Reemplazar la charla por un resumen cuando se llena la memoria. Se pierde detalle, no se corta.</td></tr>
     <tr><td><b>Kanban</b></td><td>El tablero de tareas de Hermes, con cola, dependencias y despachador.</td></tr>
-    <tr><td><b>Perfil</b></td><td>Una instancia de Hermes con su personalidad, memoria y configuración: cada subagente es uno.</td></tr>
+    <tr><td><b>Perfil</b></td><td>Una instancia de Hermes con su personalidad, memoria y configuración. Lo usan el agente principal y los subagentes con el motor Hermes.</td></tr>
     <tr><td><b>Skill</b></td><td>Un conocimiento empaquetado que el agente lee cuando lo necesita.</td></tr>
     <tr><td><b>Rumbo</b></td><td>Objetivo, prioridades, límites y "terminado cuando" de un proyecto.</td></tr>
     <tr><td><b>Sesión (llama.cpp)</b></td><td>Un lugar en la GPU para una conversación; con dos, una espera mientras la otra trabaja.</td></tr>

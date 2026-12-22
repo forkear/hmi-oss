@@ -5,7 +5,7 @@ Documento para **reconstruir el proyecto desde cero** sin tener el código. Est�
 Convenciones del documento:
 - `{ASISTENTE}`: nombre del personaje (en la UI, logs y prompts). `{USUARIO}`: nombre de la persona dueña.
 - Hosts e IPs son ejemplos: `miservidor.lan` (corre HMI + Hermes), `192.168.1.20` (LLM + STT), `192.168.1.30` (visión).
-- Idioma de toda la UI, logs, prompts y comentarios: **español rioplatense con voseo** ("hablá", "probá", "Esperá"). Mensajes de commit en inglés.
+- Idioma del código, logs, prompts y comentarios: **español rioplatense con voseo** ("hablá", "probá", "Esperá"). La interfaz se traduce (§24, *Idiomas*). Mensajes de commit en inglés.
 - Restricción dura del frontend: **CSP sin `unsafe-inline`**. Nada de `<script>` ni `style=""` ni `onclick=""` inline; tampoco atributos `style` en SVG generados. Colores dinámicos por variables CSS o clases.
 
 ---
@@ -1009,7 +1009,8 @@ Lógica por cuadro (`update(dt)`, `dt ≤ 0,05 s`, nada si `document.hidden`):
   (clave `hace {0} min`) con `public/js/lang/<idioma>.js`; en Python, `T("texto {0}", x)` con `hmi/lang/<idioma>.json`; en los scripts,
   `L "castellano" "english"` (`deploy/lib.sh`). El servidor pone el idioma de la cuenta en `<html lang>` y al cambiarlo la app se
   recarga. Lo que falta se ve en castellano. No marcar con `T` estados internos ni nada que se compare o se guarde. **Al agregar un
-  texto hay que sumar su traducción**: `tests/test_i18n.py` falla si no está.
+  texto hay que sumar su traducción**: `tests/test_i18n.py` falla si no está. Las guías en inglés están en `docs/en/`,
+  con el mismo nombre de archivo; `hmi/help.py` elige las del idioma de la cuenta.
 - **Panel Sistema** (`public/js/system.js`, clase `SystemView`): cinco partes (estado general, modelos, versiones, tareas programadas y mantenimiento) armadas desde los mensajes `system` (cada 15 s mientras está abierto), `versions`, `speedtest` y `system_config`. Cada parte se reemplaza solo si cambió, para no cerrar lo desplegado ni perder el foco. Las confirmaciones van en el mismo renglón. Lo que el rol no puede hacer no se muestra (`can`).
 
 ---
@@ -1114,12 +1115,12 @@ Para desarrollar sin contenedores: `python server.py` con un venv, como antes (`
 
 ---
 
-## 29. Ampliación prevista: avisos (Web Push)
+## 29. Avisos (Web Push)
 
-- Claves VAPID generadas una vez (guardadas en `data/`, 0600); `pywebpush` en el servidor (necesita salida a internet hacia el servicio de push de Apple/Google).
+- Claves VAPID generadas una vez (guardadas en `data/`, 0600); `pywebpush` en el servidor (`hmi/push.py`; necesita salida a internet hacia el servicio de push de Apple/Google).
 - Service worker (`/sw.js`, permitido por `worker-src 'self'`) con `push` → `showNotification` y `notificationclick` → abrir/enfocar la app.
-- Suscripción desde un botón (en iOS el permiso solo se puede pedir en un gesto del usuario y solo con la PWA instalada, iOS ≥ 16.4); guardar suscripciones por dispositivo.
-- Disparadores: vigilar `/api/jobs` (cambios en `last_run_at`/`last_status`, enviar `last_output` resumido) y fin de turno largo con la app en segundo plano.
+- Suscripción desde un botón (en iOS el permiso solo se puede pedir en un gesto del usuario y solo con la PWA instalada, iOS ≥ 16.4); suscripciones guardadas por dispositivo.
+- Disparadores: tareas terminadas, trabadas o a revisar, y reuniones listas.
 
 ## 30. Equipo de subagentes (resumen; detalle en EQUIPO.md)
 

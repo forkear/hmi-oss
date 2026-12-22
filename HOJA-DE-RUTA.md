@@ -53,8 +53,11 @@ una tarea y una plantilla de proyecto.
 
 ## La app en otros idiomas
 
-Hoy se puede escuchar y hablar en muchos idiomas (Más → Voz), pero la app está escrita en castellano. Falta traducir los
-menús y avisos, las instrucciones internas de los agentes y las guías, con el idioma elegido por cada persona.
+**Hecho**: la app, el instalador, `./hmictl`, las guías y el manual están en español y en inglés. El idioma se elige al instalar
+y cada persona puede cambiar el suyo.
+
+**Falta**: algunos avisos del servidor y las instrucciones internas de los agentes, para que las reuniones y los informes salgan en
+el idioma de la instalación. Para sumar otro idioma hace falta su catálogo (`public/js/lang/` y `hmi/lang/`).
 
 ---
 

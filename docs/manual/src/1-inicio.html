@@ -33,6 +33,7 @@ main { padding: 14mm 15mm 13mm; box-decoration-break: clone; -webkit-box-decorat
 
 /* ---------- títulos ---------- */
 section.ch { break-before: page; }
+#c3, #c4, #c14, #c18 { zoom: .92; }   /* para que el último recuadro no quede solo en otra hoja */
 .ch-head { display: flex; align-items: center; gap: 5mm; margin: 0 0 5mm; padding-bottom: 3mm; border-bottom: 1px solid var(--line-2); }
 .ch-num { flex: none; width: 13mm; height: 13mm; display: grid; place-items: center; font: 700 15pt var(--display); color: var(--bg); background: var(--cyan);
   clip-path: polygon(0 0, 100% 0, 100% 72%, 72% 100%, 0 100%); }
@@ -121,14 +122,14 @@ svg .mono { font-family: "Noto Sans Mono", monospace; background: none; padding:
     un <b>equipo de agentes</b> que programa, revisa y se reúne. Qué es, para qué sirve, cómo se comunica y cómo piensa por dentro.</p>
   <div class="chips"><span>PWA · voz · avatar</span><span>Hermes Agent</span><span>Cualquier servidor de modelos</span><span>Kanban de tareas</span>
     <span>OpenCode</span><span>Docker aislado</span><span>Reuniones con votos</span><span>Cuentas y roles</span><span>Linux · macOS</span></div>
-  <div class="foot"><div><b>HMI · código abierto (MIT)</b>Interfaz para Hermes Agent</div><div style="text-align:right">Diciembre 2026<br>Versión del documento 1.0</div></div>
+  <div class="foot"><div><b>HMI · código abierto (MIT)</b>Interfaz para Hermes Agent</div><div style="text-align:right">Diciembre 2026<br>Versión del documento 1.1</div></div>
 </div>
 
 <main>
 
 <!-- ======================================================= ÍNDICE -->
 <section>
-  <div class="ch-head"><div class="ch-num">◆</div><div><h2>Contenido</h2><p>Cómo leer este documento: los capítulos 1 a 4 cuentan qué es y cómo está armado; del 5 al 11, cómo trabaja el equipo de agentes; del 12 al 16, proyectos, seguridad, métricas e instalación.</p></div></div>
+  <div class="ch-head"><div class="ch-num">◆</div><div><h2>Contenido</h2><p>Cómo leer este documento: los capítulos 1 a 4 cuentan qué es y cómo está armado; del 5 al 11, cómo trabaja el equipo de agentes; del 12 al 18, proyectos, seguridad, métricas, voces, instalación y mantenimiento.</p></div></div>
   <div class="toc">
     <a href="#c1"><span>1</span><div>Qué es y para qué sirve<small>Propósito y principios</small></div></a>
     <a href="#c2"><span>2</span><div>Un recorrido por la app<small>Las pantallas, una por una</small></div></a>
@@ -141,16 +142,18 @@ svg .mono { font-family: "Noto Sans Mono", monospace; background: none; padding:
     <a href="#c9"><span>9</span><div>Memoria de trabajo y servidor<small>Contexto, compactación, GPU</small></div></a>
     <a href="#c10"><span>10</span><div>Poderes de cada agente<small>Skills y herramientas</small></div></a>
     <a href="#c11"><span>11</span><div>Reuniones del equipo<small>Fases, votos y equilibrio</small></div></a>
-    <a href="#c12"><span>12</span><div>Proyectos y vistas previas<small>Rumbo, flujos, dependencias</small></div></a>
+    <a href="#c12"><span>12</span><div>Proyectos y vistas previas<small>Rumbo, importar, flujos</small></div></a>
     <a href="#c13"><span>13</span><div>Seguridad y entorno aislado<small>Contenedores, proxy, firewall</small></div></a>
-    <a href="#c14"><span>14</span><div>Medir para mejorar<small>Estadísticas por período</small></div></a>
-    <a href="#c15"><span>15</span><div>Instalarlo en otra máquina<small>Requisitos y pasos</small></div></a>
-    <a href="#c16"><span>16</span><div>Mapa del código y lecciones<small>Dónde está cada cosa, glosario</small></div></a>
+    <a href="#c14"><span>14</span><div>Medir para mejorar<small>Estadísticas, consumo, comparar modelos</small></div></a>
+    <a href="#c15"><span>15</span><div>Voces e idiomas<small>Piper, tu servidor, ElevenLabs; español e inglés</small></div></a>
+    <a href="#c16"><span>16</span><div>Instalarlo en tu máquina<small>Requisitos y pasos</small></div></a>
+    <a href="#c17"><span>17</span><div>Mantenerla al día<small>hmictl, versiones y vuelta atrás</small></div></a>
+    <a href="#c18"><span>18</span><div>Mapa del código y lecciones<small>Dónde está cada cosa, glosario</small></div></a>
   </div>
   <div class="kpis" style="margin-top:9mm">
-    <div class="kpi"><b>~14.500</b><small>líneas de Python en el servidor</small></div>
-    <div class="kpi mag"><b>~11.200</b><small>líneas de JavaScript, sin compilar</small></div>
-    <div class="kpi gold"><b>341</b><small>tests automáticos</small></div>
+    <div class="kpi"><b>~22.700</b><small>líneas de Python en el servidor</small></div>
+    <div class="kpi mag"><b>~12.700</b><small>líneas de JavaScript, sin compilar</small></div>
+    <div class="kpi gold"><b>547</b><small>tests automáticos</small></div>
     <div class="kpi ok"><b>149</b><small>ejecuciones de tareas medidas en el último mes</small></div>
   </div>
 </section>
@@ -233,9 +236,9 @@ svg .mono { font-family: "Noto Sans Mono", monospace; background: none; padding:
       <tr><td><b>Aurora (chat)</b></td><td>Texto y voz (nota de voz o <b>modo conversación</b> manos libres), respuestas en markdown, avatar con ánimos y labios sincronizados, fotos desde la cámara. Varios dispositivos ven la misma charla en vivo.</td></tr>
       <tr><td><b>Proyectos</b></td><td>Carpetas de trabajo con su repositorio git, su <b>rumbo</b> (objetivo, prioridades, límites), su equipo, sus notas, el historial de cambios y una <b>vista previa</b> de la app que se está construyendo.</td></tr>
       <tr><td><b>Tareas</b></td><td>La cola del tablero, agrupada en <b>flujos</b>: las que dependen de otra van debajo, con sangría. Lo que espera tu decisión va arriba.</td></tr>
-      <tr><td><b>Equipo</b></td><td>Cada agente en una <b>ficha estilo juego</b>: retrato, estado, nivel y clase. Desde la ficha se asignan tareas, se ven sus poderes y se hacen reuniones.</td></tr>
+      <tr><td><b>Equipo</b></td><td>Cada agente en una tarjeta: quién es, su rol y qué está haciendo. En su ficha se le asignan tareas, se elige con qué modelo programa, cuánto piensa, su voz y sus poderes. Desde acá se hacen las reuniones.</td></tr>
       <tr><td><b>Estado</b></td><td>Mapa 3D en vivo (Three.js) del agente principal, los subagentes, sus tareas y los servicios: quién trabaja, en qué paso, si quedó trabado o en bucle.</td></tr>
-      <tr><td><b>Más</b></td><td>Memoria (lo que recuerda el agente, en una lista), Sistema, Voces, y los ajustes del equipo: avisos, memoria de trabajo, estadísticas y modelos para programar.</td></tr>
+      <tr><td><b>Más</b></td><td><b>Memoria</b> (lo que recuerda el agente, en una lista), <b>Voz</b>, <b>Estadísticas</b> (consumo y modelos), <b>Modelos</b>, <b>Cuentas y permisos</b> (con el idioma de la app), <b>Ayuda</b> con estas guías y un buscador, y <b>Sistema</b>: si todo funciona, qué versiones hay y si salió algo nuevo.</td></tr>
       <tr><td><b>Terminal</b></td><td>Cada herramienta que usa el agente (comandos, búsquedas, archivos) como una línea plegable, en vivo, con los secretos tapados.</td></tr>
     </tbody>
   </table>
@@ -319,7 +322,7 @@ svg .mono { font-family: "Noto Sans Mono", monospace; background: none; padding:
       <tr><td><b>HMI</b></td><td>Python 3.13, FastAPI, Uvicorn, en contenedor</td><td>La única puerta: cuentas y roles, WebSocket, una charla por persona, voz, equipo, reuniones, vistas previas, métricas.</td></tr>
       <tr><td><b>Hermes Agent</b></td><td>Python, SQLite, en contenedor (versión fija)</td><td>El cerebro: conversaciones, perfiles, memoria, skills, herramientas y el kanban con su despachador. Es el de la HMI: nunca toca un Hermes que ya tengas.</td></tr>
       <tr><td><b>Modelos</b></td><td>Los tuyos: llama.cpp, Ollama, LM Studio, MLX, la nube</td><td>Generan el texto de todos: principal, subagentes y OpenCode. La HMI no los instala: se conecta a su dirección y lee lo que informan (contexto, sesiones).</td></tr>
-      <tr><td><b>Voz</b></td><td>Piper (síntesis), Whisper (reconocimiento)</td><td>Piper corre dentro de la HMI en CPU; Whisper en un servicio de la red, con uno local de respaldo.</td></tr>
+      <tr><td><b>Voz</b></td><td>Piper (síntesis), Whisper (reconocimiento)</td><td>Piper corre dentro de la HMI en CPU, en más de 50 idiomas. Se puede sumar un servidor de voz propio o ElevenLabs; si falla, habla Piper.</td></tr>
       <tr><td><b>OpenCode</b></td><td>Agente de código, en Docker</td><td>Escribe y lee el código de los proyectos a pedido de los subagentes.</td></tr>
       <tr><td><b>Guardián</b></td><td>Python, API de Docker</td><td>El único con el Docker de la máquina: deja crear solo talleres aislados (sin privilegios, sin dispositivos, solo carpetas de la HMI).</td></tr><tr><td><b>Entorno aislado</b></td><td>Docker, squid, iptables</td><td>Talleres sin privilegios, salida solo por proxy, sin acceso a la máquina.</td></tr>
     </tbody>

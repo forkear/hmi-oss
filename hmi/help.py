@@ -1,15 +1,18 @@
 """Ayuda dentro de la app (Más → Ayuda): las mismas guías del proyecto, sin copias.
 
 Se leen los .md del repositorio tal cual están: cuando se actualiza la documentación, la ayuda queda al día sola.
+En castellano están en la raíz; en los demás idiomas, en docs/<idioma>/ con el mismo nombre de archivo.
 La parte técnica (cómo está armado por dentro) es solo para el Dueño.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MANUAL = ROOT / "docs" / "manual" / "HMI-documento-tecnico.pdf"
+MANUALS = {"es": ROOT / "docs" / "manual" / "HMI-documento-tecnico.pdf",
+           "en": ROOT / "docs" / "manual" / "HMI-technical-document.pdf"}
 
 # id, título, descripción, archivo, rol mínimo
 DOCS = [
@@ -29,17 +32,26 @@ def allowed(role: str) -> list[tuple]:
     return [d for d in DOCS if RANK.get(role, -1) >= RANK[d[4]]]
 
 
-def docs(role: str) -> list[dict]:
+def _read(name: str, lang: str) -> str:
+    """La guía en ese idioma (si no está traducida, en castellano), con los enlaces como los abre la app."""
+    path = ROOT / "docs" / lang / name
+    text = (path if path.is_file() else ROOT / name).read_text(encoding="utf-8")[:MAX]
+    text = re.sub(r"^.*(?:\*\*Español\*\*|\*\*English\*\*) *(?:·.*)?\n\n?", "", text, count=1, flags=re.M)   # el cambio de idioma va por la cuenta
+    text = re.sub(r"\]\((?:\.\./)+([\w.-]+\.md)", r"](\1", text)
+    return re.sub(r"\[([^\]\n]+)\]\((?!https?:)[^)\s]*(?:\.pdf|LICENSE)\)", r"\1", text)
+
+
+def docs(role: str, lang: str = "es") -> list[dict]:
     """Las guías que puede leer ese rol, con su texto (para leer y buscar sin ir y volver)."""
     out = []
     for did, title, desc, name, _ in allowed(role):
         try:
-            text = (ROOT / name).read_text(encoding="utf-8")[:MAX]
+            text = _read(name, lang)
         except OSError:
             continue
         out.append({"id": did, "title": title, "description": desc, "file": name, "text": text})
     return out
 
 
-def manual() -> Path | None:
-    return MANUAL if MANUAL.is_file() else None
+def manual(lang: str = "es") -> Path | None:
+    return next((p for p in (MANUALS.get(lang), MANUALS["es"]) if p and p.is_file()), None)

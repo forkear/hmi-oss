@@ -243,10 +243,11 @@ async def media_file(token: str, name: str, request: Request):
 @app.get("/api/manual.pdf")
 async def manual_pdf(request: Request):
     """El manual ilustrado (Más → Ayuda), con sesión iniciada."""
-    if not sessions.valid(request.cookies.get(COOKIE_NAME)):
+    token = request.cookies.get(COOKIE_NAME)
+    if not sessions.valid(token):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     from . import help as help_docs
-    path = help_docs.manual()
+    path = help_docs.manual(ui_lang(sessions.user_of(token)))
     if path is None:
         return JSONResponse({"error": "not_found"}, status_code=404)
     return FileResponse(path, media_type="application/pdf", filename="HMI-manual.pdf",
@@ -631,8 +632,9 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(project_importing(client, kind, msg))
             elif kind == "help":                 # Más → Ayuda: las guías del proyecto que puede leer su rol
                 from . import help as help_docs
-                await client.send({"type": "help", "docs": await asyncio.to_thread(help_docs.docs, client.role),
-                                   "manual": help_docs.manual() is not None})
+                lang = ui_lang(client.user)
+                await client.send({"type": "help", "docs": await asyncio.to_thread(help_docs.docs, client.role, lang),
+                                   "manual": help_docs.manual(lang) is not None})
             elif kind == "voice_demo":
                 asyncio.create_task(voice_demo(client, str(msg.get("key") or "")[:200], msg.get("speaker")))
             elif kind.startswith("voice_service_"):

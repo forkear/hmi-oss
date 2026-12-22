@@ -69,7 +69,8 @@ COPY scripts ./scripts
 COPY sandbox ./sandbox
 COPY deploy ./deploy
 COPY server.py VERSION LICENSE THIRD-PARTY-LICENSES.md README.md GUIA.md EQUIPO.md TECNICO.md HOJA-DE-RUTA.md ./
-COPY docs/manual/HMI-documento-tecnico.pdf ./docs/manual/
+COPY docs/en ./docs/en
+COPY docs/manual/*.pdf ./docs/manual/
 RUN chmod -R a+rX /opt/hmi && ln -sf /opt/hmi/scripts/equipo /usr/local/bin/equipo
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HMI_STACK=1 \

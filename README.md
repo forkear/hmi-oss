@@ -1,10 +1,12 @@
 # HMI — interfaz humano-máquina para Hermes Agent
 
+**Español** · [English](docs/en/README.md)
+
 App web (PWA) para hablar con un agente de IA que corre **en tu propia red**: chat por texto y voz, avatar animado, fotos desde la cámara, un equipo de subagentes que trabaja sobre proyectos y un mapa 3D en vivo de lo que está pasando. Los modelos, la voz y los datos se quedan en tus máquinas.
 
 La HMI es un canal más de [Hermes Agent](https://github.com/NousResearch/hermes-agent): Hermes pone el cerebro (sesiones, herramientas, memoria, tareas, Telegram) y la HMI pone la cara, la voz y los paneles. El nombre del agente principal se toma del perfil de Hermes (`display_name`); si no tiene, el agente lo acuerda con vos en la charla.
 
-> Documentación larga: [GUIA.md](GUIA.md) (armado paso a paso), [EQUIPO.md](EQUIPO.md) (cómo trabajan los subagentes, OpenCode, la memoria de trabajo y el entorno aislado), [INSTALAR-CON-IA.md](INSTALAR-CON-IA.md) (instalación guiada para que la haga un agente de IA), [TECNICO.md](TECNICO.md) (especificación para reconstruirlo) y [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md) (lo que viene: instalador, appliance, importar proyectos, otras tecnologías). Hay también un documento técnico ilustrado en PDF: [docs/manual/HMI-documento-tecnico.pdf](docs/manual/HMI-documento-tecnico.pdf).
+> Documentación larga: [GUIA.md](GUIA.md) (armado paso a paso), [EQUIPO.md](EQUIPO.md) (cómo trabajan los subagentes, OpenCode, la memoria de trabajo y el entorno aislado), [INSTALAR-CON-IA.md](INSTALAR-CON-IA.md) (instalación guiada para que la haga un agente de IA), [TECNICO.md](TECNICO.md) (especificación para reconstruirlo) y [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md) (lo que viene: probar el instalador en más máquinas, appliance, otras tecnologías). Hay también un documento técnico ilustrado en PDF: [docs/manual/HMI-documento-tecnico.pdf](docs/manual/HMI-documento-tecnico.pdf).
 
 ---
 
@@ -19,7 +21,7 @@ La HMI es un canal más de [Hermes Agent](https://github.com/NousResearch/hermes
 | **Tareas** | La cola del kanban con su estado, la conversación de cada tarea y su historial. |
 | **Estado** | Mapa 3D (Three.js) del agente principal, los subagentes, sus tareas y los servicios. Muestra quién trabaja, en qué tarea y con qué paso, hace cuánto se movió, y si quedó quieto, trabado o en bucle. Se puede navegar libremente o seguir automáticamente a los que trabajan. |
 | **Memoria** | Lo que recuerda el agente principal (cómo trabaja la empresa, decisiones, notas por persona), en una lista con búsqueda. Se puede olvidar un recuerdo, con papelera de 30 días. |
-| **Sistema / Voz** | Estado de Hermes y de los modelos, tareas programadas, prueba de velocidad. Voces de Piper en más de 50 idiomas, un servidor de voz propio o ElevenLabs, y una voz por agente. |
+| **Sistema / Voz** | Si todo funciona, tareas programadas, prueba de velocidad y versiones: actualizar OpenCode y Hermes, con vuelta atrás. Voces de Piper en más de 50 idiomas, un servidor de voz propio o ElevenLabs, y una voz por agente. |
 
 ### Control del equipo
 
@@ -33,6 +35,7 @@ Los modelos locales a veces se pierden. La HMI vigila a cada subagente:
 - **Memoria de trabajo y poderes:** sliders por modelo para el contexto de los subagentes y de OpenCode, con estadísticas de cómo anduvieron las tareas; y en la ficha de cada agente, qué skills y herramientas tiene y cuánto le ocupan.
 - **Consumo y comparación de modelos:** cuántos tokens gasta cada agente, cada proyecto y cada modelo, con gráficos; qué modelo resuelve mejor las tareas; y cuánto piensa cada agente antes de contestar.
 - **Cualquier servidor de modelos:** llama.cpp, Ollama, LM Studio, MLX o cualquier API compatible con OpenAI (también en la nube), varios a la vez; cada uno con su contexto y sus sesiones.
+- **En español y en inglés:** la app, el instalador y estas guías. El idioma se elige al instalar, y después cada persona elige el suyo.
 - **Entorno aislado:** el código de los proyectos (OpenCode, la terminal de los subagentes, las vistas previas) corre en contenedores Docker sin acceso a la máquina ni a la red local.
 
 Todo esto, explicado en detalle: [EQUIPO.md](EQUIPO.md).
@@ -65,7 +68,7 @@ Todo corre en contenedores (`deploy/compose.yaml`); los modelos, no: son tuyos y
 
 - **La HMI no instala ni configura servidores de modelos**: usás el que ya tengas (en la misma máquina, en otra
   de la red o en la nube) y le das su dirección. Podés sumar varios: cada agente trabaja en el que le asignes y
-  trabajan tantos a la vez como sesiones tengan los servidores (ver [EQUIPO.md](EQUIPO.md#14-servidores-de-modelos-nodos)).
+  trabajan tantos a la vez como sesiones tengan los servidores (ver [EQUIPO.md](EQUIPO.md#14-modelos-servidores-gratis-y-cuentas)).
 - **Varias personas, un mismo agente principal**: cada una con su cuenta, su rol (Dueño, Líder, Desarrollador,
   Observador) y su charla; el agente es uno solo, con una memoria compartida. Los permisos los controla el sistema.
 - **Hermes no se expone a la red**: la HMI es la única puerta, con usuario y contraseña.
@@ -91,7 +94,7 @@ git clone https://github.com/forkear/hmi-oss.git hmi && cd hmi
 ./instalar
 ```
 
-El instalador va paso a paso: deja Docker listo, construye las imágenes (la primera vez tarda unos minutos) y abre
+El instalador pregunta primero el idioma (español o inglés) y va paso a paso: deja Docker listo, construye las imágenes (la primera vez tarda unos minutos) y abre
 un asistente con menús:
 
 1. el nombre del agente principal (Aurora por defecto);
@@ -159,6 +162,7 @@ Todo se configura con variables de entorno `HMI_*` (ver `hmi/config.py`). Lo que
 | Variable | Para qué | Por defecto |
 |---|---|---|
 | `HMI_HOST` / `HMI_PORT` | Dónde escucha | `0.0.0.0` / `8200` |
+| `HMI_LANG` | Idioma de la instalación: `es` o `en` (cada cuenta puede elegir otro para la app) | `es` |
 | `HMI_TLS`, `HMI_CERT`, `HMI_KEY` | HTTPS propio y sus archivos | `1`, `certs/server.crt`, `certs/server.key` |
 | `HMI_TRUSTED_PROXIES` | IPs de proxies de confianza (`X-Forwarded-*`) | vacío |
 | `HMI_DATA` | Carpeta de datos (contraseña, sesiones, estado) | `data/` |
@@ -202,7 +206,7 @@ scripts/equipo --help
 .venv/bin/python -m pyflakes hmi tests
 ```
 
-- Idioma de la interfaz, los mensajes y los comentarios: español rioplatense con voseo. Commits en inglés.
+- El código y los comentarios están en español rioplatense; los commits, en inglés. Todo texto que ve una persona va dentro de `T(…)` y con su traducción en `public/js/lang/en.js` o `hmi/lang/en.json`: si falta una, los tests fallan. Las guías en inglés están en `docs/en/`.
 - Frontend sin dependencias de build: Three.js va copiado en `public/vendor/three/` (`scripts/build-three.sh` lo actualiza y verifica).
 - Nada personal en el código: nombres, hosts y credenciales van por variables de entorno o por la configuración de Hermes.
 
@@ -220,7 +224,8 @@ scripts/             certificados, reinicio seguro, CLI del equipo, systemd
 deploy/              stack Docker (compose), nginx con tu dominio (instalar-nginx.sh)
 sandbox/             entorno aislado: imagen, proxy, firewall, setup.sh
 tests/               pytest
-docs/manual/         documento técnico en PDF y sus fuentes HTML (build.sh)
+docs/en/             estas guías en inglés
+docs/manual/         documento técnico en PDF, en los dos idiomas, y sus fuentes HTML (build.sh)
 ```
 
 ---

@@ -171,8 +171,8 @@ muestra el ingreso limpio.
 ### El idioma de cada persona
 
 En **Más → Cuentas y permisos → Idioma de la app** cada uno elige el suyo; vale en todos sus dispositivos y no cambia el de los
-demás. Es aparte del idioma en que hablás por micrófono (**Más → Voz**). Por ahora está traducida la app; siguen en castellano
-algunos avisos del servidor, estas guías y los agentes (cómo trabajan, se reúnen y hablan).
+demás. Es aparte del idioma en que hablás por micrófono (**Más → Voz**). La app y estas guías están en los dos idiomas; siguen en
+castellano algunos avisos del servidor y los agentes (cómo trabajan, se reúnen y hablan).
 
 ## 7. HTTPS y certificados
 
@@ -314,7 +314,7 @@ Más → **Voz**:
 - **Voces de Piper**: las que vienen incluidas y corren acá, sin internet. El catálogo oficial tiene más de 180, en 56 idiomas; ▶ reproduce una muestra antes de bajarla.
 - **Servicios de voz** (solo el Dueño): un servidor tuyo con el formato de OpenAI, la cuenta de OpenAI o la de ElevenLabs. Cómo funcionan, el tope de gasto y qué sale de tu red: [EQUIPO.md, sección 21](EQUIPO.md#21-voces-idiomas-y-servicios).
 
-Los menús de la app y las instrucciones internas de los agentes están en castellano.
+El idioma de los menús se elige aparte (ver [El idioma de cada persona](#el-idioma-de-cada-persona)). Las instrucciones internas de los agentes están en castellano.
 
 ### Conversaciones
 La línea fina sobre el campo de texto muestra cuánto de la ventana del modelo ocupa la conversación (se mide con lo que Hermes tiene guardado; el `usage` de un turno no sirve porque suma todas sus llamadas). Hermes la resume solo cerca del límite. **Resumir y seguir** (en el cajón, o tocando dos veces la línea) abre una conversación nueva con un resumen de la actual como contexto.
@@ -352,12 +352,12 @@ Menú → "Equipo de Aurora". Aurora puede tener subagentes, cada uno con su rol
 - **Avisos en el teléfono**: Más → Avisos de tareas → *Activar los avisos acá* (en iPhone, con la app instalada en la pantalla de inicio).
 - **Volver a escuchar una reunión**: al preparar una reunión, en Reuniones anteriores → *Escuchar esta reunión*. Las propuestas pendientes se pueden decidir con la voz.
 - **Cómo trabajan por dentro** (OpenCode con `equipo programar` y `equipo revisar`, por turnos, memoria de trabajo, poderes de cada agente, bucles, entorno aislado en Docker y el firewall): [EQUIPO.md](EQUIPO.md).
-- **Reunión del equipo**: Equipo → "Hacer una reunión" (o "Reunión sobre este proyecto" en un proyecto). El agente principal la abre, cada subagente cuenta qué hizo y en qué se trabó, propone hasta 2 ideas (sin repetir las de otros) y después todos puntúan de 1 a 5 las propuestas de los demás. Se escucha: cada uno habla con su voz, y las frases aparecen cuando suenan. Al final quedan las propuestas ordenadas por puntaje, con los votos y el porqué de cada uno: **Aprobar** crea la tarea (podés cambiar quién la hace) y **Descartar** la saca. De cada reunión queda una **minuta** (no la charla): qué contó cada uno, qué tareas se repasaron y qué decidiste con cada propuesta. La siguiente reunión del mismo tema sigue desde ahí: cada agente cuenta solo lo nuevo, no se vuelve a proponer lo descartado y lo que quedó sin decidir aparece en Propuestas para resolverlo. Las minutas se ven al preparar la reunión, y se pueden olvidar. 
+- **Reunión del equipo**: Equipo → "Hacer una reunión" (o "Reunión sobre este proyecto" en un proyecto). El agente principal la abre, cada subagente cuenta qué hizo y en qué se trabó, propone hasta 2 ideas (sin repetir las de otros) y después todos puntúan de 1 a 5 las propuestas de los demás. Se escucha: cada uno habla con su voz, y las frases aparecen cuando suenan. Tiene tres pestañas: **Sala** (un cuadro por agente, como una videollamada: el que habla se ilumina y abajo van los subtítulos), **Transcripción** y **Propuestas**. Los agentes no usan herramientas ni sesiones de Hermes en la reunión: hablan directo con el modelo principal. Al final quedan las propuestas ordenadas por puntaje, con los votos y el porqué de cada uno: **Aprobar** crea la tarea (podés cambiar quién la hace) y **Descartar** la saca. De cada reunión queda una **minuta**: qué contó cada uno, qué tareas se repasaron y qué decidiste con cada propuesta. La siguiente reunión del mismo tema sigue desde ahí: cada agente cuenta solo lo nuevo, no se vuelve a proponer lo descartado y lo que quedó sin decidir aparece en Propuestas para resolverlo. Las minutas se ven al preparar la reunión, y se pueden olvidar. 
 - **Rumbo del proyecto** (Ajustes del proyecto): objetivo, prioridades, qué no hacer y cuándo está terminado. Vive en el `AGENTS.md` del proyecto, que los agentes leen y no pueden tocar: orienta cada tarea y cada reunión. Se puede escribir o contárselo a Aurora con tus palabras (o voz) para que lo ordene. Lo más cómodo es charlarlo: al crear un proyecto Aurora te pregunta los límites, y si le decís "los límites ahora son…" o "quiero reuniones de lunes a viernes a las 9", lo guarda ella (se deshace pidiéndoselo); nunca lo cambia por su cuenta. Cada cambio queda en la historia ("Cómo fue cambiando"), con su motivo. Las reuniones automáticas piden que el rumbo tenga al menos "Fuera de alcance" o "Terminado cuando".
-- **Reuniones automáticas** (Ajustes del proyecto), en dos modos. **En horarios fijos**: a esa hora y esos días, si no hay tareas trabajando, el equipo se reúne solo, sin voz, y si está ocupado espera a que se libere; si nada cambió desde la última, se saltea, y con dos reuniones seguidas sin nada nuevo el proyecto queda en reposo hasta que algo cambie. **Cuando no haya trabajo**: apenas el proyecto se queda sin tareas para hacer (y nadie trabaja), se reúnen, votan, las mejores pasan a tareas y trabajan, así hasta terminar el proyecto; si una reunión no propone nada, el proyecto queda terminado, y si propone cosas que no llegan al puntaje, queda en reposo esperando tu decisión (nunca se repite en bucle). En los dos, las mejores propuestas (por defecto las 3 con puntaje 3,5 o más) se convierten en tareas, sin tope por día; el resto queda para que lo decidas. Tiene tres pestañas: **Sala** (un cuadro por agente, como una videollamada: el que habla se ilumina con su voz y abajo van los subtítulos), **Transcripción** y **Propuestas**. En la reunión los agentes no usan herramientas ni sesiones de Hermes (hablan directo con el modelo principal) y nada queda guardado: al terminarla, o si se reinicia la HMI, se olvida.
+- **Reuniones automáticas**: en la página del proyecto, el botón **Automáticas**, al lado de "Reunión sobre este proyecto", dice cómo están y las configura (también en Ajustes; Líder y Dueño). Tienen dos modos. **En horarios fijos**: a esa hora y esos días, si no hay tareas trabajando, el equipo se reúne solo, sin voz, y si está ocupado espera a que se libere; si nada cambió desde la última, se saltea, y con dos reuniones seguidas sin nada nuevo el proyecto queda en reposo hasta que algo cambie. **Cuando no haya trabajo**: apenas el proyecto se queda sin tareas para hacer (y nadie trabaja), se reúnen, votan, las mejores pasan a tareas y trabajan, así hasta terminar el proyecto; si una reunión no propone nada, el proyecto queda terminado, y si propone cosas que no llegan al puntaje, queda en reposo esperando tu decisión (nunca se repite en bucle). En los dos, las mejores propuestas (por defecto las 3 con puntaje 3,5 o más) se convierten en tareas, sin tope por día; el resto queda para que lo decidas.
 
 ### Ayuda dentro de la app
-Más → **Ayuda y guías**: estas mismas guías (qué es, cómo se usa, el equipo de agentes, la hoja de ruta y las licencias), con su índice, un buscador que lleva al párrafo exacto y el manual ilustrado en PDF. Son los archivos del proyecto tal cual, así que siempre están al día con la versión instalada. **Cómo funciona por dentro** (la guía técnica) la ve solo el Dueño. Algunas pantallas (Modelos, Memoria de trabajo, Cuentas y permisos, Reuniones automáticas) tienen un **?** que abre la ayuda justo en la parte que las explica.
+Más → **Ayuda y guías**: estas mismas guías (qué es, cómo se usa, el equipo de agentes, la hoja de ruta y las licencias), con su índice, un buscador que lleva al párrafo exacto y el manual ilustrado en PDF. Están en el idioma que cada uno eligió para la app, y son los archivos del proyecto tal cual, así que siempre están al día con la versión instalada. **Cómo funciona por dentro** (la guía técnica) la ve solo el Dueño. Algunas pantallas (Modelos, Memoria de trabajo, Cuentas y permisos, Reuniones automáticas) tienen un **?** que abre la ayuda justo en la parte que las explica.
 
 ### Panel Sistema
 - **Arriba, si todo anda**: Hermes, sus conexiones (la app, Telegram) y el espacio en disco. Si algo falla, dice qué. Se refresca cada 15 s.
@@ -466,8 +466,8 @@ qué hay puesto, si salió algo nuevo y qué trae.
 
 ## 15. Ideas para seguir
 
-Lo que viene (instalador probado en máquinas limpias, una imagen de máquina virtual lista para usar, importar
-proyectos existentes, .NET y otras tecnologías) está en [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md).
+Lo que viene (instalador probado en máquinas limpias, una imagen de máquina virtual lista para usar,
+.NET y otras tecnologías) está en [HOJA-DE-RUTA.md](HOJA-DE-RUTA.md).
 
 ---
 
