@@ -862,7 +862,7 @@ button.tv-card:active, button.tv-row:active { background: rgba(30, 44, 78, 0.95)
 }
 .pf, .mt-min, .mt-prop { border-color: var(--stroke); background: var(--surface); transition: border-color 0.15s, background-color 0.15s; overflow: hidden; }
 .pf:hover, .mt-min:hover, .mt-prop:hover { border-color: var(--stroke-hi); }
-.pf.is-open { border-color: var(--stroke-hi); }
+.pf.is-open { border-color: var(--stroke-hi); scroll-margin-top: 60px; }
 .pf__head:active, .mt-min__head:active, .mt-prop__head:active { background: rgba(30, 44, 78, 0.6); }
 .pf__head { padding: 14px 14px; }
 .pf__title { font-size: 15.5px; }
@@ -1041,7 +1041,7 @@ i.is-mem { background: #a78bfa; }
 .tv-tiles { display: flex; flex-wrap: wrap; gap: 3px; }
 .tv-tiles i { width: 12px; height: 12px; display: block; }
 .tv-mem > .tv-btn { align-self: flex-start; }
-.mt-projrow { display: flex; }
+.mt-projrow { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Reuniones: tipo de cada propuesta y equilibrio */
 .mt-balance { margin-bottom: 10px; }

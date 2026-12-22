@@ -1848,5 +1848,9 @@ export default {
  "Canarés": "Kannada",
  "Afrikáans": "Afrikaans",
  "Albanés": "Albanian",
- "Armenio": "Armenian"
+ "Armenio": "Armenian",
+ " Automáticas: {0}": " Automatic: {0}",
+ "apagadas": "off",
+ "en reposo": "resting",
+ "activadas": "on"
 };

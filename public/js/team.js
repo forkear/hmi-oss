@@ -114,6 +114,7 @@ const ICON = {
   chevron: '<path d="M9 5l7 7-7 7"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   computers: '<rect x="2.5" y="8" width="13" height="9" rx="1"/><path d="M6.5 8V4.5h15v9h-6"/><path d="M9 17v3M6 20.5h6"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   sliders: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -1089,12 +1090,7 @@ export class TeamView {
         : this.btn(h("span", { html: T`${svg("trash")} Eliminar proyecto` }), "tv-btn--danger tv-btn--wide", () => { this.prjConfirm = slug; this.render(); }));
     // Cuatro bloques plegados, cada uno con su resumen en una línea: se abre solo lo que se va a tocar.
     const r = p.rumbo || {};
-    const sched = this._sched?.get(slug);
-    if (!sched && this._schedAsked !== slug) { this._schedAsked = slug; this.d.send({ type: "meeting_schedule", slug }); }
-    const DAYN = [T("lun"), T("mar"), T("mié"), T("jue"), T("vie"), T("sáb"), T("dom")];
-    const daysText = (ds) => ds.length === 7 ? T("todos los días") : ds.join() === "0,1,2,3,4" ? T("lun a vie") : ds.map((d) => DAYN.at(d)).join(", ");
-    const teamSum = [sched?.enabled ? T`Reuniones ${sched.mode === "libre" ? T("cuando no hay trabajo") : `${daysText(sched.days)} ${sched.times.join(" y ")}`}${sched.state === "resting" ? T(" (en reposo)") : ""}` : T("Sin reuniones automáticas"),
-      fl.review ? T`revisa ${display(this.person(fl.review) || { id: fl.review })}` : T("sin revisión")].join(" · ");
+    const flowSum = fl.review ? T`revisa ${display(this.person(fl.review) || { id: fl.review })}` : T("sin revisión");
     const repoSum = repo.url ? T`${where[repo.service] || T("Repositorio")} · rama ${g.branch || "main"}${g.ahead ? T` · ${g.ahead} para subir` : ""}${g.behind ? T` · ${g.behind} para traer` : ""}`
       : T("Solo en esta máquina");
     const objetivo = (r.objetivo || p.description || T("Sin objetivo")).replace(/\s+/g, " ");
@@ -1102,10 +1098,30 @@ export class TeamView {
       h("p.tv-hint.pf-tip", T`Todo esto también se lo podés pedir a ${mainName()} charlando: «los límites ahora son…», «quiero reuniones de lunes a viernes a las 9».`),
       this.fold(slug, "rumbo", T("Rumbo"), `${r.fuera || r.terminado ? "" : T("Sin límites · ")}${objetivo.length > 70 ? objetivo.slice(0, 68) + "…" : objetivo}`,
         () => [this.rumboSection(slug, p)]),
-      this.fold(slug, "team", T("Cómo trabaja el equipo"), teamSum, () => [this.autoMeetSection(slug, p), flowSec]),
+      this.fold(slug, "meet", T("Reuniones automáticas"), this.meetSummary(slug), () => [this.autoMeetSection(slug, p)]),
+      this.fold(slug, "team", T("Cómo trabaja el equipo"), flowSum, () => [flowSec]),
       this.fold(slug, "code", T("Código"), repoSum, () => p.imported ? [...this.importedSection(slug, p, busy, act), repoSec] : [repoSec, syncSec, branchSec]),
       this.fold(slug, "end", archived ? T("Archivado · eliminar") : T("Archivar o eliminar"), "", () => [archSec, delSec]),
     ];
+  }
+
+  /** Las reuniones automáticas del proyecto en una línea (las pide si todavía no llegaron). */
+  meetSummary(slug, short = false) {
+    const m = this._sched?.get(slug);
+    if (!m) { if (this._schedAsked !== slug) { this._schedAsked = slug; this.d.send({ type: "meeting_schedule", slug }); } return short ? "…" : T("Cargando…"); }
+    if (short) return !m.enabled ? T("apagadas") : m.state === "resting" ? T("en reposo") : T("activadas");
+    if (!m.enabled) return T("Apagadas");
+    const names = [T("lun"), T("mar"), T("mié"), T("jue"), T("vie"), T("sáb"), T("dom")];
+    const days = m.days.length === 7 ? T("todos los días") : m.days.join() === "0,1,2,3,4" ? T("lun a vie") : m.days.map((d) => names.at(d)).join(", ");
+    return `${m.mode === "libre" ? T("Cuando no haya trabajo") : `${days} · ${m.times.join(", ")}`}${m.state === "resting" ? T(" (en reposo)") : ""}`;
+  }
+
+  /** Va a Ajustes con las reuniones automáticas abiertas y a la vista. */
+  openMeetSettings(slug) {
+    (this.folds ??= new Set()).add(`${slug}:meet`);
+    this.projectTab.set(slug, "settings");
+    this.render();
+    requestAnimationFrame(() => this.root.querySelector(".pf.is-open")?.scrollIntoView({ block: "start" }));
   }
 
   /** Bloque plegable de Ajustes: título + resumen; adentro, sus secciones (se arman solo si está abierto). */
@@ -1231,7 +1247,8 @@ export class TeamView {
         this.subagents.length ? this.crewSection(s.id) : null,
         // en un renglón propio: suelto, en pantallas anchas se iba al borde de la ventana en vez de la columna
         this.subagents.length && !p.archived && can("meeting_start") ? h("div.mt-projrow", this.btn(h("span", { html: T`${svg("people")} Reunión sobre este proyecto` }), "tv-btn--sm mt-projbtn",
-          () => { this._mtForm = null; this.push({ kind: "meeting", project: s.id, fresh: true }); })) : null,
+          () => { this._mtForm = null; this.push({ kind: "meeting", project: s.id, fresh: true }); }),
+          can("team_project_action") ? this.btn(h("span", h("span", { html: svg("clock") }), T` Automáticas: ${this.meetSummary(s.id, true)}`), "tv-btn--sm mt-projbtn", () => this.openMeetSettings(s.id)) : null) : null,
         seg, h("div.tv-tabpanel", content),
       ],
       action: this.addBtn(T("Nueva tarea"), () => this.form("task", { project: s.id, lockProject: true }), "team_assign"),
