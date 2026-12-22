@@ -32,16 +32,8 @@ const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.des
   : /\bfastapi\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "fastapi"
   : /\bflask\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "flask" : "static");
 const pillOf = (t) => (t.paused ? "paused" : t.prep ? "prep" : t.status);
-/** Clase de cada agente (el rol con que se lo dio de alta): color de su ficha, como las clases de un juego. */
-const CLASSES = {
-  lead: { color: "#e3be6a", label: "Líder" },
-  dev: { color: "#3fc7eb", label: "Desarrollo" },
-  security: { color: "#e0455f", label: "Seguridad" },
-  research: { color: "#aad372", label: "Investigación" },
-  writer: { color: "#a78bfa", label: "Redacción" },
-  vision: { color: "#f59e5b", label: "Visión" },
-  custom: { color: "#9fb0cc", label: "Especial" },
-};
+/** Cómo se nombra el rol con que se dio de alta a cada agente. */
+const AGENT_ROLE = { lead: "Líder", dev: "Desarrollo", security: "Seguridad", research: "Investigación", writer: "Redacción", vision: "Visión", custom: "Especial" };
 /** Agrupa las tareas en flujos: cada una que espera a otra de la lista va debajo de ella (si espera a varias, debajo
  *  de la que está más abajo en la cadena, para que no se repita). Devuelve [[{t, level, last}], …] en orden. */
 function taskChains(list) {
@@ -685,7 +677,7 @@ export class TeamView {
               this.engineBusy = true; this.d.send({ type: "team_engine", agent: "*", engine: "opencode" }); this.render();
             }, { disabled: !!this.engineBusy }));
         })(),
-        h("div.uf-list", this.people.map((p) => this.unitFrame(p, queued(p.id)))),
+        h("div.tv-list", this.people.map((p) => this.agentRow(p, queued(p.id)))),
         trash.length ? this.section("Papelera del equipo", h("div.tv-list", trash.map((it) => h("div.tv-row.tv-row--static",
           h("span.tv-row__main", h("span.tv-row__title", it.name), h("span.tv-row__meta", `dado de baja ${ago(it.ts)}${it.workspace ? " · con su carpeta" : ""}`)),
           h("span.tv-actions.tv-actions--row",
@@ -702,33 +694,24 @@ export class TeamView {
     };
   }
 
-  /** Ficha de un agente, estilo juego: retrato con globito de estado y nivel, barra del nombre con el color de su
-   *  clase, y dos barras: qué está haciendo y cuánto le falta para el próximo nivel. */
-  unitFrame(p, queued, { still = false } = {}) {
-    const cls = CLASSES[p.class] || CLASSES.custom;
+  /** Un agente en una fila: quién es, su rol y qué está haciendo. `still`: arriba de su ficha (el nombre ya está en la cabecera). */
+  agentRow(p, queued, { still = false } = {}) {
+    const role = AGENT_ROLE[p.class] || AGENT_ROLE.custom;
     const inMeeting = this.meetingActive?.() && (this._mt?.data?.people || []).some((x) => x.id === p.id);
-    const sleeping = !p.main && !p.current && !queued && !p.waiting && !p.pending;     // el principal siempre atiende el chat
-    const [bubble, bubbleTitle] = inMeeting ? ["💬", "en la reunión"] : p.current ? ["⚙", "trabajando"]
-      : p.waiting ? ["!", "algo espera tu decisión"] : queued ? ["…", "tiene tareas en cola"] : sleeping ? ["z", "descansando"] : [null, ""];
-    const face = h("span.uf__face", { "aria-hidden": "true" }, p.main ? "★" : (p.id[0] || "?").toUpperCase());
-    const portrait = h("span.uf__portrait",
-      face,
-      bubble ? h(`span.uf__bubble.uf__bubble--${p.current ? "work" : p.waiting ? "alert" : sleeping ? "sleep" : inMeeting ? "talk" : "wait"}`,
-        { title: bubbleTitle }, sleeping ? [h("i", "z"), h("i", "z"), h("i", "z")] : bubble) : null);
-    // barra 1: lo que hace (verde trabajando, dorada si espera tu decisión, gris libre)
-    const doing = p.main ? ["Coordina al equipo", "", 100]
-      : p.current ? [p.current.title, "work", 100]
-        : p.waiting ? [`${p.waiting} ${p.waiting === 1 ? "espera" : "esperan"} tu decisión`, "alert", 100]
-          : queued ? [`${queued} en cola`, "wait", 100]
-            : [p.last ? `Libre · terminó ${ago(p.last.at)}` : "Libre", "idle", 0];
-    const bar1 = h(`span.uf__bar.uf__bar--hp${doing[1] ? `.is-${doing[1]}` : ""}`, h("i", { style: `width:${doing[2]}%` }), h("b", doing[0]));
-    const label = `${display(p)}, ${cls.label}${bubbleTitle ? `, ${bubbleTitle}` : ""}`;
-    return h(`${still ? "div" : "button"}.uf${still ? ".uf--still" : ""}${p.main ? ".is-main" : ""}${p.current ? ".is-working" : ""}${sleeping ? ".is-asleep" : ""}`, still
-      ? { style: `--uf:${cls.color}`, role: "group", "aria-label": label }
-      : { type: "button", style: `--uf:${cls.color}`, "aria-label": label, on: { click: () => this.push({ kind: "agent", id: p.id }) } },
-    portrait, h("span.uf__bars",
-      h("span.uf__name", h("b", display(p)), h("small", cls.label)),
-      bar1));
+    const [state, text] = inMeeting ? ["talk", "En la reunión"]
+      : p.current ? ["work", p.current.title]
+        : p.waiting ? ["alert", `${p.waiting} ${p.waiting === 1 ? "espera" : "esperan"} tu decisión`]
+          : queued ? ["wait", `${queued} en cola`]
+            : p.main ? ["ready", "Coordina al equipo"]
+              : ["idle", p.last ? `Libre · terminó ${ago(p.last.at)}` : "Libre"];
+    const kids = [this.avatar(p, still ? "lg" : "md"),
+      h("span.ag__main",
+        h("span.ag__top", h("b", still ? role : display(p)), still ? null : h("small", role)),
+        h("span.ag__state", h("i.ag__dot", { "aria-hidden": "true" }), h("span", state === "work" ? h("em", "Trabajando · ") : null, text))),
+      still ? null : h("span.tv-chev", { html: svg("chev") }),
+      state === "work" ? h("span.ag__scan", { "aria-hidden": "true" }) : null];
+    return still ? h(`div.ag.ag--still.is-${state}`, { role: "group", "aria-label": `${display(p)}, ${role}` }, ...kids)
+      : h(`button.ag.is-${state}`, { type: "button", on: { click: () => this.push({ kind: "agent", id: p.id }) } }, ...kids);
   }
 
   /** Un proyecto en una fila: tocar abre la ficha; "Abrir" va directo a la vista previa. */
@@ -1698,7 +1681,7 @@ export class TeamView {
     const voice = !can("agent_voice") ? null : this.section("Voz", voices.length > 1 ? h("div.tv-row2", sel, listen) : h("div",
       h("p.tv-hint", "Hay una sola voz instalada: todos suenan igual. Descargá otras en Menú → Voz, y elegí acá cuál usa cada uno.")));
     const top = [
-      this.unitFrame(p, queued, { still: true }),
+      this.agentRow(p, queued, { still: true }),
       h("p.tv-lead.tv-agent__about", p.main ? "Coordina al equipo: reparte tareas, sigue el avance y te cuenta." : p.description || "Sin descripción."),
       h("div.tv-actions.tv-actions--wide",
         p.engine === "opencode" ? null : this.btn(h("span", { html: `${svg("chat")} Hablar` }), "tv-btn--primary", () => { this.close(); this.d.onTalk(p.id); }),
