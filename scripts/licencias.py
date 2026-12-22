@@ -167,9 +167,8 @@ def page(pkgs: list[dict], comps: list[dict]) -> str:
   <link rel="stylesheet" href="/css/page.css">
 </head>
 <body>
+  <header class="bar"><a href="/#mas" aria-label="Volver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><h1>Licencias</h1></header>
   <main>
-    <a class="back" href="/">← Volver a la HMI</a>
-    <h1>Licencias</h1>
     <p>La HMI es software libre, con <strong>licencia MIT</strong>. Estos son los programas y librerías de terceros que usa,
     con su licencia. Tocá una para ver el texto completo.</p>
     <p class="note">{intro}</p>

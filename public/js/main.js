@@ -3055,6 +3055,10 @@ async function init() {
     }
     if (me.authenticated) connect();
     else showLogin();
+    if (location.hash === "#mas" && me.authenticated) {              // de vuelta de una página suelta (licencias)
+      history.replaceState(null, "", location.pathname);
+      setSection("more");
+    }
     // abierta desde un aviso con la app cerrada: #tarea=t_… o #reunion=proyecto:id
     const hm = location.hash.match(/^#(tarea|reunion)=(.+)$/);
     if (hm && me.authenticated) {

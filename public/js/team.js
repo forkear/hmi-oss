@@ -97,9 +97,17 @@ const LIVE_TOOLS = { read_file: "Lee", write_file: "Escribe", patch: "Edita", se
   kanban_show: "Tablero", kanban_complete: "Termina", kanban_comment: "Comenta", kanban_block: "Se bloquea", todo_list: "Tareas" };
 const OC_TOOLS = { bash: "Terminal", read: "Lee", write: "Escribe", edit: "Edita", grep: "Busca", glob: "Busca", list: "Carpeta",
   todowrite: "Plan", webfetch: "Web", task: "Subtarea" };
+const ROLE_HINT = {
+  dueno: "todo: ajustes, modelos, agentes y cuentas",
+  lider: "rumbo de los proyectos, reuniones, aprobar trabajo y asignar tareas",
+  dev: "hablar con el agente principal, pedir tareas, comentar y ver proyectos",
+  observador: "solo mirar",
+};
 const OC_GROUPS = [["local", "Local (esta red)"], ["opencode", "Gratis de OpenCode"]];
 
 const ICON = {
+  lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+  link: '<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   folder: '<path d="M3 6h7l2 2h9v11H3z"/>',
   tasks: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
@@ -314,12 +322,21 @@ export class TeamView {
     if (this.screen.kind === "settings") this._soft();
   }
   setUsers(m) {
-    if (m.error) { this.d.toast?.(`No se pudo: ${m.error}`); }
-    else {
-      this.accounts = m;
-      if (m.message) { this.d.toast?.(m.message); this.userForm = null; this.pwForm = null; this.userEdit = null; }
+    const st = this.acct, here = this.screen.kind === "account", did = st?.busy;
+    if (st) st.busy = false;
+    if (m.error) {                                   // lo escrito queda: se corrige y se vuelve a intentar
+      if (st && here) { st.error = `No se pudo: ${m.error}.`; this.render(); this.body.scrollTop = 0; } else this.d.toast?.(`No se pudo: ${m.error}`);
+      return;
     }
-    if (this.screen.kind === "settings") this._soft();
+    this.accounts = m;
+    if (m.message) this.d.toast?.(m.message);
+    if (here && did) {
+      if (["user_add", "user_remove", "user_password", "me_password"].includes(did)) { this.acct = null; this.stack.pop(); }
+      else Object.assign(st, { label: "", revoke: null, error: "" });
+      this.render();
+      return;
+    }
+    if (here || this.screen.kind === "settings") this._soft();
   }
 
   setNodes(m) {
@@ -491,13 +508,14 @@ export class TeamView {
       home: () => this.vHome(), projects: () => this.vProjects(), tasks: () => this.vTasks(), agents: () => this.vHome(),
       project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s),
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(),
-      powers: () => this.vPowers(s), doc: () => this.vDoc(s),
+      powers: () => this.vPowers(s), doc: () => this.vDoc(s), account: () => this.vAccount(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
     }[s.kind];
     const out = fn ? fn() : { title: "Equipo", body: [] };
     // misma pantalla redibujada (sondeo cada 8 s, detalle que llega…): quedarse donde estaba el scroll
     const key = this._key(), same = !fresh && key === this._lastKey;
     const keepY = this.body.scrollTop;
+    const typed = same ? new Map([...this.body.querySelectorAll("[data-keep]")].map((el) => [el.dataset.keep, el.value])) : null;
     const keepX = same ? [...this.body.querySelectorAll(".tv-code, .tv-md pre, .tv-md table")].map((el) => el.scrollLeft) : [];
     this._lastKey = key;
     this._head(out.title, out.sub, out.action);
@@ -505,6 +523,7 @@ export class TeamView {
       // lo desplegado sigue desplegado al redibujar (antes, el sondeo de cada 8 s lo cerraba)
       const opened = same ? new Set([...this.body.querySelectorAll("details[open]")].map(foldKey)) : null;
       this.body.replaceChildren(...[out.body].flat().filter(Boolean));
+      if (typed?.size) this.body.querySelectorAll("[data-keep]").forEach((el) => { if (typed.has(el.dataset.keep)) el.value = typed.get(el.dataset.keep); });
       if (opened?.size) this.body.querySelectorAll("details").forEach((d) => { if (opened.has(foldKey(d))) d.open = true; });
       this.bar.replaceChildren(...[out.bar || []].flat().filter(Boolean));
     }
@@ -1097,14 +1116,14 @@ export class TeamView {
         "Usá un token de tu servicio con permiso de escritura en el repositorio."],
     }[repo.service] || [];
     if (https) {
-      const tok = h("input.tv-input", { type: "password", placeholder: repo.token ? "•••••••• (guardado)" : "Pegá el token", autocomplete: "off", spellcheck: "false" });
+      const tok = h("input.tv-input", { "data-keep": `token:${slug}`, type: "password", placeholder: repo.token ? "•••••••• (guardado)" : "Pegá el token", autocomplete: "off", spellcheck: "false" });
       return h("div.tv-access",
         h("p.tv-hint", repo.token ? "Este proyecto sube con su token (guardado en el servidor, no se muestra)." : "La dirección es https: para subir hace falta un token."),
         where[1] ? h("p.tv-hint", where[1]) : null,
         tok,
         h("div.tv-actions",
           this.btn(busy === "token" ? "Guardando…" : repo.token ? "Reemplazar token" : "Guardar token", "tv-btn--primary",
-            () => { if (tok.value.trim()) act("token", { token: tok.value.trim() }); }, { disabled: !!busy }),
+            () => { const token = tok.value.trim(); if (token) { tok.value = ""; act("token", { token }); } }, { disabled: !!busy }),
           repo.token ? this.btn("Quitar token", "", () => act("token", { token: "" }), { disabled: !!busy }) : null),
         h("p.tv-hint", "¿Preferís sin token? Usá la dirección ssh del repositorio (git@…) y una clave del proyecto."));
     }
@@ -1766,100 +1785,137 @@ export class TeamView {
   }
 
   // ------------------------------------------------------------ Cuentas y permisos (users.py)
+  // La lista; cada cosa se hace en su propia pantalla (vAccount), que guarda lo escrito aunque se redibuje.
+  _askUsers() { if (!this.accounts && !this._usersAsked) { this._usersAsked = true; this.d.send({ type: "users" }); } }
+
   usersSection() {
+    this._askUsers();
     const a = this.accounts;
-    if (!a) {
-      if (!this._usersAsked) { this._usersAsked = true; this.d.send({ type: "users" }); }
-      return [h("p.tv-hint", "Consultando…")];
-    }
-    const roles = a.roles || {};
-    const ROLE_HINT = {
-      dueno: "todo: ajustes, servidores de modelos, agentes, cuentas",
-      lider: "rumbo de los proyectos, reuniones, aprobar trabajo, asignar tareas",
-      dev: "hablar con el agente principal, pedir tareas, comentar, ver proyectos",
-      observador: "solo mirar",
-    };
-    const pwInputs = (labels) => labels.map((l) => h("input.tv-input", { type: "password", autocomplete: "new-password", placeholder: l, "aria-label": l }));
+    if (!a) return [h("p.tv-hint", "Consultando…")];
     const me = a.me || {};
-    const mine = this.pwForm ? (() => {
-      const [cur, nw, rep] = pwInputs(["Contraseña actual", "Nueva (mínimo 8)", "Repetila"]);
-      return h("div.tv-card.tv-node",
-        cur, nw, rep,
-        h("div.tv-actions",
-          this.btn("Cambiar", "tv-btn--primary tv-btn--sm", () => {
-            if (nw.value !== rep.value) { this.d.toast?.("No coinciden."); return; }
-            this.d.send({ type: "me_password", current: cur.value, password: nw.value });
-          }),
-          this.btn("Cancelar", "tv-btn--sm", () => { this.pwForm = null; this.render(); })));
-    })() : this.btn("Cambiar mi contraseña", "tv-btn--sm", () => { this.pwForm = true; this.render(); });
-    const out = [
-      this.section("Mi cuenta",
-        h("p", h("b", me.name || me.username || "—"), " · ", h("span.tv-user__role", me.role_label || "")),
-        h("p.tv-hint", ROLE_HINT[me.role] || ""),
-        mine),
-      this.section("Conectar un asistente (MCP)",
-        h("p.tv-hint", "Para manejar la fábrica desde otro asistente (tu Hermes, Claude, OpenCode…): creá una clave y configurá en él un "
-          + "servidor MCP por HTTP con esta dirección y el encabezado Authorization: Bearer <clave>. Tiene los permisos de tu rol."),
-        h("p.tv-mono.tv-mcp__url", a.mcp_url || "/mcp"),
-        a.new_key ? h("div.tv-card.tv-mcp__new", h("p", h("b", "Tu clave nueva (copiala ahora, no se vuelve a mostrar):")),
-          h("p.tv-mono.tv-mcp__key", a.new_key),
-          this.btn("Copiar", "tv-btn--sm", () => { navigator.clipboard?.writeText(a.new_key); this.d.toast("Clave copiada."); })) : null,
-        (a.mcp_keys || []).length ? h("div.tv-list", a.mcp_keys.map((k) => h("div.tv-row.tv-row--static",
-          h("span.tv-row__main", h("span.tv-row__title", k.label || "asistente"),
-            h("span.tv-row__meta", `creada ${ago(k.created)}${k.used ? ` · usada ${ago(k.used)}` : " · sin usar"}`)),
-          this.btn("Revocar", "tv-btn--sm tv-btn--danger", (e) => { e.currentTarget.disabled = true; this.d.send({ type: "mcp_key_revoke", id: k.id }); })))) : null,
-        (() => {
-          const name = h("input.tv-input", { maxLength: 60, placeholder: "para qué es (ej. Hermes de casa)", "aria-label": "Nombre de la clave" });
-          return h("div.tv-row2", name, this.btn("Crear clave", "tv-btn--sm tv-btn--primary", () => this.d.send({ type: "mcp_key_new", label: name.value.trim() })));
-        })()),
-      this.section(`Lo que ${mainName()} sabe de vos`,
-        (a.my_notes || []).length ? h("div.tv-list", a.my_notes.map((n, i) => h("div.tv-row.tv-row--static",
-          h("span.tv-row__main", h("span.tv-row__title", n.text), h("span.tv-row__meta", ago(n.ts))),
-          this.btn("Olvidar", "tv-btn--sm", (e) => { e.currentTarget.disabled = true; this.d.send({ type: "me_note_forget", n: i + 1 }); }))))
-          : h("p.tv-hint", "Todavía nada."),
-        h("p.tv-hint", `Lo que ${mainName()} aprende charlando con vos (cómo querés que te hable, tus gustos, tu rol). Es solo tuyo: no lo usa con las demás personas.`)),
-    ];
-    if (me.role !== "dueno") return out;
-    const row = (u) => {
-      const editing = this.userEdit === u.username;
-      const roleSel = h("select.tv-input", { "aria-label": `Rol de ${u.name}`,
-        on: { change: (e) => this.d.send({ type: "user_role", username: u.username, role: e.target.value }) } },
-        Object.entries(roles).map(([k, v]) => h("option", { value: k, selected: k === u.role }, v)));
-      return h("div.tv-card.tv-user",
-        h("div.tv-node__head", h("b", u.name), h("span.tv-node__kind", u.username)),
-        u.username === me.username ? h("p.tv-hint", `${u.role_label} · sos vos`) : roleSel,
-        editing ? (() => {
-          const [nw] = pwInputs(["Contraseña nueva (mínimo 8)"]);
-          return h("div.tv-actions", nw,
-            this.btn("Guardar", "tv-btn--primary tv-btn--sm", () => this.d.send({ type: "user_password", username: u.username, password: nw.value })),
-            this.btn("Cancelar", "tv-btn--sm", () => { this.userEdit = null; this.render(); }));
-        })() : u.username === me.username ? null : h("div.tv-actions",
-          this.btn("Nueva contraseña", "tv-btn--sm", () => { this.userEdit = u.username; this.render(); }),
-          this.btn("Dar de baja", "tv-btn--sm tv-btn--danger", (e) => {
-            const b = e.currentTarget;
-            if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = "¿Seguro? Tocá de nuevo"; return; }
-            this.d.send({ type: "user_remove", username: u.username });
-          })));
+    const go = (id, user) => () => this.openAccount(id, user);
+    const item = (icon, title, sub, on) => h("button.tv-row.tv-acct", { type: "button", on: { click: on } },
+      h("span.tv-acct__i", { html: svg(icon) }), h("span.tv-row__main", h("span.tv-row__title", title), h("span.tv-row__meta", sub)), h("span.tv-chev", { html: svg("chev") }));
+    const person = (u) => {
+      const self = u.username === me.username;
+      const av = h("span.tv-av.tv-av--sm", { "aria-hidden": "true" }, (u.name || u.username)[0].toUpperCase());
+      av.style.setProperty("--h", hue(u.username));
+      return h("button.tv-row.tv-acct", { type: "button", on: { click: self ? go("password") : go("user", u.username) } }, av,
+        h("span.tv-row__main", h("span.tv-row__title", u.name, self ? h("small.tv-acct__me", "vos") : null), h("span.tv-row__meta", u.username)),
+        h("span.tv-user__role", u.role_label), h("span.tv-chev", { html: svg("chev") }));
     };
-    const f = this.userForm;
-    const form = f ? (() => {
-      const user = h("input.tv-input", { autocapitalize: "none", spellcheck: "false", placeholder: "usuario (ej. juan)", "aria-label": "Usuario" });
-      const name = h("input.tv-input", { placeholder: "nombre (ej. Juan Pérez)", "aria-label": "Nombre" });
-      const role = h("select.tv-input", { "aria-label": "Rol" }, Object.entries(roles).map(([k, v]) => h("option", { value: k, selected: k === "dev" }, v)));
-      const [pw] = pwInputs(["contraseña inicial (mínimo 8)"]);
-      return h("div.tv-card.tv-node", user, name, role, pw,
-        h("p.tv-hint", "Pasale el usuario y la contraseña; la puede cambiar desde Cuentas."),
-        h("div.tv-actions",
-          this.btn("Crear", "tv-btn--primary", () => this.d.send({ type: "user_add", username: user.value.trim().toLowerCase(), name: name.value, role: role.value, password: pw.value })),
-          this.btn("Cancelar", "", () => { this.userForm = null; this.render(); })));
-    })() : this.btn(h("span", { html: `${svg("plus")} Sumar a alguien` }), "tv-btn--add tv-btn--wide", () => { this.userForm = {}; this.render(); });
-    out.push(this.section(`Equipo humano · ${(a.users || []).length}`,
-      h("p.tv-hint", "Todos le hablan al mismo agente principal, que comparte lo que sabe del equipo y los proyectos, y guarda aparte lo de cada persona; cada uno en su charla. Lo que puede "
-        + "hacer cada rol lo controla el sistema, no el agente."),
-      h("ul.tv-cap__list", Object.entries(roles).map(([k, v]) => h("li", h("b", v), ` · ${ROLE_HINT[k]}`))),
-      h("div.tv-list", (a.users || []).map(row)),
-      form));
-    return out;
+    const users = a.users || [];
+    const notes = (a.my_notes || []).length, keys = (a.mcp_keys || []).length;
+    return [
+      me.role === "dueno" ? this.section(`Personas · ${users.length}`,
+        h("div.tv-list", users.map(person)),
+        this.btn(h("span", { html: `${svg("plus")} Sumar a alguien` }), "tv-btn--add tv-btn--wide", go("add")),
+        h("p.tv-hint", `Cada persona entra con su usuario y tiene su propia charla con ${mainName()}, que comparte lo del equipo y los proyectos.`)) : null,
+      this.section("Mi cuenta",
+        me.role === "dueno" ? null : h("p.tv-hint", h("b", me.name || me.username || ""), ` · ${me.role_label || ""}: ${ROLE_HINT[me.role] || ""}.`),
+        h("div.tv-list",
+          item("lock", "Cambiar mi contraseña", me.username || "", go("password")),
+          item("people", `Lo que ${mainName()} sabe de vos`, notes ? `${notes} ${notes === 1 ? "cosa" : "cosas"}` : "todavía nada", go("notes")),
+          item("link", "Conectar un asistente (MCP)", keys ? `${keys} ${keys === 1 ? "clave" : "claves"}` : "Hermes, Claude, OpenCode…", go("mcp")))),
+    ];
+  }
+
+  openAccount(id, user = "") {
+    if (this.accounts) this.accounts.new_key = "";              // una clave nueva se ve una sola vez
+    this.acct = { id, user, busy: false, error: "", role: id === "add" ? "dev" : (this.accounts?.users || []).find((u) => u.username === user)?.role, show: false };
+    this.push({ kind: "account", id: user ? `${id}:${user}` : id });
+  }
+
+  vAccount() {
+    this._askUsers();
+    const a = this.accounts, st = this.acct;
+    if (!a || !st) return { title: "Cuentas y permisos", body: [this.empty("Consultando…")] };
+    const me = a.me || {}, roles = a.roles || {};
+    const send = (m) => { if (st.busy) return; st.busy = m.type; st.error = ""; this.d.send(m); this.render(); };
+    const err = st.error ? h("p.tv-result.is-bad", { role: "alert" }, st.error) : null;
+    const text = (key, attrs) => h("input.tv-input", { value: st[key] || "", ...attrs, on: { input: (e) => { st[key] = e.target.value; attrs.after?.(e); } } });
+    const secret = (key, extra = {}) => {
+      const i = h("input.tv-input", { type: st.show ? "text" : "password", value: st[key] || "", autocomplete: "new-password", autocapitalize: "none", spellcheck: "false", maxLength: 200, ...extra,
+        on: { input: (e) => { st[key] = e.target.value; } } });
+      return h("div.tv-secret", i, h("button.tv-btn.tv-btn--sm", { type: "button", "aria-pressed": String(st.show), on: { click: () => { st.show = !st.show; this.render(); } } }, st.show ? "Ocultar" : "Ver"));
+    };
+    const generate = this.btn("Generar una", "tv-btn--sm", () => {
+      const abc = "abcdefghijkmnpqrstuvwxyz23456789";
+      const r = crypto.getRandomValues(new Uint32Array(12));
+      st.pw = [...r].map((n, k) => (k && k % 4 === 0 ? "-" : "") + abc[n % abc.length]).join("");
+      st.show = true;
+      this.render();
+      navigator.clipboard?.writeText(st.pw).then(() => this.d.toast("Contraseña generada y copiada."), () => {});
+    });
+    const rolePick = () => h("div.tv-pick.tv-pick--col", { role: "group", "aria-label": "Rol" }, Object.entries(roles).map(([k, v]) =>
+      h("button.tv-option", { type: "button", "aria-pressed": String(st.role === k), disabled: !!st.busy, on: { click: () => { st.role = k; st.error = ""; this.render(); } } },
+        h("b", v), h("small", ROLE_HINT[k] || ""))));
+    const short = (p) => (p || "").length < 8;
+
+    if (st.id === "add") {
+      const auto = (n) => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim().split(/\s+/)[0]?.replace(/[^a-z0-9._-]/g, "").slice(0, 31) || "";
+      const user = text("username", { autocapitalize: "none", autocomplete: "off", spellcheck: "false", maxLength: 31, placeholder: "ej. juan", after: () => { st.typed = true; } });
+      const name = text("name", { autocomplete: "off", maxLength: 40, placeholder: "ej. Juan Pérez", after: () => { if (!st.typed) { st.username = auto(st.name); user.value = st.username; } } });
+      return { title: "Sumar a alguien", body: [err,
+        field("Nombre", name),
+        field("Usuario", user, "Con este entra a la app. Minúsculas y números, sin espacios ni acentos."),
+        h("div.tv-field", h("span.tv-field__label", "Contraseña inicial"), secret("pw", { placeholder: "mínimo 8 caracteres", "aria-label": "Contraseña inicial" }),
+          h("div.tv-actions", generate), h("p.tv-hint", "Anotala para pasársela: después no se puede ver. La puede cambiar desde su cuenta.")),
+        h("div.tv-field", h("span.tv-field__label", "Rol"), rolePick())],
+      bar: this.btn(st.busy ? "Creando…" : h("span", { html: `${svg("plus")} Crear la cuenta` }), "tv-btn--add tv-btn--wide", () => {
+        const u = (st.username || "").trim().toLowerCase();
+        st.error = !/^[a-z0-9][a-z0-9._-]{1,30}$/.test(u) ? "Usuario: de 2 a 31 letras minúsculas o números, sin espacios ni acentos."
+          : short(st.pw) ? "La contraseña tiene que tener al menos 8 caracteres." : "";
+        if (st.error) { this.render(); this.body.scrollTop = 0; return; }
+        send({ type: "user_add", username: u, name: (st.name || "").trim(), role: st.role, password: st.pw });
+      }, { disabled: !!st.busy }) };
+    }
+    if (st.id === "user") {
+      const u = (a.users || []).find((x) => x.username === st.user);
+      if (!u) return { title: "Cuenta", body: [this.empty("Esa cuenta ya no existe.")] };
+      return { title: u.name, sub: u.username, body: [err,
+        this.section("Rol", rolePick(),
+          st.role !== u.role ? h("div.tv-actions", this.btn(st.busy === "user_role" ? "Guardando…" : `Pasar a ${roles[st.role]}`, "tv-btn--primary", () => send({ type: "user_role", username: u.username, role: st.role }), { disabled: !!st.busy }),
+            this.btn("Dejar como estaba", "", () => { st.role = u.role; this.render(); }, { disabled: !!st.busy })) : null),
+        this.section("Contraseña nueva", h("p.tv-hint", "Para cuando se la olvidó. Se cierran sus sesiones abiertas."),
+          secret("pw", { placeholder: "mínimo 8 caracteres", "aria-label": "Contraseña nueva" }),
+          h("div.tv-actions", generate, this.btn(st.busy === "user_password" ? "Guardando…" : "Guardar", "tv-btn--sm tv-btn--primary", () => {
+            if (short(st.pw)) { this.d.toast("Al menos 8 caracteres."); return; }
+            send({ type: "user_password", username: u.username, password: st.pw });
+          }, { disabled: !!st.busy }))),
+        h("section.tv-sec.tv-danger", h("h3.tv-label", "Zona peligrosa"),
+          st.sure ? [h("p", `${u.name} deja de poder entrar y se cierran sus sesiones.`),
+            h("div.tv-actions", this.btn(st.busy === "user_remove" ? "Dando de baja…" : "Sí, dar de baja", "tv-btn--danger", () => send({ type: "user_remove", username: u.username }), { disabled: !!st.busy }),
+              this.btn("Cancelar", "", () => { st.sure = false; this.render(); }, { disabled: !!st.busy }))]
+            : this.btn("Dar de baja", "tv-btn--danger tv-btn--wide", () => { st.sure = true; this.render(); }))] };
+    }
+    if (st.id === "password") return { title: "Cambiar mi contraseña", sub: me.username, body: [err,
+      h("div.tv-field", h("span.tv-field__label", "Contraseña actual"), secret("cur", { autocomplete: "current-password", "aria-label": "Contraseña actual" })),
+      h("div.tv-field", h("span.tv-field__label", "Contraseña nueva"), secret("pw", { placeholder: "mínimo 8 caracteres", "aria-label": "Contraseña nueva" })),
+      h("div.tv-field", h("span.tv-field__label", "Repetila"), secret("rep", { "aria-label": "Repetir la contraseña nueva" }))],
+    bar: this.btn(st.busy ? "Cambiando…" : "Cambiar la contraseña", "tv-btn--primary tv-btn--wide", () => {
+      st.error = !st.cur ? "Escribí tu contraseña actual." : short(st.pw) ? "La nueva tiene que tener al menos 8 caracteres." : st.pw !== st.rep ? "Las dos nuevas no coinciden." : "";
+      if (st.error) return this.render();
+      send({ type: "me_password", current: st.cur, password: st.pw });
+    }, { disabled: !!st.busy }) };
+    if (st.id === "notes") return { title: `Lo que ${mainName()} sabe de vos`, body: [err,
+      h("p.tv-hint", `Lo que aprende charlando con vos: cómo querés que te hable, tus gustos, tu rol. Es solo tuyo: no lo usa con las demás personas.`),
+      (a.my_notes || []).length ? h("div.tv-list", a.my_notes.map((n, k) => h("div.tv-card.tv-acct__note", h("p", n.text),
+        h("div", h("small", ago(n.ts)), this.btn("Olvidar", "tv-btn--sm", () => send({ type: "me_note_forget", n: k + 1 }), { disabled: !!st.busy })))))
+        : this.empty("Todavía nada.")] };
+    // Conectar un asistente (MCP)
+    const copy = (t, what) => async () => { try { await navigator.clipboard.writeText(t); this.d.toast(`${what} copiada.`); } catch { this.d.toast("No pude copiarla: seleccionala a mano."); } };
+    return { title: "Conectar un asistente", sub: "MCP", body: [err,
+      h("p.tv-hint", "Para manejar la fábrica desde otro asistente (tu Hermes, Claude, OpenCode…). Configurá en él un servidor MCP por HTTP con esta dirección y el encabezado "
+        + "Authorization: Bearer <clave>. Tiene los permisos de tu rol."),
+      this.section("Dirección", h("p.tv-mono.tv-mcp__url", a.mcp_url || "/mcp"), this.btn("Copiar dirección", "tv-btn--sm", copy(a.mcp_url || "", "Dirección"))),
+      this.section("Clave nueva", a.new_key ? h("div.tv-card.tv-mcp__new", h("p", h("b", "Copiala ahora, no se vuelve a mostrar:")), h("p.tv-mono.tv-mcp__key", a.new_key),
+        this.btn("Copiar clave", "tv-btn--primary", copy(a.new_key, "Clave"))) : null,
+      field("Para qué es", text("label", { maxLength: 60, placeholder: "ej. Hermes de casa", autocomplete: "off" })),
+      this.btn(st.busy === "mcp_key_new" ? "Creando…" : "Crear clave", "tv-btn--wide", () => send({ type: "mcp_key_new", label: (st.label || "").trim() }), { disabled: !!st.busy })),
+      (a.mcp_keys || []).length ? this.section(`Claves · ${a.mcp_keys.length}`, h("div.tv-list", a.mcp_keys.map((k) => h("div.tv-card.tv-acct__note", h("p", k.label || "asistente"),
+        h("div", h("small", `creada ${ago(k.created)}${k.used ? ` · usada ${ago(k.used)}` : " · sin usar"}`),
+          this.btn(st.revoke === k.id ? "¿Seguro? Revocar" : "Revocar", "tv-btn--sm tv-btn--danger", () => { if (st.revoke !== k.id) { st.revoke = k.id; this.render(); return; } send({ type: "mcp_key_revoke", id: k.id }); }, { disabled: !!st.busy })))))) : null] };
   }
 
   // ------------------------------------------------------------ Servidores de modelos (nodes.py)
@@ -1878,8 +1934,8 @@ export class TeamView {
       const ses = n.sessions ? `${n.sessions}${n.busy != null ? ` · ${n.busy} ocupada${n.busy === 1 ? "" : "s"}` : ""}` : "no lo informa";
       const declared = n.declared || {};
       const edit = editing ? (() => {
-        const ci = h("input.tv-input", { type: "number", min: 2, step: 1, value: declared.context ? Math.round(declared.context / 1024) : "", placeholder: "ej. 64", "aria-label": "Contexto por sesión en K" });
-        const si = h("input.tv-input", { type: "number", min: 1, max: 64, value: declared.sessions || "", placeholder: "ej. 2", "aria-label": "Sesiones" });
+        const ci = h("input.tv-input", { "data-keep": `ctx:${n.url}`, type: "number", min: 2, step: 1, value: declared.context ? Math.round(declared.context / 1024) : "", placeholder: "ej. 64", "aria-label": "Contexto por sesión en K" });
+        const si = h("input.tv-input", { "data-keep": `ses:${n.url}`, type: "number", min: 1, max: 64, value: declared.sessions || "", placeholder: "ej. 2", "aria-label": "Sesiones" });
         return h("div.tv-node__edit",
           h("p.tv-hint", "Lo que el servidor no informa. Dejalo vacío para usar lo que diga el servidor."),
           h("div.tv-row2", h("label.tv-field", h("span.tv-field__label", "Contexto por sesión (K)"), ci), h("label.tv-field", h("span.tv-field__label", "Sesiones"), si)),
@@ -1912,9 +1968,9 @@ export class TeamView {
     };
     const f = this.nodeForm;
     const form = f ? (() => {
-      const url = h("input.tv-input", { type: "url", inputmode: "url", autocapitalize: "none", autocomplete: "off", value: f.url || "", placeholder: "http://192.168.1.30:8080/v1", "aria-label": "Dirección" });
-      const name = h("input.tv-input", { value: f.name || "", maxLength: 60, placeholder: "ej. PC del taller", "aria-label": "Nombre" });
-      const key = h("input.tv-input", { type: "password", autocomplete: "off", value: f.key || "", placeholder: "solo si el servidor la pide", "aria-label": "Clave" });
+      const url = h("input.tv-input", { "data-keep": "node-url", type: "url", inputmode: "url", autocapitalize: "none", autocomplete: "off", value: f.url || "", placeholder: "http://192.168.1.30:8080/v1", "aria-label": "Dirección" });
+      const name = h("input.tv-input", { "data-keep": "node-name", value: f.name || "", maxLength: 60, placeholder: "ej. PC del taller", "aria-label": "Nombre" });
+      const key = h("input.tv-input", { "data-keep": "node-key", type: "password", autocomplete: "off", value: f.key || "", placeholder: "solo si el servidor la pide", "aria-label": "Clave" });
       return h("div.tv-card.tv-node",
         h("label.tv-field", h("span.tv-field__label", "Dirección"), url),
         h("label.tv-field", h("span.tv-field__label", "Nombre"), name),
@@ -2363,7 +2419,7 @@ export class TeamView {
     const hint = h("p.tv-hint", (left.find((c) => c.id === st.provider) || {}).hint || "");
     const prov = h("select.tv-input", { "aria-label": "Proveedor", on: { change: (e) => { st.provider = e.target.value; hint.textContent = (left.find((c) => c.id === st.provider) || {}).hint || ""; } } },
       left.map((c) => h("option", { value: c.id, selected: c.id === st.provider }, c.name)));
-    const key = h("input.tv-input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Pegá la clave (API key)", maxLength: 400 });
+    const key = h("input.tv-input", { "data-keep": "account-key", type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Pegá la clave (API key)", maxLength: 400 });
     const add = left.length ? h("div.tv-card",
       h("p.tv-label", "Agregar una cuenta"), prov, hint, key,
       h("div.tv-actions", this.btn(this.accBusy ? "Guardando…" : "Guardar", "tv-btn--primary", () => {

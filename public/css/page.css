@@ -53,3 +53,13 @@ ol { padding-left: 22px; } li { margin: 8px 0; } li::marker { color: var(--cyan)
 .lics pre { white-space: pre-wrap; word-break: break-word; max-height: 360px; overflow: auto; margin: 8px 0 0; padding: 10px 12px;
             background: var(--bg-2); border: 1px solid var(--line); border-left: 2px solid var(--cyan); color: #cfe0ff;
             font: 12px/1.45 var(--mono); }
+
+/* La misma cabecera que las pantallas de la app: flecha, título al centro y línea abajo */
+.bar { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center; column-gap: 6px;
+  min-height: calc(env(safe-area-inset-top) + 56px); box-sizing: border-box; padding: calc(env(safe-area-inset-top) + 6px) 8px 6px;
+  background: var(--bg); border-bottom: 1px solid var(--line); }
+.bar a { width: 40px; height: 40px; display: grid; place-items: center; }
+.bar svg { width: 22px; height: 22px; fill: none; stroke: var(--cyan); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.bar h1 { margin: 0; font: 600 16px/1.25 var(--font); letter-spacing: 0; text-align: center; text-shadow: none; }
+.bar h1::after { display: none; }
+.bar + main { padding-top: 16px; }

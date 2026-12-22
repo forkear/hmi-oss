@@ -1856,3 +1856,11 @@ body[data-role="observador"] #composer { display: none; }
 .memlist__item.is-lit { border-color: var(--node); box-shadow: 0 0 14px color-mix(in srgb, var(--node) 35%, transparent); }
 .memlist__item.is-sel { background: color-mix(in srgb, var(--node) 12%, var(--bg-2)); }
 .memlist__empty { color: var(--muted); text-align: center; margin-top: 30px; }
+
+/* Sistema y Voz (Más): la cabecera llega a los bordes, igual que en las demás pantallas; mismo fondo y mismos botones */
+html[data-sub="sys"] #sys, html[data-sub="vox"] #vox { background: var(--bg); }
+html[data-sub="sys"] #sys .sheet__head, html[data-sub="vox"] #vox .sheet__head { max-width: none; margin: 0 -16px 10px; }
+html[data-sub] :is(#sys, #vox) .sys-btn { clip-path: none; border-radius: 8px; }
+/* Memoria en lista: el buscador no se pega a la cabecera */
+.memview--list .memview__head { background: var(--bg); }
+.memview--list .memview__search { margin-top: 12px; }
