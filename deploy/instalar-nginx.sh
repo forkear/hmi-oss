@@ -14,13 +14,13 @@ while [ $# -gt 0 ]; do
     --vistas) VISTAS="$2"; shift 2 ;;
     --prefijo) PREFIJO="$2"; shift 2 ;;
     -h|--help) sed -n 2,6p "$0"; exit 0 ;;
-    *) echo "opción desconocida: $1" >&2; exit 2 ;;
+    *) echo "$(L "opción desconocida: $1" "unknown option: $1")" >&2; exit 2 ;;
   esac
 done
-[ -n "$DOMINIO" ] && [ -f "$CERT" ] && [ -f "$KEY" ] || { echo "Faltan --dominio, --cert o --key (o no existen los archivos)." >&2; exit 2; }
-[[ "$DOMINIO" =~ ^[a-z0-9.-]+$ ]] && [[ "$PREFIJO" =~ ^[a-z0-9-]+$ ]] || { echo "dominio o prefijo inválido" >&2; exit 2; }
+[ -n "$DOMINIO" ] && [ -f "$CERT" ] && [ -f "$KEY" ] || { echo "$(L "Faltan --dominio, --cert o --key (o no existen los archivos)." "--dominio, --cert or --key is missing (or the files don't exist).")" >&2; exit 2; }
+[[ "$DOMINIO" =~ ^[a-z0-9.-]+$ ]] && [[ "$PREFIJO" =~ ^[a-z0-9-]+$ ]] || { echo "$(L "dominio o prefijo inválido" "invalid domain or prefix")" >&2; exit 2; }
 VISTAS="${VISTAS:-${DOMINIO#*.}}"
-command -v nginx >/dev/null || { echo "No está nginx instalado (apt install nginx / dnf install nginx / brew install nginx)." >&2; exit 1; }
+command -v nginx >/dev/null || { echo "$(L "No está nginx instalado (apt install nginx / dnf install nginx / brew install nginx)." "nginx isn't installed (apt install nginx / dnf install nginx / brew install nginx).")" >&2; exit 1; }
 ENV="$HERE/.env"
 get() { grep -E "^$1=" "$ENV" 2>/dev/null | tail -1 | cut -d= -f2- || true; }
 PUERTO="$(get HMI_PORT)"; PUERTO="${PUERTO:-8443}"
@@ -35,7 +35,7 @@ sed -e "s#@DOMINIO@#$DOMINIO#g" -e "s#@CERT@#$CERT#g" -e "s#@KEY@#$KEY#g" -e "s#
 chmod 644 "$CONF"
 [ "$CONF" = /etc/nginx/sites-available/hmi.conf ] && ln -sf ../sites-available/hmi.conf /etc/nginx/sites-enabled/hmi.conf
 if ! nginx -t; then
-  echo "La configuración no pasó la prueba de nginx: no se aplicó nada. Revisá $CONF." >&2
+  echo "$(L "La configuración no pasó la prueba de nginx: no se aplicó nada. Revisá $CONF." "The configuration didn't pass nginx's test: nothing was applied. Check $CONF.")" >&2
   rm -f /etc/nginx/sites-enabled/hmi.conf
   exit 1
 fi
@@ -46,4 +46,4 @@ set_env() { grep -q "^$1=" "$ENV" && sed -i "s#^$1=.*#$1=$2#" "$ENV" || echo "$1
 set_env HMI_BIND 127.0.0.1; set_env HMI_TLS 0; set_env HMI_BEHIND_PROXY 1
 set_env HMI_PREVIEW_DOMAIN "$VISTAS"; set_env HMI_PREVIEW_PREFIX "$PREFIJO"
 chown --reference="$HERE" "$ENV" 2>/dev/null || true
-echo "Listo: https://$DOMINIO (vistas previas en https://${PREFIJO}<proyecto>.$VISTAS). Ahora: ./hmictl arrancar"
+echo "$(L "Listo: https://$DOMINIO (vistas previas en https://${PREFIJO}<proyecto>.$VISTAS). Ahora: ./hmictl arrancar" "Done: https://$DOMINIO (previews at https://${PREFIJO}<project>.$VISTAS). Now: ./hmictl arrancar")"

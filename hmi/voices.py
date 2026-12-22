@@ -19,6 +19,7 @@ from pathlib import Path
 
 import httpx
 
+from .i18n import T
 from . import voice_services
 from .config import settings
 
@@ -119,7 +120,15 @@ def current(agent: str | None = None) -> dict:
         return {"key": saved["backup"]["key"], "speaker": saved["backup"].get("speaker")}
     if agent != "default":                     # un subagente sin voz elegida suena como el agente principal
         return current("default")
-    return {"key": settings.piper_voice.stem, "speaker": None}
+    return {"key": _first(), "speaker": None}
+
+
+def _first() -> str:
+    """La voz de siempre (HMI_PIPER_VOICE); si no está instalada, una instalada en el idioma de la instalación."""
+    have = installed()
+    if settings.piper_voice.stem in have or not have:
+        return settings.piper_voice.stem
+    return next((k for k in have if k.startswith(settings.lang + "_")), next(iter(have)))
 
 
 def backup(agent: str | None = None) -> dict:
@@ -134,7 +143,7 @@ def backup(agent: str | None = None) -> dict:
         for x in (saved, saved.get("backup") or {}):
             if x.get("key") in installed():
                 return {"key": x["key"], "speaker": x.get("speaker")}
-    return {"key": settings.piper_voice.stem, "speaker": None}
+    return {"key": _first(), "speaker": None}
 
 
 def save(agent: str, key: str, speaker) -> None:
@@ -164,7 +173,7 @@ async def _fallback_notice(name: str, why: str) -> None:
         return
     _notified[name] = time.time()
     from .runtime import hub
-    await hub.broadcast({"type": "error", "message": f"{name} {why}. Por ahora hablo con la voz de Piper."})
+    await hub.broadcast({"type": "error", "message": T("{0} {1}. Por ahora hablo con la voz de Piper.", name, why)})
 
 
 async def say(text: str, agent: str | None = None) -> bytes | None:
@@ -226,7 +235,7 @@ async def listing() -> dict:
         error = None
     except (httpx.HTTPError, ValueError) as e:
         log.warning("catálogo de voces no disponible: %s", e)
-        cat, error = _catalog, "No pude bajar el catálogo de voces (¿sin internet?)."
+        cat, error = _catalog, T("No pude bajar el catálogo de voces (¿sin internet?).")
     have = installed()
     return {"current": current(),
             "installed": [_describe(k, cat.get(k)) for k in have],
@@ -251,7 +260,7 @@ def speaker_ok(key: str, speaker) -> int | None:
 def label(key: str, speaker=None) -> str:
     """"Daniela · Argentina" o "Rachel · ElevenLabs"."""
     if key.startswith("srv:"):
-        return voice_services.label(key) or "voz que ya no está"
+        return voice_services.label(key) or T("voz que ya no está")
     d = _describe(key, _catalog.get(key))
     who = next((s["name"] for s in d["speakers"] if s["id"] == speaker), "")
     country = d["country"] if "_" not in d["country"] else PLACE.get(d["country"], d["country"].split("_")[1])
@@ -263,15 +272,15 @@ async def sample(key: str, speaker: int | None) -> bytes:
     cat = await catalog()
     entry = cat.get(key)
     if not entry:
-        raise VoiceError("voz desconocida")
+        raise VoiceError(T("voz desconocida"))
     onnx = next((f for f in entry.get("files") or {} if f.endswith(".onnx")), None)
     if not onnx:
-        raise VoiceError("el catálogo no trae el modelo")
+        raise VoiceError(T("el catálogo no trae el modelo"))
     url = REPO + onnx.rsplit("/", 1)[0] + f"/samples/speaker_{speaker or 0}.mp3"
     async with httpx.AsyncClient(timeout=httpx.Timeout(20, connect=5), follow_redirects=True) as c:
         r = await c.get(url)
     if r.status_code != 200 or len(r.content) > 3_000_000:
-        raise VoiceError(f"sin muestra (HTTP {r.status_code})")
+        raise VoiceError(T("sin muestra (HTTP {0})", r.status_code))
     return r.content
 
 
@@ -290,9 +299,9 @@ async def download(key: str, progress) -> None:
     cat = await catalog()
     entry = cat.get(key)
     if not entry:
-        raise VoiceError("voz desconocida")
+        raise VoiceError(T("voz desconocida"))
     if key in _downloading:
-        raise VoiceError("ya se está descargando")
+        raise VoiceError(T("ya se está descargando"))
     files = [(f, x) for f, x in entry["files"].items() if f.endswith((".onnx", ".onnx.json"))]
     total = sum(x["size_bytes"] for _, x in files) or 1
     settings.voices_dir.mkdir(parents=True, exist_ok=True)
@@ -305,13 +314,13 @@ async def download(key: str, progress) -> None:
             for path, meta in files:
                 name = path.rsplit("/", 1)[-1]
                 if name not in (f"{key}.onnx", f"{key}.onnx.json"):
-                    raise VoiceError("archivo inesperado en el catálogo")
+                    raise VoiceError(T("archivo inesperado en el catálogo"))
                 dest = settings.voices_dir / name
                 tmp = dest.with_name(name + ".part")
                 md5 = hashlib.md5()
                 async with c.stream("GET", REPO + path) as r:
                     if r.status_code != 200:
-                        raise VoiceError(f"HTTP {r.status_code} al bajar {name}")
+                        raise VoiceError(T("HTTP {0} al bajar {1}", r.status_code, name))
                     with open(tmp, "wb") as f:
                         async for chunk in r.aiter_bytes(1 << 16):
                             f.write(chunk)
@@ -323,7 +332,7 @@ async def download(key: str, progress) -> None:
                                 await progress(pct)
                 parts.append((tmp, dest))
                 if meta.get("md5_digest") and md5.hexdigest() != meta["md5_digest"]:
-                    raise VoiceError(f"{name} llegó dañado (MD5 distinto)")
+                    raise VoiceError(T("{0} llegó dañado (MD5 distinto)", name))
         for tmp, dest in parts:
             if dest.name.endswith(".onnx.json"):
                 fix_config(tmp)
@@ -339,10 +348,10 @@ async def download(key: str, progress) -> None:
 
 def remove(key: str) -> None:
     if key in in_use():
-        raise VoiceError("es la voz de alguno de los agentes")
+        raise VoiceError(T("es la voz de alguno de los agentes"))
     path = installed().get(key)
     if not path or path.parent.resolve() != settings.voices_dir.resolve():
-        raise VoiceError("esa voz no se puede borrar desde acá")
+        raise VoiceError(T("esa voz no se puede borrar desde acá"))
     path.unlink()
     path.with_suffix(".onnx.json").unlink(missing_ok=True)
     log.info("voz borrada: %s", key)

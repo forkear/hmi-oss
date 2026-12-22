@@ -11,6 +11,7 @@ import time
 
 import httpx
 
+from .i18n import T
 from .config import settings
 from .hermes import HermesError, split_image_note
 from .vision import split_photo
@@ -30,6 +31,10 @@ HIDDEN_SOURCES = {"cron", "kanban"}     # kanban: sesiones de un subagente traba
 
 _RESUME_BLOCK = re.compile(r"^\[Contexto para vos, no lo repitas:.*?\]\s*", re.DOTALL)
 
+# Lo que la HMI le cuenta al agente antes de cada mensaje: quién habla, sus notas, cómo está el equipo y las novedades
+_CONTEXT_BLOCKS = re.compile(r"^(?:\[(?:Habla [^\n]*\([\w.-]+\) ·|De [^\n]*todavía no tenés notas\.|Lo que sabés de [^\n]*\([\w.-]+\):|"
+                             r"Estado del equipo ahora \(|Novedades del equipo desde el último mensaje)[\s\S]*?\][ \t]*(?:\n+|$))+")
+
 # Encabezado que el gateway de Telegram agrega a cada mensaje (metadatos, no lo que escribiste)
 _GATEWAY_ORIGIN = re.compile(r"^Gateway message origin \(JSON data.*?\}\s*(?:Do not guess.*?insufficient\.)?\s*", re.DOTALL)
 
@@ -37,7 +42,7 @@ _GATEWAY_ORIGIN = re.compile(r"^Gateway message origin \(JSON data.*?\}\s*(?:Do 
 
 def clean_user_text(text: str) -> str:
     """Los audios de Telegram llegan como '{"text": "..."}' (a veces entre comillas): mostrar solo el texto."""
-    raw = _GATEWAY_ORIGIN.sub("", _RESUME_BLOCK.sub("", text)).strip()
+    raw = _GATEWAY_ORIGIN.sub("", _CONTEXT_BLOCKS.sub("", _RESUME_BLOCK.sub("", text))).strip()
     candidate = raw[1:] if raw.startswith('"{') else raw
     if candidate.endswith('}"'):
         candidate = candidate[:-1]
@@ -52,7 +57,7 @@ def clean_user_text(text: str) -> str:
 def session_summary(sess: dict) -> dict:
     source = sess.get("source") or ""
     preview = re.sub(r"\s+", " ", strip_tags(clean_user_text(sess.get("preview") or ""))).strip()
-    return {"id": sess["id"], "title": (sess.get("title") or "").strip() or "Conversación sin título",
+    return {"id": sess["id"], "title": (sess.get("title") or "").strip() or T("Conversación sin título"),
             "preview": preview[:120], "source": source, "label": SOURCE_LABELS.get(source, source or "?"),
             "own": source == "api_server", "count": sess.get("message_count") or 0,
             "ended": bool(sess.get("ended_at")), "active": False,
@@ -76,7 +81,7 @@ async def session_list() -> list[dict]:
 async def current_session() -> dict:
     sess = await hermes.get_session(state.session_id)
     if not sess:
-        return {"id": state.session_id, "title": "Conversación nueva", "source": "api_server", "label": "HMI",
+        return {"id": state.session_id, "title": T("Conversación nueva"), "source": "api_server", "label": "HMI",
                 "own": True, "count": 0, "preview": "", "last_active": None, "current": True}
     return session_summary(sess)
 
@@ -121,7 +126,7 @@ async def clear_current_session(client) -> bool:
     sid = state.session_id
     if await hermes.get_session(sid):
         if not await hermes.delete_session(sid):
-            await client.send({"type": "error", "message": "No pude borrar la conversación."})
+            await client.send({"type": "error", "message": T("No pude borrar la conversación.")})
             return False
         log.info("conversación borrada: %s (actual)", sid)
         await client.send({"type": "deleted", "id": sid})
@@ -204,12 +209,12 @@ async def ensure_current_session() -> None:
     old = state.session_id
     sid = new_session_id()
     if not await hermes.ensure_session(sid):
-        raise HermesError(409, f"no pude crear la sesión {sid}")
+        raise HermesError(409, T("no pude crear la sesión {0}", sid))
     log.warning("la sesión %s ya no existe en Hermes; sigo en %s", old, sid)
     keep = {k: state.data.get(k) for k in ("pending_context", "resume_title")}
     state.update(session_id=sid, context=0, context_tokens=0, **keep)
     await hub.broadcast({"type": "switched", "session": await current_session(), "history": [],
-                         "context": 0, "notice": "La conversación anterior ya no existe en Hermes: empecé una nueva."})
+                         "context": 0, "notice": T("La conversación anterior ya no existe en Hermes: empecé una nueva.")})
 
 
 def resume_context(sess: dict, items: list[dict]) -> str:

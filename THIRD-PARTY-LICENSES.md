@@ -1,26 +1,28 @@
-# Licencias de terceros
+# Licencias de terceros · Third-party licenses
 
 La HMI se distribuye con licencia MIT (ver LICENSE). Usa software de terceros, cada uno con su licencia. Casi todo tiene licencias permisivas (MIT, BSD, Apache, MPL, PSF). La excepción es **Piper** (la voz), GPL-3.0-or-later: se instala como dependencia y su código fuente está en su repositorio. Esta lista se genera con `scripts/licencias.py` a partir de lo instalado.
 
-Generado el 2026-12-19.
+The HMI is distributed under the MIT license (see LICENSE). It uses third-party software, each with its own license. Almost all of it has permissive licenses (MIT, BSD, Apache, MPL, PSF). The exception is **Piper** (the voice), GPL-3.0-or-later: it's installed as a dependency and its source code is in its repository. This list is generated with `scripts/licencias.py` from what is installed.
 
-## Componentes
+Generado el · Generated on 2026-12-22.
 
-| Componente | Licencia | Para qué |
-|---|---|---|
-| [Hermes Agent](https://github.com/NousResearch/hermes-agent) | MIT | el agente: conversaciones, perfiles, memoria, tablero de tareas |
-| [OpenCode](https://github.com/sst/opencode) | MIT | los subagentes programan y revisan código con él |
-| [three.js](https://threejs.org) | MIT | el mapa 3D del estado |
-| [Cinzel (tipografía)](https://github.com/NDISCOVER/Cinzel) | SIL Open Font License 1.1 | títulos de la app |
-| [squid](https://www.squid-cache.org) | GPL-2.0-or-later | proxy de salida del entorno aislado (corre en su propio contenedor, como programa aparte; se instala desde los paquetes de la distribución, con su licencia y su código fuente disponibles) |
-| [Node.js](https://nodejs.org) | MIT y otras | dentro de la imagen de trabajo de los agentes |
-| [Imágenes base de Docker (Debian, Python)](https://www.debian.org/legal/licenses/) | varias | base de los contenedores; cada paquete de la distribución trae su licencia en /usr/share/doc/<paquete>/copyright dentro de la imagen |
-| [Voces de Piper](https://huggingface.co/rhasspy/piper-voices) | una por voz | cada voz que se descarga tiene su propia licencia (algunas no permiten uso comercial); la HMI no incluye voces: se eligen y se descargan desde el catálogo |
-| [Modelos de Whisper](https://github.com/openai/whisper) | MIT | reconocimiento de voz local con faster-whisper (el modelo se descarga al usarlo) |
+## Componentes · Components
 
-## Paquetes de Python
+| Componente · Component | Licencia · License | Para qué | What for |
+|---|---|---|---|
+| [Hermes Agent](https://github.com/NousResearch/hermes-agent) | MIT | el agente: conversaciones, perfiles, memoria, tablero de tareas | the agent: conversations, profiles, memory, task board |
+| [OpenCode](https://github.com/sst/opencode) | MIT | los subagentes programan y revisan código con él | the subagents program and review code with it |
+| [three.js](https://threejs.org) | MIT | el mapa 3D del estado y la constelación de la memoria | the 3D status map and the memory constellation |
+| [Cinzel (tipografía)](https://github.com/NDISCOVER/Cinzel) | SIL Open Font License 1.1 | títulos de la app | titles of the app (typeface) |
+| [squid](https://www.squid-cache.org) | GPL-2.0-or-later | proxy de salida del entorno aislado (corre en su propio contenedor, como programa aparte; se instala desde los paquetes de la distribución, con su licencia y su código fuente disponibles) | outgoing proxy of the isolated environment (it runs in its own container, as a separate program; it's installed from the distribution's packages, with its license and source code available) |
+| [Node.js](https://nodejs.org) | MIT y otras | dentro de la imagen de trabajo de los agentes | inside the agents' work image |
+| [Imágenes base de Docker (Debian, Python)](https://www.debian.org/legal/licenses/) | varias | base de los contenedores; cada paquete de la distribución trae su licencia en /usr/share/doc/<paquete>/copyright dentro de la imagen | base images of the containers; each distribution package carries its license in /usr/share/doc/<package>/copyright inside the image |
+| [Voces de Piper](https://huggingface.co/rhasspy/piper-voices) | una por voz | cada voz que se descarga tiene su propia licencia (algunas no permiten uso comercial); la HMI no incluye voces: se eligen y se descargan desde el catálogo | Piper voices: each one you download has its own license (some don't allow commercial use); the HMI doesn't include voices: they're chosen and downloaded from the catalog |
+| [Modelos de Whisper](https://github.com/openai/whisper) | MIT | reconocimiento de voz local con faster-whisper (el modelo se descarga al usarlo) | local speech recognition with faster-whisper (the model is downloaded when used) |
 
-| Paquete | Versión | Licencia | Lo trae |
+## Paquetes de Python · Python packages
+
+| Paquete · Package | Versión · Version | Licencia · License | Lo trae · Required by |
 |---|---|---|---|
 | [aiohappyeyeballs](https://github.com/aio-libs/aiohappyeyeballs) | 2.7.1 | Python Software Foundation License | pywebpush |
 | [aiohttp](https://github.com/aio-libs/aiohttp) | 3.14.5 | Apache-2.0 AND MIT | pywebpush |
@@ -37,7 +39,7 @@ Generado el 2026-12-19.
 | [cryptography](https://github.com/pyca/cryptography) | 51.0.1 | Apache-2.0 OR BSD-3-Clause | pywebpush |
 | [ctranslate2](https://opennmt.net) | 4.9.4 | MIT | faster-whisper |
 | [deprecation](http://deprecation.readthedocs.io/) | 2.1.0 | Apache Software License | lancedb |
-| [fastapi](https://github.com/fastapi/fastapi) | 0.168.3 | MIT | fastapi |
+| [fastapi](https://github.com/fastapi/fastapi) | 0.168.4 | MIT | fastapi |
 | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | 1.2.1 | MIT License | faster-whisper |
 | [filelock](https://github.com/tox-dev/filelock) | 4.7.0 | MIT | faster-whisper |
 | [flatbuffers](https://google.github.io/flatbuffers/) | 26.12.11 | Apache 2.0 | piper-tts |
@@ -65,7 +67,7 @@ Generado el 2026-12-19.
 | [propcache](https://github.com/aio-libs/propcache) | 0.5.4 | Apache-2.0 | pywebpush |
 | [protobuf](https://developers.google.com/protocol-buffers/) | 7.37.1 | BSD-3-Clause | piper-tts |
 | [py-vapid](https://github.com/mozilla-services/vapid) | 1.9.6 | MPL-2.0 | pywebpush |
-| [pyarrow](https://arrow.apache.org/) | 26.0.1 | Apache-2.0 | lancedb |
+| [pyarrow](https://arrow.apache.org/) | 27.0.0 | Apache-2.0 | lancedb |
 | [pycparser](https://github.com/eliben/pycparser) | 3.12 | BSD-3-Clause | pywebpush |
 | [pydantic](https://github.com/pydantic/pydantic) | 2.14.4 | MIT | fastapi |
 | [pydantic_core](https://github.com/pydantic/pydantic) | 2.50.5 | MIT | fastapi |
@@ -73,7 +75,7 @@ Generado el 2026-12-19.
 | [pywebpush](https://github.com/web-push-libs/pywebpush) | 2.5.0 | MPL-2.0 | pywebpush |
 | [PyYAML](https://pyyaml.org/) | 6.0.5 | MIT License | pyyaml |
 | [requests](https://github.com/psf/requests) | 2.34.2 | Apache Software License | pywebpush |
-| [starlette](https://github.com/Kludex/starlette) | 1.11.1 | BSD-3-Clause | fastapi |
+| [starlette](https://github.com/Kludex/starlette) | 1.11.2 | BSD-3-Clause | fastapi |
 | [tokenizers](https://github.com/huggingface/tokenizers) | 0.23.3 | Apache Software License | faster-whisper |
 | [tqdm](https://tqdm.github.io) | 4.70.2 | MPL-2.0 AND MIT | faster-whisper |
 | [truststore](https://github.com/sethmlarson/truststore) | 0.10.5 | MIT | faster-whisper |
@@ -84,7 +86,7 @@ Generado el 2026-12-19.
 | [uvicorn](https://uvicorn.dev/) | 0.58.0 | BSD-3-Clause | uvicorn |
 | [yarl](https://github.com/aio-libs/yarl) | 1.25.1 | Apache-2.0 | pywebpush |
 
-## Textos de las licencias
+## Textos de las licencias · License texts
 
 ### Hermes Agent — hermes-agent.txt
 
@@ -1689,7 +1691,7 @@ Apache License
    limitations under the License.
 ```
 
-### fastapi 0.168.3 — LICENSE
+### fastapi 0.168.4 — LICENSE
 
 ```
 The MIT License (MIT)
@@ -7012,7 +7014,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### pyarrow 26.0.1 — LICENSE.txt
+### pyarrow 27.0.0 — LICENSE.txt
 
 ```
 Apache License
@@ -8732,7 +8734,7 @@ preceding version 3 has the following license:
 
 This project includes code from the rtools-backports project.
 
-* ci/scripts/PKGBUILD and ci/scripts/r_windows_build.sh are based on code
+* ci/scripts/PKGBUILD and ci/scripts/r_windows_build_rtools40.sh are based on code
   from the rtools-backports project.
 
 Copyright: Copyright (c) 2013 - 2019, Алексей and Jeroen Ooms.
@@ -9208,49 +9210,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 --------------------------------------------------------------------------------
-The files cpp/src/arrow/vendored/whereami/whereami.h,
-cpp/src/arrow/vendored/whereami/whereami.cc are adapted from
-Grégory Pakosz's whereami library (https://github.com/gpakosz/whereami)
-It is dual licensed under both the WTFPLv2 and MIT licenses.
-
-The WTFPLv2 License
-        DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
-                    Version 2, December 2004
-
- Copyright (C) 2004 Sam Hocevar <sam@hocevar.net>
-
- Everyone is permitted to copy and distribute verbatim or modified
- copies of this license document, and changing it is allowed as long
- as the name is changed.
-
-            DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
-   TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
-
-  0. You just DO WHAT THE FUCK YOU WANT TO.
-  1. Bla bla bla
-  2. Montesqieu et camembert, vive la France, zut alors!
-
-The MIT License (MIT)
-Copyright Gregory Pakosz
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
-the Software, and to permit persons to whom the Software is furnished to do so,
-subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-
---------------------------------------------------------------------------------
 
 The files in cpp/src/arrow/vendored/safeint/ contain code from
 
@@ -9281,7 +9240,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### pyarrow 26.0.1 — NOTICE.txt
+### pyarrow 27.0.0 — NOTICE.txt
 
 ```
 Apache Arrow
@@ -10099,7 +10058,7 @@ Requests
 Copyright 2019 Kenneth Reitz
 ```
 
-### starlette 1.11.1 — LICENSE.md
+### starlette 1.11.2 — LICENSE.md
 
 ```
 Copyright © 2018, [Encode OSS Ltd](https://www.encode.io/).

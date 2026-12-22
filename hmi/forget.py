@@ -29,6 +29,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+from .i18n import T
+
 ENTRY_DELIMITER = "\n§\n"            # el mismo de Hermes
 CORE_FILES = {"memory": "MEMORY.md", "user": "USER.md"}
 TRASH_DAYS = 30
@@ -132,7 +134,7 @@ class Forgetter:
 
     def _core_path(self, group: str) -> Path:
         if group not in CORE_FILES:
-            raise ForgetError("archivo de memoria desconocido")
+            raise ForgetError(T("archivo de memoria desconocido"))
         return self.home / "memories" / CORE_FILES[group]
 
     def forget_core(self, group: str, node_id: str, label: str = "") -> dict:
@@ -142,18 +144,18 @@ class Forgetter:
             try:
                 raw = path.read_text(encoding="utf-8")
             except OSError as e:
-                raise ForgetError(f"no pude leer {path.name}") from e
+                raise ForgetError(T("no pude leer {0}", path.name)) from e
             entries = parse_entries(raw)
             hits = [i for i, e in enumerate(entries) if core_id(group, e) == node_id]
             if len(hits) != 1:
-                raise ForgetError("esa entrada cambió o ya no está: recargá la memoria y probá de nuevo")
+                raise ForgetError(T("esa entrada cambió o ya no está: recargá la memoria y probá de nuevo"))
             i = hits[0]
             gone = entries[i]
             remaining = entries[:i] + entries[i + 1:]
             new_raw = ENTRY_DELIMITER.join(remaining)
             # Verificación: el archivo nuevo es exactamente el de antes menos esa entrada.
             if parse_entries(new_raw) != remaining or len(remaining) != len(entries) - 1:
-                raise ForgetError("la verificación no dio: no se tocó nada")
+                raise ForgetError(T("la verificación no dio: no se tocó nada"))
             backup = f"{tid}-{path.name}"
             self.trash.mkdir(mode=0o700, parents=True, exist_ok=True)
             atomic_write(self.trash / backup, raw)               # copia completa de antes
@@ -179,7 +181,7 @@ class Forgetter:
         import lancedb
         path = self.home / "lancedb"
         if not (path / f"{TABLE}.lance").exists():
-            raise ForgetError("no hay memoria larga (LanceDB)")
+            raise ForgetError(T("no hay memoria larga (LanceDB)"))
         return lancedb.connect(str(path)).open_table(TABLE)
 
     def forget_rows(self, fact_id: str | None, turn_ids: list[str], label: str = "") -> dict:
@@ -191,18 +193,18 @@ class Forgetter:
         if not ids:
             return {}
         if not all(_ID.match(x) for x in ids):
-            raise ForgetError("identificador inválido")
+            raise ForgetError(T("identificador inválido"))
         table = self._table()
         data = table.to_arrow()
         rows = data.filter(pc.is_in(data["id"], value_set=pa.array(ids)))
         kinds = dict(zip(rows["id"].to_pylist(), rows["kind"].to_pylist()))
         if fact_id and kinds.get(fact_id) != "fact":
-            raise ForgetError("ese recuerdo ya no está en la memoria larga")
+            raise ForgetError(T("ese recuerdo ya no está en la memoria larga"))
         if any(kinds.get(t) not in (None, "turn") for t in turn_ids):
-            raise ForgetError("solo se pueden borrar fragmentos de charlas junto con un recuerdo")
+            raise ForgetError(T("solo se pueden borrar fragmentos de charlas junto con un recuerdo"))
         found = [x for x in ids if x in kinds]
         if not found:
-            raise ForgetError("no encontré nada para borrar")
+            raise ForgetError(T("no encontré nada para borrar"))
         tid = _trash_id()
         self.trash.mkdir(mode=0o700, parents=True, exist_ok=True)
         name = f"{tid}.arrow"
@@ -210,7 +212,7 @@ class Forgetter:
         before = table.count_rows()
         table.delete("id IN (" + ", ".join(f"'{x}'" for x in found) + ")")
         if table.count_rows() != before - len(found):
-            raise ForgetError("LanceDB no borró lo esperado (revisá la papelera)")
+            raise ForgetError(T("LanceDB no borró lo esperado (revisá la papelera)"))
         return self._add({"id": tid, "ts": time.time(), "type": "rows", "fact": fact_id if fact_id in kinds else None,
                           "label": label, "files": [name], "turns": sum(kinds[x] == "turn" for x in found)})
 
@@ -231,7 +233,7 @@ class Forgetter:
         items = self._index()
         item = next((it for it in items if it.get("id") == tid and not it.get("restored")), None)
         if not item:
-            raise ForgetError("eso ya no está en la papelera")
+            raise ForgetError(T("eso ya no está en la papelera"))
         for it in item.get("parts", [item]):
             (self._restore_core if it["type"] == "core" else self._restore_rows)(it)
         item["restored"] = time.time()

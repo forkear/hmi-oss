@@ -33,7 +33,8 @@ export function translatePage(root = document.documentElement) {
 
 // Etiquetas fijas que manda el servidor en castellano (roles, idiomas y calidades de las voces, niveles de «Cuánto
 // piensa», títulos de la ayuda…). Se traducen al llegar, solo en estos mensajes y campos: lo demás son datos.
-const LABELED = new Set(["users", "role", "voices", "opencode", "usage", "help", "agent_effort", "agents", "agent"]);
+const LABELED = new Set(["users", "role", "voices", "opencode", "usage", "help", "agent_effort", "agents", "agent", "team", "team_powers", "pulse", "system"]);
+const MORE = { help: ["title", "description"], team_powers: ["lose"], pulse: ["detail"], team: ["description"] };   // además de FIELDS
 const FIELDS = new Set(["role_label", "lang_name", "country", "quality", "same", "hint", "label"]);
 const label = (s) => dict[s] ?? s.split(" · ").map((x) => dict[x] ?? x).join(" · ");
 
@@ -41,13 +42,13 @@ export function translateMessage(m) {
   if (LANG === "es" || !LABELED.has(m?.type)) return m;
   const walk = (o) => {
     for (const [k, v] of Object.entries(o)) {
-      if (typeof v === "string") { if (FIELDS.has(k) || (m.type === "help" && (k === "title" || k === "description"))) o[k] = label(v); }
+      if (typeof v === "string") { if (FIELDS.has(k) || MORE[m.type]?.includes(k)) o[k] = label(v); }
       else if (v && typeof v === "object") {
-        if (k === "roles" || k === "langs") for (const id of Object.keys(v)) v[id] = label(v[id]);
+        if ((k === "roles" || k === "langs") && !Array.isArray(v)) for (const id of Object.keys(v)) v[id] = label(v[id]);
         else walk(v);
       }
     }
   };
-  walk(m);
+  walk(m.type === "team" ? { roles: m.roles || [] } : m);              // del equipo, solo los roles: lo demás lo escribieron personas o agentes
   return m;
 }

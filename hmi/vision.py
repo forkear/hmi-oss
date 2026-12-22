@@ -12,6 +12,9 @@ import re
 
 import httpx
 
+from . import i18n
+from .i18n import T
+
 log = logging.getLogger("hmi.vision")
 
 # Bloque que precede al mensaje del usuario en Hermes. Es lo único que queda de la foto.
@@ -69,14 +72,15 @@ class Vision:
 
     async def describe(self, image: bytes, question: str = "") -> str:
         if not self.available:
-            raise VisionError("no hay modelo de visión configurado")
+            raise VisionError(T("no hay modelo de visión configurado"))
         mime = image_mime(image)
         if not mime:
-            raise VisionError("la imagen no es JPEG, PNG ni WebP")
+            raise VisionError(T("la imagen no es JPEG, PNG ni WebP"))
         prompt = PROMPT
         if question:
             prompt += (f"\nLa persona pregunta: «{question[:300]}». Incluí los detalles necesarios "
                        "para responderlo, pero no lo respondas vos.")
+        prompt = i18n.prompt(prompt, i18n.current())
         url = f"data:{mime};base64," + base64.b64encode(image).decode()
         body = {"model": self.model, "max_tokens": 350, "temperature": 0.2,
                 "messages": [{"role": "user", "content": [
@@ -93,8 +97,8 @@ class Vision:
             usage.record(self.url, self.model, r.json().get("usage"), kind="vision")
             text = r.json()["choices"][0]["message"]["content"] or ""
         except (ValueError, KeyError, IndexError, TypeError) as e:
-            raise VisionError("respuesta inválida") from e
+            raise VisionError(T("respuesta inválida")) from e
         text = _THINK.sub("", text).strip()
         if not text:
-            raise VisionError("descripción vacía")
+            raise VisionError(T("descripción vacía"))
         return text

@@ -25,6 +25,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from . import i18n
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.team")
@@ -175,7 +177,7 @@ def hermes_env() -> dict:
 def hermes_bin() -> str:
     exe = settings.hermes_bin or shutil.which("hermes") or str(Path.home() / ".local" / "bin" / "hermes")
     if not Path(exe).exists():
-        raise TeamError("no encontré la CLI de Hermes")
+        raise TeamError(T("no encontré la CLI de Hermes"))
     return exe
 
 
@@ -188,7 +190,7 @@ async def run_hermes(*args: str, timeout: float = 120) -> str:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except asyncio.TimeoutError:
         proc.kill()
-        raise TeamError(f"Hermes no respondió a tiempo ({args[0]} {args[1] if len(args) > 1 else ''})") from None
+        raise TeamError(T("Hermes no respondió a tiempo ({0} {1})", args[0], args[1] if len(args) > 1 else '')) from None
     text = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", out.decode(errors="replace")).strip()
     if proc.returncode != 0:
         last = text.splitlines()[-1] if text else f"código {proc.returncode}"
@@ -218,9 +220,9 @@ def existing_profiles() -> set[str]:
 def check_name(name: str) -> str:
     name = (name or "").strip().lower()
     if not NAME.match(name):
-        raise TeamError("el nombre tiene que empezar con una letra y usar solo minúsculas, números y guiones (2 a 24)")
+        raise TeamError(T("el nombre tiene que empezar con una letra y usar solo minúsculas, números y guiones (2 a 24)"))
     if name in RESERVED or name == _lead_name().lower():
-        raise TeamError("ese nombre está reservado")
+        raise TeamError(T("ese nombre está reservado"))
     return name
 
 
@@ -291,11 +293,11 @@ def store_role(name: str, role: str) -> None:
 async def create_agent(name: str, role: str, description: str = "", soul: str = "", engine: str = "") -> dict:
     name = check_name(name)
     if name in existing_profiles():
-        raise TeamError(f"ya existe un subagente «{name}»")
+        raise TeamError(T("ya existe un subagente «{0}»", name))
     tpl = ROLES.get(role) or ROLES["custom"]
-    description = (description or tpl["description"]).strip()[:400]
+    description = (description or T(tpl["description"])).strip()[:400]
     if not description:
-        raise TeamError("falta la descripción del rol (sirve para que el agente principal sepa qué encargarle)")
+        raise TeamError(T("falta la descripción del rol (sirve para que el agente principal sepa qué encargarle)"))
     role = role if role in ROLES else "custom"
     if (engine or "opencode") == "opencode" and role in DIRECT_ROLES:
         return await _create_direct(name, role, description, soul)
@@ -304,7 +306,7 @@ async def create_agent(name: str, role: str, description: str = "", soul: str = 
     pdir = profile_dir(name)
     try:
         if not pdir.is_dir():
-            raise TeamError("Hermes no creó la carpeta del perfil")
+            raise TeamError(T("Hermes no creó la carpeta del perfil"))
         (pdir / "SOUL.md").write_text(f"# SOUL.md — {name}\n\n{soul}{COMMON_SOUL}")
         # El clon trae la memoria del agente principal (incluida la wallet): memoria propia y mínima.
         shutil.rmtree(pdir / "lancedb", ignore_errors=True)
@@ -368,10 +370,10 @@ async def set_engine(name: str, engine: str) -> str:
     from . import crew
     name = check_name(name)
     if name not in existing_profiles():
-        raise TeamError("ese subagente no existe")
+        raise TeamError(T("ese subagente no existe"))
     busy = [t for t in await asyncio.to_thread(_tasks_of, name) if t in ("running", "claimed")]
     if busy:
-        raise TeamError(f"{name} está trabajando: esperá a que termine")
+        raise TeamError(T("{0} está trabajando: esperá a que termine", name))
     try:
         if engine == "opencode":
             return await asyncio.to_thread(crew.to_opencode, name)
@@ -392,7 +394,7 @@ async def set_engine_all(engine: str) -> str:
         except TeamError as e:
             skipped.append(f"{n} ({e})")
     label = "OpenCode directo" if engine == "opencode" else "Hermes + OpenCode"
-    out = f"Con {label}: {', '.join(done)}." if done else f"No había nadie para pasar a {label}."
+    out = T("Con {0}: {1}.", label, ", ".join(done)) if done else T("No había nadie para pasar a {0}.", label)
     return out + (f" Quedaron como estaban: {'; '.join(skipped)}." if skipped else "")
 
 
@@ -455,9 +457,9 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
     se pide) para siempre."""
     name = check_name(name)
     if name not in existing_profiles():
-        raise TeamError("ese subagente ya no existe")
+        raise TeamError(T("ese subagente ya no existe"))
     if running:
-        raise TeamError(f"{name} está trabajando en una tarea: esperá a que termine o bloqueala antes")
+        raise TeamError(T("{0} está trabajando en una tarea: esperá a que termine o bloqueala antes", name))
     from .equipo_gateway import forget_token
     forget_token(name)                                # su contenedor ya no puede pedir nada al servicio del equipo
     from .members import forget_agent
@@ -484,7 +486,7 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
     else:
         await run_hermes("profile", "export", name, "-o", str(archive), timeout=300)
     if not archive.exists() or archive.stat().st_size == 0:
-        raise TeamError("no pude guardar la copia del perfil: no se borró nada")
+        raise TeamError(T("no pude guardar la copia del perfil: no se borró nada"))
     archive.chmod(0o600)
     description = ""
     try:
@@ -516,9 +518,9 @@ async def restore_agent(trash_id: str) -> dict:
     items = _prune_trash()
     it = next((x for x in items if x.get("id") == trash_id and not x.get("restored")), None)
     if not it:
-        raise TeamError("eso ya no está en la papelera")
+        raise TeamError(T("eso ya no está en la papelera"))
     if it["name"] in existing_profiles():
-        raise TeamError(f"ya hay un subagente «{it['name']}»: dalo de baja o renombralo antes")
+        raise TeamError(T("ya hay un subagente «{0}»: dalo de baja o renombralo antes", it['name']))
     if it.get("engine") == "opencode":
         import tarfile
         from . import crew
@@ -542,7 +544,7 @@ def purge_trash(trash_id: str) -> dict:
     items = _prune_trash()
     it = next((x for x in items if x.get("id") == trash_id), None)
     if not it:
-        raise TeamError("eso ya no está en la papelera")
+        raise TeamError(T("eso ya no está en la papelera"))
     for f in it.get("files", []):
         if f and "/" not in f and f not in (".", ".."):
             _remove(trash_dir() / f)
@@ -570,11 +572,11 @@ async def set_agent_opencode(name: str, model: str) -> dict:
     """Elige con qué modelo programa ese agente: queda escrito en su personalidad (cada tarea nueva la lee)."""
     name = check_name(name)
     if name not in existing_profiles():
-        raise TeamError("ese subagente no existe")
+        raise TeamError(T("ese subagente no existe"))
     if model:
         from .team import opencode_models
         if model not in await opencode_models():
-            raise TeamError("ese modelo no está en la lista de OpenCode")
+            raise TeamError(T("ese modelo no está en la lista de OpenCode"))
     _write_agent_model(name, model)
     log.info("equipo: %s programa con %s", name, model or "el modelo predeterminado de OpenCode")
     return {"name": name, "model": model}
@@ -648,8 +650,10 @@ REVIEW_RULE = ("\n## Revisar, auditar o analizar código: con `equipo revisar`\n
 # Tareas de análisis (revisar, auditar, inventariar…): eran casi todos los bucles. El agente leía el proyecto a mano y
 # probaba cosas con scripts de Python; a ~60-90 mil tokens de contexto el modelo local empezaba a repetir el mismo
 # comando. Para ellas la regla de `equipo revisar` va PRIMERO y como obligatoria, con pasos concretos.
-_ANALYSIS_TITLE = re.compile(r"\s*(revis|audit|anali|análisis|inventari|evalu|diagnostic|inspecci|relev)", re.I)
-_CODE_TITLE = re.compile(r"\s*(aplic|corregi|correcci|arregl|implement|cre[aá]|agreg|program|escrib|refactor|migr|instal)", re.I)
+_ANALYSIS_TITLE = re.compile(r"\s*(revis|audit|anali|análisis|inventari|evalu|diagnostic|inspecci|relev|"
+                             r"review(?:ing)?\b(?! (?:page|form|section|list|component|card|system))|analy[sz]e|assess|inspect)", re.I)
+_CODE_TITLE = re.compile(r"\s*(aplic|corregi|correcci|arregl|implement|cre[aá]|agreg|program|escrib|refactor|migr|instal|"
+                         r"apply|fix|repair|creat|add\b|build|writ|correct|updat|harden)", re.I)
 
 
 def is_analysis(agent: str, title: str) -> bool:
@@ -798,24 +802,24 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
         agent = ""
     if agent not in team_names:
         # al agente principal le pasó de poner el nombre de la tarea en lugar del agente: que el error lo diga
-        raise TeamError(f"«{agent or '?'}» no es un agente del equipo. A quién se la asignás va primero "
-                        f"(`equipo tarea AGENTE --titulo … --pedido …`); agentes: {', '.join(team_names) or 'ninguno todavía'}")
+        raise TeamError(T("«{0}» no es un agente del equipo. A quién se la asignás va primero (`equipo tarea "
+                          "AGENTE --titulo … --pedido …`); agentes: {1}", agent or '?', ', '.join(team_names) or T("ninguno todavía")))
     title = re.sub(r"\s+", " ", title or "").strip()[:140]
     body = (body or "").strip()[:6000]
     if len(title) < 3:
-        raise TeamError("poné un título para la tarea")
+        raise TeamError(T("poné un título para la tarea"))
     if not body:
-        raise TeamError("describí qué tiene que hacer")
+        raise TeamError(T("describí qué tiene que hacer"))
     if opencode_model:
         from .team import opencode_models
         if opencode_model not in await opencode_models():
-            raise TeamError("ese modelo de OpenCode no está disponible")
+            raise TeamError(T("ese modelo de OpenCode no está disponible"))
     if parent and not TASK_ID.match(parent):
-        raise TeamError("tarea de origen inválida")
+        raise TeamError(T("tarea de origen inválida"))
     if project:
         from . import projects
         if not projects.exists(project):
-            raise TeamError(f"no existe el proyecto «{project}» (proyectos: "
+            raise TeamError(T("no existe el proyecto «{0}» (proyectos: ", project)
                             + (", ".join(p["slug"] for p in projects.listing()) or "ninguno") + ")")
         # las tareas de un proyecto son para su equipo (el flujo automático sigue lo que ya está en marcha)
         if projects.finished(project):        # algo nuevo para hacer: deja de estar terminado
@@ -823,9 +827,9 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
         from . import members
         if created_by != "flujo" and not members.is_member(project, agent):
             team = members.of(project)
-            raise TeamError(f"{agent} no está en el equipo de «{project}» ("
-                            + (f"están: {', '.join(team)}" if team else "no tiene a nadie") + "). El usuario lo suma desde la "
-                            "ficha del proyecto, o pedile permiso y usá `equipo proyecto-equipo " + project + " --sumar " + agent + "`")
+            raise TeamError(T("{0} no está en el equipo de «{1}» (", agent, project)
+                            + (T("están: {0}", ', '.join(team)) if team else T("no tiene a nadie")) + T("). El usuario lo suma desde la ficha del proyecto, o pedile permiso y usá `equipo "
+                                                                                                 "proyecto-equipo ") + project + " --sumar " + agent + "`")
         work = projects.path_of(project)
         body = projects.task_preamble(project) + body
     else:
@@ -837,6 +841,8 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
         body += task_rules(agent, title, work, opencode_model)   # sin modelo propio: el del agente, al momento de programar
     elif opencode_model:
         body += f"\n\n{TASK_MODEL} {opencode_model}"
+    if not direct and i18n.rule():                     # a OpenCode directo se lo dice run_opencode
+        body += f"\n\n{i18n.rule()}"
     # las de análisis nacen frenadas: primero la HMI le pide el análisis a OpenCode (prereview) y después la libera
     analysis = is_analysis(agent, title) and not direct
     args = ["kanban", "create", title, "--assignee", agent, "--workspace", f"dir:{work}", "--body", body,
@@ -879,14 +885,14 @@ _RELEASE = ("from hermes_cli import kanban_db as kb; from hermes_cli.kanban_db_c
 async def release_triage(task_id: str, note: str = "") -> str:
     """Devuelve a la cola una tarea que Hermes pasó a "sin clasificar" (la bloquearon dos veces por lo mismo)."""
     if not TASK_ID.match(task_id or ""):
-        raise TeamError("tarea inválida")
+        raise TeamError(T("tarea inválida"))
     raw = await run_hermes("--print-runtime-command", timeout=30)
     try:
         cmd = json.loads(raw[raw.index("["):])
         code = cmd[-1]
         cut = code.index("runpy.run_module(")
     except (ValueError, IndexError, AttributeError):
-        raise TeamError("no pude preparar a Hermes para devolverla a la cola") from None
+        raise TeamError(T("no pude preparar a Hermes para devolverla a la cola")) from None
     if note:
         await run_hermes("kanban", "comment", "--author", "usuario", task_id, note)
     await try_ensure_rules(task_id)
@@ -897,15 +903,15 @@ async def release_triage(task_id: str, note: str = "") -> str:
         out, _ = await asyncio.wait_for(proc.communicate(), 60)
     except asyncio.TimeoutError:
         proc.kill()
-        raise TeamError("Hermes no respondió a tiempo") from None
+        raise TeamError(T("Hermes no respondió a tiempo")) from None
     text = out.decode(errors="replace").strip()
     if proc.returncode != 0 or not text.endswith("ok"):
         if await asyncio.to_thread(task_status, task_id) in ("ready", "todo", "running", "claimed"):
-            return "Ya estaba en la cola."
+            return T("Ya estaba en la cola.")
         log.warning("equipo: no pude sacar %s de sin clasificar: %s", task_id, text[-400:])
-        raise TeamError("no pude devolverla a la cola" + (f": {text.splitlines()[-1][:200]}" if text else ""))
+        raise TeamError(T("no pude devolverla a la cola") + (f": {text.splitlines()[-1][:200]}" if text else ""))
     log.info("equipo: tarea %s sacada de sin clasificar", task_id)
-    return "Vuelve a la cola: arranca en cuanto lo que espera esté hecho."
+    return T("Vuelve a la cola: arranca en cuanto lo que espera esté hecho.")
 
 
 def _worker_pid(task_id: str) -> int | None:
@@ -960,24 +966,26 @@ async def stop_task(task_id: str, reason: str = "") -> str:
     """Frena a un agente: bloquea la tarea (no se vuelve a tomar sola; lo hecho queda) y termina su
     proceso enseguida (Hermes lo haría recién 2 minutos después)."""
     if not TASK_ID.match(task_id or ""):
-        raise TeamError("tarea inválida")
+        raise TeamError(T("tarea inválida"))
     pid = await asyncio.to_thread(_worker_pid, task_id)
-    reason = (reason or "").strip()[:500] or "Detenida por el usuario desde el HMI."
+    reason = (reason or "").strip()[:500] or T("Detenida por el usuario desde el HMI.")
     await run_hermes("kanban", "block", task_id, reason, "--kind", "needs_input")
     from . import worker
     if await worker.stop(task_id):                       # la corría la HMI con OpenCode directo
         log.info("equipo: tarea %s detenida (OpenCode directo)", task_id)
     killed = await asyncio.to_thread(_kill_worker, pid)
     log.info("equipo: tarea %s detenida%s", task_id, "" if killed else " (no había proceso vivo)")
-    return "Tarea detenida: quedó bloqueada con lo que llevaba hecho. Desbloqueala para que siga, o comentale qué cambiar."
+    return T("Tarea detenida: quedó bloqueada con lo que llevaba hecho. Desbloqueala para que siga, o "
+             "comentale qué cambiar.")
 
 
 async def requeue_done(task_id: str, note: str,
-                       reason: str = "Reencolada por la HMI: el trabajo ya estaba hecho, falta cerrarla.") -> None:
+                       reason: str = "") -> None:
     """Después de detener a un agente trabado: deja una nota (el próximo intento, que arranca con una sesión
     nueva, la ve entre los comentarios) y la vuelve a poner en cola."""
     if not TASK_ID.match(task_id or ""):
-        raise TeamError("tarea inválida")
+        raise TeamError(T("tarea inválida"))
+    reason = reason or T("Reencolada por la HMI: el trabajo ya estaba hecho, falta cerrarla.")
     await run_hermes("kanban", "comment", task_id, note, "--author", "hmi")
     await try_ensure_rules(task_id)
     await run_hermes("kanban", "unblock", task_id, "--reason", reason)
@@ -1001,22 +1009,22 @@ async def pause_tasks(ids: list[str] | None = None) -> str:
     if ids:
         bad = [i for i in ids if not TASK_ID.match(i or "")]
         if bad:
-            raise TeamError(f"tarea inválida: {bad[0]}")
+            raise TeamError(T("tarea inválida: {0}", bad[0]))
         missing = [i for i in ids if i not in by_id]
         if missing:
-            raise TeamError(f"no existe la tarea {missing[0]}")
+            raise TeamError(T("no existe la tarea {0}", missing[0]))
         busy = [i for i in ids if by_id[i]["status"] in ("running", "claimed")]
         if busy and len(ids) == 1:
-            raise TeamError("esa tarea ya está trabajando: para frenarla usá Detener")
+            raise TeamError(T("esa tarea ya está trabajando: para frenarla usá Detener"))
         pick = [i for i in ids if by_id[i]["status"] in PAUSABLE]
     else:
         pick = [t["id"] for t in items if t["status"] in ("todo", "ready")]
     if not pick:
-        return "No había tareas en cola para pausar."
-    await run_hermes("kanban", "schedule", pick[0], PAUSE_NOTE, *(["--ids", *pick[1:]] if len(pick) > 1 else []))
+        return T("No había tareas en cola para pausar.")
+    await run_hermes("kanban", "schedule", pick[0], T(PAUSE_NOTE), *(["--ids", *pick[1:]] if len(pick) > 1 else []))
     log.info("equipo: pausadas %s", ", ".join(pick))
-    return "Tarea pausada: no se va a ejecutar hasta que la reanudes." if len(pick) == 1 \
-        else f"{len(pick)} tareas pausadas: no se van a ejecutar hasta que las reanudes."
+    return T("Tarea pausada: no se va a ejecutar hasta que la reanudes.") if len(pick) == 1 \
+        else T("{0} tareas pausadas: no se van a ejecutar hasta que las reanudes.", len(pick))
 
 
 async def resume_tasks(ids: list[str] | None = None) -> str:
@@ -1027,17 +1035,17 @@ async def resume_tasks(ids: list[str] | None = None) -> str:
     if ids:
         bad = [i for i in ids if not TASK_ID.match(i or "")]
         if bad:
-            raise TeamError(f"tarea inválida: {bad[0]}")
+            raise TeamError(T("tarea inválida: {0}", bad[0]))
         pick = [i for i in ids if i in paused]
         if not pick:
-            return "Esa tarea no estaba pausada." if len(ids) == 1 else "Ninguna de esas tareas estaba pausada."
+            return T("Esa tarea no estaba pausada.") if len(ids) == 1 else T("Ninguna de esas tareas estaba pausada.")
     else:
         pick = sorted(paused)
     if not pick:
-        return "No había tareas pausadas."
-    await run_hermes("kanban", "unblock", *pick, "--reason", "Reanudada desde la HMI.")
+        return T("No había tareas pausadas.")
+    await run_hermes("kanban", "unblock", *pick, "--reason", T("Reanudada desde la HMI."))
     log.info("equipo: reanudadas %s", ", ".join(pick))
-    return "Tarea reanudada: vuelve a la cola." if len(pick) == 1 else f"{len(pick)} tareas reanudadas: vuelven a la cola."
+    return T("Tarea reanudada: vuelve a la cola.") if len(pick) == 1 else T("{0} tareas reanudadas: vuelven a la cola.", len(pick))
 
 
 async def delete_tasks(ids: list[str] | None = None) -> str:
@@ -1050,25 +1058,25 @@ async def delete_tasks(ids: list[str] | None = None) -> str:
     if ids:
         bad = [i for i in ids if not TASK_ID.match(i or "")]
         if bad:
-            raise TeamError(f"tarea inválida: {bad[0]}")
+            raise TeamError(T("tarea inválida: {0}", bad[0]))
         missing = [i for i in ids if i not in by_id]
         if missing:
-            raise TeamError(f"no existe la tarea {missing[0]}")
+            raise TeamError(T("no existe la tarea {0}", missing[0]))
         if any(by_id[i]["status"] in ("running", "claimed") for i in ids):
-            raise TeamError("esa tarea está trabajando: primero detenela" if len(ids) == 1 else "hay tareas trabajando: primero detenelas")
+            raise TeamError(T("esa tarea está trabajando: primero detenela") if len(ids) == 1 else T("hay tareas trabajando: primero detenelas"))
         pick = list(dict.fromkeys(ids))
     else:
         pick = [t["id"] for t in items if t.get("paused")]
     if not pick:
-        return "No había tareas pausadas para eliminar."
+        return T("No había tareas pausadas para eliminar.")
     freed = await asyncio.to_thread(dependents, pick)
     await run_hermes("kanban", "archive", *pick)
     await run_hermes("kanban", "archive", "--rm", *pick)
     log.info("equipo: eliminadas %s", ", ".join(pick))
-    msg = "Tarea eliminada." if len(pick) == 1 else f"{len(pick)} tareas eliminadas."
+    msg = T("Tarea eliminada.") if len(pick) == 1 else T("{0} tareas eliminadas.", len(pick))
     if freed:
-        names = ", ".join(f"«{t['title'][:60]}»" for t in freed[:3]) + (f" y {len(freed) - 3} más" if len(freed) > 3 else "")
-        msg += f" {names} ya no {'la' if len(pick) == 1 else 'las'} {'espera' if len(freed) == 1 else 'esperan'}."
+        names = ", ".join(f"«{t['title'][:60]}»" for t in freed[:3]) + (T(" y {0} más", len(freed) - 3) if len(freed) > 3 else "")
+        msg += T(" {0} ya no {1} {2}.", names, T("la") if len(pick) == 1 else T("las"), T("espera") if len(freed) == 1 else T("esperan"))
     return msg
 
 
@@ -1079,61 +1087,61 @@ async def reassign_task(task_id: str, agent: str, note: str = "") -> str:
     """Le pasa una tarea a otro agente. Solo si no está trabajando (pausada, frenada, bloqueada o en cola):
     conserva la carpeta, lo hecho y los comentarios; el agente nuevo programa con SU modelo."""
     if not TASK_ID.match(task_id or ""):
-        raise TeamError("tarea inválida")
+        raise TeamError(T("tarea inválida"))
     from .team import task_detail
     t = await asyncio.to_thread(task_detail, task_id)
     if not t:
-        raise TeamError("no encontré esa tarea")
+        raise TeamError(T("no encontré esa tarea"))
     try:
         agent = check_name(agent)
     except TeamError:
         agent = ""
     names = sorted(existing_profiles())
     if agent not in names:
-        raise TeamError(f"«{agent or '?'}» no es un agente del equipo (agentes: {', '.join(names) or 'ninguno'})")
+        raise TeamError(T("«{0}» no es un agente del equipo (agentes: {1})", agent or '?', ', '.join(names) or T("ninguno")))
     old = t.get("assignee") or ""
     if agent == old:
-        return f"Ya era de {agent}."
+        return T("Ya era de {0}.", agent)
     st = t.get("status")
     if st in ("running", "claimed"):
-        raise TeamError("está trabajando: frenala o pausala primero y después reasignala")
+        raise TeamError(T("está trabajando: frenala o pausala primero y después reasignala"))
     if st not in REASSIGNABLE:
-        raise TeamError("ya terminó: solo se reasignan tareas en cola, pausadas, frenadas o bloqueadas")
+        raise TeamError(T("ya terminó: solo se reasignan tareas en cola, pausadas, frenadas o bloqueadas"))
     from . import crew
     if old and crew.is_crew(old) != crew.is_crew(agent):
-        raise TeamError(f"{old} y {agent} trabajan con motores distintos (OpenCode directo / Hermes): "
-                        "reasigná entre agentes del mismo tipo")
+        raise TeamError(T("{0} y {1} trabajan con motores distintos (OpenCode directo / Hermes): reasigná entre "
+                          "agentes del mismo tipo", old, agent))
     project = t.get("project")
     if project:
         from . import members
         if not members.is_member(project, agent):
-            raise TeamError(f"{agent} no está en el equipo de «{project}»: sumalo desde la ficha del proyecto primero")
+            raise TeamError(T("{0} no está en el equipo de «{1}»: sumalo desde la ficha del proyecto primero", agent, project))
     await run_hermes("kanban", "assign", task_id, agent)
     note = (note or "").strip()[:1000]
     await run_hermes("kanban", "comment", "--author", "usuario", task_id,
-                     f"Reasignada de {old or 'nadie'} a {agent}." + (f" {note}" if note else ""))
+                     T("Reasignada de {0} a {1}.", old or T("nadie"), agent) + (f" {note}" if note else ""))
     log.info("equipo: tarea %s reasignada de %s a %s", task_id, old, agent)
-    return f"Ahora la tarea es de {agent}."
+    return T("Ahora la tarea es de {0}.", agent)
 
 
 async def task_action(task_id: str, action: str, text: str = "") -> str:
     """Acciones sobre una tarea del tablero. Devuelve un mensaje para mostrar."""
     if not TASK_ID.match(task_id or ""):
-        raise TeamError("tarea inválida")
+        raise TeamError(T("tarea inválida"))
     text = (text or "").strip()[:2000]
     if action == "comment":
         if not text:
-            raise TeamError("escribí el comentario")
+            raise TeamError(T("escribí el comentario"))
         await run_hermes("kanban", "comment", "--author", "usuario", task_id, text)
-        return "Comentario agregado."
+        return T("Comentario agregado.")
     if action == "approve":
-        await run_hermes("kanban", "complete", task_id, "--result", text or "Aprobada desde la HMI.")
-        return "Tarea aprobada."
+        await run_hermes("kanban", "complete", task_id, "--result", text or T("Aprobada desde la HMI."))
+        return T("Tarea aprobada.")
     if action == "changes":
         if not text:
-            raise TeamError("contá qué hay que cambiar")
+            raise TeamError(T("contá qué hay que cambiar"))
         await run_hermes("kanban", "request-changes", task_id, text)
-        return "Se la devolviste con los cambios pedidos."
+        return T("Se la devolviste con los cambios pedidos.")
     if action == "stop":
         return await stop_task(task_id, text)
     if action == "pause":
@@ -1148,8 +1156,8 @@ async def task_action(task_id: str, action: str, text: str = "") -> str:
                 await run_hermes("kanban", "comment", "--author", "usuario", task_id, text)
             await try_ensure_rules(task_id)
             prereview.enqueue(task_id, "triage" if st == "triage" else "unblock")
-            return ("Primero OpenCode revisa el código (unos minutos, cuando nadie esté trabajando); con el informe "
-                    "listo, vuelve sola a la cola.")
+            return (T("Primero OpenCode revisa el código (unos minutos, cuando nadie esté trabajando); con el "
+                      "informe listo, vuelve sola a la cola."))
         if st == "triage":
             return await release_triage(task_id, text)
         await try_ensure_rules(task_id)
@@ -1161,15 +1169,15 @@ async def task_action(task_id: str, action: str, text: str = "") -> str:
             from .team import task_detail
             st = ((await asyncio.to_thread(task_detail, task_id)) or {}).get("status")
             if st in ("ready", "todo", "running", "claimed"):
-                return "Ya estaba desbloqueada: está en la cola."
+                return T("Ya estaba desbloqueada: está en la cola.")
             raise e
-        return "Tarea desbloqueada: vuelve a la cola."
+        return T("Tarea desbloqueada: vuelve a la cola.")
     if action == "reassign":                # text: "AGENTE" o "AGENTE: nota"
         agent, _, note = text.partition(":")
         return await reassign_task(task_id, agent.strip(), note)
     if action == "archive":
         await run_hermes("kanban", "archive", task_id)
-        return "Tarea archivada."
+        return T("Tarea archivada.")
     if action == "delete":
         return await delete_tasks([task_id])
-    raise TeamError("acción desconocida")
+    raise TeamError(T("acción desconocida"))

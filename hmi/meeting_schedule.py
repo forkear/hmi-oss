@@ -37,6 +37,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.meeting")
@@ -119,11 +120,11 @@ def clean_config(cfg: dict) -> dict:
         top = max(0, min(5, int(cfg.get("top", DEFAULTS["top"]))))
         score = max(1.0, min(5.0, round(float(cfg.get("min_score", DEFAULTS["min_score"])) * 2) / 2))
     except (TypeError, ValueError):
-        raise ValueError("valores inválidos") from None
+        raise ValueError(T("valores inválidos")) from None
     if cfg.get("enabled") and mode == "horario" and (not times or not days):
-        raise ValueError("elegí al menos un horario y un día")
+        raise ValueError(T("elegí al menos un horario y un día"))
     if cfg.get("enabled") and mode == "libre" and top == 0:
-        raise ValueError("cuando no hay trabajo, al menos una propuesta tiene que aprobarse sola (si no, nunca avanza)")
+        raise ValueError(T("cuando no hay trabajo, al menos una propuesta tiene que aprobarse sola (si no, nunca avanza)"))
     return {"enabled": bool(cfg.get("enabled")), "mode": mode, "times": times, "days": days, "top": top, "min_score": score}
 
 
@@ -197,11 +198,11 @@ def team_busy() -> str:
     from .runtime import hub
     running = [t for t in team.tasks(None, 80) if t.get("status") in ("running", "claimed")]
     if running:
-        return f"esperando que terminen {len(running)} {'tarea' if len(running) == 1 else 'tareas'}"
+        return T("esperando que terminen {0} {1}", len(running), T("tarea") if len(running) == 1 else T("tareas"))
     if hub.turn is not None:
-        return "esperando que el agente principal termine de responder"
+        return T("esperando que el agente principal termine de responder")
     if meeting_live.current and meeting_live.current.phase in ("opening", "reports", "ideas", "votes", "closing"):
-        return "esperando que termine otra reunión"
+        return T("esperando que termine otra reunión")
     return ""
 
 
@@ -235,7 +236,7 @@ async def tick(now: datetime | None = None) -> None:
         slot, missed = due(cfg, now)
         changes = {"last_seen": now.strftime("%Y-%m-%dT%H:%M:%S")}
         for m in missed:
-            note(slug, f"{m[-5:]} · salteada: el servidor estaba apagado", "skip")
+            note(slug, T("{0} · salteada: el servidor estaba apagado", m[-5:]), "skip")
         if not slot:
             update(slug, **changes)
             continue
@@ -247,7 +248,7 @@ async def tick(now: datetime | None = None) -> None:
             continue
         update(slug, **changes, pending=None, waiting=None)
         if await asyncio.to_thread(projects.finished, slug):
-            note(slug, f"{slot[-5:]} · salteada: el proyecto está terminado", "skip")
+            note(slug, T("{0} · salteada: el proyecto está terminado", slot[-5:]), "skip")
             continue
         # ¿cambió algo desde la última reunión?
         past = await asyncio.to_thread(minutes.load, slug)
@@ -255,16 +256,16 @@ async def tick(now: datetime | None = None) -> None:
         commits = await asyncio.to_thread(projects.history, slug, 20)
         if not changed_since(past, tasks, commits):
             if cfg["state"] == "active":
-                note(slug, f"{slot[-5:]} · salteada: sin novedades desde la última reunión", "skip")
+                note(slug, T("{0} · salteada: sin novedades desde la última reunión", slot[-5:]), "skip")
             continue
         if cfg["state"] == "resting":
             update(slug, state="active", empty=0)
-            note(slug, f"{slot[-5:]} · se despertó: hubo cambios", "wake")
+            note(slug, T("{0} · se despertó: hubo cambios", slot[-5:]), "wake")
         try:
             await meeting_live.run_auto(slug, slot)
         except Exception:  # noqa: BLE001 — una reunión fallida no frena el reloj
             log.exception("reunión automática de %s falló", slug)
-            note(slug, f"{slot[-5:]} · falló la reunión", "error")
+            note(slug, T("{0} · falló la reunión", slot[-5:]), "error")
 
 
 async def _tick_free(slug: str, cfg: dict, now: datetime) -> None:
@@ -280,7 +281,7 @@ async def _tick_free(slug: str, cfg: dict, now: datetime) -> None:
         if not changed_since(past, tasks, commits) or project_has_work(tasks, slug):
             return
         update(slug, state="active", empty=0, idle_since=None)
-        note(slug, f"{now:%H:%M} · se despertó: hubo cambios", "wake")
+        note(slug, T("{0:%H:%M} · se despertó: hubo cambios", now), "wake")
         return
     tasks = await asyncio.to_thread(team.tasks, None, 160)
     if project_has_work(tasks, slug):
@@ -294,7 +295,7 @@ async def _tick_free(slug: str, cfg: dict, now: datetime) -> None:
         return
     since = cfg.get("idle_since")
     if not since:
-        update(slug, idle_since=now.timestamp(), waiting="el proyecto se quedó sin trabajo: reunión en un par de minutos")
+        update(slug, idle_since=now.timestamp(), waiting=T("el proyecto se quedó sin trabajo: reunión en un par de minutos"))
         return
     if now.timestamp() - since < IDLE_WAIT:
         return
@@ -303,7 +304,7 @@ async def _tick_free(slug: str, cfg: dict, now: datetime) -> None:
         await meeting_live.run_auto(slug, now.strftime("%Y-%m-%d %H:%M"))
     except Exception:  # noqa: BLE001
         log.exception("reunión automática de %s falló", slug)
-        note(slug, f"{now:%H:%M} · falló la reunión", "error")
+        note(slug, T("{0:%H:%M} · falló la reunión", now), "error")
         update(slug, state="resting")          # que un error no la repita cada dos minutos
 
 
@@ -335,7 +336,7 @@ async def draft(text: str, slug: str) -> dict:
     from .llm import LLMError, complete
     text = (text or "").strip()
     if len(text) < 4:
-        raise ValueError("contá qué días y a qué hora querés las reuniones")
+        raise ValueError(T("contá qué días y a qué hora querés las reuniones"))
     cur = get(slug)
     try:
         raw = await complete([{"role": "user", "content": DRAFT_PROMPT.format(
@@ -349,7 +350,7 @@ async def draft(text: str, slug: str) -> dict:
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        raise ValueError("no lo entendí: probá decirlo de otra forma (por ejemplo, «de lunes a viernes a las 9»)")
+        raise ValueError(T("no lo entendí: probá decirlo de otra forma (por ejemplo, «de lunes a viernes a las 9»)"))
     times = []
     for t in data.get("times") or []:
         mm = _re.match(r"^\s*(\d{1,2}):(\d{2})\s*$", str(t))

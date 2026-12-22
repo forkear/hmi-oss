@@ -171,8 +171,9 @@ muestra el ingreso limpio.
 ### El idioma de cada persona
 
 En **Más → Cuentas y permisos → Idioma de la app** cada uno elige el suyo; vale en todos sus dispositivos y no cambia el de los
-demás. Es aparte del idioma en que hablás por micrófono (**Más → Voz**). La app y estas guías están en los dos idiomas; siguen en
-castellano algunos avisos del servidor y los agentes (cómo trabajan, se reúnen y hablan).
+demás. Es aparte del idioma en que hablás por micrófono (**Más → Voz**). La app, sus avisos y
+estas guías están en los dos idiomas. El agente principal le contesta a cada uno en el suyo; las reuniones, las tareas y los
+informes, que son de todos, salen en el idioma de la instalación. Lo que ya estaba escrito no se traduce.
 
 ## 7. HTTPS y certificados
 
@@ -314,7 +315,7 @@ Más → **Voz**:
 - **Voces de Piper**: las que vienen incluidas y corren acá, sin internet. El catálogo oficial tiene más de 180, en 56 idiomas; ▶ reproduce una muestra antes de bajarla.
 - **Servicios de voz** (solo el Dueño): un servidor tuyo con el formato de OpenAI, la cuenta de OpenAI o la de ElevenLabs. Cómo funcionan, el tope de gasto y qué sale de tu red: [EQUIPO.md, sección 21](EQUIPO.md#21-voces-idiomas-y-servicios).
 
-El idioma de los menús se elige aparte (ver [El idioma de cada persona](#el-idioma-de-cada-persona)). Las instrucciones internas de los agentes están en castellano.
+El idioma de los menús se elige aparte (ver [El idioma de cada persona](#el-idioma-de-cada-persona)). El agente principal contesta en ese idioma; las reuniones, las tareas y los informes, que son de todos, salen en el de la instalación.
 
 ### Conversaciones
 La línea fina sobre el campo de texto muestra cuánto de la ventana del modelo ocupa la conversación (se mide con lo que Hermes tiene guardado; el `usage` de un turno no sirve porque suma todas sus llamadas). Hermes la resume solo cerca del límite. **Resumir y seguir** (en el cajón, o tocando dos veces la línea) abre una conversación nueva con un resumen de la actual como contexto.

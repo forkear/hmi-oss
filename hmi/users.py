@@ -20,6 +20,7 @@ import threading
 import time
 from pathlib import Path
 
+from .i18n import T
 from .auth import _SCRYPT, _write_private
 
 ROLES = {"dueno": "Dueño", "lider": "Líder", "dev": "Desarrollador", "observador": "Observador"}
@@ -96,10 +97,10 @@ class UserStore:
             try:
                 data = json.loads(self.path.read_text())
                 if not isinstance(data, dict):
-                    raise ValueError("no es un objeto")
+                    raise ValueError(T("no es un objeto"))
             except (OSError, ValueError) as e:
                 # nunca tomarlo como "no hay cuentas": se guardaría encima y se perderían todas
-                raise UserError(f"el archivo de cuentas está dañado ({e}); hay una copia en {self.path.name}.bak") from None
+                raise UserError(T("el archivo de cuentas está dañado ({0}); hay una copia en {1}.bak", e, self.path.name)) from None
             self._cache = (mtime, data)
         return json.loads(json.dumps(self._cache[1]))          # copia: quien la cambia no toca la memoria
 
@@ -130,7 +131,7 @@ class UserStore:
     @staticmethod
     def _hash(password: str) -> dict:
         if len(password) < 8:
-            raise UserError("la contraseña tiene que tener al menos 8 caracteres")
+            raise UserError(T("la contraseña tiene que tener al menos 8 caracteres"))
         salt = secrets.token_bytes(16)
         digest = hashlib.scrypt(password.encode(), salt=salt, **_SCRYPT)
         return {"salt": salt.hex(), "hash": digest.hex(), **{k: v for k, v in _SCRYPT.items() if k != "maxmem"}}
@@ -142,12 +143,12 @@ class UserStore:
     def _add(self, username: str, password: str, role: str, name: str = "") -> dict:
         username = (username or "").strip().lower()
         if not NAME.match(username):
-            raise UserError("usuario: 2 a 31 letras minúsculas, números, punto, guion")
+            raise UserError(T("usuario: 2 a 31 letras minúsculas, números, punto, guion"))
         if role not in ROLES:
-            raise UserError("rol desconocido")
+            raise UserError(T("rol desconocido"))
         data = self._load()
         if username in data:
-            raise UserError(f"ya existe «{username}»")
+            raise UserError(T("ya existe «{0}»", username))
         data[username] = {"name": (name or username).strip()[:40], "role": role, "created": int(time.time()),
                           **self._hash(password)}
         self._save(data)
@@ -160,7 +161,7 @@ class UserStore:
     def _set_password(self, username: str, password: str) -> None:
         data = self._load()
         if username not in data:
-            raise UserError("no existe ese usuario")
+            raise UserError(T("no existe ese usuario"))
         data[username].update(self._hash(password))
         self._save(data)
 
@@ -169,7 +170,7 @@ class UserStore:
         with self._lock:
             data = self._load()
             if username not in data:
-                raise UserError("no existe ese usuario")
+                raise UserError(T("no existe ese usuario"))
             data[username][key] = lang
             self._save(data)
 
@@ -180,9 +181,9 @@ class UserStore:
     def _set_role(self, username: str, role: str) -> None:
         data = self._load()
         if username not in data or role not in ROLES:
-            raise UserError("usuario o rol inválido")
+            raise UserError(T("usuario o rol inválido"))
         if data[username]["role"] == "dueno" and role != "dueno" and self._owners(data) == 1:
-            raise UserError("tiene que quedar al menos un Dueño")
+            raise UserError(T("tiene que quedar al menos un Dueño"))
         data[username]["role"] = role
         self._save(data)
 
@@ -193,9 +194,9 @@ class UserStore:
     def _remove(self, username: str) -> None:
         data = self._load()
         if username not in data:
-            raise UserError("no existe ese usuario")
+            raise UserError(T("no existe ese usuario"))
         if data[username]["role"] == "dueno" and self._owners(data) == 1:
-            raise UserError("tiene que quedar al menos un Dueño")
+            raise UserError(T("tiene que quedar al menos un Dueño"))
         del data[username]
         self._save(data)
 

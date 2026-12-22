@@ -14,6 +14,7 @@ from pathlib import Path
 
 import yaml
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi")
@@ -60,11 +61,11 @@ def main_label(home: Path | None = None) -> str:
 def clean(name: str) -> str:
     name = " ".join(str(name or "").split())
     if not name:
-        raise ValueError("el nombre no puede estar vacío")
+        raise ValueError(T("el nombre no puede estar vacío"))
     if len(name) > MAX_LEN:
-        raise ValueError(f"el nombre es muy largo (máximo {MAX_LEN} caracteres)")
+        raise ValueError(T("el nombre es muy largo (máximo {0} caracteres)", MAX_LEN))
     if any(c in name for c in "[]{}<>`\\"):
-        raise ValueError("el nombre no puede llevar corchetes, llaves ni barras")
+        raise ValueError(T("el nombre no puede llevar corchetes, llaves ni barras"))
     return name
 
 

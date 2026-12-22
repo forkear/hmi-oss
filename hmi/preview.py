@@ -44,6 +44,7 @@ from starlette.responses import FileResponse, HTMLResponse, Response, StreamingR
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
+from .i18n import T
 from . import projects, sandbox
 from .config import settings
 
@@ -191,7 +192,7 @@ def open_url(slug: str, version: str = "", host: str = "") -> str:
         port = leases.lease(slug, version)
         return f"https://{hostname}:{port}/?hmi_pv={sessions.create(slug, version)}"
     if not settings.preview_domain:
-        raise RuntimeError("la vista previa no está configurada: falta HMI_PREVIEW_PUBLIC o HMI_PREVIEW_DOMAIN")
+        raise RuntimeError(T("la vista previa no está configurada: falta HMI_PREVIEW_PUBLIC o HMI_PREVIEW_DOMAIN"))
     return url_for(slug, sessions.create(slug, version)) + "/"
 
 
@@ -347,7 +348,7 @@ class Runner:
                 except OSError:
                     continue
                 return port
-        raise RuntimeError("no hay puertos libres para la vista previa")
+        raise RuntimeError(T("no hay puertos libres para la vista previa"))
 
     def logfile(self, slug: str) -> Path:
         return settings.data_dir / "preview-logs" / f"{slug}.log"
@@ -363,7 +364,7 @@ class Runner:
         if not a:
             return {"running": False}
         if a["proc"].returncode is not None:
-            return {"running": False, "error": f"la app se cerró (código {a['proc'].returncode})"}
+            return {"running": False, "error": T("la app se cerró (código {0})", a['proc'].returncode)}
         return {"running": True, "port": a["port"], "since": a["started"], "last": a["last"]}
 
     def touch(self, slug: str) -> None:
@@ -385,7 +386,7 @@ class Runner:
             cfg = config(slug)
             cmd = cfg.get("command")
             if not cmd:
-                raise RuntimeError(f"el proyecto no tiene {CONFIG} con \"command\"")
+                raise RuntimeError(T("el proyecto no tiene {0} con \"command\"", CONFIG))
             argv = shlex.split(cmd) if isinstance(cmd, str) else [str(x) for x in cmd]
             base = projects.path_of(slug)
             port = self._free_port()
@@ -426,7 +427,7 @@ class Runner:
                                                             start_new_session=True)
             except (OSError, ValueError) as e:
                 out.close()
-                raise RuntimeError(f"no pude arrancar «{argv[0]}»: {e}") from None
+                raise RuntimeError(T("no pude arrancar «{0}»: {1}", argv[0], e)) from None
             out.close()
             self.apps[slug] = {"proc": proc, "port": target, "host": host, "container": name,
                                "started": time.time(), "last": time.time()}
@@ -435,7 +436,7 @@ class Runner:
             t0 = time.monotonic()
             while time.monotonic() - t0 < timeout:
                 if proc.returncode is not None:
-                    raise RuntimeError(f"la app se cerró al arrancar (código {proc.returncode})")
+                    raise RuntimeError(T("la app se cerró al arrancar (código {0})", proc.returncode))
                 if name and self.apps[slug]["host"] == "127.0.0.1":
                     ip = await asyncio.to_thread(sandbox.container_ip, name)
                     if ip:
@@ -448,7 +449,7 @@ class Runner:
                     return self.status(slug)
                 await asyncio.sleep(0.5)
             await self._kill(slug)
-            raise RuntimeError(f"la app no abrió el puerto {port} en {int(timeout)} s (¿lee la variable PORT?)")
+            raise RuntimeError(T("la app no abrió el puerto {0} en {1} s (¿lee la variable PORT?)", port, int(timeout)))
 
     def fingerprint(self, base: Path, setup: str) -> str:
         """Huella de lo que hace falta preparar: el comando de setup, dependencias y migraciones."""
@@ -497,9 +498,9 @@ class Runner:
                         await asyncio.to_thread(sandbox.kill, name)
                     with contextlib.suppress(ProcessLookupError):
                         os.killpg(proc.pid, signal.SIGKILL)
-                    raise RuntimeError(f"la preparación tardó más de {int(timeout)} s (mirá los logs)") from None
+                    raise RuntimeError(T("la preparación tardó más de {0} s (mirá los logs)", int(timeout))) from None
             if code != 0:
-                raise RuntimeError(f"falló la preparación (código {code}): mirá los logs")
+                raise RuntimeError(T("falló la preparación (código {0}): mirá los logs", code))
             state[slug] = fp
             self._state().write_text(json.dumps(state))
             log.info("vista previa: %s preparada", slug)
@@ -563,14 +564,14 @@ def _headers(host: str = "") -> dict:
 async def handle(request: Request) -> Response:
     slug, token, pub = _who(request)
     if not slug or not projects.exists(slug):
-        return _page("No existe ese proyecto", "Revisá el nombre o abrilo desde el HMI.", 404)
+        return _page(T("No existe ese proyecto"), T("Revisá el nombre o abrilo desde el HMI."), 404)
     path = request.url.path
     given = request.query_params.get("hmi_pv") if pub else None
     if given:
         # Primera entrada desde el HMI: la sesión pasa a una cookie de este puerto y se saca de la dirección.
         sess = sessions.get(given, slug)
         if not sess or sess.get("v", "") != (leases.get(pub) or {}).get("v"):
-            return _page("Abrilo desde el HMI", "Esta dirección ya no vale: volvé a tocar «Abrir» en el proyecto.", 401)
+            return _page(T("Abrilo desde el HMI"), T("Esta dirección ya no vale: volvé a tocar «Abrir» en el proyecto."), 401)
         query = "&".join(f"{k}={v}" for k, v in request.query_params.multi_items() if k != "hmi_pv")
         r = Response(status_code=303, headers={"Location": path + (f"?{query}" if query else ""), **_headers(request.headers.get("host", ""))})
         r.set_cookie(PORT_COOKIE.format(port=pub), given, max_age=SESSION_TTL, httponly=True, secure=True,
@@ -580,34 +581,34 @@ async def handle(request: Request) -> Response:
     if pub and sess and sess.get("v", "") != (leases.get(pub) or {}).get("v"):
         sess = None
     if not sess:
-        return _page("Abrilo desde el HMI", "Esta vista previa solo se ve con tu sesión de la HMI: entrá al proyecto y tocá «Abrir».", 401)
+        return _page(T("Abrilo desde el HMI"), T("Esta vista previa solo se ve con tu sesión de la HMI: entrá al proyecto y tocá «Abrir»."), 401)
     version = sess.get("v") or ""
     cfg = config(slug)
     if cfg.get("command") and not version:
         if not runner.running(slug):
-            return _page("La app está apagada", "Prendela desde la ficha del proyecto en el HMI.", 503)
+            return _page(T("La app está apagada"), T("Prendela desde la ficha del proyecto en el HMI."), 503)
         runner.touch(slug)
         return await _proxy(request, runner.apps[slug]["port"], runner.apps[slug].get("host", "127.0.0.1"), pub)
     base = version_dir(slug, version) if version else projects.path_of(slug)
     if base is None:
-        return _page("Esa versión no existe", "Elegí otra desde el HMI.", 404)
+        return _page(T("Esa versión no existe"), T("Elegí otra desde el HMI."), 404)
     root = static_root(base, cfg) or (base.resolve() if version else None)
     if root is None:
-        return _page("Sin vista previa", "Este proyecto no tiene index.html ni hmi-preview.json.", 404)
+        return _page(T("Sin vista previa"), T("Este proyecto no tiene index.html ni hmi-preview.json."), 404)
     return _static(root, path, request.headers.get("host", ""))
 
 
 def _static(root: Path, path: str, host: str = "") -> Response:
     rel = path.lstrip("/")
     if HIDDEN.search(rel):
-        return _page("No disponible", "Ese archivo no se muestra.", 404)
+        return _page(T("No disponible"), T("Ese archivo no se muestra."), 404)
     target = (root / rel).resolve()
     if root not in (target, *target.parents):
-        return _page("No disponible", "Fuera del proyecto.", 404)
+        return _page(T("No disponible"), T("Fuera del proyecto."), 404)
     if target.is_dir():
         target = target / "index.html"
     if not target.is_file():
-        return _page("No encontrado", f"/{rel}", 404)
+        return _page(T("No encontrado"), f"/{rel}", 404)
     mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     return FileResponse(target, media_type=mime, headers=_headers(host))
 
@@ -649,7 +650,7 @@ async def _proxy(request: Request, port: int, host: str = "127.0.0.1", pub: int 
         req = _client.build_request(request.method, url, headers=headers, content=body)
         resp = await _client.send(req, stream=True)
     except httpx.HTTPError as e:
-        return _page("La app no responde", f"{type(e).__name__}. Mirá los logs en el HMI.", 502)
+        return _page(T("La app no responde"), T("{0}. Mirá los logs en el HMI.", type(e).__name__), 502)
     out = [(k, v) for k, v in resp.headers.multi_items() if k.lower() not in HOP]
     out = [(k, v) for k, v in out if k.lower() not in ("content-security-policy", "x-frame-options")]
     if pub:

@@ -16,6 +16,7 @@ import logging
 import shutil
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.crew")
@@ -59,9 +60,9 @@ def to_opencode(name: str) -> str:
     """Pasa un subagente de Hermes a OpenCode directo. Su carpeta de Hermes queda archivada (no se borra)."""
     src = _hermes_dir(name)
     if is_crew(name):
-        return f"{name} ya trabaja con OpenCode directo."
+        return T("{0} ya trabaja con OpenCode directo.", name)
     if not (src / "config.yaml").is_file():
-        raise CrewError(f"no existe el subagente «{name}»")
+        raise CrewError(T("no existe el subagente «{0}»", name))
     dst = dir_of(name)
     dst.mkdir(parents=True, exist_ok=True)
     for f in _KEEP:
@@ -74,26 +75,26 @@ def to_opencode(name: str) -> str:
         shutil.rmtree(target)
     src.replace(target)                        # Hermes deja de verlo como perfil: sus tareas las toma la HMI
     log.info("crew: %s pasa a OpenCode directo (perfil de Hermes archivado en %s)", name, target)
-    return f"{name} ahora trabaja con OpenCode directo."
+    return T("{0} ahora trabaja con OpenCode directo.", name)
 
 
 def to_hermes(name: str) -> str:
     """Vuelta atrás: el perfil archivado vuelve a Hermes, con la ficha actual (modelo, personalidad)."""
     if not is_crew(name):
-        return f"{name} ya trabaja con Hermes."
+        return T("{0} ya trabaja con Hermes.", name)
     archived = settings.hermes_home / "profiles-archivados" / name
     if not archived.is_dir():
-        raise CrewError(f"no está el perfil de Hermes de {name} para volver (se creó con OpenCode directo)")
+        raise CrewError(T("no está el perfil de Hermes de {0} para volver (se creó con OpenCode directo)", name))
     dst = _hermes_dir(name)
     if dst.exists():
-        raise CrewError(f"ya hay un perfil de Hermes llamado {name}")
+        raise CrewError(T("ya hay un perfil de Hermes llamado {0}", name))
     archived.replace(dst)
     for f in _KEEP:
         if (dir_of(name) / f).is_file():
             shutil.copy2(dir_of(name) / f, dst / f)
     shutil.rmtree(dir_of(name))
     log.info("crew: %s vuelve a Hermes", name)
-    return f"{name} vuelve a trabajar con Hermes."
+    return T("{0} vuelve a trabajar con Hermes.", name)
 
 
 def create(name: str, description: str, soul: str, model_cfg: dict) -> Path:
@@ -101,7 +102,7 @@ def create(name: str, description: str, soul: str, model_cfg: dict) -> Path:
     import yaml
     d = dir_of(name)
     if d.exists() or _hermes_dir(name).exists():
-        raise CrewError(f"ya existe «{name}»")
+        raise CrewError(T("ya existe «{0}»", name))
     d.mkdir(parents=True)
     (d / "profile.yaml").write_text(yaml.safe_dump({"description": description[:200]}, allow_unicode=True))
     (d / "config.yaml").write_text(yaml.safe_dump({"model": dict(model_cfg)}, allow_unicode=True, sort_keys=False))

@@ -11,7 +11,8 @@ from typing import Any
 
 import httpx
 
-from . import identity
+from . import i18n, identity
+from .i18n import T
 from .vision import split_photo
 
 log = logging.getLogger("hmi.hermes")
@@ -139,7 +140,7 @@ class Hermes:
             r = await self.client.post("/api/sessions", json={"id": session_id, "source": "api_server"},
                                        timeout=10)
         except httpx.HTTPError as e:
-            raise HermesError(0, f"sin conexión: {e!r}") from e
+            raise HermesError(0, T("sin conexión: {0}", repr(e))) from e
         if r.status_code in (200, 201):
             log.info("sesión creada en Hermes: %s", session_id)
             return True
@@ -162,8 +163,8 @@ class Hermes:
             "model": "hermes-agent",
             "stream": True,
             "messages": [
-                {"role": "system", "content": identity.prompt_note() + CHANNEL_PROMPT if self.agent == "default"
-                 else SUBAGENT_PROMPT},
+                {"role": "system", "content": i18n.prompt(
+                    identity.prompt_note() + CHANNEL_PROMPT if self.agent == "default" else SUBAGENT_PROMPT, i18n.current())},
                 {"role": "user", "content": content},
             ],
         }
@@ -306,13 +307,13 @@ class Hermes:
                 if prompt and isinstance(gen, int):
                     body = {"choice": choice, "request_id": prompt["prompt_id"], "execution_generation": gen}
                 elif isinstance(gen, int):
-                    return False, "Hermes ya no tiene ese pedido pendiente (venció o se canceló)"
+                    return False, T("Hermes ya no tiene ese pedido pendiente (venció o se canceló)")
         except (httpx.HTTPError, ValueError) as e:
             log.info("no pude consultar el run %s antes de aprobar: %s", run_id, e)
         try:
             r = await self.client.post(f"/v1/runs/{run_id}/approval", json=body)
         except httpx.HTTPError as e:
-            return False, f"sin conexión con Hermes ({type(e).__name__})"
+            return False, T("sin conexión con Hermes ({0})", type(e).__name__)
         if r.status_code == 200:
             return True, ""
         try:
@@ -321,7 +322,7 @@ class Hermes:
         except (ValueError, AttributeError):
             reason = r.text
         log.warning("Hermes rechazó la aprobación de %s (%s): %s", run_id, r.status_code, str(reason)[:300])
-        return False, f"Hermes respondió {r.status_code}: {str(reason)[:160]}"
+        return False, T("Hermes respondió {0}: {1}", r.status_code, str(reason)[:160])
 
     async def stop(self, run_id: str) -> None:
         try:

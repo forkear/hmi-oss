@@ -54,8 +54,7 @@ project template.
 **Done**: the app, the installer, `./hmictl`, the guides and the manual are in Spanish and English. The language is chosen when
 installing, and each person can change their own.
 
-**Missing**: some server notices and the agents' internal instructions, so that meetings and reports come out in the language of
-the installation. Adding another language takes its catalog (`public/js/lang/` and `hmi/lang/`).
+Notices, meetings and reports too: the agents write in the language of the installation. Adding another language takes its catalog (`public/js/lang/` and `hmi/lang/`).
 
 ---
 

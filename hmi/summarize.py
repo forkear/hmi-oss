@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 
+from .i18n import T
 from .mood import strip_tags
 from .llm import LLMError, complete
 
@@ -48,10 +49,10 @@ def context_block(title: str, summary: str) -> str:
 async def summarize(items: list[dict], name: str) -> str:
     text = transcript(items, name)
     if len(text) < 200:
-        raise LLMError("la conversación es muy corta para resumirla")
+        raise LLMError(T("la conversación es muy corta para resumirla"))
     out = await complete([{"role": "user", "content": PROMPT.format(name=name, transcript=text)}],
                          max_tokens=700, temperature=0.2, read_timeout=180)
     out = re.sub(r"<think>.*?</think>", "", out, flags=re.S).strip()
     if len(out) < 40:
-        raise LLMError("el modelo no devolvió un resumen")
+        raise LLMError(T("el modelo no devolvió un resumen"))
     return out[:4000]

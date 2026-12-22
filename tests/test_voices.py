@@ -122,7 +122,9 @@ def test_current_falls_back_when_saved_voice_is_gone():
     with pytest.raises(voices.VoiceError):
         voices.remove("es_AR-daniela-high")          # la que se está usando no se borra
     runtime.state.update(voice={"key": "es_MX-ald-medium", "speaker": None})
-    assert voices.current()["key"] == settings.piper_voice.stem
+    assert voices.current()["key"] == "es_AR-daniela-high"          # ni la guardada ni la de siempre: la que haya
+    _install("es_ES-davefx-medium")
+    runtime.state.update(voice={"key": "es_ES-davefx-medium", "speaker": None})
     voices.remove("es_AR-daniela-high")
     assert "es_AR-daniela-high" not in voices.installed()
 

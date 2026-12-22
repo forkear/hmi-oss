@@ -39,3 +39,13 @@ def test_reloaded_history_keeps_attachments(tmp_path, monkeypatch):
     assert first["text"] == "Acá tenés." and first["media"][0]["name"] == "pinguino.jpg"
     assert first["media"][0]["kind"] == "image" and first["media"][0]["token"]
     assert second["text"] == "" and second["media"][0]["error"]          # se informa, no desaparece
+
+
+def test_lo_que_la_hmi_le_cuenta_al_agente_no_se_muestra():
+    text = ("[Habla Ana (ana) · Dueño]\n[De Ana (ana) todavía no tenés notas. Corré `equipo persona ana`.]\n"
+            "[Estado del equipo ahora (armado por la HMI: vale más que lo que recuerdes de la charla):\n"
+            "Agentes: nova (dev) trabajando en «Lista [1] de compras»\n- y 5 más]\n\n")
+    assert clean_user_text(text + "Hola [che]\n¿seguimos?") == "Hola [che]\n¿seguimos?"
+    assert clean_user_text(text + "[Aviso del equipo]\nTerminó").startswith("[Aviso del equipo]")
+    assert clean_user_text("[Lo que sabés de Ana (ana):\n1. Le gusta el mate\nAnotá lo nuevo.]\nDale") == "Dale"
+    assert clean_user_text("[De compras]\nleche") == "[De compras]\nleche"

@@ -56,8 +56,7 @@ una tarea y una plantilla de proyecto.
 **Hecho**: la app, el instalador, `./hmictl`, las guías y el manual están en español y en inglés. El idioma se elige al instalar
 y cada persona puede cambiar el suyo.
 
-**Falta**: algunos avisos del servidor y las instrucciones internas de los agentes, para que las reuniones y los informes salgan en
-el idioma de la instalación. Para sumar otro idioma hace falta su catálogo (`public/js/lang/` y `hmi/lang/`).
+También los avisos, las reuniones y los informes: los agentes escriben en el idioma de la instalación. Para sumar otro idioma hace falta su catálogo (`public/js/lang/` y `hmi/lang/`).
 
 ---
 

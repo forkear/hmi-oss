@@ -19,6 +19,9 @@ MOODS = {
     "enojo": "angry",
     "sorpresa": "surprised",
 }
+# si el modelo las traduce, valen igual
+MOODS |= {"joy": "joy", "happy": "joy", "love": "love", "affection": "love", "sad": "sad", "sadness": "sad", "tired": "tired",
+          "angry": "angry", "anger": "angry", "surprise": "surprised", "surprised": "surprised"}
 
 ACTIONS = {
     "saltar": "jump",
@@ -38,6 +41,7 @@ ACTIONS = {
     "pelo": "hairflip",
     "mostrar": "present",
 }
+ACTIONS |= {v: v for v in ACTIONS.values()}
 
 _TAG = re.compile(r"\[\s*([^\[\]\n]{1,16}?)\s*\]")
 

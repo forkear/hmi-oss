@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -78,20 +79,20 @@ def check(raw: str, roots: tuple[Path, ...] | None = None) -> Path:
             raw = str(Path.home() / raw[2:])
         path = Path(raw).resolve(strict=True)
     except (OSError, RuntimeError):
-        raise MediaError("el archivo no existe") from None
+        raise MediaError(T("el archivo no existe")) from None
     if not any(path == r or r in path.parents for r in roots):
-        raise MediaError("está fuera de las carpetas permitidas")
+        raise MediaError(T("está fuera de las carpetas permitidas"))
     hmi_private = [settings.data_dir.resolve(), settings.cert_file.resolve().parent]
     if any(path == d or d in path.parents for d in hmi_private):
-        raise MediaError("es un archivo privado de la HMI")
+        raise MediaError(T("es un archivo privado de la HMI"))
     if any(part in _DENY_DIRS for part in path.parts) or _DENY_NAME.search(path.name):
-        raise MediaError("parece un archivo con claves o credenciales: no se muestra")
+        raise MediaError(T("parece un archivo con claves o credenciales: no se muestra"))
     if path.parent == settings.hermes_home.resolve() and path.name in (".env", "auth.json", "config.yaml"):
-        raise MediaError("es configuración privada de Hermes")
+        raise MediaError(T("es configuración privada de Hermes"))
     if not path.is_file():
-        raise MediaError("no es un archivo")
+        raise MediaError(T("no es un archivo"))
     if path.stat().st_size > MAX_BYTES:
-        raise MediaError(f"pesa más de {MAX_BYTES // (1024 * 1024)} MB")
+        raise MediaError(T("pesa más de {0} MB", MAX_BYTES // (1024 * 1024)))
     return path
 
 

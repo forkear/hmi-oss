@@ -27,6 +27,7 @@ from pathlib import Path
 
 import httpx
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.nodes")
@@ -74,7 +75,7 @@ class Node:
 def norm_url(url: str) -> str:
     url = (url or "").strip().rstrip("/")
     if not _URL.match(url):
-        raise NodeError("la dirección tiene que ser como http://192.168.1.30:8080/v1")
+        raise NodeError(T("la dirección tiene que ser como http://192.168.1.30:8080/v1"))
     return url if url.endswith("/v1") else f"{url}/v1"
 
 
@@ -200,7 +201,7 @@ def probe(node: Node) -> Node:
         payload = _get(c, f"{node.url}/models")
         node.took = round(time.monotonic() - t0, 2)
         if not isinstance(payload, dict):
-            node.ok, node.error = False, "no responde (o no es una API compatible con OpenAI)"
+            node.ok, node.error = False, T("no responde (o no es una API compatible con OpenAI)")
             return node
         node.ok, node.error = True, ""
         node.models = sorted({str(m.get("id")) for m in payload.get("data") or [] if isinstance(m, dict) and m.get("id")})[:60]
@@ -313,7 +314,7 @@ def add(url: str, name: str = "", key: str = "", declared: dict | None = None) -
     url = norm_url(url)
     node = probe(Node(id=node_id(url), url=url, name=(name or "").strip()[:60], key=key, declared=_clean(declared)))
     if not node.ok:
-        raise NodeError(f"el servidor {url} {node.error}")
+        raise NodeError(T("el servidor {0} {1}", url, node.error))
     saved = [d for d in _saved() if d.get("url") != url]
     saved.append({"id": node.id, "url": url, "name": node.name, "kind": node.kind, "key": key, "declared": node.declared})
     _save(saved)
@@ -330,7 +331,7 @@ def declare(url: str, context: int | None = None, sessions: int | None = None) -
     if entry is None:
         n = find(url)
         if n is None:
-            raise NodeError("ese nodo no está en la lista")
+            raise NodeError(T("ese nodo no está en la lista"))
         entry = {"id": n.id, "url": url, "name": n.name, "kind": n.kind, "key": n.key, "declared": {}}
         saved.append(entry)
     decl = dict(entry.get("declared") or {})
@@ -363,9 +364,9 @@ def _clean(declared: dict | None) -> dict:
         try:
             v = int(v)
         except (TypeError, ValueError):
-            raise NodeError(f"{k}: tiene que ser un número") from None
+            raise NodeError(T("{0}: tiene que ser un número", k)) from None
         if not lo <= v <= hi:
-            raise NodeError(f"{k}: entre {lo} y {hi}")
+            raise NodeError(T("{0}: entre {1} y {2}", k, lo, hi))
         out[k] = v
     return out
 
@@ -409,12 +410,12 @@ def _profile_cfg(agent: str) -> tuple[Path, dict]:
     import yaml
     from .team_actions import existing_profiles, profile_dir
     if agent not in existing_profiles():
-        raise NodeError(f"no existe el subagente «{agent}»")
+        raise NodeError(T("no existe el subagente «{0}»", agent))
     path = profile_dir(agent) / "config.yaml"
     try:
         return path, (yaml.safe_load(path.read_text()) or {})
     except (OSError, yaml.YAMLError) as e:
-        raise NodeError(f"no pude leer la configuración de {agent}: {e}") from None
+        raise NodeError(T("no pude leer la configuración de {0}: {1}", agent, e)) from None
 
 
 def profile_node(agent: str) -> dict:
@@ -447,14 +448,14 @@ def assign(agent: str, url: str, model: str = "") -> str:
     url = norm_url(url)
     node = find(url)
     if node is None or not node.ok:
-        raise NodeError("ese servidor no está en la lista o no responde")
+        raise NodeError(T("ese servidor no está en la lista o no responde"))
     model = model or (node.models[0] if node.models else "")
     if model not in node.models:
-        raise NodeError(f"el servidor no tiene el modelo «{model}»")
+        raise NodeError(T("el servidor no tiene el modelo «{0}»", model))
     path, cfg = _profile_cfg(agent)
     m = dict(cfg.get("model") or {})
     if m.get("base_url") == url and m.get("default") == model:
-        return f"{agent} ya trabaja en {node.name} con {short_model(model)}."
+        return T("{0} ya trabaja en {1} con {2}.", agent, node.name, short_model(model))
     m.update({"base_url": url, "default": model, "provider": "custom"})
     if node.key:
         m["api_key"] = node.key
@@ -468,7 +469,7 @@ def assign(agent: str, url: str, model: str = "") -> str:
     from . import context_limits
     context_limits.apply_profile(agent)
     log.info("nodos: %s ahora trabaja en %s con %s", agent, url, model)
-    return f"{agent} trabaja ahora en {node.name} con {short_model(model)}. Vale desde su próxima tarea."
+    return T("{0} trabaja ahora en {1} con {2}. Vale desde su próxima tarea.", agent, node.name, short_model(model))
 
 
 def agent_eyes(agent: str) -> dict:
@@ -488,19 +489,19 @@ def assign_eyes(agent: str, url: str, model: str = "") -> str:
     aux = dict(cfg.get("auxiliary") or {}) if isinstance(cfg.get("auxiliary"), dict) else {}
     if not url:
         aux.pop("vision", None)
-        msg = f"{agent} ya no tiene ojos propios: mira con su modelo de siempre, si ve imágenes."
+        msg = T("{0} ya no tiene ojos propios: mira con su modelo de siempre, si ve imágenes.", agent)
     else:
         url = norm_url(url)
         node = find(url)
         if node is None or not node.ok:
-            raise NodeError("ese servidor no está en la lista o no responde")
+            raise NodeError(T("ese servidor no está en la lista o no responde"))
         model = model or (node.vision[0] if node.vision else "")
         if model not in node.models:
-            raise NodeError(f"el servidor no tiene el modelo «{model}»")
+            raise NodeError(T("el servidor no tiene el modelo «{0}»", model))
         v = {"provider": "custom", "base_url": url, "model": model, "api_key": node.key or "", "timeout": 180}
         aux["vision"] = {**(aux.get("vision") or {}), **v} if isinstance(aux.get("vision"), dict) else v
-        msg = f"{agent} mira ahora con {short_model(model)} en {node.name}." + \
-            ("" if model in node.vision else " Ojo: no sé si ese modelo ve imágenes.")
+        msg = T("{0} mira ahora con {1} en {2}.", agent, short_model(model), node.name) + \
+            ("" if model in node.vision else T(" Ojo: no sé si ese modelo ve imágenes."))
     cfg["auxiliary"] = aux
     if not aux:
         cfg.pop("auxiliary")
@@ -553,20 +554,20 @@ def capacity() -> dict:
         n = find(url)
         name = n.name if n else url
         if not n or not n.ok:
-            notes.append(f"{name} no responde: {', '.join(names)} no van a poder trabajar.")
+            notes.append(T("{0} no responde: {1} no van a poder trabajar.", name, ', '.join(names)))
             by_node.append({"url": url, "name": name, "sessions": 0, "reserved": 0, "agents": names, "usable": 0})
             continue
         sessions = n.sessions or 1
         reserved = 1 if url == main_url and sessions > 1 else 0
         if url == main_url and sessions == 1:
-            notes.append(f"{name} tiene una sola sesión y la comparte con la charla: mientras un subagente trabaja, "
-                         "las respuestas esperan.")
+            notes.append(T("{0} tiene una sola sesión y la comparte con la charla: mientras un subagente trabaja, "
+                           "las respuestas esperan.", name))
         usable = min(len(names), sessions - reserved)
         total += usable
         by_node.append({"url": url, "name": name, "sessions": sessions, "reserved": reserved, "agents": names,
                         "usable": usable})
         if n.sessions is None:
-            notes.append(f"{name} no informa cuántas sesiones atiende: cuento 1 (declaralo si son más).")
+            notes.append(T("{0} no informa cuántas sesiones atiende: cuento 1 (declaralo si son más).", name))
     return {"total": max(total, 1) if agents or cloud else 0, "by_node": by_node, "notes": notes}
 
 

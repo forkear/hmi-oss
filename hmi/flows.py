@@ -19,10 +19,11 @@ import re
 import threading
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 MAX_ROUNDS = 5
-VERDICT = re.compile(r"VEREDICTO\s*:\s*\**\s*(APROBAD[OA]|CAMBIOS)", re.I)
+VERDICT = re.compile(r"VERE?DICTO?\s*:\s*\**\s*(APROBAD[OA]|APPROVED|CAMBIOS|CHANGES)", re.I)
 _lock = threading.Lock()
 
 
@@ -41,13 +42,13 @@ def set_flow(slug: str, review: str, fix: bool, retry: bool, rounds: int) -> dic
     from .projects import ProjectError, _set_cfg, exists, path_of
     from .team_actions import NAME, existing_profiles
     if not exists(slug):
-        raise ProjectError("ese proyecto ya no existe")
+        raise ProjectError(T("ese proyecto ya no existe"))
     review = (review or "").strip().lower()
     if review and (not NAME.match(review) or review not in existing_profiles()):
-        raise ProjectError("ese agente revisor no existe")
+        raise ProjectError(T("ese agente revisor no existe"))
     from .members import is_member
     if review and not is_member(slug, review):
-        raise ProjectError(f"{review} no está en el equipo del proyecto: sumalo primero")
+        raise ProjectError(T("{0} no está en el equipo del proyecto: sumalo primero", review))
     path = path_of(slug)
     _set_cfg(path, "flow.review", review or None)
     _set_cfg(path, "flow.fix", "true" if fix and review else None)
@@ -89,7 +90,7 @@ def verdict(summary: str) -> str | None:
     found = VERDICT.findall(summary or "")
     if not found:
         return None
-    return "changes" if found[-1].upper() == "CAMBIOS" else "ok"
+    return "changes" if found[-1].upper() in ("CAMBIOS", "CHANGES") else "ok"
 
 
 # ---------------------------------------------------------------- qué hacer cuando cambia una tarea
@@ -118,13 +119,13 @@ def plan(task: dict, flow: dict, chain: dict | None) -> dict | None:
             if flow.get("fix") and rnd < flow["rounds"]:
                 return {"do": "fix", "agent": base["worker"], "issues": task.get("summary", ""), "of": task["id"],
                         **{**base, "round": rnd + 1}}
-            return {"do": "stop", "reason": "la revisión pide cambios y se llegó al máximo de vueltas"
-                    if flow.get("fix") else "la revisión pide cambios (corregir automáticamente está apagado)", **base}
+            return {"do": "stop", "reason": T("la revisión pide cambios y se llegó al máximo de vueltas")
+                    if flow.get("fix") else T("la revisión pide cambios (corregir automáticamente está apagado)"), **base}
     if status == "blocked" and kind in ("work", "fix", "retry") and flow.get("retry"):
         if rnd < flow["rounds"]:
             return {"do": "retry", "agent": task["assignee"], "error": task.get("error") or task.get("summary", ""),
                     "of": task["id"], **{**base, "round": rnd + 1}}
-        return {"do": "stop", "reason": "se volvió a trabar y se llegó al máximo de vueltas", **base}
+        return {"do": "stop", "reason": T("se volvió a trabar y se llegó al máximo de vueltas"), **base}
     return None
 
 

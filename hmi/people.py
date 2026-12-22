@@ -17,6 +17,7 @@ import threading
 import time
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.people")
@@ -38,7 +39,7 @@ def _dir() -> Path:
 def _path(user: str) -> Path:
     user = (user or "").strip().lower()
     if not _NAME.match(user):
-        raise PeopleError("usuario inválido")
+        raise PeopleError(T("usuario inválido"))
     return _dir() / f"{user}.json"
 
 
@@ -62,11 +63,11 @@ def _save(user: str, items: list[dict]) -> None:
 def add(user: str, text: str, by: str = "agente") -> dict:
     text = re.sub(r"\s+", " ", text or "").strip()[:300]
     if len(text) < 3:
-        raise PeopleError("la nota está vacía")
+        raise PeopleError(T("la nota está vacía"))
     with _lock:
         items = notes(user)
         if any(n["text"].lower() == text.lower() for n in items):
-            raise PeopleError("eso ya estaba anotado")
+            raise PeopleError(T("eso ya estaba anotado"))
         items.append({"text": text, "ts": int(time.time()), "by": by})
         # tope: se van las más viejas (lo reciente describe mejor a la persona)
         while len(items) > MAX_NOTES or sum(len(n["text"]) for n in items) > MAX_CHARS:
@@ -81,7 +82,7 @@ def forget(user: str, n: int) -> str:
     with _lock:
         items = notes(user)
         if not 1 <= n <= len(items):
-            raise PeopleError(f"no hay nota {n} (hay {len(items)})")
+            raise PeopleError(T("no hay nota {0} (hay {1})", n, len(items)))
         gone = items.pop(n - 1)
         _save(user, items)
     return gone["text"]
@@ -143,7 +144,9 @@ def migrate_user_md(user_md: Path, owners: list[str]) -> str:
 
 CUE = re.compile(r"\b(llam[aá]me|dec[ií]me|me llamo|mi nombre|prefiero|me gusta|no me gusta|odio|me encanta|me cansa|"
                  r"me molesta|respond[eé]me|habl[aá]me|contest[aá]me|trat[aá]me|soy (?:el|la|un|una)|trabajo (?:de|como|en)|"
-                 r"mi rol|de ahora en m[aá]s|siempre que|nunca me)\b", re.I)
+                 r"mi rol|de ahora en m[aá]s|siempre que|nunca me|"
+                 r"call me|my name|my role|i prefer|i (?:don'?t )?like|i hate|i love|i work (?:as|in|at)|i'?m (?:the|an?)|"
+                 r"(?:talk|speak|answer|reply) to me|from now on|never call me)\b", re.I)
 
 _LEARN = ("Sacás de un mensaje lo que una persona dice de SÍ MISMA y vale recordar en próximas charlas: cómo quiere "
           "que la llamen, cómo quiere que le respondan, sus gustos o preferencias de trabajo, su rol. Nada de pedidos de "

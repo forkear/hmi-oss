@@ -15,6 +15,7 @@ import threading
 import time
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 TEAM_KEY = "_equipo"
@@ -31,7 +32,7 @@ def _dir() -> Path:
 def key_for(project: str) -> str:
     k = project or TEAM_KEY
     if not re.fullmatch(r"[a-z0-9_][a-z0-9_-]{0,59}", k):
-        raise ValueError("tema inválido")
+        raise ValueError(T("tema inválido"))
     return k
 
 

@@ -26,6 +26,7 @@ from pathlib import Path
 
 import httpx
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.voices")
@@ -154,9 +155,9 @@ def _client() -> httpx.AsyncClient:
 def norm_url(url: str) -> str:
     url = re.sub(r"/audio/speech/?$", "", (url or "").strip().rstrip("/"))
     if not _URL.match(url):
-        raise ServiceError("la dirección tiene que ser como http://192.168.1.30:8880/v1")
+        raise ServiceError(T("la dirección tiene que ser como http://192.168.1.30:8880/v1"))
     if url.startswith("http://") and OPENAI_HOST in url:
-        raise ServiceError("usá https para ese servicio")
+        raise ServiceError(T("usá https para ese servicio"))
     return url if url.endswith("/v1") else f"{url}/v1"
 
 
@@ -170,20 +171,20 @@ def _why(r: httpx.Response) -> str:
     """El motivo de una respuesta mala, en criollo y sin repetir lo que mandó el servidor (podría traer cualquier cosa)."""
     low = r.text[:2000].lower() if r.headers.get("content-type", "").startswith(("application/json", "text/")) else ""
     if "quota" in low or "insufficient" in low or "credit" in low or r.status_code == 402:
-        return "se quedó sin crédito"
+        return T("se quedó sin crédito")
     if r.status_code in (401, 403):
-        return "no aceptó la clave (¿está bien y tiene permiso para esto?)"
+        return T("no aceptó la clave (¿está bien y tiene permiso para esto?)")
     if r.status_code == 429:
-        return "recibió demasiados pedidos juntos"
+        return T("recibió demasiados pedidos juntos")
     if r.status_code == 404:
-        return "no tiene esa voz, ese modelo o esa dirección"
+        return T("no tiene esa voz, ese modelo o esa dirección")
     if 300 <= r.status_code < 400:
-        return "desvía a otra dirección: poné la definitiva"
-    return f"respondió con un error ({r.status_code})"
+        return T("desvía a otra dirección: poné la definitiva")
+    return T("respondió con un error ({0})", r.status_code)
 
 
 def _net(e: Exception) -> str:
-    return "tardó demasiado en responder" if isinstance(e, httpx.TimeoutException) else "no responde en esa dirección"
+    return T("tardó demasiado en responder") if isinstance(e, httpx.TimeoutException) else T("no responde en esa dirección")
 
 
 async def _openai_voices(c: httpx.AsyncClient, s: dict) -> list[dict]:
@@ -248,7 +249,7 @@ async def _speak(c: httpx.AsyncClient, s: dict, voice: str, text: str) -> bytes:
         raise ServiceError(_why(r))
     kind = r.headers.get("content-type", "")
     if not r.content or len(r.content) > MAX_AUDIO or kind.startswith(("text/", "application/json")):
-        raise ServiceError("no devolvió audio")
+        raise ServiceError(T("no devolvió audio"))
     return r.content
 
 
@@ -256,13 +257,13 @@ async def speak(key: str, text: str) -> bytes:
     """El audio de una frase (mp3). ServiceError con el motivo si no se puede: lo dice Piper."""
     f = find(key)
     if not f:
-        raise ServiceError("esa voz ya no está")
+        raise ServiceError(T("esa voz ya no está"))
     sid, s, v = f
     rest = _resting.get(sid)
     if rest and rest[0] > time.time():
         raise ServiceError(rest[1])
     if not _spend(sid, len(text), int(s.get("cap") or 0)):
-        raise ServiceError("llegó al tope de caracteres del mes")
+        raise ServiceError(T("llegó al tope de caracteres del mes"))
     try:
         async with _client() as c:
             audio = await _speak(c, s, v["id"], text)
@@ -285,33 +286,33 @@ async def _discover(s: dict, typed: list[str]) -> dict:
                 s["voices"] = await _eleven_voices(c, s)
                 s["model"] = s.get("model") if s.get("model") in ELEVEN_MODELS else next(iter(ELEVEN_MODELS))
                 if not s["voices"]:
-                    raise ServiceError("esa cuenta no tiene voces: agregá alguna a «My Voices» en ElevenLabs")
+                    raise ServiceError(T("esa cuenta no tiene voces: agregá alguna a «My Voices» en ElevenLabs"))
                 return s
             found = await _openai_voices(c, s)
             s["voices"] = [{"id": t, "name": t} for t in typed] or found
             if not s["voices"]:
-                raise ServiceError("se conectó, pero el servidor no dice qué voces tiene: escribilas en «Voces»")
+                raise ServiceError(T("se conectó, pero el servidor no dice qué voces tiene: escribilas en «Voces»"))
             s["model"] = s.get("model") or await _models(c, s)
             await _speak(c, s, s["voices"][0]["id"], "Hola.")       # que de verdad hable, antes de guardarlo
             return s
     except httpx.HTTPError as e:
         raise ServiceError(_net(e)) from None
     except (ValueError, AttributeError, TypeError):
-        raise ServiceError("respondió algo que no es de un servicio de voz") from None
+        raise ServiceError(T("respondió algo que no es de un servicio de voz")) from None
 
 
 async def add(kind: str, url: str = "", key: str = "", name: str = "", model: str = "", voices: str = "", cap=None) -> dict:
     if kind not in KINDS:
-        raise ServiceError("tipo de servicio desconocido")
+        raise ServiceError(T("tipo de servicio desconocido"))
     key = (key or "").strip()
     if any(c.isspace() for c in key) or len(key) > 400 or not key.isascii():
-        raise ServiceError("esa clave no parece válida: pegala completa, sin espacios")
+        raise ServiceError(T("esa clave no parece válida: pegala completa, sin espacios"))
     if kind == "elevenlabs" and not key:
-        raise ServiceError("pegá la clave de tu cuenta")
+        raise ServiceError(T("pegá la clave de tu cuenta"))
     s = {"kind": kind, "key": key, "model": (model or "").strip()[:120], "url": norm_url(url) if kind == "openai" else ""}
     typed = [t for t in dict.fromkeys(x.strip()[:120] for x in re.split(r"[,\n]", voices or "")) if t][:MAX_VOICES]
     if any(not t.isprintable() for t in typed):
-        raise ServiceError("los nombres de las voces tienen caracteres raros")
+        raise ServiceError(T("los nombres de las voces tienen caracteres raros"))
     s = await _discover(s, typed)
     s["typed"] = bool(typed)
     host = re.sub(r"^https?://|/.*$", "", s["url"])
@@ -330,7 +331,7 @@ async def refresh(sid: str) -> int:
     """Vuelve a leer las voces (por si agregaste alguna)."""
     s = _all().get(sid)
     if not s:
-        raise ServiceError("ese servicio ya no está")
+        raise ServiceError(T("ese servicio ya no está"))
     fresh = await _discover(dict(s), [v["id"] for v in s["voices"]] if s.get("typed") else [])
     with _lock:
         data = _all()
@@ -345,9 +346,9 @@ def _cap(value) -> int:
     try:
         n = int(value or 0)
     except (TypeError, ValueError):
-        raise ServiceError("el tope tiene que ser un número") from None
+        raise ServiceError(T("el tope tiene que ser un número")) from None
     if not 0 <= n <= 100_000_000:
-        raise ServiceError("ese tope no es válido")
+        raise ServiceError(T("ese tope no es válido"))
     return n
 
 
@@ -355,12 +356,12 @@ def configure(sid: str, cap=None, model: str | None = None) -> None:
     with _lock:
         data = _all()
         if sid not in data:
-            raise ServiceError("ese servicio ya no está")
+            raise ServiceError(T("ese servicio ya no está"))
         if cap is not None:
             data[sid]["cap"] = _cap(cap)
         if model and data[sid]["kind"] == "elevenlabs":
             if model not in ELEVEN_MODELS:
-                raise ServiceError("modelo desconocido")
+                raise ServiceError(T("modelo desconocido"))
             data[sid]["model"] = model
         _write(_path(), data)
 
@@ -370,7 +371,7 @@ def remove(sid: str) -> str:
         data = _all()
         s = data.pop(sid, None)
         if not s:
-            raise ServiceError("ese servicio ya no está")
+            raise ServiceError(T("ese servicio ya no está"))
         _write(_path(), data)
     _resting.pop(sid, None)
     log.info("servicio de voz quitado: %s", s["name"])

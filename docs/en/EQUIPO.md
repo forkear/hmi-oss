@@ -7,7 +7,7 @@ working memory is looked after, what each one can and can't touch, and what it t
 > once as your model servers allow; on a single GPU, **one at a time**. All the projects' code runs **inside Docker
 > containers**, with no access to your machine or your network.
 
-The `equipo` command, its subcommands and its options are in Spanish; so are the agents' internal instructions.
+The `equipo` command, its subcommands and its options are in Spanish; so are the agents' internal instructions, although they reply and write in the language of the installation.
 
 ## Contents
 
@@ -646,7 +646,7 @@ to that service. Your voice isn't: what you say is heard by HMI's Whisper (or by
 
 - The voice's language doesn't change the language the agent answers in: for it to speak English, talk to it in English or ask it to.
 - Some Piper voices (Japanese, Thai and two Chinese ones) need parts HMI doesn't bring: they don't appear in the catalog.
-- The agents' internal instructions are in Spanish, even if the app is used in English.
+- The agents' internal instructions are written in Spanish, but they reply, meet and write reports in the language of the installation.
 
 ## 22. Usage, models and how much each agent thinks
 

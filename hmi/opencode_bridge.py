@@ -27,6 +27,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from .i18n import T
+
 from .config import settings
 
 MAX_FAILS = 3                 # verificaciones fallidas antes de pedir que bloquee
@@ -150,7 +152,8 @@ def run_opencode(workdir: str, model: str, message: str, session: str = "", titl
                  timeout: float = RUN_TIMEOUT, agent: str = "", name: str = "", extra_env: dict | None = None,
                  variant: str = "") -> dict:
     """Corre OpenCode en la carpeta de la tarea, dentro del entorno aislado (ver sandbox.py)."""
-    from . import sandbox
+    from . import i18n, sandbox
+    message = i18n.prompt(message)                     # en qué idioma contestar: el de la instalación
     exe = "opencode" if sandbox.enabled() else _opencode_bin()
     cmd = [exe, "run", "--format", "json", "--dir", workdir]
     if model:
@@ -256,15 +259,15 @@ def _run_check(label: str, cmd: list[str], workdir: str, timeout: int = CHECK_TI
     except FileNotFoundError:
         return True, ""                                  # herramienta no instalada: no se verifica eso
     except sandbox.SandboxError as e:
-        return False, f"{label}: no se pudo verificar ({e})"
+        return False, T("{0}: no se pudo verificar ({1})", label, e)
     if r.timed_out:
-        return False, f"{label}: tardó más de {timeout} s"
+        return False, T("{0}: tardó más de {1} s", label, timeout)
     if r.returncode == 127:
         return True, ""
     if r.returncode == 0:
         return True, f"{label}: ok"
     tail = "\n".join(((r.stdout or "") + "\n" + (r.stderr or "")).strip().splitlines()[-15:])
-    return False, f"{label}: FALLÓ\n{tail}"
+    return False, T("{0}: FALLÓ", label) + f"\n{tail}"
 
 
 def _python(base: Path) -> str:
@@ -287,7 +290,7 @@ def known_failures(workdir: str) -> set[str]:
 
 
 def _label(text: str) -> str:
-    return re.split(r": (?:FALLÓ|tardó|no se pudo)", text, maxsplit=1)[0]
+    return re.split(r": (?:FALLÓ|FAILED|tardó|it took|no se pudo|couldn't)", text, maxsplit=1)[0]
 
 
 def verify(workdir: str, changed: list[str], known: set[str] | None = None) -> tuple[bool, list[str]]:
@@ -297,22 +300,22 @@ def verify(workdir: str, changed: list[str], known: set[str] | None = None) -> t
     checks: list[tuple[bool, str]] = []
     js = [f for f in changed if f.endswith((".js", ".mjs", ".cjs")) and (base / f).is_file()]
     for f in js[:30]:
-        checks.append(_run_check(f"sintaxis de {f}", ["node", "--check", f], workdir, 30))
+        checks.append(_run_check(T("sintaxis de {0}", f), ["node", "--check", f], workdir, 30))
     pys = [f for f in changed if f.endswith(".py") and (base / f).is_file()]
     if pys:
-        checks.append(_run_check(f"sintaxis de {len(pys)} archivo(s) Python", [py, "-m", "py_compile", *pys[:60]], workdir, 60))
+        checks.append(_run_check(T("sintaxis de {0} archivo(s) Python", len(pys)), [py, "-m", "py_compile", *pys[:60]], workdir, 60))
     for f in [f for f in changed if f.endswith(".json") and (base / f).is_file()][:20]:
         try:
             json.loads((base / f).read_text())
-            checks.append((True, f"JSON válido: {f}"))
+            checks.append((True, T("JSON válido: {0}", f)))
         except ValueError as e:
-            checks.append((False, f"JSON inválido en {f}: {e}"))
+            checks.append((False, T("JSON inválido en {0}: {1}", f, e)))
     touched_py = bool(pys) or any(f.endswith(("requirements.txt", "pyproject.toml")) for f in changed)
     touched_js = any(f.endswith((".js", ".ts", ".tsx", ".jsx", ".vue")) for f in changed)
     for ok, txt in _project_checks(base, touched_py, touched_js):
         if not ok and _label(txt) in (known or ()):
             tail = txt.strip().splitlines()[-1][:200]
-            checks.append((True, f"{_label(txt)}: ya no pasaba antes de esta tarea, así que no la frena (conviene mirarlo): {tail}"))
+            checks.append((True, T("{0}: ya no pasaba antes de esta tarea, así que no la frena (conviene mirarlo): {1}", _label(txt), tail)))
         else:
             checks.append((ok, txt))
     checks = [c for c in checks if c[1]]
@@ -328,7 +331,7 @@ def _project_checks(base: Path, touched_py: bool, touched_js: bool) -> list[tupl
         has_tests = any(base.glob("*/tests.py")) and any(len(t.read_text(errors="ignore")) > 80 for t in base.glob("*/tests.py")) \
             or any(base.glob("*/tests/test*.py"))
         if has_tests:
-            checks.append(_run_check("tests de Django", [py, "manage.py", "test", "--noinput", "-v", "1"], workdir))
+            checks.append(_run_check(T("tests de Django"), [py, "manage.py", "test", "--noinput", "-v", "1"], workdir))
     elif touched_py and (any(base.glob("tests/test_*.py")) or any(base.glob("test_*.py"))):
         checks.append(_run_check("pytest", [py, "-m", "pytest", "-q", "-x"], workdir))
     pkg = base / "package.json"

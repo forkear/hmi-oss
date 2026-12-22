@@ -33,6 +33,7 @@ from pathlib import Path
 
 import httpx
 
+from .i18n import T
 from . import sandbox
 from .config import ROOT, settings
 
@@ -206,7 +207,7 @@ def package() -> str:
     """El paquete de npm con el ejecutable para esta máquina (la imagen de trabajo es Debian: glibc)."""
     arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower())
     if not arch:
-        raise VersionError(f"no hay OpenCode para {platform.machine()}")
+        raise VersionError(T("no hay OpenCode para {0}", platform.machine()))
     if arch == "x64":
         try:
             if "avx2" not in Path("/proc/cpuinfo").read_text():
@@ -219,9 +220,9 @@ def package() -> str:
 def verify(data: bytes, integrity: str) -> None:
     algo, _, want = (integrity or "").partition("-")
     if algo != "sha512" or not want:
-        raise VersionError("el registro no publicó la firma de esta versión")
+        raise VersionError(T("el registro no publicó la firma de esta versión"))
     if base64.b64encode(hashlib.sha512(data).digest()).decode() != want:
-        raise VersionError("la descarga no coincide con la firma publicada: no la uso")
+        raise VersionError(T("la descarga no coincide con la firma publicada: no la uso"))
 
 
 def unpack(data: bytes, dest: Path) -> None:
@@ -229,7 +230,7 @@ def unpack(data: bytes, dest: Path) -> None:
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
         m = next((m for m in tar if m.name == "package/bin/opencode" and m.isfile()), None)
         if m is None:
-            raise VersionError("el paquete no trae el ejecutable de OpenCode")
+            raise VersionError(T("el paquete no trae el ejecutable de OpenCode"))
         dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(".tmp")
         with tar.extractfile(m) as src, open(tmp, "wb") as out:
@@ -243,7 +244,7 @@ async def _download(version: str) -> Path:
     if dest.is_file():
         return dest
     if shutil.disk_usage(settings.data_dir).free < 2 * 2**30:
-        raise VersionError("quedan menos de 2 GB libres en el disco")
+        raise VersionError(T("quedan menos de 2 GB libres en el disco"))
     try:
         async with httpx.AsyncClient(timeout=60, follow_redirects=True) as c:
             r = await c.get(f"{NPM}/{package()}/{version}")
@@ -251,16 +252,16 @@ async def _download(version: str) -> Path:
             dist = r.json().get("dist") or {}
             url = str(dist.get("tarball") or "")
             if not url.startswith(f"{NPM}/"):
-                raise VersionError("dirección de descarga inesperada")
+                raise VersionError(T("dirección de descarga inesperada"))
             buf = bytearray()
             async with c.stream("GET", url) as s:
                 s.raise_for_status()
                 async for chunk in s.aiter_bytes():
                     buf += chunk
                     if len(buf) > MAX_DOWNLOAD:
-                        raise VersionError("la descarga es demasiado grande")
+                        raise VersionError(T("la descarga es demasiado grande"))
     except (httpx.HTTPError, ValueError) as e:
-        raise VersionError(f"no pude bajarla ({type(e).__name__})") from None
+        raise VersionError(T("no pude bajarla ({0})", type(e).__name__)) from None
     data = bytes(buf)
     await asyncio.to_thread(verify, data, str(dist.get("integrity") or ""))
     await asyncio.to_thread(unpack, data, dest)
@@ -308,14 +309,14 @@ def _check_tokens(path: Path, session: str) -> None:
         rows = con.execute("SELECT m.time_created, m.time_updated, m.data, s.directory, s.time_updated FROM message m JOIN session s "
                            "ON s.id = m.session_id WHERE s.id = ?", (session,)).fetchall()
     except sqlite3.Error as e:
-        raise VersionError(f"cambió el formato de su base y la HMI no la puede leer ({e})") from None
+        raise VersionError(T("cambió el formato de su base y la HMI no la puede leer ({0})", e)) from None
     finally:
         con.close()
     for r in rows:
         d = json.loads(r[2])
         if d.get("role") == "assistant" and (d.get("tokens") or {}).get("output") and d.get("modelID"):
             return
-    raise VersionError("la HMI ya no podría contar los tokens con esta versión")
+    raise VersionError(T("la HMI ya no podría contar los tokens con esta versión"))
 
 
 def running() -> int:
@@ -333,7 +334,7 @@ def try_out(path: Path, version: str) -> str:
     from .team import opencode_config
     model = opencode_config().get("model") or ""
     if not model:
-        raise VersionError("falta elegir el modelo de OpenCode para poder probarla")
+        raise VersionError(T("falta elegir el modelo de OpenCode para poder probarla"))
     trial = _bins() / f"prueba-{version}"
     shutil.rmtree(trial, ignore_errors=True)
     try:
@@ -342,20 +343,21 @@ def try_out(path: Path, version: str) -> str:
             copy_db(_db(), trial / "datos" / "opencode.db")
         r = sandbox.run_tool(["opencode", "--version"], timeout=60, opencode=(path, trial / "datos"))
         if version not in r.stdout:
-            raise VersionError(f"no arranca: {(r.stderr or r.stdout).strip()[-200:] or 'sin respuesta'}")
+            raise VersionError(T("no arranca: {0}", (r.stderr or r.stdout).strip()[-200:] or T("sin respuesta")))
         why = ""
         for _ in range(2):                     # un modelo chico se puede equivocar una vez
-            r = sandbox.run_tool(["sh", "-c", 'opencode run --format json --dir "$1" -m "$2" "$3"; c=$?; [ -f "$1/prueba.txt" ] && echo HMI-ARCHIVO; exit $c',
+            r = sandbox.run_tool(["sh", "-c", "opencode run --format json --dir \"$1\" -m \"$2\" \"$3\"; c=$?; "
+                                 "[ -f \"$1/prueba.txt\" ] && echo HMI-ARCHIVO; exit $c",
                                   "sh", "{dir}", model, TEST_PROMPT], timeout=600, opencode=(path, trial / "datos"))
             res = parse_events(r.stdout.splitlines())
             if r.timed_out:
-                why = "la tarea de prueba no terminó en 10 minutos"
+                why = T("la tarea de prueba no terminó en 10 minutos")
             elif r.returncode or res["errors"]:
-                why = f"la tarea de prueba falló: {(res['errors'] or [(r.stderr or '').strip()[-200:] or 'sin motivo'])[0]}"
+                why = T("la tarea de prueba falló: {0}", (res['errors'] or [(r.stderr or '').strip()[-200:] or T("sin motivo")])[0])
             elif not res["session"] or not res["finish"] or not res["tools"]:
-                why = "la HMI no entiende su salida (cambió el formato)"
+                why = T("la HMI no entiende su salida (cambió el formato)")
             elif "HMI-ARCHIVO" not in r.stdout:
-                why = "terminó la tarea de prueba sin crear el archivo pedido"
+                why = T("terminó la tarea de prueba sin crear el archivo pedido")
             else:
                 _check_tokens(trial / "datos" / "opencode.db", res["session"])
                 return model
@@ -370,7 +372,7 @@ def _backup() -> Path:
 
 def activate(version: str) -> None:
     if running():
-        raise VersionError("hay agentes programando en este momento: probá cuando terminen")
+        raise VersionError(T("hay agentes programando en este momento: probá cuando terminen"))
     before = current_opencode()
     if _db().is_file():
         copy_db(_db(), _backup())
@@ -384,12 +386,12 @@ def activate(version: str) -> None:
 def go_back() -> tuple[str, bool]:
     """Vuelve a la versión anterior. Devuelve (versión, ¿hubo que recuperar la copia de los datos?)."""
     if running():
-        raise VersionError("hay agentes programando en este momento: probá cuando terminen")
+        raise VersionError(T("hay agentes programando en este momento: probá cuando terminen"))
     d = _load()
     prev = d.get("opencode_previous") or ""
     img = image_version()
     if not prev or (prev != img and not bin_of(prev).is_file()):
-        raise VersionError("no hay una versión anterior guardada")
+        raise VersionError(T("no hay una versión anterior guardada"))
     restored = False
     if _backup().is_file() and _db().is_file() and schema(_backup()) != schema(_db()):
         fresh = _db().with_suffix(".nueva")
@@ -408,31 +410,31 @@ async def update_opencode(progress) -> str:
     """Baja, prueba y activa la última versión. `progress(texto)` avisa en qué anda."""
     global busy
     if _lock.locked():
-        raise VersionError("ya se está actualizando")
+        raise VersionError(T("ya se está actualizando"))
     if not settings.stack:
-        raise VersionError("acá OpenCode es el de la máquina: actualizalo ahí")
+        raise VersionError(T("acá OpenCode es el de la máquina: actualizalo ahí"))
     async with _lock:
         try:
             async def say(text: str) -> None:
                 global busy
                 busy = text
                 await progress(text)
-            await say("Buscando la última versión…")
+            await say(T("Buscando la última versión…"))
             d = await _latest(force=True)
             new, now = d.get("opencode_latest") or "", await asyncio.to_thread(current_opencode)
             if not new or key(new) <= key(now):
-                raise VersionError(f"ya tenés la última versión ({now})" if new else "no pude consultar cuál es la última versión")
-            await say(f"Bajando OpenCode {new}…")
+                raise VersionError(T("ya tenés la última versión ({0})", now) if new else T("no pude consultar cuál es la última versión"))
+            await say(T("Bajando OpenCode {0}…", new))
             path = await _download(new)
-            await say(f"Probando OpenCode {new} con una tarea chiquita, sin tocar la que usás…")
+            await say(T("Probando OpenCode {0} con una tarea chiquita, sin tocar la que usás…", new))
             try:
                 await asyncio.to_thread(try_out, path, new)
             except (VersionError, sandbox.SandboxError, sqlite3.Error, OSError) as e:
                 await asyncio.to_thread(shutil.rmtree, path.parent, True)
-                raise VersionError(f"OpenCode {new} no pasó la prueba, seguís con {now}. Motivo: {e}") from None
-            await say(f"Activando OpenCode {new}…")
+                raise VersionError(T("OpenCode {0} no pasó la prueba, seguís con {1}. Motivo: {2}", new, now, e)) from None
+            await say(T("Activando OpenCode {0}…", new))
             await asyncio.to_thread(activate, new)
-            text = f"OpenCode quedó en {new}. Si algo anda mal, podés volver a {now}."
+            text = T("OpenCode quedó en {0}. Si algo anda mal, podés volver a {1}.", new, now)
             _save(opencode_result={"ok": True, "text": text, "at": time.time()})
             log.info("OpenCode: %s → %s", now, new)
             return text
@@ -446,11 +448,11 @@ async def update_opencode(progress) -> str:
 
 async def revert_opencode() -> str:
     if _lock.locked():
-        raise VersionError("se está actualizando: esperá a que termine")
+        raise VersionError(T("se está actualizando: esperá a que termine"))
     async with _lock:
         prev, restored = await asyncio.to_thread(go_back)
-        text = f"OpenCode volvió a {prev}." + (" El formato de sus datos había cambiado: recuperé la copia de antes de actualizar, así que "
-                                               "se perdió el historial de OpenCode desde entonces (tus proyectos no se tocan)." if restored else "")
+        text = T("OpenCode volvió a {0}.", prev) + (T(" El formato de sus datos había cambiado: recuperé la copia de antes de actualizar, así "
+                                                  "que se perdió el historial de OpenCode desde entonces (tus proyectos no se tocan).") if restored else "")
         _save(opencode_result={"ok": True, "text": text, "at": time.time()})
         log.info(text)
         return text
@@ -461,12 +463,12 @@ def main() -> None:
     print(f"HMI       {r['app']}")
     for name, label in (("opencode", "OpenCode"), ("hermes", "Hermes")):
         t = r[name]
-        print(f"{label:<9} {t['now'] or '?'}   " + (f"hay una nueva: {t['latest']}  ({t['notes']})" if t["new"] else
-                                                    "al día" if t["latest"] and t["now"] else "no pude consultarla"))
+        print(f"{label:<9} {t['now'] or '?'}   " + (T("hay una nueva: {0}  ({1})", t['latest'], t['notes']) if t["new"] else
+                                                    T("al día") if t["latest"] and t["now"] else T("no pude consultarla")))
     if r["hermes"]["new"]:
         print("\nHermes:   ./hmictl actualizar hermes")
     if r["opencode"]["new"]:
-        print("OpenCode: en la app, Más → Sistema → Versiones")
+        print(T("OpenCode: en la app, Más → Sistema → Versiones"))
 
 
 if __name__ == "__main__":

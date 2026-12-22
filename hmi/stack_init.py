@@ -23,6 +23,8 @@ from pathlib import Path
 
 import yaml
 
+from . import i18n
+
 SKILLS_SRC = Path(__file__).resolve().parent.parent / "hermes" / "skills"
 EQUIPO_BIN = Path(__file__).resolve().parent.parent / "scripts" / "equipo"
 
@@ -158,7 +160,7 @@ def soul(home: Path, name: str, *, force: bool = False) -> bool:
     ours_old = SOUL_V1_MARK in current and "mcp__hmi__" not in current      # una de las nuestras de antes
     if not force and current.strip() and not current.lstrip().startswith(_HERMES_DEFAULT) and not ours_old:
         return False
-    _write(path, SOUL.format(name=(name or "Aurora").strip()[:40], equipo=EQUIPO_BIN), 0o644)
+    _write(path, i18n.prompt(SOUL.format(name=(name or "Aurora").strip()[:40], equipo=EQUIPO_BIN)), 0o644)
     return True
 
 

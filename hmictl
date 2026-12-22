@@ -88,7 +88,7 @@ case "${1:-ayuda}" in
       "") git pull --ff-only && ./instalar ;;
       hermes) exec deploy/hermes.sh actualizar "${3:-}" ;;
       opencode) echo "$(L "OpenCode se actualiza desde la app: Más → Sistema → Versiones." "OpenCode is updated from the app: More → System → Versions.")" ;;
-      *) echo "Uso: ./hmictl actualizar [hermes [vX.Y.Z]]" >&2; exit 2 ;;
+      *) echo "$(L "Uso" "Usage"): ./hmictl actualizar [hermes [vX.Y.Z]]" >&2; exit 2 ;;
     esac ;;
   volver)
     [ "${2:-}" = hermes ] || { echo "$(L "Uso: ./hmictl volver hermes   (OpenCode, desde la app: Más → Sistema)" "Usage: ./hmictl volver hermes   (OpenCode, from the app: More → System)")" >&2; exit 2; }

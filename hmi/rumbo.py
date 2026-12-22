@@ -21,6 +21,7 @@ import json
 import logging
 import re
 
+from .i18n import T
 from . import projects
 from .llm import LLMError, complete
 
@@ -70,7 +71,7 @@ def render(text: str, r: dict) -> str:
     lines = text.splitlines()
     i = next((n for n, ln in enumerate(lines) if ln.startswith("# ")), -1)
     if i < 0:
-        raise RumboError("el AGENTS.md del proyecto no tiene título")
+        raise RumboError(T("el AGENTS.md del proyecto no tiene título"))
     j = i + 1
     while j < len(lines) and not lines[j].startswith("## "):
         j += 1
@@ -97,7 +98,7 @@ def clean(r: dict) -> dict:
 
 def read(slug: str) -> dict:
     if not projects.exists(slug):
-        raise RumboError("ese proyecto no existe")
+        raise RumboError(T("ese proyecto no existe"))
     try:
         return parse((projects.meta(projects.path_of(slug)) / projects.AGENTS).read_text(errors="replace"))
     except OSError:
@@ -107,10 +108,10 @@ def read(slug: str) -> dict:
 def write(slug: str, r: dict, motivo: str = "") -> dict:
     """Guarda el rumbo en AGENTS.md y hace un commit solo de ese archivo (con el motivo, para la historia)."""
     if not projects.exists(slug):
-        raise RumboError("ese proyecto no existe")
+        raise RumboError(T("ese proyecto no existe"))
     r = clean(r)
     if len(r["objetivo"]) < 5:
-        raise RumboError("escribí el objetivo del proyecto")
+        raise RumboError(T("escribí el objetivo del proyecto"))
     path = projects.meta(projects.path_of(slug)) / projects.AGENTS       # en un importado, .hmi/ (con su propio git)
     try:
         old = path.read_text(errors="replace")
@@ -157,7 +158,7 @@ def undo(slug: str) -> dict:
     # vuelve dos pasos atrás (y no va y viene entre los dos últimos)
     pending, last = 0, None
     for h in hist:
-        if h["motivo"].startswith(UNDO):
+        if h["motivo"].startswith((UNDO, "A change was undone")):
             pending += 1
         elif pending:
             pending -= 1
@@ -165,15 +166,15 @@ def undo(slug: str) -> dict:
             last = h
             break
     if last is None:
-        raise RumboError("el rumbo no tiene cambios para deshacer")
+        raise RumboError(T("el rumbo no tiene cambios para deshacer"))
     try:
         old = projects._git(projects.meta(projects.path_of(slug)), "show", f"{last['hash']}^:{projects.AGENTS}")
     except projects.ProjectError as e:
-        raise RumboError(f"no encontré la versión anterior ({e})") from None
+        raise RumboError(T("no encontré la versión anterior ({0})", e)) from None
     before = parse(old)
     if len(before.get("objetivo") or "") < 5:
         before["objetivo"] = read(slug).get("objetivo") or ""
-    return write(slug, before, f"{UNDO} ({last['motivo'] or 'sin motivo'})")
+    return write(slug, before, f"{T(UNDO)} ({last['motivo'] or T('sin motivo')})")
 
 
 def text_for_agents(r: dict) -> str:
@@ -197,7 +198,7 @@ Lo que contó: «{text}»"""
 async def draft(slug: str, text: str) -> dict:
     text = (text or "").strip()
     if len(text) < 8:
-        raise RumboError("contá un poco más hacia dónde querés llevar el proyecto")
+        raise RumboError(T("contá un poco más hacia dónde querés llevar el proyecto"))
     cur = read(slug)
     from . import usage
     usage.scope.set({"slug": slug})
@@ -214,7 +215,7 @@ async def draft(slug: str, text: str) -> dict:
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        raise RumboError("no pude ordenarlo: probá contarlo de nuevo")
+        raise RumboError(T("no pude ordenarlo: probá contarlo de nuevo"))
     out = clean(data)
     if len(out["objetivo"]) < 5:
         out["objetivo"] = cur.get("objetivo") or ""

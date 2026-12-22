@@ -28,6 +28,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from .i18n import T
+
 log = logging.getLogger("hmi.team")
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -146,7 +148,7 @@ def slugify(text: str) -> str:
 
 def path_of(slug: str) -> Path:
     if not SLUG.match(slug or ""):
-        raise ProjectError("nombre de proyecto inválido")
+        raise ProjectError(T("nombre de proyecto inválido"))
     return root() / slug
 
 
@@ -174,7 +176,7 @@ def _gitcmd(path: Path, *args: str) -> list[str]:
 def _git(path: Path, *args: str, check: bool = True) -> str:
     r = subprocess.run(_gitcmd(path, *args), capture_output=True, text=True, timeout=60)
     if check and r.returncode != 0:
-        raise ProjectError((r.stderr or r.stdout).strip().splitlines()[-1][:300] if (r.stderr or r.stdout) else "git falló")
+        raise ProjectError((r.stderr or r.stdout).strip().splitlines()[-1][:300] if (r.stderr or r.stdout) else T("git falló"))
     return r.stdout
 
 
@@ -320,7 +322,7 @@ MAX_FILE = 300_000
 def _inside(base: Path, rel: str) -> Path:
     target = (base / (rel or "").strip("/")).resolve()
     if base.resolve() not in (target, *target.parents):
-        raise ProjectError("fuera del proyecto")
+        raise ProjectError(T("fuera del proyecto"))
     return target
 
 
@@ -329,7 +331,7 @@ def tree(slug: str, rel: str = "") -> list[dict]:
     base = path_of(slug)
     target = _inside(base, rel)
     if not target.is_dir():
-        raise ProjectError("esa carpeta no existe")
+        raise ProjectError(T("esa carpeta no existe"))
     out = []
     for f in sorted(target.iterdir(), key=lambda x: (not x.is_dir(), x.name.lower())):
         if _SKIP.match(f.name) or (f.name.startswith(".") and f.name not in (".gitignore",)):
@@ -344,19 +346,19 @@ def read_file(slug: str, rel: str, rev: str = "") -> dict:
     base = path_of(slug)
     name = Path(rel).name
     if _SECRET.search(name):
-        return {"path": rel, "blocked": "parece un archivo con claves: no se muestra"}
+        return {"path": rel, "blocked": T("parece un archivo con claves: no se muestra")}
     if rev:
         if not re.fullmatch(r"[0-9a-f]{4,40}", rev):
-            raise ProjectError("versión inválida")
+            raise ProjectError(T("versión inválida"))
         _inside(base, rel)
         r = subprocess.run(_gitcmd(base, "show", f"{rev}:{rel.strip('/')}"), capture_output=True, timeout=20)
         if r.returncode != 0:
-            raise ProjectError("ese archivo no existía en esa versión")
+            raise ProjectError(T("ese archivo no existía en esa versión"))
         data = r.stdout
     else:
         target = _inside(base, rel)
         if not target.is_file():
-            raise ProjectError("ese archivo no existe")
+            raise ProjectError(T("ese archivo no existe"))
         with open(target, "rb") as f:
             data = f.read(MAX_FILE + 1)
     if b"\0" in data[:8000]:
@@ -368,7 +370,7 @@ def read_file(slug: str, rel: str, rev: str = "") -> dict:
 def diff(slug: str, rev: str) -> dict:
     """Qué cambió en un commit: archivos con líneas agregadas/quitadas y el parche."""
     if not re.fullmatch(r"[0-9a-f]{4,40}", rev or ""):
-        raise ProjectError("versión inválida")
+        raise ProjectError(T("versión inválida"))
     base = path_of(slug)
     meta = _git(base, "show", "-s", "--format=%h%x1f%ct%x1f%s%x1f%b", rev).split("\x1f")
     stat = _git(base, "show", "--format=", "--numstat", "-M", rev)
@@ -388,13 +390,13 @@ def create(name: str, description: str = "", kind: str = "") -> dict:
     name = re.sub(r"\s+", " ", name or "").strip()[:80]
     kind = kind or guess_kind(f"{name} {description}")
     if kind not in KINDS:
-        raise ProjectError("tipo de proyecto desconocido")
+        raise ProjectError(T("tipo de proyecto desconocido"))
     slug = slugify(name)
     if len(slug) < 2:
-        raise ProjectError("poné un nombre de proyecto (letras o números)")
+        raise ProjectError(T("poné un nombre de proyecto (letras o números)"))
     path = path_of(slug)
     if path.exists():
-        raise ProjectError(f"ya existe el proyecto «{slug}»")
+        raise ProjectError(T("ya existe el proyecto «{0}»", slug))
     description = (description or "").strip()[:1000] or "(Describir el objetivo del proyecto.)"
     path.mkdir(parents=True)
     try:
@@ -549,7 +551,7 @@ def is_archived(slug: str) -> bool:
 
 def set_archived(slug: str, on: bool) -> None:
     if not exists(slug):
-        raise ProjectError("ese proyecto ya no existe")
+        raise ProjectError(T("ese proyecto ya no existe"))
     _set_cfg(path_of(slug), "archived", "true" if on else None)
     log.info("equipo: proyecto %s %s", slug, "archivado" if on else "desarchivado")
 
@@ -558,10 +560,10 @@ def delete(slug: str) -> None:
     """Borra la carpeta del proyecto entera (código, notas e historial de git). No tiene vuelta atrás."""
     import shutil
     if not exists(slug):
-        raise ProjectError("ese proyecto ya no existe")
+        raise ProjectError(T("ese proyecto ya no existe"))
     path = path_of(slug)
     if path.resolve().parent != root().resolve():
-        raise ProjectError("ruta de proyecto inesperada: no se borró nada")
+        raise ProjectError(T("ruta de proyecto inesperada: no se borró nada"))
     shutil.rmtree(path)
     shutil.rmtree(keys_dir(slug), ignore_errors=True)        # sus claves y token también
     from .members import forget_project
@@ -575,7 +577,7 @@ def set_remote(slug: str, url: str, autopush: bool) -> dict:
     """Define a dónde se sube el proyecto. `url`: GitHub u otro servidor (https / ssh) o una carpeta de
     esta máquina (se crea un repositorio "bare" si no existe). Vacío = sin repositorio remoto."""
     if not exists(slug):
-        raise ProjectError("ese proyecto ya no existe")
+        raise ProjectError(T("ese proyecto ya no existe"))
     path = path_of(slug)
     url = (url or "").strip()
     if not url:
@@ -588,13 +590,14 @@ def set_remote(slug: str, url: str, autopush: bool) -> dict:
             target.parent.mkdir(parents=True, exist_ok=True)
             r = subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(target)], capture_output=True, text=True, timeout=30)
             if r.returncode != 0:
-                raise ProjectError(f"no pude crear el repositorio en {target}")
+                raise ProjectError(T("no pude crear el repositorio en {0}", target))
             log.info("equipo: repositorio local creado en %s", target)
         elif not ((target / "HEAD").is_file() or (target / ".git").is_dir()):
-            raise ProjectError("esa carpeta existe pero no es un repositorio git")
+            raise ProjectError(T("esa carpeta existe pero no es un repositorio git"))
         url = str(target)
     elif not REMOTE_URL.match(url):
-        raise ProjectError("no reconozco esa dirección: usá https://github.com/usuario/repo.git, git@github.com:usuario/repo.git o una carpeta como ~/git/proyecto.git")
+        raise ProjectError(T("no reconozco esa dirección: usá https://github.com/usuario/repo.git, "
+                             "git@github.com:usuario/repo.git o una carpeta como ~/git/proyecto.git"))
     if _git(path, "remote", "get-url", "origin", check=False).strip():
         _git(path, "remote", "set-url", "origin", url)
     else:
@@ -626,7 +629,7 @@ def generate_key(slug: str, pending: bool = False) -> str:
     """Crea (o reemplaza) la clave SSH del proyecto. Devuelve la parte pública para cargar en el servidor.
     `pending`: el proyecto todavía no existe (se va a clonar con ella)."""
     if not pending and not exists(slug):
-        raise ProjectError("ese proyecto ya no existe")
+        raise ProjectError(T("ese proyecto ya no existe"))
     d = keys_dir(slug)
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     for f in ("id_ed25519", "id_ed25519.pub"):
@@ -634,7 +637,7 @@ def generate_key(slug: str, pending: bool = False) -> str:
     r = subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"hmi-{slug}", "-f", str(d / "id_ed25519")],
                        capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
-        raise ProjectError("no pude generar la clave")
+        raise ProjectError(T("no pude generar la clave"))
     (d / "id_ed25519").chmod(0o600)
     log.info("equipo: clave SSH nueva para %s", slug)
     return public_key(slug)
@@ -649,14 +652,14 @@ def delete_key(slug: str) -> None:
 def set_token(slug: str, token: str, pending: bool = False) -> None:
     """Token para https (GitHub, GitLab, Gitea…). Vacío = quitarlo."""
     if not pending and not exists(slug):
-        raise ProjectError("ese proyecto ya no existe")
+        raise ProjectError(T("ese proyecto ya no existe"))
     token = (token or "").strip()
     d = keys_dir(slug)
     if not token:
         (d / "token").unlink(missing_ok=True)
         return
     if len(token) > 400 or not re.match(r"^[\w.~+/=-]+$", token):
-        raise ProjectError("ese token no parece válido (tiene espacios o caracteres raros)")
+        raise ProjectError(T("ese token no parece válido (tiene espacios o caracteres raros)"))
     d.mkdir(mode=0o700, parents=True, exist_ok=True)
     f = d / "token"
     f.touch(mode=0o600)
@@ -722,17 +725,19 @@ def service_of(url: str) -> str:
 def _remote_error(r: subprocess.CompletedProcess) -> str:
     text = (r.stderr or r.stdout or "").strip()
     if "Permission denied (publickey)" in text:
-        return "el servidor no aceptó la clave: cargá la clave del proyecto en el repositorio, con permiso de escritura"
+        return T("el servidor no aceptó la clave: cargá la clave del proyecto en el repositorio, con "
+                 "permiso de escritura")
     if "Authentication failed" in text or "could not read Username" in text or "returned error: 401" in text:
-        return "el servidor no aceptó el token (¿venció o le falta permiso?), o falta cargar uno"
+        return T("el servidor no aceptó el token (¿venció o le falta permiso?), o falta cargar uno")
     if "returned error: 403" in text or "denied to" in text or "not allowed to push" in text or "read only" in text.lower():
-        return "hay acceso pero sin permiso para subir: la clave o el token tiene que tener permiso de escritura"
+        return T("hay acceso pero sin permiso para subir: la clave o el token tiene que tener permiso de "
+                 "escritura")
     if "Repository not found" in text or "does not appear to be a git repository" in text:
-        return "no encontré ese repositorio (¿existe y tenés acceso?)"
+        return T("no encontré ese repositorio (¿existe y tenés acceso?)")
     if "Could not resolve host" in text or "Connection timed out" in text:
-        return "no hay conexión con ese servidor"
+        return T("no hay conexión con ese servidor")
     if "rejected" in text and "fetch first" in text:
-        return "el repositorio remoto tiene cambios que este no tiene (no se pisó nada)"
+        return T("el repositorio remoto tiene cambios que este no tiene (no se pisó nada)")
     return (text.splitlines() or ["git falló"])[-1][:300]
 
 
@@ -740,12 +745,12 @@ def push(slug: str) -> str:
     """Sube la rama actual a origin. Devuelve un resumen o ProjectError con el motivo."""
     path = path_of(slug)
     if not _git(path, "remote", "get-url", "origin", check=False).strip():
-        raise ProjectError("este proyecto no tiene repositorio remoto")
+        raise ProjectError(T("este proyecto no tiene repositorio remoto"))
     try:
         r = _remote_git(path, "push", "-u", "origin", "HEAD")
     except subprocess.TimeoutExpired:
-        _set_cfg(path, "pusherror", "tardó demasiado")
-        raise ProjectError("el servidor tardó demasiado en responder") from None
+        _set_cfg(path, "pusherror", T("tardó demasiado"))
+        raise ProjectError(T("el servidor tardó demasiado en responder")) from None
     if r.returncode != 0:
         err = _remote_error(r)
         _set_cfg(path, "pusherror", err[:200])
@@ -759,15 +764,15 @@ def push(slug: str) -> str:
 def test_remote(slug: str) -> str:
     path = path_of(slug)
     if not _git(path, "remote", "get-url", "origin", check=False).strip():
-        raise ProjectError("este proyecto no tiene repositorio remoto")
+        raise ProjectError(T("este proyecto no tiene repositorio remoto"))
     try:
         r = _remote_git(path, "ls-remote", "--heads", "origin", timeout=40)
     except subprocess.TimeoutExpired:
-        raise ProjectError("el servidor tardó demasiado en responder") from None
+        raise ProjectError(T("el servidor tardó demasiado en responder")) from None
     if r.returncode != 0:
         raise ProjectError(_remote_error(r))
     n = len([ln for ln in r.stdout.splitlines() if ln.strip()])
-    return "conexión ok: repositorio vacío" if not n else f"conexión ok: {n} {'rama' if n == 1 else 'ramas'}"
+    return T("conexión ok: repositorio vacío") if not n else T("conexión ok: {0} {1}", n, T("rama") if n == 1 else T("ramas"))
 
 
 def autopush(slug: str) -> str | None:
@@ -805,7 +810,7 @@ def git_state(slug: str, fetch: bool = False) -> dict:
                 _set_cfg(path, "fetched", str(int(time.time())))
                 out["fetched"] = int(time.time())
         except subprocess.TimeoutExpired:
-            out["fetch_error"] = "el servidor tardó demasiado en responder"
+            out["fetch_error"] = T("el servidor tardó demasiado en responder")
     up = f"origin/{out['branch']}"
     if _git(path, "rev-parse", "--verify", "--quiet", up, check=False).strip():
         out["upstream"] = True
@@ -822,39 +827,39 @@ def pull(slug: str) -> str:
     if st["fetch_error"]:
         raise ProjectError(st["fetch_error"])
     if not st["upstream"]:
-        return "el remoto todavía no tiene esta rama: no hay nada para traer"
+        return T("el remoto todavía no tiene esta rama: no hay nada para traer")
     if st["dirty"]:
-        raise ProjectError("hay cambios sin guardar en la carpeta (¿una tarea trabajando?): probá cuando termine")
+        raise ProjectError(T("hay cambios sin guardar en la carpeta (¿una tarea trabajando?): probá cuando termine"))
     if not st["behind"]:
-        return "ya estaba al día"
+        return T("ya estaba al día")
     up = f"origin/{st['branch']}"
     if not st["ahead"]:
         _git(path, "merge", "--ff-only", up)
-        return f"traje {st['behind']} cambio{'s' if st['behind'] != 1 else ''}"
+        return T("traje {0} {1}", st["behind"], T("cambio") if st["behind"] == 1 else T("cambios"))
     r = subprocess.run(_gitcmd(path, "rebase", up), capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         files = _git(path, "diff", "--name-only", "--diff-filter=U", check=False).split()
         _git(path, "rebase", "--abort", check=False)
-        raise ProjectError("los cambios de acá y los del remoto chocan en " + (", ".join(files[:6]) or "algunos archivos")
-                           + ": no se tocó nada. Hay que resolverlo con una tarea o a mano")
-    return f"traje {st['behind']} cambio{'s' if st['behind'] != 1 else ''} y los tuyos quedaron encima"
+        raise ProjectError(T("los cambios de acá y los del remoto chocan en ") + (", ".join(files[:6]) or T("algunos archivos"))
+                           + T(": no se tocó nada. Hay que resolverlo con una tarea o a mano"))
+    return T("traje {0} cambio{1} y los tuyos quedaron encima", st['behind'], 's' if st['behind'] != 1 else '')
 
 
 def _keep_work_branch(slug: str) -> None:
     """En un importado el equipo trabaja siempre en su rama: así la principal queda como la dejó su dueño."""
     imp = _imported(slug)
     if imp:
-        raise ProjectError(f"en un proyecto importado el equipo trabaja siempre en la rama «{imp['work']}»")
+        raise ProjectError(T("en un proyecto importado el equipo trabaja siempre en la rama «{0}»", imp['work']))
 
 
 def create_branch(slug: str, name: str) -> str:
     name = (name or "").strip()
     if not BRANCH.match(name):
-        raise ProjectError("nombre de rama inválido (letras, números, - _ . /)")
+        raise ProjectError(T("nombre de rama inválido (letras, números, - _ . /)"))
     path = path_of(slug)
     _keep_work_branch(slug)
     if name in git_state(slug)["branches"]:
-        raise ProjectError("ya existe esa rama")
+        raise ProjectError(T("ya existe esa rama"))
     _git(path, "switch", "-c", name)
     log.info("equipo: %s: rama nueva %s", slug, name)
     return name
@@ -866,9 +871,9 @@ def switch_branch(slug: str, name: str) -> str:
     if name != st["branch"]:
         _keep_work_branch(slug)
     if name not in st["branches"]:
-        raise ProjectError("esa rama no existe")
+        raise ProjectError(T("esa rama no existe"))
     if st["dirty"]:
-        raise ProjectError("hay cambios sin guardar en la carpeta: probá cuando termine la tarea")
+        raise ProjectError(T("hay cambios sin guardar en la carpeta: probá cuando termine la tarea"))
     _git(path, "switch", name)
     log.info("equipo: %s: ahora en la rama %s", slug, name)
     return name

@@ -14,6 +14,7 @@ import re
 import secrets
 import time
 
+from .i18n import T
 from . import agents, meeting, minutes, projects, team, team_actions, voices
 from .meeting import Meeting, MeetingError
 from .runtime import Client, hub
@@ -82,16 +83,16 @@ async def prepare(project: str, selected: list[str] | None = None, auto: bool = 
     """Arma la reunión: participantes, tareas a contar (solo lo nuevo si hubo reuniones antes), rumbo y lo
     que quedó sin decidir. Lanza MeetingError si no se puede."""
     if project and not projects.exists(project):
-        raise MeetingError("ese proyecto no existe")
+        raise MeetingError(T("ese proyecto no existe"))
     if project:            # la reunión de un proyecto es con su equipo
         from . import members
         team_ids = await asyncio.to_thread(members.of, project)
         selected = [a for a in selected if a in team_ids] if selected else team_ids
         if not selected:
-            raise MeetingError("el proyecto no tiene a nadie en su equipo: sumá subagentes desde su ficha")
+            raise MeetingError(T("el proyecto no tiene a nadie en su equipo: sumá subagentes desde su ficha"))
     ppl = await asyncio.to_thread(people, selected)
     if len(ppl) < 2:
-        raise MeetingError("hace falta al menos un subagente para reunirse")
+        raise MeetingError(T("hace falta al menos un subagente para reunirse"))
     detail = await asyncio.to_thread(projects.detail, project) if project else None
     tasks = await asyncio.to_thread(team.tasks, None, 120)
     if project:
@@ -133,7 +134,7 @@ async def start(client: Client, project: str = "", selected: list[str] | None = 
     global current, listener
     async with _starting:
         if running():
-            await client.send({"type": "meeting_error", "message": "Ya hay una reunión en curso."})
+            await client.send({"type": "meeting_error", "message": T("Ya hay una reunión en curso.")})
             return
         try:
             mt, tasks, detail = await prepare(project, selected)
@@ -181,12 +182,12 @@ async def _maybe_finished(mt: Meeting) -> bool:
         return False
     when = time.strftime("%d/%m", time.localtime(mt.started or time.time()))
     await asyncio.to_thread(projects.set_finished, mt.project,
-                            f"La reunión del {when} terminó sin propuestas nuevas y sin tareas abiertas.")
+                            T("La reunión del {0} terminó sin propuestas nuevas y sin tareas abiertas.", when))
     from . import team_requests
     await asyncio.to_thread(team_requests.add_news,
-                            f"El proyecto «{mt.project_name}» quedó terminado: en la reunión nadie propuso nada nuevo y no "
-                            "quedan tareas abiertas. Si el usuario quiere seguir, que te cuente qué más hacer (tarea nueva o "
-                            "cambio de rumbo) y se reabre solo.")
+                            T("El proyecto «{0}» quedó terminado: en la reunión nadie propuso nada nuevo y no "
+                              "quedan tareas abiertas. Si el usuario quiere seguir, que te cuente qué más hacer (tarea nueva o "
+                              "cambio de rumbo) y se reabre solo.", mt.project_name))
     await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
     return True
 
@@ -221,7 +222,7 @@ async def run_auto(slug: str, slot: str) -> None:
                 current = None
                 await hub.broadcast({"type": "meeting", "id": "", "phase": "none"})
     if mt.phase != "done":
-        sched.note(slug, f"{slot[-5:]} · se cortó: {mt.error or 'detenida'}", "error")
+        sched.note(slug, T("{0} · se cortó: {1}", slot[-5:], mt.error or T("detenida")), "error")
         return
     cfg = sched.get(slug)
     free = cfg["mode"] == "libre"
@@ -242,26 +243,26 @@ async def run_auto(slug: str, slot: str) -> None:
     rest = streak >= sched.EMPTY_TO_REST or (free and not made)
     sched.update(slug, empty=streak, last_run=mt.started, state="resting" if rest else "active")
     text = (f"{slot[-5:]} · {len(made)} {'tarea creada' if len(made) == 1 else 'tareas creadas'}" if made
-            else f"{slot[-5:]} · sin propuestas que llegaran a {cfg['min_score']:g}")
+            else T("{0} · sin propuestas que llegaran a {1:g}", slot[-5:], cfg['min_score']))
     sched.note(slug, text, "run")
     finished = await asyncio.to_thread(_finished, slug)
     if finished:
-        sched.note(slug, "proyecto terminado: nadie propuso nada nuevo. Se reabre con una tarea o un cambio de rumbo", "rest")
+        sched.note(slug, T("proyecto terminado: nadie propuso nada nuevo. Se reabre con una tarea o un cambio de rumbo"), "rest")
     elif rest:
-        sched.note(slug, ("en reposo: las propuestas esperan tu decisión; se despierta sola cuando algo cambie" if free
-                          else "en reposo: dos reuniones seguidas sin nada nuevo; se despierta sola cuando algo cambie"), "rest")
+        sched.note(slug, (T("en reposo: las propuestas esperan tu decisión; se despierta sola cuando algo cambie") if free
+                          else T("en reposo: dos reuniones seguidas sin nada nuevo; se despierta sola cuando algo cambie")), "rest")
     names = "; ".join(f"«{p['title']}» ({p['agent']})" for p in made)
-    team_requests.add_news(f"Reunión automática de {mt.project_name}: " +
-                           (f"se crearon {len(made)} tareas: {names}." if made else "no se creó ninguna tarea.")
-                           + (" El proyecto quedó terminado." if finished else " El proyecto quedó en reposo." if rest else ""))
+    team_requests.add_news(T("Reunión automática de {0}: ", mt.project_name) +
+                           (T("se crearon {0} tareas: {1}.", len(made), names) if made else T("no se creó ninguna tarea."))
+                           + (T(" El proyecto quedó terminado.") if finished else T(" El proyecto quedó en reposo.") if rest else ""))
     if made:
         await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
     # lista para escuchar cuando quieran (en el teléfono, yendo al trabajo): aviso con "Escuchar"
     await hub.broadcast_all({"type": "meeting_ready", "project": slug, "project_name": mt.project_name, "id": mt.id,
                              "made": len(made), "pending": sum(1 for p in ranked if p.get("status") == "pending")})
     from . import push
-    await push.notify_all(f"La reunión de {mt.project_name} está lista",
-                          f"{len(made)} tareas creadas solas" + (f", {sum(1 for p in ranked if p.get('status') == 'pending')} propuestas para decidir" if ranked else ""),
+    await push.notify_all(T("La reunión de {0} está lista", mt.project_name),
+                          T("{0} tareas creadas solas", len(made)) + (T(", {0} propuestas para decidir", sum(1 for p in ranked if p.get('status') == 'pending')) if ranked else ""),
                           {"kind": "meeting", "project": slug, "id": mt.id})
     if current is mt:            # la automática no queda abierta en pantalla: queda su minuta
         current = None
@@ -324,7 +325,7 @@ async def proposal(client: Client, n: int, action: str, edit: dict | None = None
     """Aprobar (crea la tarea) o descartar una propuesta."""
     mt = current
     if not mt or not (0 <= n < len(mt.proposals)):
-        await client.send({"type": "meeting_error", "message": "Esa propuesta ya no está."})
+        await client.send({"type": "meeting_error", "message": T("Esa propuesta ya no está.")})
         return
     p = mt.proposals[n]
     if p["status"] != "pending":
@@ -344,7 +345,7 @@ async def proposal(client: Client, n: int, action: str, edit: dict | None = None
                                                created_by="reunion", project=mt.project)
         except team_actions.TeamError as e:
             p.update(status="pending", task=None, agent=prev)
-            await client.send({"type": "meeting_error", "message": f"No se creó la tarea «{p['title'][:60]}»: {e}"})
+            await client.send({"type": "meeting_error", "message": T("No se creó la tarea «{0}»: {1}", p['title'][:60], e)})
             await hub.broadcast({"type": "meeting_proposals", "id": mt.id, "proposals": meeting.rank(list(mt.proposals)), "dropped": list(mt.dropped)})
             return
         p.update(status="approved", task=r["id"], agent=r["agent"])
@@ -370,11 +371,11 @@ async def replay(client: Client, project: str, minute_id: str) -> None:
     quedó sin decidir se decide ahí mismo (se guarda en su minuta)."""
     global current, listener
     if running():
-        await client.send({"type": "meeting_error", "message": "Hay una reunión en curso: esperá a que termine."})
+        await client.send({"type": "meeting_error", "message": T("Hay una reunión en curso: esperá a que termine.")})
         return
     m = next((x for x in await asyncio.to_thread(minutes.load, project) if x.get("id") == minute_id), None)
     if not m or not m.get("lines"):
-        await client.send({"type": "meeting_error", "message": "Esa reunión no se guardó entera (es de antes): solo queda su minuta."})
+        await client.send({"type": "meeting_error", "message": T("Esa reunión no se guardó entera (es de antes): solo queda su minuta.")})
         return
     people = m.get("people") or [{"id": ln["agent"], "name": ln["name"], "main": ln.get("main", False)}
                                  for ln in {x["agent"]: x for x in m["lines"]}.values()]
@@ -420,11 +421,11 @@ async def voice_decide(client: Client, msg: dict) -> None:
     from . import llm
     mt = current
     if not mt:
-        await client.send({"type": "meeting_error", "message": "No hay una reunión abierta."})
+        await client.send({"type": "meeting_error", "message": T("No hay una reunión abierta.")})
         return
     pending = [p for p in meeting.rank(list(mt.proposals)) if p.get("status") == "pending"]
     if not pending:
-        await client.send({"type": "meeting_error", "message": "No queda nada por decidir."})
+        await client.send({"type": "meeting_error", "message": T("No queda nada por decidir.")})
         return
     text = str(msg.get("text") or "")[:600]
     if not text and msg.get("data"):
@@ -451,9 +452,9 @@ async def voice_decide(client: Client, msg: dict) -> None:
         if action and 1 <= k <= len(pending):
             p = pending[k - 1]
             await proposal(client, int(p["n"]), action, {"agent": p.get("agent")} if action == "approve" else None)
-            done.append(f"{'aprobada' if action == 'approve' else 'descartada'} la {k}")
+            done.append(f"{T("aprobada") if action == 'approve' else T("descartada")} la {k}")
     await client.send({"type": "meeting_voice", "heard": text,
-                       "message": ("Listo: " + ", ".join(done) + ".") if done else f"Entendí «{text[:80]}», pero no qué decidir."})
+                       "message": ("Listo: " + ", ".join(done) + ".") if done else T("Entendí «{0}», pero no qué decidir.", text[:80])})
 
 
 async def send_minutes(client: Client, project: str) -> None:
@@ -475,7 +476,7 @@ async def set_schedule(client: Client, slug: str, cfg: dict) -> None:
 
     from . import meeting_schedule as sched
     if not projects.exists(slug):
-        raise MeetingError("ese proyecto no existe")
+        raise MeetingError(T("ese proyecto no existe"))
     try:
         clean = sched.clean_config(cfg)
     except ValueError as e:
@@ -486,8 +487,8 @@ async def set_schedule(client: Client, slug: str, cfg: dict) -> None:
         from . import rumbo
         r = await asyncio.to_thread(rumbo.read, slug)
         if not (r.get("fuera") or r.get("terminado")):
-            await client.send({"type": "meeting_error", "message": "Antes de prender las reuniones automáticas, completá en el "
-                               "rumbo «Fuera de alcance» o «Terminado cuando»: sin eso, el equipo propone cualquier cosa."})
+            await client.send({"type": "meeting_error", "message": T("Antes de prender las reuniones automáticas, completá en el rumbo «Fuera de alcance» o "
+                                                                     "«Terminado cuando»: sin eso, el equipo propone cualquier cosa.")})
             await send_schedule(client, slug)
             return
     extra = {}
@@ -499,9 +500,9 @@ async def set_schedule(client: Client, slug: str, cfg: dict) -> None:
         extra = {"pending": None, "waiting": None, "idle_since": None}
     await asyncio.to_thread(sched.update, slug, **clean, **extra)
     if clean["enabled"] != old["enabled"] or (clean["enabled"] and clean["mode"] != old["mode"]):
-        sched.note(slug, ("reuniones automáticas apagadas" if not clean["enabled"]
-                          else "prendidas: cuando el proyecto se quede sin trabajo" if clean["mode"] == "libre"
-                          else "prendidas: en horarios fijos"), "config")
+        sched.note(slug, (T("reuniones automáticas apagadas") if not clean["enabled"]
+                          else T("prendidas: cuando el proyecto se quede sin trabajo") if clean["mode"] == "libre"
+                          else T("prendidas: en horarios fijos")), "config")
     await send_schedule(client, slug)
 
 
@@ -556,4 +557,4 @@ async def handle(client: Client, kind: str, msg: dict) -> None:
                            msg.get("edit") if isinstance(msg.get("edit"), dict) else None)
     except (MeetingError, OSError, ValueError, TypeError) as e:
         log.exception("reunión: %s falló", kind)
-        await client.send({"type": "meeting_error", "message": f"La reunión falló: {e}"})
+        await client.send({"type": "meeting_error", "message": T("La reunión falló: {0}", e)})

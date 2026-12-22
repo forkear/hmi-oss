@@ -12,6 +12,7 @@ import time
 
 import httpx
 
+from .i18n import T
 from .config import _hermes_env, settings
 
 log = logging.getLogger("hmi.system")
@@ -70,7 +71,7 @@ def models() -> dict[str, dict]:
                        "key": _resolve(str(m.get("api_key") or ""))}
     v = settings.vision
     if v.get("url") and v.get("model"):
-        out["vision"] = {"label": "Visión", "url": v["url"], "model": v["model"], "key": v.get("key", "")}
+        out["vision"] = {"label": T("Visión"), "url": v["url"], "model": v["model"], "key": v.get("key", "")}
     return out
 
 
@@ -82,7 +83,7 @@ async def status() -> dict:
             r = await c.get("/health/detailed")
             d = r.json() if r.status_code == 200 else {}
         except (httpx.HTTPError, ValueError) as e:
-            out["error"] = f"Hermes no responde ({type(e).__name__})"
+            out["error"] = T("Hermes no responde ({0})", type(e).__name__)
             return out
         try:
             jr = await c.get("/api/jobs")
@@ -141,7 +142,7 @@ async def speed_test(target: str) -> dict:
     """Mide un modelo directo (sin Hermes): tiempo hasta el primer token y tokens por segundo."""
     m = models().get(target)
     if not m:
-        return {"target": target, "error": "modelo desconocido"}
+        return {"target": target, "error": T("modelo desconocido")}
     headers = {"Authorization": f"Bearer {m['key']}"} if m["key"] else {}
     body = {"model": m["model"], "stream": True, "max_tokens": 300, "temperature": 0.3,
             "stream_options": {"include_usage": True},
@@ -193,7 +194,7 @@ async def _measure(target: str, m: dict, headers: dict, body: dict) -> dict:
                             if first is None:
                                 first = time.monotonic()
     except httpx.HTTPError as e:
-        return {"target": target, "label": m["label"], "error": f"sin conexión ({type(e).__name__})"}
+        return {"target": target, "label": m["label"], "error": T("sin conexión ({0})", type(e).__name__)}
     end = time.monotonic()
     tokens = (usage or {}).get("completion_tokens") or chunks
     gen = end - (first or end)

@@ -26,6 +26,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.worker")
@@ -134,8 +135,8 @@ def close_branch(base: Path, wt: Path, task: dict, agent: str, ok: bool, notes: 
                 _git(base, "merge", "-q", "--no-ff", "--no-edit", "-m", f"Integra {task['id']}: {task.get('title', '')[:80]}", branch)
             except Exception as e:  # noqa: BLE001
                 _git(base, "merge", "--abort", check=False)
-                problem = (f"el trabajo quedó en la rama {branch} pero no se pudo integrar al proyecto ({e}): choca con "
-                           "cambios de otra tarea. Reintentala para que lo rehaga sobre lo nuevo.")
+                problem = (T("el trabajo quedó en la rama {0} pero no se pudo integrar al proyecto ({1}): choca con "
+                             "cambios de otra tarea. Reintentala para que lo rehaga sobre lo nuevo.", branch, e))
     finally:
         _git(base, "worktree", "remove", "--force", str(wt), check=False)
         if ok and not problem:
@@ -316,7 +317,7 @@ def _watch_loops(job: Job, workspace: str) -> None:
                 calls.append((it.get("tool"), it.get("args")))
         tail = calls[-LOOP_TIMES:]
         if len(tail) == LOOP_TIMES and len(set(tail)) == 1:
-            job.why_stopped = f"repetía lo mismo ({tail[0][0]}: {str(tail[0][1])[:80]})"
+            job.why_stopped = T("repetía lo mismo ({0}: {1})", tail[0][0], str(tail[0][1])[:80])
             log.warning("trabajador: %s %s: %s", job.task, job.agent, job.why_stopped)
             if job.container:
                 sandbox.kill(job.container)
@@ -342,19 +343,20 @@ def verify(workspace: str, changed: list[str], card: dict, slug: str = "", known
             log.info("trabajador: sin prueba de humo en %s: %s", base.name, e)
         if not sm.get("skipped"):
             if sm["ok"]:
-                lines.append("la app arranca y carga en el navegador sin errores")
+                lines.append(T("la app arranca y carga en el navegador sin errores"))
                 if known is not None:
                     project_import.set_seen(slug)
             elif known is not None and not project_import.seen(slug):
                 # importado y nunca se la vio andar acá (falta una base, un servicio…): no es culpa de la tarea
-                lines.append("la app todavía no arranca en la vista previa, desde antes de esta tarea (no la frena): "
+                lines.append(T("la app todavía no arranca en la vista previa, desde antes de esta tarea (no la frena): ")
                              + sm["problems"][0].strip().splitlines()[-1][:200])
             else:
                 ok = False
-                lines += [f"prueba en el navegador: {p}" for p in sm["problems"]]
+                lines += [T("prueba en el navegador: {0}", p) for p in sm["problems"]]
     return ok, lines
 
 
+FAILED = re.compile(r"FALLÓ|FAILED|prueba en el navegador|browser test|inválido|invalid", re.I)      # renglones del informe
 MCP_HOST = "hmi"            # el servicio de la HMI visto desde los contenedores de trabajo
 
 
@@ -381,7 +383,7 @@ def run_task(job: Job, task: dict) -> dict:
     if task.get("slug") and project_import.info(task["slug"]) and not read_only(card):
         known = known_failures(workspace)
     before = snapshot(workspace)
-    job.container = f"hmi-w-{sandbox.safe_name(job.agent)}-{task['id'][-8:]}"
+    job.container = container_name(job.agent, task["id"])
     from . import mcp_server
     key = mcp_server.new_key("agente", job.agent, task["id"], {"task": task["id"], "workspace": workspace,
                                                                "slug": task.get("slug") or ""})
@@ -409,18 +411,18 @@ def run_task(job: Job, task: dict) -> dict:
             changed = changed_files(workspace, before)
             problems = []
             if res.get("timed_out"):
-                problems.append(f"OpenCode tardó más de {RUN_TIMEOUT // 60} min")
+                problems.append(T("OpenCode tardó más de {0} min", RUN_TIMEOUT // 60))
             if job.why_stopped:
-                problems.append(f"se cortó porque {job.why_stopped}")
+                problems.append(T("se cortó porque {0}", job.why_stopped))
             if res.get("errors"):
-                problems.append("OpenCode dio error: " + " | ".join(res["errors"][:2]))
+                problems.append(T("OpenCode dio error: ") + " | ".join(res["errors"][:2]))
             if not problems and not changed and not read_only(card):
-                problems.append("no cambió ningún archivo")
+                problems.append(T("no cambió ningún archivo"))
             vok, report = verify(workspace, changed, card, task.get("slug") or "", known) if not problems else (False, [])
             if not problems and vok:
                 ok = True
                 break
-            problems += [r for r in report if "FALLÓ" in r or "prueba en el navegador" in r or "inválido" in r]
+            problems += [r for r in report if FAILED.search(r)]
             log.info("trabajador: %s vuelta %d: %s", task["id"], round_, "; ".join(problems)[:300])
             if round_ > MAX_ROUNDS or not session:
                 report = problems + report
@@ -434,7 +436,7 @@ def run_task(job: Job, task: dict) -> dict:
             cfg_path.unlink(missing_ok=True)
     final = (texts[-1] if texts else "").strip()
     return {"ok": ok, "summary": final[:3000], "report": report,
-            "reason": "" if ok else ("; ".join(report)[:600] or "no se pudo verificar el trabajo")}
+            "reason": "" if ok else ("; ".join(report)[:600] or T("no se pudo verificar el trabajo"))}
 
 
 # ---------------------------------------------------------------- tablero
@@ -448,7 +450,7 @@ async def _claim(task_id: str) -> str:
 
 async def _finish(job: Job, task: dict, res: dict) -> None:
     from .team_actions import TeamError, run_hermes
-    note = "Verificación automática:\n" + ("\n".join(f"- {r}" for r in res["report"]) if res["report"] else "- sin cambios para verificar")
+    note = T("Verificación automática:") + "\n" + ("\n".join(f"- {r}" for r in res["report"]) if res["report"] else "- " + T("sin cambios para verificar"))
     try:
         await run_hermes("kanban", "comment", task["id"], note, "--author", job.agent)
         if res["ok"]:
@@ -457,7 +459,7 @@ async def _finish(job: Job, task: dict, res: dict) -> None:
         elif res["reason"] == "detenida":
             pass                                     # la detuvo una persona: ya la bloqueó quien la detuvo
         else:
-            await run_hermes("kanban", "block", task["id"], f"No pude terminarla: {res['reason']}")
+            await run_hermes("kanban", "block", task["id"], T("No pude terminarla: {0}", res['reason']))
     except TeamError as e:
         log.warning("trabajador: no pude cerrar %s: %s", task["id"], e)
 
@@ -479,7 +481,7 @@ async def _work(t: dict) -> None:
         task = {**detail, "id": t["id"], "title": detail.get("title") or t["title"], "workspace": ws or detail.get("workspace")}
         if not task.get("workspace") or not Path(task["workspace"]).is_dir():
             from .team_actions import run_hermes
-            await run_hermes("kanban", "block", t["id"], "La tarea no tiene una carpeta de trabajo.")
+            await run_hermes("kanban", "block", t["id"], T("La tarea no tiene una carpeta de trabajo."))
             return
         from . import projects
         base = Path(task["workspace"]).resolve()
@@ -519,9 +521,14 @@ async def stop(task_id: str) -> bool:
     return True
 
 
+def container_name(agent: str, task_id: str) -> str:
+    from . import sandbox
+    return f"hmi-w-{sandbox.safe_name(agent)}-{task_id[-8:]}"
+
+
 async def recover() -> None:
     """Al arrancar: las tareas que quedaron tomadas por este trabajador (se reinició la HMI) vuelven a la cola."""
-    from . import crew
+    from . import crew, sandbox
     from .team_actions import run_hermes
     con = _kanban()
     if con is None:
@@ -533,6 +540,8 @@ async def recover() -> None:
     for r in rows:
         if r["assignee"] in crew.names() and r["id"] not in jobs:
             try:
+                # el contenedor de antes sigue vivo sin nadie que lo escuche: si no se corta, el reintento choca con su nombre
+                await asyncio.to_thread(sandbox.kill, container_name(r["assignee"], r["id"]))
                 await run_hermes("kanban", "reclaim", r["id"])
                 log.info("trabajador: %s vuelve a la cola (se cortó con el reinicio)", r["id"])
             except Exception as e:  # noqa: BLE001

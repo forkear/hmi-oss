@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
-  <title>HMI — instalar certificado</title>
+  <title>HMI — certificado / certificate</title>
   <link rel="stylesheet" href="/css/page.css">
 </head>
 <body>
-  <main>
+  <main lang="es">
     <h1>Instalar el certificado</h1>
     <p>La HMI usa una conexión segura propia de la casa. Para que el navegador confíe en ella
       (y deje usar el micrófono) hay que instalar el certificado <strong>una sola vez por dispositivo</strong>.
@@ -40,6 +40,39 @@
     <p class="note">El certificado solo sirve para direcciones de la red de la casa (.lan, .local, 192.168.x.x):
       aunque alguien lo copiara, no se puede usar para hacerse pasar por otros sitios.</p>
     <a class="back" href="/">← Volver a la HMI</a>
+  </main>
+  <main lang="en">
+    <h1>Install the certificate</h1>
+    <p>The HMI uses its own secure connection inside your home. For the browser to trust it
+      (and allow the microphone) you have to install the certificate <strong>only once per device</strong>.
+      It also lets you open the project previews, which use other ports, without warnings.</p>
+
+    <a class="btn" href="/ca.crt" download="hmi-ca.crt">Download certificate</a>
+
+    <h2>iPhone / iPad</h2>
+    <ol>
+      <li>Open this page in <strong>Safari</strong> and tap <em>Download certificate</em> → <em>Allow</em>.</li>
+      <li>Go to <strong>Settings → General → VPN &amp; Device Management</strong> (or “Profile Downloaded” at the top of Settings) and <strong>install it</strong>.</li>
+      <li>Very important: <strong>Settings → General → About → Certificate Trust Settings</strong> and turn on <em>HMI CA</em> (the name of your certificate).</li>
+      <li>Close Safari completely and open the HMI again.</li>
+    </ol>
+
+    <h2>Android</h2>
+    <ol>
+      <li>Download the certificate.</li>
+      <li><strong>Settings → Security → More settings → Install from storage → CA certificate</strong> (the exact path depends on the brand).</li>
+    </ol>
+
+    <h2>PC / Mac</h2>
+    <ol>
+      <li>Mac: open the file, it's added to <em>Keychain Access</em>; double-click “HMI CA” → Trust → <em>Always Trust</em>.</li>
+      <li>Windows: double-click → Install Certificate → <em>Trusted Root Certification Authorities</em>.</li>
+      <li>Firefox has its own store: Settings → Certificates → Import.</li>
+    </ol>
+
+    <p class="note">The certificate only works for addresses on your home network (.lan, .local, 192.168.x.x):
+      even if someone copied it, it can't be used to impersonate other sites.</p>
+    <a class="back" href="/">← Back to the HMI</a>
   </main>
 </body>
 </html>

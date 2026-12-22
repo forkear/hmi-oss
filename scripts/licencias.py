@@ -44,6 +44,22 @@ COMPONENTS = [
      "https://github.com/openai/whisper", None),
 ]
 
+# Para qué está cada uno, en inglés (la página y el archivo salen en los dos idiomas)
+WHAT_EN = {
+    "Hermes Agent": "the agent: conversations, profiles, memory, task board",
+    "OpenCode": "the subagents program and review code with it",
+    "three.js": "the 3D status map and the memory constellation",
+    "Cinzel (tipografía)": "titles of the app (typeface)",
+    "squid": "outgoing proxy of the isolated environment (it runs in its own container, as a separate program; it's installed "
+             "from the distribution's packages, with its license and source code available)",
+    "Node.js": "inside the agents' work image",
+    "Imágenes base de Docker (Debian, Python)": "base images of the containers; each distribution package carries its license in "
+                                                "/usr/share/doc/<package>/copyright inside the image",
+    "Voces de Piper": "Piper voices: each one you download has its own license (some don't allow commercial use); the HMI "
+                      "doesn't include voices: they're chosen and downloaded from the catalog",
+    "Modelos de Whisper": "local speech recognition with faster-whisper (the model is downloaded when used)",
+}
+
 _LICENSE_FILE = re.compile(r"(^|/)(LICEN[CS]E|COPYING|NOTICE)([^/]*)$", re.I)
 
 
@@ -119,7 +135,7 @@ def components() -> list[dict]:
         texts = []
         if file and (ROOT / "licenses" / file).is_file():
             texts.append((file, (ROOT / "licenses" / file).read_text()))
-        out.append({"name": name, "license": lic, "what": what, "url": url, "texts": texts})
+        out.append({"name": name, "license": lic, "what": what, "what_en": WHAT_EN[name], "url": url, "texts": texts})
     return out
 
 
@@ -127,16 +143,20 @@ INTRO = ("La HMI se distribuye con licencia MIT (ver LICENSE). Usa software de t
          "Casi todo tiene licencias permisivas (MIT, BSD, Apache, MPL, PSF). La excepción es **Piper** (la voz), "
          "GPL-3.0-or-later: se instala como dependencia y su código fuente está en su repositorio. Esta lista se "
          "genera con `scripts/licencias.py` a partir de lo instalado.")
+INTRO_EN = ("The HMI is distributed under the MIT license (see LICENSE). It uses third-party software, each with its own license. "
+            "Almost all of it has permissive licenses (MIT, BSD, Apache, MPL, PSF). The exception is **Piper** (the voice), "
+            "GPL-3.0-or-later: it's installed as a dependency and its source code is in its repository. This list is "
+            "generated with `scripts/licencias.py` from what is installed.")
 
 
 def markdown(pkgs: list[dict], comps: list[dict]) -> str:
-    out = [f"# Licencias de terceros\n\n{INTRO}\n\nGenerado el {date.today().isoformat()}.\n",
-           "## Componentes\n", "| Componente | Licencia | Para qué |", "|---|---|---|"]
-    out += [f"| [{c['name']}]({c['url']}) | {c['license']} | {c['what']} |" for c in comps]
-    out += ["\n## Paquetes de Python\n", "| Paquete | Versión | Licencia | Lo trae |", "|---|---|---|---|"]
+    out = [f"# Licencias de terceros · Third-party licenses\n\n{INTRO}\n\n{INTRO_EN}\n\nGenerado el · Generated on {date.today().isoformat()}.\n",
+           "## Componentes · Components\n", "| Componente · Component | Licencia · License | Para qué | What for |", "|---|---|---|---|"]
+    out += [f"| [{c['name']}]({c['url']}) | {c['license']} | {c['what']} | {c['what_en']} |" for c in comps]
+    out += ["\n## Paquetes de Python · Python packages\n", "| Paquete · Package | Versión · Version | Licencia · License | Lo trae · Required by |", "|---|---|---|---|"]
     out += [f"| {('[' + p['name'] + '](' + p['url'] + ')') if p['url'] else p['name']} | {p['version']} | {p['license']} "
             f"| {p['via']} |" for p in pkgs]
-    out.append("\n## Textos de las licencias\n")
+    out.append("\n## Textos de las licencias · License texts\n")
     for item in comps + pkgs:
         if not item["texts"]:
             continue
@@ -152,31 +172,36 @@ def page(pkgs: list[dict], comps: list[dict]) -> str:
     def row(item: dict) -> str:
         name = f'<a href="{e(item["url"])}" rel="noopener">{e(item["name"])}</a>' if item.get("url") else e(item["name"])
         ver = f' <span class="ver">{e(item["version"])}</span>' if item.get("version") else ""
-        what = f'<p class="what">{e(item["what"])}</p>' if item.get("what") else ""
+        what = f'<p class="what" lang="es">{e(item["what"])}</p><p class="what" lang="en">{e(item["what_en"])}</p>' if item.get("what") else ""
         texts = "".join(f'<details><summary>{e(f)}</summary><pre>{e(t.strip())}</pre></details>' for f, t in item["texts"])
         return f'<li><div class="head">{name}{ver}<span class="lic{' is-gpl' if 'GPL' in item['license'] else ''}">{e(item["license"])}</span></div>{what}{texts}</li>'
 
-    intro = e(INTRO).replace("**Piper**", "<strong>Piper</strong>").replace("`scripts/licencias.py`", "<code>scripts/licencias.py</code>")
+    intro, intro_en = (e(x).replace("**Piper**", "<strong>Piper</strong>").replace("`scripts/licencias.py`", "<code>scripts/licencias.py</code>")
+                       for x in (INTRO, INTRO_EN))
+    both = lambda es, en: f'<span lang="es">{es}</span><span lang="en">{en}</span>'      # noqa: E731
     return f"""<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
-  <title>HMI — licencias</title>
+  <title>HMI — licencias / licenses</title>
   <link rel="stylesheet" href="/css/page.css">
 </head>
 <body>
-  <header class="bar"><a href="/#mas" aria-label="Volver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><h1>Licencias</h1></header>
+  <header class="bar"><a href="/#mas" aria-label="Volver"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><h1>{both('Licencias', 'Licenses')}</h1></header>
   <main>
-    <p>La HMI es software libre, con <strong>licencia MIT</strong>. Estos son los programas y librerías de terceros que usa,
+    <p lang="es">La HMI es software libre, con <strong>licencia MIT</strong>. Estos son los programas y librerías de terceros que usa,
     con su licencia. Tocá una para ver el texto completo.</p>
-    <p class="note">{intro}</p>
-    <h2>Componentes</h2>
+    <p lang="en">The HMI is free software, under the <strong>MIT license</strong>. These are the third-party programs and libraries it
+    uses, with their licenses. Tap one to see the full text.</p>
+    <p class="note" lang="es">{intro}</p>
+    <p class="note" lang="en">{intro_en}</p>
+    <h2>{both('Componentes', 'Components')}</h2>
     <ul class="lics">{''.join(row(c) for c in comps)}</ul>
-    <h2>Paquetes de Python · {len(pkgs)}</h2>
+    <h2>{both('Paquetes de Python', 'Python packages')} · {len(pkgs)}</h2>
     <ul class="lics">{''.join(row(p) for p in pkgs)}</ul>
-    <p class="note">Generado el {date.today().isoformat()} con scripts/licencias.py.</p>
+    <p class="note">{both('Generado el', 'Generated on')} {date.today().isoformat()} · scripts/licencias.py</p>
   </main>
 </body>
 </html>

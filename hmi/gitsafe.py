@@ -16,6 +16,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from .i18n import T
+
 log = logging.getLogger("hmi.gitsafe")
 
 SAFE_OPTS = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never",
@@ -72,7 +74,7 @@ def check(path: str | Path) -> None:
     if main:                                  # la copia de una tarea en paralelo: vale la configuración del proyecto
         return check(main)
     if git.is_symlink() or (git.exists() and not git.is_dir()):
-        raise UnsafeRepo(f"{base.name}: .git no es una carpeta normal (¿la cambió el proyecto?); revisalo antes de seguir")
+        raise UnsafeRepo(T("{0}: .git no es una carpeta normal (¿la cambió el proyecto?); revisalo antes de seguir", base.name))
     cfg = git / "config"
     if not cfg.is_file():
         return
@@ -83,15 +85,15 @@ def check(path: str | Path) -> None:
     r = subprocess.run(["git", "config", "--file", str(cfg), "--no-includes", "--name-only", "--list"],
                        capture_output=True, text=True, timeout=20)
     if r.returncode != 0:
-        raise UnsafeRepo(f"{base.name}: no pude leer .git/config ({(r.stderr or '').strip()[:200]})")
+        raise UnsafeRepo(T("{0}: no pude leer .git/config ({1})", base.name, (r.stderr or '').strip()[:200]))
     bad = sorted({k for k in r.stdout.split() if not _ALLOWED.match(k.lower())})
     if (git / "config.worktree").exists():
         bad.append("config.worktree")
     if bad:
         log.warning("repo con configuración de git sospechosa: %s → %s", base, bad)
-        raise UnsafeRepo(f"{base.name}: .git/config tiene configuración que no corresponde ({', '.join(bad[:6])}). "
-                         "Puede ser código del proyecto intentando ejecutar algo fuera del entorno aislado: "
-                         "no se toca este repo hasta revisarlo")
+        raise UnsafeRepo(T("{0}: .git/config tiene configuración que no corresponde ({1}). Puede ser código del "
+                           "proyecto intentando ejecutar algo fuera del entorno aislado: no se toca este repo hasta "
+                           "revisarlo", base.name, ', '.join(bad[:6])))
     _checked[key] = stamp
 
 

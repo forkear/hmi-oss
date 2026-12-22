@@ -11,6 +11,7 @@ import time
 
 import httpx
 
+from .i18n import T
 from . import agents, context_meter
 from .config import settings
 from .conversations import ensure_current_session, push_session_info
@@ -163,12 +164,12 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                 if d.get("status") == "completed" and d.get("toolCallId"):
                     asyncio.create_task(push_tool_detail(turn.id, d["toolCallId"], d.get("tool") or ""))
                 if d.get("status") == "completed" and guard.completed(d.get("tool") or "", d.get("label") or ""):
-                    what = (d.get("label") or d.get("tool") or "el mismo paso").strip()[:120]
+                    what = (d.get("label") or d.get("tool") or T("el mismo paso")).strip()[:120]
                     log.warning("turno %s: %s repitió %d veces «%s»: lo corto", turn.id, hermes.agent, guard.count, what)
                     if turn.run_id:
                         asyncio.create_task(hermes.stop(turn.run_id))
-                    error = (f"{agents.label(hermes.agent)} se trabó repitiendo lo mismo {guard.count} veces seguidas "
-                             f"(«{what}») y la frené. Si había un error, contale qué ves o pedile que pruebe de otra forma.")
+                    error = (T("{0} se trabó repitiendo lo mismo {1} veces seguidas («{2}») y la frené. Si había un "
+                               "error, contale qué ves o pedile que pruebe de otra forma.", agents.label(hermes.agent), guard.count, what))
                     break
             elif ev.kind == "approval":
                 d = ev.data
@@ -186,18 +187,18 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             asyncio.create_task(hermes.stop(turn.run_id))
     except VisionError as e:
         log.error("no pude describir la foto: %s", e)
-        error = "No pude ver la foto: el modelo de visión no respondió."
+        error = T("No pude ver la foto: el modelo de visión no respondió.")
     except HermesStreamError as e:
         log.error("turno fallido en Hermes: %s", e.message)
-        error = f"{agents.label(hermes.agent)} no pudo responder: {e.message}"
+        error = T("{0} no pudo responder: {1}", agents.label(hermes.agent), e.message)
     except HermesError as e:
         log.error("%s", e)
-        error = ("Hermes rechazó la clave de la HMI." if e.status in (401, 403)
-                 else "Hermes está ocupado, probá en un momento." if e.status in (429, 503)
-                 else "Hermes devolvió un error.")
+        error = (T("Hermes rechazó la clave de la HMI.") if e.status in (401, 403)
+                 else T("Hermes está ocupado, probá en un momento.") if e.status in (429, 503)
+                 else T("Hermes devolvió un error."))
     except httpx.HTTPError as e:
         log.error("Hermes inaccesible: %r", e)
-        error = "No puedo comunicarme con Hermes."
+        error = T("No puedo comunicarme con Hermes.")
     finally:
         if not turn.stopped:
             for sentence in splitter.flush():
@@ -207,7 +208,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                 speech.get_nowait()
         speech.put_nowait(None)
         if not error and not turn.stopped and not turn.text.strip():
-            error = f"{agents.label(hermes.agent)} no respondió nada. Probá de nuevo."
+            error = T("{0} no respondió nada. Probá de nuevo.", agents.label(hermes.agent))
         if not error and not turn.stopped:
             try:            # tamaño real de la conversación (el usage del turno suma todas sus llamadas)
                 await context_meter.measure(hermes, state, state.session_id)
@@ -312,7 +313,7 @@ async def start_turn(client: Client, text: str, source: str, image: bytes | None
         return
     if hub.turn:
         if source != "notice":
-            await client.send({"type": "error", "message": f"{agents.label(hermes.agent)} todavía está respondiendo."})
+            await client.send({"type": "error", "message": T("{0} todavía está respondiendo.", agents.label(hermes.agent))})
         return
     turn = Turn(id=secrets.token_hex(6), origin=client)
     hub.turn = turn
@@ -321,7 +322,7 @@ async def start_turn(client: Client, text: str, source: str, image: bytes | None
     except (HermesError, httpx.HTTPError) as e:
         log.error("no pude preparar la sesión: %s", e)
         hub.turn = None
-        await client.send({"type": "error", "message": "No puedo comunicarme con Hermes."})
+        await client.send({"type": "error", "message": T("No puedo comunicarme con Hermes.")})
         return
     await hub.broadcast({"type": "user_message", "turn": turn.id, "text": text,
                          "source": source, "ts": time.time(), "image": bool(image),

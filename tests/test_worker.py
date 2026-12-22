@@ -166,3 +166,28 @@ def test_engine_all(monkeypatch):
     monkeypatch.setattr(A, "set_engine", fake)
     out = asyncio.run(A.set_engine_all("opencode"))
     assert calls == [("nova", "opencode")] and "nova" in out and "iris" in out
+
+
+@pytest.mark.asyncio
+async def test_al_reiniciar_se_corta_el_contenedor_de_antes_y_vuelve_a_la_cola(home, monkeypatch):
+    """Seguía vivo con el mismo nombre: el reintento chocaba con él y la tarea quedaba bloqueada."""
+    import sqlite3
+
+    from hmi import sandbox, team_actions
+    worker.jobs.clear()
+    con = sqlite3.connect(home / "hermes" / "kanban.db")
+    con.execute("CREATE TABLE tasks (id TEXT, assignee TEXT, status TEXT)")
+    con.executemany("INSERT INTO tasks VALUES (?, ?, ?)", [("t_0d23b912", "nova", "running"), ("t_11112222", "nova", "done"),
+                                                          ("t_33334444", "otro", "running")])
+    con.commit()
+    con.close()
+    did = []
+    monkeypatch.setattr(crew, "names", lambda: {"nova"})
+    monkeypatch.setattr(sandbox, "kill", lambda name: did.append(name))
+
+    async def hermes(*args):
+        did.append(args)
+        return ""
+    monkeypatch.setattr(team_actions, "run_hermes", hermes)
+    await worker.recover()
+    assert did == [worker.container_name("nova", "t_0d23b912"), ("kanban", "reclaim", "t_0d23b912")]

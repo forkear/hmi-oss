@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import statistics
 import time
@@ -44,7 +45,7 @@ def _opencode_dbs() -> list[Path]:
 
 
 def outcome_of(status: str, outcome: str, text: str) -> str:
-    if "Detenida automáticamente" in (text or ""):
+    if re.search("Detenida automáticamente|Stopped automatically", text or ""):
         return "bucle"
     if outcome == "completed" or status == "done":
         return "ok"

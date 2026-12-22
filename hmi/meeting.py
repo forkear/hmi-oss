@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from . import llm
+from . import i18n, llm
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.meeting")
@@ -206,10 +207,13 @@ def ideas_prompt(transcript: str, proposed: list[dict] | None = None, me: str = 
 
 # Acuerdo a secas: elogia sin ningún pero. Se le pide una vez que lo diga de nuevo con un reparo.
 _AGREE = re.compile(r"buena idea|buen[ao] propuesta|muy buen[ao]|excelente|genial|me parece (?:bien|perfecto|muy|clave|fundamental)"
-                    r"|estoy de acuerdo|coincido|totalmente|apoyo (?:la|lo|esa|eso)|me sumo|sumo a lo|tiene raz[oó]n", re.I)
+                    r"|estoy de acuerdo|coincido|totalmente|apoyo (?:la|lo|esa|eso)|me sumo|sumo a lo|tiene raz[oó]n"
+                    r"|(?:good|great) (?:idea|proposal|point)|i(?: fully| totally)? agree|excellent|sounds (?:good|great)|i support|is right\b", re.I)
 _DOUBT = re.compile(r"\b(?:pero|aunque|sin embargo|ojo|riesgo|cuidado|no estoy de acuerdo|no coincido|en cambio|discrepo|"
                     r"me preocupa|el problema|dudo|duda|no me convence|no convence|antes de|primero|cuesta|caro|"
-                    r"innecesari|despu[eé]s|para m[aá]s adelante|no urge|no hace falta|m[aá]s simple|en vez de|salvo)", re.I)
+                    r"innecesari|despu[eé]s|para m[aá]s adelante|no urge|no hace falta|m[aá]s simple|en vez de|salvo|"
+                    r"but|however|although|risk|careful|disagree|instead|concern|worr|problem|doubt|not convinced|before|"
+                    r"first|costs?|expensive|unnecessar|later|not urgent|simpler|unless|except)", re.I)
 
 
 def only_agrees(say: str, objections: list) -> bool:
@@ -479,6 +483,7 @@ async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, 
     """Corre la reunión de punta a punta. `say` publica (y hace sonar) cada intervención; `emit`, los cambios de fase."""
     from . import usage
     usage.scope.set({"kind": "meeting", "slug": mt.project or ""})
+    i18n.use("")                      # es de todos: en el idioma de la instalación, la empiece quien la empiece
     since = bool(mt.history)
     brief = f"Hoy es {today(mt.started)}.\n" + project_brief(project) + (f"\n\n{mt.history}" if since else "")
     brief_title = f"sobre {mt.project_name}" if mt.project else "sobre el trabajo del equipo"
@@ -543,7 +548,7 @@ async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, 
         if again and not (still := ungrounded(again, facts)):
             return again
         cut = drop_sentences(again or text, still if again else bad)
-        return cut or "No tengo nada concreto para contar desde la última reunión."
+        return cut or T("No tengo nada concreto para contar desde la última reunión.")
 
     def phase(name: str) -> None:
         mt.phase = name
@@ -595,17 +600,17 @@ async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, 
             for it in ideas:
                 # equilibrio: una revisión o auditoría de más (o sin código nuevo que revisar) queda fuera
                 if is_review(it["title"]) and (not mt.new_code or reviews_used() >= mt.review_quota):
-                    why = ("no hubo código nuevo desde la reunión anterior" if not mt.new_code
-                           else "ya había una revisión o auditoría en esta reunión")
+                    why = (T("no hubo código nuevo desde la reunión anterior") if not mt.new_code
+                           else T("ya había una revisión o auditoría en esta reunión"))
                     mt.dropped.append({"title": it["title"], "by_name": p["name"], "kind": it.get("kind"), "why": why})
                     log.info("reunión %s: dejé fuera «%s» de %s (%s)", mt.id, it["title"], p["name"], why)
                     continue
-                same = similar_to(it["title"], [{"title": x["title"], "where": f"propuesta de {x['by_name']}"}
+                same = similar_to(it["title"], [{"title": x["title"], "where": T("propuesta de {0}", x["by_name"])}
                                                 for x in mt.proposals] +
-                                  [{"title": t["title"], "where": "tarea reciente", "id": t.get("id")} for t in mt.recent])
+                                  [{"title": t["title"], "where": T("tarea reciente"), "id": t.get("id")} for t in mt.recent])
                 mt.proposals.append({"n": len(mt.proposals), "by": p["id"], "by_name": p["name"], "votes": [],
                                      "status": "pending", **it, **({"similar": same} if same else {})})
-            await speak(p, said or "Por ahora no tengo nada para proponer.", "ideas")
+            await speak(p, said or T("Por ahora no tengo nada para proponer."), "ideas")
             if ideas or objections:
                 proposals_changed()
 

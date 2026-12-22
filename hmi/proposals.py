@@ -16,19 +16,24 @@ import re
 import unicodedata
 
 KINDS = {"feature": "Funcionalidad", "quality": "Calidad", "security": "Seguridad"}
-_LLM_KINDS = {"funcionalidad": "feature", "feature": "feature", "producto": "feature", "calidad": "quality",
+_LLM_KINDS = {"funcionalidad": "feature", "feature": "feature", "functionality": "feature", "producto": "feature", "calidad": "quality",
               "quality": "quality", "seguridad": "security", "security": "security"}
 
 _SECURITY = re.compile(r"segur|auditor|ssrf|xss|csrf|inyecci|vulnerab|cve|cwe|secreto|sanitiz|\bsri\b|integridad|"
-                       r"permis|autentic|token|cifr|encript|hardening|endurec", re.I)
-_QUALITY = re.compile(r"\btests?\b|\bsuite\b|prueba|refactor|higiene|lint|regresi|cobertura|calidad|contrato", re.I)
+                       r"permis|autentic|token|cifr|encript|hardening|endurec|"
+                       r"secur|\bsecrets?\b|injection|permission|authenti|encrypt|integrity|sanitis", re.I)
+_QUALITY = re.compile(r"\btests?\b|\bsuite\b|prueba|refactor|higiene|lint|regresi|cobertura|calidad|contrato|"
+                      r"testing|regression|coverage|\bquality\b", re.I)
 # calidad por cómo empieza: documentar, actualizar notas, ordenar, limpiar…
 _QUALITY_START = re.compile(r"\s*(?:document|actualizar (?:notas|readme|la documentaci)|ordenar|limpiar|depurar|"
-                            r"refrescar|verificar|cerrar hallazgos)", re.I)
+                            r"refrescar|verificar|cerrar hallazgos|update (?:notas|the notes|readme|the readme|the doc)|"
+                            r"tidy|clean ?up|debug|refresh the|verify|close (?:the )?findings)", re.I)
 # una propuesta de revisión o auditoría (leer y opinar, no construir): por cómo empieza el título
 _REVIEW = re.compile(r"\s*(?:re-?)?(?:revis|audit|anali|análisis|inventari|evalu|diagnostic|inspecci|relev|"
-                     r"verificar (?:que|el|la|los|las)|confirmar)", re.I)
-_REVIEW_ASKED = re.compile(r"segur|auditor|revis|calidad", re.I)
+                     r"verificar (?:que|el|la|los|las)|confirmar|"
+                     r"review(?:ing)?\b(?! (?:page|form|section|list|component|card|system))|analy[sz]e|assess|inspect|"
+                     r"verify (?:that|the)|confirm (?:that|the))", re.I)
+_REVIEW_ASKED = re.compile(r"segur|auditor|revis|calidad|secur|audit|review|quality", re.I)
 
 
 def classify(title: str, body: str = "", hint: str = "") -> str:
@@ -61,7 +66,8 @@ def has_priorities(rumbo: dict | None) -> bool:
 # ---------------------------------------------------------------- parecidas
 
 _STOP = set("a al con de del el en la las lo los para por que se sin su sus un una y o e u al the of to and in on for "
-            "agregar crear hacer mejorar nuevo nueva nuevos nuevas implementar usar".split())
+            "agregar crear hacer mejorar nuevo nueva nuevos nuevas implementar usar "
+            "add create make improve new implement use with from by".split())
 
 
 def _words(text: str) -> set[str]:

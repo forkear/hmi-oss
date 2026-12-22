@@ -23,6 +23,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from .i18n import T
 from .auth import COOKIE_NAME
 from .config import settings
 from .conversations import (HIDDEN_SOURCES, clear_current_session, conversation_history, current_session, delete_inactive, history_payload,
@@ -210,6 +211,16 @@ async def index(request: Request):
     return HTMLResponse(html.replace('<html lang="es">', f'<html lang="{lang}">', 1))
 
 
+@app.api_route("/{page}.html", methods=["GET", "HEAD"])
+async def loose_page(page: str, request: Request):
+    """Certificado y licencias: traen los dos idiomas y css/page.css muestra el de <html lang>."""
+    if page not in ("ca", "licencias"):
+        return Response(status_code=404)
+    lang = ui_lang(sessions.user_of(request.cookies.get(COOKIE_NAME)))
+    html = await asyncio.to_thread((settings.public_dir / f"{page}.html").read_text)
+    return HTMLResponse(html.replace('<html lang="es">', f'<html lang="{lang}">', 1))
+
+
 def ui_lang(username: str) -> str:
     return i18n.norm((users.get(username) or {}).get("ui_lang") if username else "", settings.lang)
 
@@ -393,9 +404,9 @@ async def ws_endpoint(ws: WebSocket):
             kind = msg.get("type")
             if kind != "ping":
                 hub.active = client
+            i18n.use(ui_lang(client.user))          # los avisos de este pedido, en el idioma de su cuenta
             if not users_allowed(client.role, str(kind), str(msg.get("action") or "")):
-                await client.send({"type": "error", "message": f"Tu rol ({ROLES.get(client.role, client.role)}) no "
-                                   "permite eso. Pedíselo a un Dueño o a un Líder."})
+                await client.send({"type": "error", "message": T("Tu rol ({0}) no permite eso. Pedíselo a un Dueño o a un Líder.", T(ROLES.get(client.role, client.role)))})
                 continue
             if kind in ("push_key", "push_subscribe", "push_unsubscribe"):
                 asyncio.create_task(push_action(client, kind, msg))
@@ -439,11 +450,11 @@ async def ws_endpoint(ws: WebSocket):
             elif kind == "agent":
                 name = str(msg.get("id") or "")[:40]
                 if hub.turn is not None:
-                    await client.send({"type": "error", "message": "Esperá a que termine la respuesta para cambiar de agente."})
+                    await client.send({"type": "error", "message": T("Esperá a que termine la respuesta para cambiar de agente.")})
                 elif name == hermes.agent:
                     pass
                 elif not await asyncio.to_thread(agents.exists, name):
-                    await client.send({"type": "error", "message": "Ese agente ya no está en el equipo."})
+                    await client.send({"type": "error", "message": T("Ese agente ya no está en el equipo.")})
                 else:
                     await switch_agent(name)
                     await hub.broadcast({"type": "voice_current", "current": voices.current()})
@@ -474,19 +485,19 @@ async def ws_endpoint(ws: WebSocket):
                                    "data": base64.b64encode(audio).decode() if audio else None})
             elif kind == "new_session":
                 if hub.turn:
-                    await client.send({"type": "error", "message": "Esperá a que termine de responder."})
+                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
                     continue
                 await switch_session(new_session_id(), [])
             elif kind == "clear_session":
                 # "Borrar esta conversación": la actual se borra en Hermes (transcripción, imágenes)
                 # y se sigue en una nueva. Decide el servidor: el contador del cliente puede estar atrasado.
                 if hub.turn:
-                    await client.send({"type": "error", "message": "Esperá a que termine de responder."})
+                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
                     continue
                 await clear_current_session(client)
             elif kind == "delete_inactive":
                 if hub.turn:
-                    await client.send({"type": "error", "message": "Esperá a que termine de responder."})
+                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
                     continue
                 scope = "own" if msg.get("scope") == "own" else "other"
                 done, failed = await delete_inactive(scope)
@@ -498,10 +509,10 @@ async def ws_endpoint(ws: WebSocket):
                 sid = str(msg.get("id") or "")[:200]
                 sess = await hermes.get_session(sid) if sid else None
                 if not sess:
-                    await client.send({"type": "error", "message": "No encontré esa conversación."})
+                    await client.send({"type": "error", "message": T("No encontré esa conversación.")})
                     continue
                 if hub.turn and kind != "rename_session":
-                    await client.send({"type": "error", "message": "Esperá a que termine de responder."})
+                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
                     continue
                 if kind == "open_session":
                     history = await conversation_history(sid)
@@ -526,7 +537,7 @@ async def ws_endpoint(ws: WebSocket):
                     if sess.get("source") in HIDDEN_SOURCES:
                         continue
                     if not await hermes.delete_session(sid):
-                        await client.send({"type": "error", "message": "No pude borrar la conversación."})
+                        await client.send({"type": "error", "message": T("No pude borrar la conversación.")})
                         continue
                     log.info("conversación borrada: %s (%s)", sid, sess.get("source"))
                     await client.send({"type": "deleted", "id": sid})
@@ -567,7 +578,7 @@ async def ws_endpoint(ws: WebSocket):
                 # Conversación nueva a partir de un recuerdo: el texto lo busca el servidor (no se confía
                 # en lo que mande el cliente) y va como contexto oculto del primer mensaje.
                 if hub.turn:
-                    await client.send({"type": "error", "message": "Esperá a que termine de responder."})
+                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
                     continue
                 try:
                     found = await memory.node(str(msg.get("id") or "")[:200])
@@ -575,7 +586,7 @@ async def ws_endpoint(ws: WebSocket):
                     log.warning("memoria: %s", e)
                     found = None
                 if not found:
-                    await client.send({"type": "error", "message": "No encontré ese recuerdo."})
+                    await client.send({"type": "error", "message": T("No encontré ese recuerdo.")})
                     continue
                 node, related = found
                 await switch_session(new_session_id(), [], pending_context=start_context(node, related),
@@ -649,11 +660,11 @@ async def ws_endpoint(ws: WebSocket):
                 try:
                     voices.remove(str(msg.get("key") or ""))
                 except voices.VoiceError as e:
-                    await client.send({"type": "error", "message": f"No pude borrar la voz: {e}."})
+                    await client.send({"type": "error", "message": T("No pude borrar la voz: {0}.", e)})
                 asyncio.create_task(send_voices(client))
             elif kind == "restart_gateway":
                 if hub.turn:
-                    await client.send({"type": "error", "message": f"Esperá a que {agents.label(hermes.agent)} termine de responder."})
+                    await client.send({"type": "error", "message": T("Esperá a que {0} termine de responder.", agents.label(hermes.agent))})
                     continue
                 asyncio.create_task(restart_gateway(client))
     except WebSocketDisconnect:
@@ -686,7 +697,7 @@ async def change_opencode(client: Client, kind: str) -> None:
         text, ok = str(e), False
     except Exception:
         log.exception("versiones de OpenCode")
-        text, ok = "falló de forma inesperada: mirá los mensajes con ./hmictl logs hmi", False
+        text, ok = T("falló de forma inesperada: mirá los mensajes con ./hmictl logs hmi"), False
     await client.send({"type": "versions_done", "ok": ok, "message": text})
     await hub.broadcast({"type": "versions", **await versions.report()})
 
@@ -733,7 +744,7 @@ async def memory_forget(client: Client, node_id: str, traces: list[str]) -> None
         try:
             found = await memory.node(node_id)
             if not found:
-                raise ForgetError("ese recuerdo ya no está: recargá la memoria")
+                raise ForgetError(T("ese recuerdo ya no está: recargá la memoria"))
             node, _ = found
             allowed = {t["id"] for t in await memory.traces(node_id)}
             turns = [t for t in traces if t in allowed]
@@ -747,14 +758,14 @@ async def memory_forget(client: Client, node_id: str, traces: list[str]) -> None
             except ForgetError as e:
                 if not parts:
                     raise
-                error = f"el recuerdo se olvidó, pero no los fragmentos de charlas: {e}"
+                error = T("el recuerdo se olvidó, pero no los fragmentos de charlas: {0}", e)
             item = await asyncio.to_thread(forgetter.combine, parts, node["label"])
         except ForgetError as e:
             await client.send({"type": "memory_forgotten", "error": str(e)})
             return
         except (OSError, ValueError, RuntimeError) as e:
             log.exception("memoria: no pude olvidar %s", node_id)
-            await client.send({"type": "memory_forgotten", "error": f"no pude olvidarlo ({type(e).__name__})"})
+            await client.send({"type": "memory_forgotten", "error": T("no pude olvidarlo ({0})", type(e).__name__)})
             return
     log.info("memoria: olvidado %s (%s, %d fragmentos), papelera %s", node_id, node["kind"],
              item.get("turns", 0), item["id"])
@@ -788,17 +799,17 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
     try:
         if action == "reopen":
             await asyncio.to_thread(projects.set_finished, slug, None)
-            return "Proyecto reabierto: las reuniones automáticas vuelven a incluirlo."
+            return T("Proyecto reabierto: las reuniones automáticas vuelven a incluirlo.")
         if action in ("archive", "unarchive"):
             await asyncio.to_thread(projects.set_archived, slug, action == "archive")
             if action == "archive":
                 asyncio.create_task(asyncio.to_thread(project_memory.project_status, projects.name_of(slug), slug, "archivado"))
-            return "Proyecto archivado." if action == "archive" else "Proyecto de vuelta en activos."
+            return T("Proyecto archivado.") if action == "archive" else T("Proyecto de vuelta en activos.")
         if action == "delete":
             mine = [t for t in await asyncio.to_thread(team.tasks) if t.get("project") == slug]
             busy = [t for t in mine if t["status"] in ("running", "claimed")]
             if busy:
-                raise team_actions.TeamError(f"hay {len(busy)} tarea(s) trabajando en este proyecto: esperá a que terminen")
+                raise team_actions.TeamError(T("hay {0} tarea(s) trabajando en este proyecto: esperá a que terminen", len(busy)))
             await preview.runner.stop(slug)
             name = projects.name_of(slug)
             await asyncio.to_thread(projects.delete, slug)
@@ -809,9 +820,9 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
                         await team_actions.run_hermes("kanban", "archive", t["id"])
                     except team_actions.TeamError:
                         log.warning("equipo: no pude archivar %s", t["id"])
-            extra = [f"{len(mine)} tareas archivadas" if mine else "", f"{forgot} recuerdos borrados de la memoria de {identity.main_label()}" if forgot else ""]
+            extra = [T("{0} tareas archivadas", len(mine)) if mine else "", T("{0} recuerdos borrados de la memoria de {1}", forgot, identity.main_label()) if forgot else ""]
             extra = ", ".join(x for x in extra if x)
-            return f"Proyecto eliminado{f' ({extra})' if extra else ''}."
+            return T("Proyecto eliminado{0}.", f" ({extra})" if extra else "")
         if action == "members":            # sumar o sacar un subagente del equipo del proyecto
             who = str(msg.get("agent") or "")[:40]
             add = bool(msg.get("add"))
@@ -821,58 +832,58 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
                 raise team_actions.TeamError(str(e)) from None
             name = agents.label(who)
             if add:
-                return f"{name} se sumó al equipo de {projects.name_of(slug)}."
+                return T("{0} se sumó al equipo de {1}.", name, projects.name_of(slug))
             busy = [t for t in await asyncio.to_thread(team.tasks) if t.get("project") == slug and t.get("assignee") == who
                     and t["status"] in ("running", "claimed", "ready", "todo", "blocked", "review")]
-            left = f" Termina lo que tenía empezado ({len(busy)} {'tarea' if len(busy) == 1 else 'tareas'})." if busy else ""
-            return f"{name} salió del equipo de {projects.name_of(slug)}.{left}" + ("" if team_ids else " El proyecto quedó sin nadie.")
+            left = T(" Termina lo que tenía empezado ({0} {1}).", len(busy), T("tarea") if len(busy) == 1 else T("tareas")) if busy else ""
+            return T("{0} salió del equipo de {1}.{2}", name, projects.name_of(slug), left) + ("" if team_ids else T(" El proyecto quedó sin nadie."))
         if action == "remote":
             r = await asyncio.to_thread(projects.set_remote, slug, str(msg.get("url") or "")[:400], bool(msg.get("autopush")))
-            return f"Repositorio guardado: {r['url']}." if r["url"] else "Sin repositorio remoto."
+            return T("Repositorio guardado: {0}.", r['url']) if r["url"] else T("Sin repositorio remoto.")
         if action == "flow":
             f = await asyncio.to_thread(flows.set_flow, slug, str(msg.get("review") or "")[:40], bool(msg.get("fix")),
                                         bool(msg.get("retry")), int(msg.get("rounds") or 2))
-            return "Flujo automático guardado." if flows.active(f) else "Flujo automático apagado."
+            return T("Flujo automático guardado.") if flows.active(f) else T("Flujo automático apagado.")
         if action == "key":
             await asyncio.to_thread(projects.generate_key, slug)
-            return "Clave del proyecto lista: copiala y cargala en el repositorio."
+            return T("Clave del proyecto lista: copiala y cargala en el repositorio.")
         if action == "key_delete":
             await asyncio.to_thread(projects.delete_key, slug)
-            return "Clave del proyecto borrada."
+            return T("Clave del proyecto borrada.")
         if action == "token":
             await asyncio.to_thread(projects.set_token, slug, str(msg.get("token") or "")[:400])
             return "Token guardado." if msg.get("token") else "Token quitado."
         if action in ("pull", "branch", "switch", "import_sync"):
             busy = [t for t in await asyncio.to_thread(team.tasks) if t.get("project") == slug and t["status"] in ("running", "claimed")]
             if busy:
-                raise team_actions.TeamError("hay una tarea trabajando en este proyecto: esperá a que termine")
+                raise team_actions.TeamError(T("hay una tarea trabajando en este proyecto: esperá a que termine"))
             if action == "import_sync":
                 return (await asyncio.to_thread(project_import.sync, slug)).capitalize() + "."
             if action == "pull":
                 return (await asyncio.to_thread(projects.pull, slug)).capitalize() + "."
             if action == "branch":
-                return f"Rama «{await asyncio.to_thread(projects.create_branch, slug, str(msg.get('name') or '')[:60])}» creada: el proyecto trabaja ahí ahora."
-            return f"Ahora el proyecto trabaja en «{await asyncio.to_thread(projects.switch_branch, slug, str(msg.get('name') or '')[:60])}»."
+                return T("Rama «{0}» creada: el proyecto trabaja ahí ahora.", await asyncio.to_thread(projects.create_branch, slug, str(msg.get('name') or '')[:60]))
+            return T("Ahora el proyecto trabaja en «{0}».", await asyncio.to_thread(projects.switch_branch, slug, str(msg.get('name') or '')[:60]))
         if action == "import_env":
             await asyncio.to_thread(project_import.set_env, slug, str(msg.get("text") or "")[:project_import.MAX_ENV + 1])
-            return "Variables guardadas en la copia del equipo. No van a git."
+            return T("Variables guardadas en la copia del equipo. No van a git.")
         if action == "fetch":
             st = await asyncio.to_thread(projects.git_state, slug, True)
             if st["fetch_error"]:
                 raise team_actions.TeamError(st["fetch_error"])
             if not st["upstream"]:
-                return "El remoto todavía no tiene esta rama."
+                return T("El remoto todavía no tiene esta rama.")
             if not st["ahead"] and not st["behind"]:
-                return "Al día con el remoto."
-            return f"{st['ahead']} cambio(s) para subir · {st['behind']} para traer."
+                return T("Al día con el remoto.")
+            return T("{0} cambio(s) para subir · {1} para traer.", st['ahead'], st['behind'])
         if action == "push":
             await asyncio.to_thread(projects.push, slug)
-            return "Proyecto subido al repositorio."
+            return T("Proyecto subido al repositorio.")
         if action == "test":
             return await asyncio.to_thread(projects.test_remote, slug)
     except projects.ProjectError as e:
         raise team_actions.TeamError(str(e)) from None
-    raise team_actions.TeamError("acción desconocida")
+    raise team_actions.TeamError(T("acción desconocida"))
 
 
 async def draft_task(client: Client, msg: dict) -> None:
@@ -884,16 +895,16 @@ async def draft_task(client: Client, msg: dict) -> None:
         except ValueError:
             audio = b""
         if not audio or len(audio) > settings.max_audio_bytes:
-            await client.send({"type": "task_draft", "error": "Audio inválido o demasiado largo."})
+            await client.send({"type": "task_draft", "error": T("Audio inválido o demasiado largo.")})
             return
         try:
             text = await stt.transcribe(audio, str(msg.get("mime") or "audio/webm"))
         except Exception as e:  # noqa: BLE001 — remoto y local fallaron
             log.error("Whisper (tarea dictada): %s", type(e).__name__)
-            await client.send({"type": "task_draft", "error": "No pude transcribir el audio."})
+            await client.send({"type": "task_draft", "error": T("No pude transcribir el audio.")})
             return
         if is_noise_transcript(text):
-            await client.send({"type": "task_draft", "error": "No se escuchó nada: probá de nuevo más cerca del micrófono."})
+            await client.send({"type": "task_draft", "error": T("No se escuchó nada: probá de nuevo más cerca del micrófono.")})
             return
         await client.send({"type": "task_draft", "heard": text.strip()})
     try:
@@ -929,14 +940,14 @@ async def push_action(client: Client, kind: str, msg: dict) -> None:
         if kind == "push_subscribe":
             n = await asyncio.to_thread(push.subscribe, client.user, msg.get("sub") or {})
             await client.send({"type": "push", "on": True, "devices": n,
-                               "message": "Avisos activados en este dispositivo."})
-            await push.notify(client.user, "Avisos activados", "Así te van a llegar las novedades del equipo.")
+                               "message": T("Avisos activados en este dispositivo.")})
+            await push.notify(client.user, T("Avisos activados"), T("Así te van a llegar las novedades del equipo."))
             return
         if kind == "push_unsubscribe":
             await asyncio.to_thread(push.unsubscribe, client.user, str(msg.get("endpoint") or ""))
         await client.send({"type": "push", "key": await asyncio.to_thread(push.public_key),
                            "devices": await asyncio.to_thread(push.devices, client.user),
-                           "message": "Avisos apagados en este dispositivo." if kind == "push_unsubscribe" else ""})
+                           "message": T("Avisos apagados en este dispositivo.") if kind == "push_unsubscribe" else ""})
     except (ValueError, OSError) as e:
         await client.send({"type": "push", "error": str(e)})
 
@@ -955,43 +966,43 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
         if kind == "mcp_key_new":
             from . import mcp_server
             new_key = await asyncio.to_thread(mcp_server.new_key, "cuenta", client.user, s("label", 60) or "asistente")
-            note = "Clave nueva: copiala ahora, no se vuelve a mostrar."
+            note = T("Clave nueva: copiala ahora, no se vuelve a mostrar.")
         elif kind == "mcp_key_revoke":
             from . import mcp_server
             if not await asyncio.to_thread(mcp_server.revoke, client.user, s("id", 20)):
-                raise UserError("esa clave ya no existe")
-            note = "Clave revocada: ese asistente ya no puede entrar."
+                raise UserError(T("esa clave ya no existe"))
+            note = T("Clave revocada: ese asistente ya no puede entrar.")
         elif kind == "me_note_forget":
             from . import people
             try:
                 gone = await asyncio.to_thread(people.forget, client.user, int(msg.get("n") or 0))
             except (people.PeopleError, ValueError) as e:
                 raise UserError(str(e)) from None
-            note = f"Olvidado: «{gone[:60]}»."
+            note = T("Olvidado: «{0}».", gone[:60])
         elif kind == "me_password":
             if not users.any():
-                raise UserError("primero creá tu cuenta de Dueño")
+                raise UserError(T("primero creá tu cuenta de Dueño"))
             if not await asyncio.to_thread(users.verify, client.user, s("current", 256)):
-                raise UserError("la contraseña actual no es esa")
+                raise UserError(T("la contraseña actual no es esa"))
             await asyncio.to_thread(users.set_password, client.user, s("password", 256))
-            note = "Contraseña cambiada."
+            note = T("Contraseña cambiada.")
         elif kind == "user_add":
             u = await asyncio.to_thread(users.add, s("username"), s("password", 256), s("role", 12), s("name"))
-            note = f"Listo: {u['name']} ({ROLES[u['role']]}). Pasale su usuario y la contraseña para que entre."
+            note = T("Listo: {0} ({1}). Pasale su usuario y la contraseña para que entre.", u['name'], T(ROLES[u['role']]))
         elif kind == "user_role":
             await asyncio.to_thread(users.set_role, s("username"), s("role", 12))
-            note = "Rol cambiado: ya vale en sus pantallas abiertas."
+            note = T("Rol cambiado: ya vale en sus pantallas abiertas.")
             await apply_role(s("username"))
         elif kind == "user_password":
             await asyncio.to_thread(users.set_password, s("username"), s("password", 256))
             sessions.revoke_user(s("username"))
-            note = "Contraseña nueva: se cerraron sus sesiones abiertas."
+            note = T("Contraseña nueva: se cerraron sus sesiones abiertas.")
         elif kind == "user_remove":
             if s("username") == client.user:
-                raise UserError("no te podés dar de baja a vos mismo")
+                raise UserError(T("no te podés dar de baja a vos mismo"))
             await asyncio.to_thread(users.remove, s("username"))
             sessions.revoke_user(s("username"))
-            note = "Dado de baja: se cerraron sus sesiones."
+            note = T("Dado de baja: se cerraron sus sesiones.")
         me = users.get(client.user) or {"username": client.user, "name": client.user, "role": client.role}
         from . import people
         await client.send({"type": "users", "me": {**me, "role_label": ROLES.get(me["role"], "")},
@@ -1024,7 +1035,7 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
         elif kind == "node_remove":
             await asyncio.to_thread(team.remove_servers_at, url)       # también de OpenCode (salvo el predeterminado)
             await asyncio.to_thread(nodes.remove, url)
-            note = f"Quitado. Si lo usa {identity.main_name()}, sigue apareciendo."
+            note = T("Quitado. Si lo usa {0}, sigue apareciendo.", identity.main_name())
         elif kind == "node_assign":
             note = await asyncio.to_thread(nodes.assign, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         elif kind == "node_eyes":
@@ -1065,7 +1076,7 @@ async def agent_effort(client: Client, kind: str, msg: dict) -> None:
         agent = team_actions.check_name(agent)
         if kind == "agent_effort_set":
             label = await asyncio.to_thread(effort.choose, agent, str(msg.get("level") or "")[:12])
-            note = f"{agents.label(agent)} piensa: {label.lower()}. Vale desde su próxima tarea."
+            note = T("{0} piensa: {1}. Vale desde su próxima tarea.", agents.label(agent), T(label).lower())
         model = await asyncio.to_thread(worker.model_for, agent)
         await client.send({"type": "agent_effort", "agent": agent, "model": model, "message": note,
                            "level": await asyncio.to_thread(effort.chosen, agent), "options": await asyncio.to_thread(effort.options, model)})
@@ -1104,7 +1115,7 @@ async def team_tuning(client: Client, kind: str, msg: dict) -> None:
     except (OSError, ValueError) as e:
         log.exception("equipo: %s falló", kind)
         await client.send({"type": "team_powers" if "power" in kind else "team_context", "agent": agent,
-                           "error": f"falló ({type(e).__name__})"})
+                           "error": T("falló ({0})", type(e).__name__)})
 
 
 async def project_importing(client: Client, kind: str, msg: dict) -> None:
@@ -1135,21 +1146,21 @@ async def project_importing(client: Client, kind: str, msg: dict) -> None:
         await client.send({"type": "import_done", "ok": False, "step": kind, "message": str(e)})
     except Exception as e:  # noqa: BLE001 — que la pantalla no quede esperando
         log.exception("importar: %s falló", kind)
-        await client.send({"type": "import_done", "ok": False, "step": kind, "message": f"falló ({type(e).__name__})"})
+        await client.send({"type": "import_done", "ok": False, "step": kind, "message": T("falló ({0})", type(e).__name__)})
 
 
 async def project_imported(r: dict, who: list[str], learn: bool) -> str:
     """Ya está importado: su equipo, la primera tarea (conocerlo), la memoria y el aviso al agente principal."""
-    message = f"«{r['name']}» importado: el equipo trabaja en la rama {r['work']} y {r['base']} queda como está."
+    message = T("«{0}» importado: el equipo trabaja en la rama {1} y {2} queda como está.", r['name'], r['work'], r['base'])
     try:
         first = await project_import.start_team(r["slug"], who, learn)
     except (team_actions.TeamError, members.MembersError, projects.ProjectError) as e:
         first = ""
-        message += f" No pude ponerlo en marcha: {e}."
+        message += T(" No pude ponerlo en marcha: {0}.", e)
     if first:
-        message += f" {agents.label(first)} lo está conociendo."
+        message += T(" {0} lo está conociendo.", agents.label(first))
     elif learn and who:
-        message += " Nadie de los elegidos puede hacer el reconocimiento (hace falta alguien que programe)."
+        message += T(" Nadie de los elegidos puede hacer el reconocimiento (hace falta alguien que programe).")
     asyncio.create_task(asyncio.to_thread(project_memory.project_created, r["name"], r["slug"],
                                           rumbo.read(r["slug"]).get("objetivo") or ""))
     _notices.append((time.time(), f"Se importó el proyecto «{r['name']}» (slug {r['slug']}), que ya existía"
@@ -1168,7 +1179,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
             if kind == "team_create":
                 r = await team_actions.create_agent(s("name", 40), s("role", 20), s("description", 400), s("soul", 6000),
                                                     s("engine", 12))
-                message = f"Listo: {r['name']} se sumó al equipo."
+                message = T("Listo: {0} se sumó al equipo.", r['name'])
             elif kind == "team_delete":
                 name = s("name", 40)
                 busy = any(p["id"] == name and p.get("current")
@@ -1176,13 +1187,13 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                 permanent = bool(msg.get("permanent"))
                 r = await team_actions.delete_agent(name, bool(msg.get("workspace")), busy, permanent)
                 message = (f"{r['name']} fue eliminado definitivamente." if permanent
-                           else f"{r['name']} fue dado de baja. Queda 30 días en la papelera del equipo.")
+                           else T("{0} fue dado de baja. Queda 30 días en la papelera del equipo.", r['name']))
             elif kind == "team_purge":
                 r = await asyncio.to_thread(team_actions.purge_trash, s("id", 80))
-                message = f"{r['name']} se eliminó definitivamente."
+                message = T("{0} se eliminó definitivamente.", r['name'])
             elif kind == "team_restore":
                 r = await team_actions.restore_agent(s("id", 80))
-                message = f"{r['name']} volvió al equipo."
+                message = T("{0} volvió al equipo.", r['name'])
             elif kind == "team_engine":
                 message = await (team_actions.set_engine_all(s("engine", 12)) if s("agent", 40) == "*"
                                  else team_actions.set_engine(s("agent", 40), s("engine", 12)))
@@ -1196,9 +1207,9 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
             elif kind == "team_assign":
                 r = await team_actions.assign_task(s("agent", 40), s("title", 200), s("body", 6000),
                                                    s("model", 200), s("parent", 60), project=s("project", 60))
-                message = (f"Tarea asignada a {r['agent']}. Primero OpenCode revisa el código (unos minutos, cuando nadie "
-                           "esté trabajando) y después arranca." if r.get("prereview")
-                           else f"Tarea asignada a {r['agent']}. Empieza en menos de un minuto.")
+                message = (T("Tarea asignada a {0}. Primero OpenCode revisa el código (unos minutos, cuando nadie "
+                             "esté trabajando) y después arranca.", r['agent']) if r.get("prereview")
+                           else T("Tarea asignada a {0}. Empieza en menos de un minuto.", r['agent']))
                 # pasos que siguen cuando termina ("y después que lo revise…"): cada uno espera al anterior
                 then = [x for x in (msg.get("then") or []) if isinstance(x, dict)][:3]
                 prev, chain = r["id"], []
@@ -1210,11 +1221,11 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                     prev = n["id"]
                     chain.append(n["agent"])
                 if chain:
-                    message = f"Tarea asignada a {r['agent']}; cuando termine sigue {' y después '.join(chain)}."
+                    message = T("Tarea asignada a {0}; cuando termine sigue {1}.", r['agent'], T(" y después ").join(chain))
             elif kind == "team_queue":            # pausar / reanudar toda la cola, o eliminar las pausadas
                 act = s("action", 10)
                 if act not in ("pause", "resume", "delete"):
-                    raise team_actions.TeamError("acción desconocida")
+                    raise team_actions.TeamError(T("acción desconocida"))
                 message = await (team_actions.pause_tasks() if act == "pause" else team_actions.resume_tasks() if act == "resume"
                                  else team_actions.delete_tasks())
             elif kind == "team_project_action":
@@ -1237,7 +1248,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                     except rumbo.RumboError as e:
                         log.warning("rumbo del proyecto nuevo: %s", e)
                 asyncio.create_task(asyncio.to_thread(project_memory.project_created, r["name"], r["slug"], s("description", 1000)))
-                message = f"Proyecto «{r['name']}» creado."
+                message = T("Proyecto «{0}» creado.", r['name'])
             else:
                 message = await team_actions.task_action(s("id", 60), s("action", 20), s("text", 2000))
         except team_actions.TeamError as e:
@@ -1245,7 +1256,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
             return
         except (OSError, ValueError) as e:
             log.exception("equipo: %s falló", kind)
-            await client.send({"type": "team_done", "action": kind, "id": done_id, "ok": False, "message": f"falló ({type(e).__name__})"})
+            await client.send({"type": "team_done", "action": kind, "id": done_id, "ok": False, "message": T("falló ({0})", type(e).__name__)})
             return
     await client.send({"type": "team_done", "action": kind, "id": done_id, "ok": True, "message": message})
     await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
@@ -1364,13 +1375,13 @@ async def watch_team(every: float = 5) -> None:
                     if pushed:
                         commit += " (subido)"
                 text = team_requests.change_text(t) + (f" [commit {commit} en {t['project']}]" if commit else "") \
-                    + (" — ojo: cambió código sin usar OpenCode" if no_oc else "")
+                    + (T(" — ojo: cambió código sin usar OpenCode") if no_oc else "")
                 await asyncio.to_thread(team_requests.add_news, text)
                 await hub.broadcast({"type": "team_event", "text": text, "task": t["id"], "status": t["status"],
                                      "project": t.get("project"), "commit": commit, "notify": mode})
                 if mode != "off" and t["status"] in ("done", "blocked", "triage", "review"):
                     from . import push
-                    title = {"done": "Terminó una tarea", "review": "Una tarea espera tu revisión"}.get(t["status"], "Una tarea se trabó")
+                    title = {"done": T("Terminó una tarea"), "review": T("Una tarea espera tu revisión")}.get(t["status"], T("Una tarea se trabó"))
                     asyncio.create_task(push.notify_all(title, text[:280], {"kind": "task", "task": t["id"]}))
                 if mode == "principal":
                     _notices.append((time.time(), text))
@@ -1469,9 +1480,9 @@ DONE_NOTE = ("El trabajo de esta tarea YA ESTÁ HECHO: OpenCode lo terminó y lo
 
 async def prereview_done(task_id: str, title: str, ok: bool, release: str) -> None:
     """Aviso cuando termina la revisión previa de una tarea de análisis."""
-    text = (f"OpenCode terminó la revisión previa de «{title}» ({task_id}): el informe quedó en sus comentarios y la "
-            "tarea volvió a la cola." if ok else
-            f"La revisión previa de «{title}» ({task_id}) no salió; la tarea volvió a la cola igual, con su regla.")
+    text = (T("OpenCode terminó la revisión previa de «{0}» ({1}): el informe quedó en sus comentarios "
+              "y la tarea volvió a la cola.", title, task_id) if ok else
+            T("La revisión previa de «{0}» ({1}) no salió; la tarea volvió a la cola igual, con su regla.", title, task_id))
     await asyncio.to_thread(team_requests.add_news, text)
     await hub.broadcast({"type": "team_event", "text": text, "task": task_id, "status": "ready", "notify": notify_mode()})
     await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
@@ -1513,12 +1524,12 @@ async def check_loops(tasks: list[dict], mode: str) -> None:
         key = f"{t['id']}:{loop['session']}"
         cycle = loop.get("period", 1) > 1
         if loop.get("reread"):           # vuelve a leer lo mismo a mano (el bucle largo de las tareas de análisis)
-            what = (f"volvió a leer {loop['times']} veces los mismos {loop['period']} archivos o fragmentos, a mano, "
-                    "en vez de usar «equipo revisar»")
+            what = (T("volvió a leer {0} veces los mismos {1} archivos o fragmentos, a mano, en vez de usar "
+                      "«equipo revisar»", loop['times'], loop['period']))
             stop_at = live.REREAD_STOP
         else:
-            what = (f"repitió {loop['times']} vueltas la misma secuencia ({loop['args'][:90]})" if cycle
-                    else f"repitió {loop['times']} veces lo mismo ({loop['tool']}: {loop['args'][:80]})")
+            what = (T("repitió {0} vueltas la misma secuencia ({1})", loop['times'], loop['args'][:90]) if cycle
+                    else T("repitió {0} veces lo mismo ({1}: {2})", loop['times'], loop['tool'], loop['args'][:80]))
             stop_at = CYCLE_STOP if cycle else LOOP_STOP
         if loop["times"] >= stop_at and seen.get(key) != "stopped":
             seen[key] = "stopped"
@@ -1528,40 +1539,40 @@ async def check_loops(tasks: list[dict], mode: str) -> None:
             # usuario (Hermes la pasa a "sin clasificar" y ya no se divide sola en subtareas).
             retry = seen.get(f"requeued:{t['id']}") is None
             try:
-                await team_actions.stop_task(t["id"], f"Detenida automáticamente: el agente {what} sin avanzar. "
-                                                      "Lo hecho hasta acá quedó guardado; desbloqueala para que siga.")
-                text = (f"Detuve a {t['assignee']} en «{t['title']}» ({t['id']}): {what}. Ya la había reintentado una vez, "
-                        "así que quedó bloqueada: necesita que la mires (o que le aclares qué hacer).")
+                await team_actions.stop_task(t["id"], T("Detenida automáticamente: el agente {0} sin avanzar. "
+                                                        "Lo hecho hasta acá quedó guardado; desbloqueala para que siga.", what))
+                text = (T("Detuve a {0} en «{1}» ({2}): {3}. Ya la había reintentado una vez, así que quedó "
+                          "bloqueada: necesita que la mires (o que le aclares qué hacer).", t['assignee'], t['title'], t['id'], what))
                 # Si Hermes ya la había visto bloquearse por lo mismo, la pasa a "sin clasificar" y no se
                 # reencola: se le avisa al usuario en vez de decir que se reintenta.
                 parked = await asyncio.to_thread(team_actions.task_status, t["id"]) == "triage"
                 if parked:
-                    text = (f"Detuve a {t['assignee']} en «{t['title']}» ({t['id']}): {what}. Ya se había trabado antes, "
-                            "así que quedó «por definir»: mirala y tocá «Volver a la cola» (o aclarale qué hacer).")
+                    text = (T("Detuve a {0} en «{1}» ({2}): {3}. Ya se había trabado antes, así que quedó «por "
+                              "definir»: mirala y tocá «Volver a la cola» (o aclarale qué hacer).", t['assignee'], t['title'], t['id'], what))
                 elif retry:
                     seen[f"requeued:{t['id']}"] = "1"
                     if loop.get("done"):
                         await team_actions.requeue_done(t["id"], DONE_NOTE)
-                        text = (f"Detuve a {t['assignee']} en «{t['title']}» ({t['id']}): {what}. OpenCode ya había terminado, "
-                                "así que la volví a poner en cola con la indicación de cerrarla.")
+                        text = (T("Detuve a {0} en «{1}» ({2}): {3}. OpenCode ya había terminado, así que la volví a poner "
+                                  "en cola con la indicación de cerrarla.", t['assignee'], t['title'], t['id'], what))
                     elif await asyncio.to_thread(prereview.needed, t["id"]):
                         # tarea de análisis: antes del reintento, el análisis lo hace OpenCode (y después se libera sola)
                         await team_actions.run_hermes("kanban", "comment", t["id"], rescue_note(loop), "--author", "hmi")
                         await team_actions.try_ensure_rules(t["id"])
                         prereview.enqueue(t["id"], "unblock")
-                        text = (f"Detuve a {t['assignee']} en «{t['title']}» ({t['id']}): {what}. Antes de reintentarla, "
-                                "OpenCode hace el análisis y le deja el informe; después vuelve sola a la cola.")
+                        text = (T("Detuve a {0} en «{1}» ({2}): {3}. Antes de reintentarla, OpenCode hace el análisis y le "
+                                  "deja el informe; después vuelve sola a la cola.", t['assignee'], t['title'], t['id'], what))
                     else:
                         await team_actions.requeue_done(t["id"], rescue_note(loop),
-                                                        "Reencolada por la HMI tras un bucle: reintento de cero con una nota.")
-                        text = (f"Detuve a {t['assignee']} en «{t['title']}» ({t['id']}): {what}. La reintento una vez "
-                                "desde cero, con una nota de qué no repetir.")
+                                                        T("Reencolada por la HMI tras un bucle: reintento de cero con una nota."))
+                        text = (T("Detuve a {0} en «{1}» ({2}): {3}. La reintento una vez desde cero, con una nota de qué "
+                                  "no repetir.", t['assignee'], t['title'], t['id'], what))
             except team_actions.TeamError as e:
-                text = f"{t['assignee']} sigue trabado en «{t['title']}» ({t['id']}) y no pude detenerlo: {e}"
+                text = T("{0} sigue trabado en «{1}» ({2}) y no pude detenerlo: {3}", t['assignee'], t['title'], t['id'], e)
         elif key not in seen:
             seen[key] = "warned"
             changed = True
-            text = f"{t['assignee']} parece trabado en «{t['title']}» ({t['id']}): {what}. Si sigue así, lo detengo."
+            text = T("{0} parece trabado en «{1}» ({2}): {3}. Si sigue así, lo detengo.", t['assignee'], t['title'], t['id'], what)
         else:
             continue
         log.info("equipo: %s", text)
@@ -1602,16 +1613,16 @@ async def run_flow(t: dict, mode: str) -> None:
             if r.get("id"):
                 await asyncio.to_thread(flows.record, r["id"], {"kind": kind, "root": root, "round": step["round"],
                                                                "worker": step["worker"], "title": title, "project": slug})
-            text = {"review": f"{step['agent']} revisa «{title}» (vuelta {step['round']})",
-                    "fix": f"la revisión de «{title}» pidió cambios: {step['agent']} los corrige (vuelta {step['round']})",
-                    "retry": f"«{title}» se trabó: {step['agent']} lo reintenta (vuelta {step['round']})"}[kind]
+            text = {"review": T("{0} revisa «{1}» (vuelta {2})", step['agent'], title, step['round']),
+                    "fix": T("la revisión de «{0}» pidió cambios: {1} los corrige (vuelta {2})", title, step['agent'], step['round']),
+                    "retry": T("«{0}» se trabó: {1} lo reintenta (vuelta {2})", title, step['agent'], step['round'])}[kind]
         elif kind == "approved":
-            text = f"«{title}» quedó revisada y aprobada"
+            text = T("«{0}» quedó revisada y aprobada", title)
         elif kind == "no_verdict":
-            text = f"la revisión de «{title}» terminó sin veredicto claro: conviene mirarla"
+            text = T("la revisión de «{0}» terminó sin veredicto claro: conviene mirarla", title)
         else:
-            text = f"«{title}»: {step.get('reason', 'el flujo se detuvo')}. Te toca decidir"
-        text = f"Flujo de {projects.name_of(slug)}: {text}."
+            text = T("«{0}»: {1}. Te toca decidir", title, step.get('reason') or T("el flujo se detuvo"))
+        text = T("Flujo de {0}: {1}.", projects.name_of(slug), text)
         await asyncio.to_thread(team_requests.add_news, text)
         await hub.broadcast({"type": "team_event", "text": text, "task": t["id"], "status": t["status"],
                              "project": slug, "notify": mode})
@@ -1620,7 +1631,7 @@ async def run_flow(t: dict, mode: str) -> None:
         log.info("equipo: %s", text)
     except (team_actions.TeamError, projects.ProjectError) as e:
         log.warning("equipo: el flujo de %s no pudo seguir con %s: %s", slug, t["id"], e)
-        await asyncio.to_thread(team_requests.add_news, f"El flujo de {slug} no pudo seguir con {t['id']}: {e}.")
+        await asyncio.to_thread(team_requests.add_news, T("El flujo de {0} no pudo seguir con {1}: {2}.", slug, t["id"], e))
     except Exception:  # noqa: BLE001
         log.exception("equipo: flujo de %s", slug)
 
@@ -1640,7 +1651,7 @@ async def opencode_model(client: Client, model: str) -> None:
     try:
         before = await team.set_opencode_model(model)
     except (team.OpenCodeError, OSError, ValueError) as e:
-        await client.send({"type": "error", "message": f"No pude cambiar el modelo de OpenCode: {e}."})
+        await client.send({"type": "error", "message": T("No pude cambiar el modelo de OpenCode: {0}.", e)})
         return
     await client.send({"type": "opencode_saved", "model": model, "before": before})
     await send_opencode(client)
@@ -1656,20 +1667,21 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
         if kind == "opencode_server_add":
             models = [str(m)[:120] for m in (msg.get("models") or []) if isinstance(m, str)][:40]
             r = await team.add_server(s("name", 60), s("url"), s("key"), models or None)
-            message = f"Servidor agregado con {len(r['models'])} {'modelo' if len(r['models']) == 1 else 'modelos'}."
+            message = T("Servidor agregado con {0} {1}.", len(r['models']), T("modelo") if len(r['models']) == 1 else T("modelos"))
         elif kind == "opencode_server_remove":
             await asyncio.to_thread(team.remove_server, s("id", 60))
             message = "Servidor quitado."
         elif kind == "opencode_account_add":
             n = await team.add_account(s("provider", 40), s("key", 400))
             message = (f"Cuenta guardada: {n} {'modelo' if n == 1 else 'modelos'} disponibles." if n
-                       else "Cuenta guardada, pero OpenCode todavía no ve sus modelos: revisá la clave o tocá «Actualizar».")
+                       else T("Cuenta guardada, pero OpenCode todavía no ve sus modelos: revisá la clave o tocá "
+                              "«Actualizar»."))
         elif kind == "opencode_account_remove":
             await team.remove_account(s("provider", 40))
             message = "Cuenta quitada."
         else:
             r = await team_actions.set_agent_opencode(s("agent", 40), s("model", 200))
-            message = f"{agents.label(r['name'])} programa con {r['model'] or 'el modelo predeterminado'}."
+            message = T("{0} programa con {1}.", agents.label(r['name']), r['model'] or T("el modelo predeterminado"))
     except (team.OpenCodeError, team_actions.TeamError, OSError, ValueError) as e:
         await client.send({"type": "team_done", "action": kind, "ok": False, "message": str(e)})
         return
@@ -1717,14 +1729,14 @@ async def voice_demo(client: Client, key: str, speaker=None) -> None:
     try:
         if remote:                             # gasta del servicio: solo quien puede elegir voces
             if not users_allowed(client.role, "agent_voice", ""):
-                raise voices.VoiceError("tu rol no puede probar voces de un servicio")
+                raise voices.VoiceError(T("tu rol no puede probar voces de un servicio"))
             lang = next((x for x in (remote[2].get("info") or "").replace(",", " ").split() if x in voices.DEMO), "") \
                 or (who().get("lang") or settings.stt_language)
             audio, mime = await voice_services.speak(key, voices.DEMO.get(lang, voices.DEMO["es"])), "audio/mpeg"
         elif path and key.split("_")[0] in voices.DEMO:
             audio = await tts.synth(voices.DEMO[key.split("_")[0]], path, spk)
             if not audio:
-                raise voices.VoiceError("Piper no pudo generar la muestra")
+                raise voices.VoiceError(T("Piper no pudo generar la muestra"))
             mime = "audio/wav"
         else:
             audio, mime = await voices.sample(key, spk), "audio/mpeg"
@@ -1741,7 +1753,7 @@ async def voice_service(client: Client, kind: str, msg: dict) -> None:
     try:
         if kind == "voice_service_add":
             r = await voice_services.add(s("kind", 20), s("url", 300), s("key", 500), s("name", 60), s("model", 120), s("voices", 6000), msg.get("cap"))
-            note = f"{r['name']} listo: {r['voices']} {'voz' if r['voices'] == 1 else 'voces'}. Elegí cuál usa cada agente."
+            note = T("{0} listo: {1} {2}. Elegí cuál usa cada agente.", r['name'], r['voices'], T("voz") if r['voices'] == 1 else T("voces"))
         elif kind == "voice_service_refresh":
             n = await voice_services.refresh(s("id", 10))
             note = f"Responde bien: {n} {'voz' if n == 1 else 'voces'}."
@@ -1749,13 +1761,13 @@ async def voice_service(client: Client, kind: str, msg: dict) -> None:
             await asyncio.to_thread(voice_services.configure, s("id", 10), msg.get("cap"), s("model", 60) or None)
             note = "Guardado."
         else:
-            note = f"{await asyncio.to_thread(voice_services.remove, s('id', 10))} quitado. Quienes lo usaban vuelven a su voz de Piper."
+            note = T("{0} quitado. Quienes lo usaban vuelven a su voz de Piper.", await asyncio.to_thread(voice_services.remove, s('id', 10)))
     except voice_services.ServiceError as e:
         await client.send({"type": "voice_service", "ok": False, "message": str(e)})
         return
     except OSError as e:
         log.exception("servicio de voz")
-        await client.send({"type": "voice_service", "ok": False, "message": f"no pude guardarlo ({type(e).__name__})"})
+        await client.send({"type": "voice_service", "ok": False, "message": T("no pude guardarlo ({0})", type(e).__name__)})
         return
     await client.send({"type": "voice_service", "ok": True, "message": note})
     await send_voices(client)
@@ -1769,7 +1781,7 @@ async def set_ui_lang(client: Client, lang: str) -> None:
     try:
         await asyncio.to_thread(users.set_lang, client.user, lang, "ui_lang")
     except UserError as e:
-        await client.send({"type": "error", "message": f"No pude guardarlo: {e}."})
+        await client.send({"type": "error", "message": T("No pude guardarlo: {0}.", e)})
         return
     await client.send({"type": "ui_lang", "lang": ui_lang(client.user)})
 
@@ -1781,7 +1793,7 @@ async def speech_lang(client: Client, lang: str) -> None:
     try:
         await asyncio.to_thread(users.set_lang, client.user, lang)
     except UserError as e:
-        await client.send({"type": "error", "message": f"No pude guardarlo: {e}."})
+        await client.send({"type": "error", "message": T("No pude guardarlo: {0}.", e)})
         return
     await send_voices(client)
 
@@ -1792,7 +1804,7 @@ async def project_view(client: Client, kind: str, msg: dict) -> None:
     out = {"type": kind, "slug": slug}
     try:
         if not projects.exists(slug):
-            raise projects.ProjectError("ese proyecto no existe")
+            raise projects.ProjectError(T("ese proyecto no existe"))
         if kind == "preview_open":
             out["url"] = preview.open_url(slug, str(msg.get("version") or "")[:40], client.ws.headers.get("host", ""))
         elif kind == "preview_start":
@@ -1826,7 +1838,7 @@ async def set_agent_voice(client: Client, agent: str, key: str, speaker=None) ->
     remote = voice_services.find(key)
     path = voices.installed().get(key) if voices.valid_key(key) else None
     if not (path or remote) or not await asyncio.to_thread(agents.exists, agent):
-        await client.send({"type": "error", "message": "No pude cambiar esa voz."})
+        await client.send({"type": "error", "message": T("No pude cambiar esa voz.")})
         return
     spk = None if remote else await _speaker(key, speaker)
     voices.save(agent, key, spk)
@@ -1847,7 +1859,7 @@ async def download_voice(client: Client, key: str) -> None:
         await voices.download(key, progress)
         if not await tts.synth(voices.DEMO.get(key.split("_")[0]) or "1 2 3", voices.installed()[key]):
             voices.remove(key)                 # algunos idiomas piden piezas que esta versión de Piper no trae
-            raise voices.VoiceError("se bajó, pero a la versión de Piper de la app le faltan piezas para ese idioma")
+            raise voices.VoiceError(T("se bajó, pero a la versión de Piper de la app le faltan piezas para ese idioma"))
     except (voices.VoiceError, httpx.HTTPError, OSError) as e:
         log.warning("descarga de la voz %s: %s", key, e)
         await client.send({"type": "voice_progress", "key": key, "error": str(e)})
@@ -1860,7 +1872,7 @@ async def restart_gateway(client: Client) -> None:
     await hub.broadcast({"type": "gateway", "state": "restarting"})
     ok, msg = await system.restart_gateway()
     if not ok:
-        await client.send({"type": "gateway", "state": "failed", "message": msg or "systemctl falló"})
+        await client.send({"type": "gateway", "state": "failed", "message": msg or T("systemctl falló")})
         return
     for _ in range(40):                       # esperar a que vuelva (hasta ~40 s)
         await asyncio.sleep(1)
@@ -1881,23 +1893,23 @@ async def summarize_and_continue(client: Client) -> None:
     """Resumir y seguir: resume la conversación actual y abre una nueva con el resumen como contexto oculto."""
     global _summarizing
     if hub.turn or _summarizing:
-        await client.send({"type": "error", "message": "Esperá a que termine de responder."})
+        await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
         return
     _summarizing = True
     try:
         sid = state.session_id
         sess = await hermes.get_session(sid) or {}
-        title = session_summary(sess)["title"] if sess else "Conversación"
+        title = session_summary(sess)["title"] if sess else T("Conversación")
         items = await conversation_history(sid, limit=160)
         await hub.broadcast({"type": "summarizing", "on": True})
         try:
             text = await summarize.summarize(items, agents.label(hermes.agent))
         except summarize.LLMError as e:
-            await client.send({"type": "error", "message": f"No pude resumir: {e}."})
+            await client.send({"type": "error", "message": T("No pude resumir: {0}.", e)})
             return
         log.info("resumir y seguir: %s (%d mensajes) → resumen de %d caracteres", sid, len(items), len(text))
         await switch_session(new_session_id(), [], pending_context=summarize.context_block(title, text),
-                             resume_title=title, resumed={"title": title, "label": "un resumen"},
+                             resume_title=title, resumed={"title": title, "label": T("un resumen")},
                              previous=history_payload(items[-4:]), summary=text)
     finally:
         _summarizing = False
@@ -1911,14 +1923,14 @@ async def transcribe_b64(data: str, mime: str) -> str:
     except ValueError:
         audio = b""
     if not audio or len(audio) > settings.max_audio_bytes:
-        raise ValueError("audio inválido o demasiado largo")
+        raise ValueError(T("audio inválido o demasiado largo"))
     try:
         text = await stt.transcribe(audio, mime or "audio/webm")
     except Exception as e:  # noqa: BLE001 — remoto y local fallaron
         log.error("Whisper (dictado): %s", type(e).__name__)
-        raise ValueError("no pude transcribir el audio") from None
+        raise ValueError(T("no pude transcribir el audio")) from None
     if is_noise_transcript(text):
-        raise ValueError("no se escuchó nada: probá de nuevo más cerca del micrófono")
+        raise ValueError(T("no se escuchó nada: probá de nuevo más cerca del micrófono"))
     return text.strip()
 
 
@@ -1940,14 +1952,14 @@ async def project_rumbo(client: Client, kind: str, msg: dict) -> None:
             except ValueError:
                 audio = b""
             if not audio or len(audio) > settings.max_audio_bytes:
-                raise rumbo.RumboError("audio inválido o demasiado largo")
+                raise rumbo.RumboError(T("audio inválido o demasiado largo"))
             try:
                 text = await stt.transcribe(audio, str(msg.get("mime") or "audio/webm"))
             except Exception as e:  # noqa: BLE001
                 log.error("Whisper (rumbo): %s", type(e).__name__)
-                raise rumbo.RumboError("no pude transcribir el audio") from None
+                raise rumbo.RumboError(T("no pude transcribir el audio")) from None
             if is_noise_transcript(text):
-                raise rumbo.RumboError("no se escuchó nada: probá de nuevo más cerca del micrófono")
+                raise rumbo.RumboError(T("no se escuchó nada: probá de nuevo más cerca del micrófono"))
             await client.send({"type": "project_rumbo", "slug": slug, "heard": text.strip()})
         draft = await rumbo.draft(slug, text)
         await client.send({"type": "project_rumbo", "slug": slug, "draft": draft, "text": text})

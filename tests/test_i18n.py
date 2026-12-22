@@ -72,9 +72,11 @@ def test_la_traduccion_no_pide_datos_que_no_hay(lang):
 
 @pytest.mark.parametrize("lang", OTHERS)
 def test_las_etiquetas_que_manda_el_servidor_estan_traducidas(lang):
-    from hmi import effort, help as guides, team, usage, users, voices
+    from hmi import effort, help as guides, powers, pulse, team, team_actions, usage, users, voices
     labels = [*users.ROLES.values(), *effort.LABELS.values(), *usage.KINDS.values(), *voices.LANGS.values(), *voices.QUALITY.values(),
               *voices.SPEAKER_NAMES.values(), *(x for g in guides.DOCS for x in g[1:3]),
+              *(x for t in powers.TOOLSETS.values() for x in t), *pulse.EVENT_KINDS.values(),
+              *(r[k] for r in team_actions.ROLES.values() for k in ("label", "description") if r[k]),
               *(h for _, h in team.ACCOUNT_PROVIDERS.values() if " " in h)]
     d = js_dict(lang)
     assert [x for x in labels if x not in d] == []
@@ -102,3 +104,59 @@ def test_cada_cuenta_elige_su_idioma(tmp_path):
     u.set_lang("ana", "en", "ui_lang")
     assert u.get("ana")["ui_lang"] == "en" and u.get("ana")["lang"] == ""      # el de hablar es otro
     assert allowed("observador", "ui_lang")
+
+
+def test_los_agentes_escriben_en_el_idioma_de_la_instalacion(monkeypatch):
+    monkeypatch.setenv("HMI_LANG", "es")
+    assert i18n.prompt("respondé en castellano") == "respondé en castellano" and i18n.rule() == ""
+    monkeypatch.setenv("HMI_LANG", "en")
+    out = i18n.prompt("respondé en castellano rioplatense, de vos, con VEREDICTO: APROBADO")
+    assert "castellano" not in out and "in English" in out and "VEREDICTO: APROBADO" in out
+    assert i18n.prompt("hola", "es") == "hola"              # una cuenta en castellano en una instalación en inglés
+
+
+def test_las_reglas_entienden_los_dos_idiomas(monkeypatch):
+    from hmi import flows, mood, people, proposals, team_actions as TA
+    from hmi.meeting import only_agrees
+    monkeypatch.setattr(TA, "agent_role", lambda a: "")
+    for t in ("Revisar el login", "Review the login", "Audit dependencies", "Analyze the database queries"):
+        assert proposals.is_review(t) and TA.is_analysis("dev", t), t
+    for t in ("Add a price filter", "Review page for products", "Create the inventory list", "Inventory screen"):
+        assert not proposals.is_review(t) and not TA.is_analysis("dev", t), t
+    assert proposals.classify("Encrypt the session secrets") == "security"
+    assert proposals.classify("Increase test coverage") == "quality"
+    assert proposals.classify("Add a dark mode") == "feature"
+    assert flows.verdict("VEREDICTO: CAMBIOS") == flows.verdict("Verdict: CHANGES") == "changes"
+    assert flows.verdict("VEREDICTO: APROBADO") == flows.verdict("VEREDICTO: APPROVED") == "ok"
+    assert only_agrees("Good idea, I agree.", []) and not only_agrees("Good idea, but it's expensive.", [])
+    assert people.CUE.search("From now on call me Sam") and not people.CUE.search("Create a task for the store")
+    assert mood.classify("happy") == mood.classify("alegria") and mood.classify("wave") == mood.classify("saludar")
+
+
+def test_las_paginas_sueltas_traen_los_dos_idiomas():
+    from html.parser import HTMLParser
+
+    class Count(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.n = {"es": [], "en": []}
+
+        def handle_starttag(self, tag, attrs):
+            lang = dict(attrs).get("lang")
+            if lang and tag != "html":
+                self.n[lang].append(tag)
+    for page in ("ca.html", "licencias.html"):
+        c = Count()
+        c.feed((JS.parent / page).read_text())
+        assert c.n["es"] and c.n["es"] == c.n["en"], page
+
+
+def test_sin_la_voz_de_siempre_habla_una_en_el_idioma_de_la_instalacion(monkeypatch):
+    import dataclasses
+
+    from hmi import voices
+    monkeypatch.setattr(voices, "settings", dataclasses.replace(voices.settings, lang="en"))
+    monkeypatch.setattr(voices, "installed", lambda: {"es_ES-davefx-medium": 1, "en_US-amy-medium": 1})
+    assert voices._first() == "en_US-amy-medium"
+    monkeypatch.setattr(voices, "installed", lambda: {"es_ES-davefx-medium": 1})
+    assert voices._first() == "es_ES-davefx-medium"

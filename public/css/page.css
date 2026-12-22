@@ -11,6 +11,8 @@
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --display: "Cinzel", "Trajan Pro", Georgia, serif;
 }
+/* las páginas traen los dos idiomas: se ve el de <html lang>, que pone el servidor */
+html[lang="es"] [lang="en"], html[lang="en"] [lang="es"] { display: none; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg); }
 body {
   margin: 0; color: var(--text); font: 16px/1.55 var(--font);

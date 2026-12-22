@@ -19,6 +19,7 @@ import os
 import threading
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.members")
@@ -90,7 +91,7 @@ def set_members(slug: str, agents: list[str]) -> list[str]:
     alive = set(_subagents())
     bad = [a for a in agents if a not in alive]
     if bad:
-        raise MembersError(f"no existe el subagente «{bad[0]}»")
+        raise MembersError(T("no existe el subagente «{0}»", bad[0]))
     with _lock:
         data = _load()
         data[slug] = sorted(set(agents))

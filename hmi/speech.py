@@ -7,6 +7,7 @@ import logging
 import re
 import unicodedata
 
+from .i18n import T
 from .config import settings
 from .runtime import Client, hub, stt
 from .turn import parse_image, shot_id, start_turn, stop_current_turn
@@ -50,7 +51,7 @@ def is_noise_transcript(text: str) -> bool:
 _STOP_WORDS = {
     "espera", "esperame", "espere", "aguarda", "aguanta", "para", "pare", "parala", "basta", "listo",
     "stop", "silencio", "momento", "alto", "callate", "shh", "chito", "suficiente", "corta",
-    "wait", "enough", "quiet", "halt", "warte", "stopp", "attends", "arrete", "aspetta", "basta", "ferma", "chega", "pare", "стоп", "подожди",
+    "wait", "enough", "quiet", "halt", "pause", "hush", "warte", "stopp", "attends", "arrete", "aspetta", "basta", "ferma", "chega", "pare", "стоп", "подожди",
 }
 
 _name_cache: tuple[float, str] = (0.0, "")
@@ -141,14 +142,14 @@ async def handle_voice(client: Client, msg: dict) -> None:
     except ValueError:
         audio = b""
     if not audio or len(audio) > settings.max_audio_bytes:
-        await client.send({"type": "voice_result", "action": "ignore", "error": "Audio inválido o demasiado largo."})
+        await client.send({"type": "voice_result", "action": "ignore", "error": T("Audio inválido o demasiado largo.")})
         return
     during = bool(msg.get("during")) or hub.turn is not None
     try:
         text = await stt.transcribe(audio, str(msg.get("mime") or "audio/webm"))
     except Exception as e:  # noqa: BLE001 — remoto y local fallaron
         log.error("Whisper: %s: %s", type(e).__name__, str(e).strip().splitlines()[-1:] or "")
-        await client.send({"type": "voice_result", "action": "ignore", "error": "No pude transcribir el audio."})
+        await client.send({"type": "voice_result", "action": "ignore", "error": T("No pude transcribir el audio.")})
         return
     action = decide(text, str(msg.get("spoken") or ""), during)
     log.info("voz (%s): %r → %s", "mientras ella habla" if during else "turno", text, action)
@@ -164,17 +165,17 @@ async def handle_audio(client: Client, msg: dict) -> None:
     try:
         audio = base64.b64decode(msg.get("data") or "", validate=True)
     except ValueError:
-        await client.send({"type": "error", "message": "Audio inválido."})
+        await client.send({"type": "error", "message": T("Audio inválido.")})
         return
     if not audio or len(audio) > settings.max_audio_bytes:
-        await client.send({"type": "error", "message": "El audio es demasiado largo."})
+        await client.send({"type": "error", "message": T("El audio es demasiado largo.")})
         return
     await client.send({"type": "transcribing"})
     try:
         text = await stt.transcribe(audio, str(msg.get("mime") or "audio/webm"))
     except Exception as e:  # noqa: BLE001 — remoto y local fallaron
         log.error("Whisper: %s: %s", type(e).__name__, str(e).strip().splitlines()[-1:] or "")
-        await client.send({"type": "transcript", "text": "", "error": "No pude transcribir el audio."})
+        await client.send({"type": "transcript", "text": "", "error": T("No pude transcribir el audio.")})
         return
     if is_noise_transcript(text):
         log.info("audio descartado como ruido: %r", text)

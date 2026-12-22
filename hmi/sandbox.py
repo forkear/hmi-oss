@@ -25,6 +25,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 SHIM = Path(__file__).resolve().parent.parent / "sandbox" / "equipo-shim.py"
@@ -45,7 +46,7 @@ def enabled() -> bool:
 def _docker() -> str:
     exe = shutil.which("docker")
     if not exe:
-        raise SandboxError("Docker no está instalado: el código de los proyectos no se ejecuta sin el entorno aislado")
+        raise SandboxError(T("Docker no está instalado: el código de los proyectos no se ejecuta sin el entorno aislado"))
     return exe
 
 
@@ -60,15 +61,15 @@ def check() -> None:
     d = _docker()
     img = subprocess.run([d, "image", "inspect", settings.sandbox_image], capture_output=True, timeout=20)
     if img.returncode != 0:
-        raise SandboxError(f"falta la imagen {settings.sandbox_image}: corré sandbox/setup.sh")
+        raise SandboxError(T("falta la imagen {0}: corré sandbox/setup.sh", settings.sandbox_image))
     net = subprocess.run([d, "network", "inspect", settings.sandbox_network], capture_output=True, timeout=20)
     if net.returncode != 0:
-        raise SandboxError(f"falta la red {settings.sandbox_network}: corré sandbox/setup.sh")
+        raise SandboxError(T("falta la red {0}: corré sandbox/setup.sh", settings.sandbox_network))
     px = subprocess.run([d, "inspect", "-f", "{{.State.Running}}", "hmi-proxy"], capture_output=True, text=True, timeout=20)
     if px.stdout.strip() != "true":
         up = subprocess.run([d, "start", "hmi-proxy"], capture_output=True, text=True, timeout=30)
         if up.returncode != 0:
-            raise SandboxError("el proxy del entorno aislado (hmi-proxy) no está corriendo: corré sandbox/setup.sh")
+            raise SandboxError(T("el proxy del entorno aislado (hmi-proxy) no está corriendo: corré sandbox/setup.sh"))
     _ready_at = time.time()
 
 
@@ -79,9 +80,9 @@ def allowed_roots() -> list[Path]:
 def _check_workdir(workdir: str | Path) -> Path:
     p = Path(workdir).resolve()
     if not any(p == r or r in p.parents for r in allowed_roots()):
-        raise SandboxError(f"{p} no está dentro de las carpetas del equipo: no se monta en el entorno aislado")
+        raise SandboxError(T("{0} no está dentro de las carpetas del equipo: no se monta en el entorno aislado", p))
     if not p.is_dir():
-        raise SandboxError(f"no existe la carpeta {p}")
+        raise SandboxError(T("no existe la carpeta {0}", p))
     return p
 
 
@@ -308,15 +309,15 @@ def ensure_postgres() -> None:
     d = _docker()
     st = subprocess.run([d, "inspect", "-f", "{{.State.Running}}", PG], capture_output=True, text=True, timeout=20)
     if settings.stack and st.stdout.strip() != "true":
-        raise SandboxError("el servicio postgres del stack no está corriendo (hmi doctor)")
+        raise SandboxError(T("el servicio postgres del stack no está corriendo (hmi doctor)"))
     if st.stdout.strip() != "true":
         env = {**os.environ, "PG_ADMIN_PASSWORD": _pg_admin_password()}
         r = subprocess.run([d, "compose", "-f", str(COMPOSE), "--profile", "db", "up", "-d", "postgres"],
                            capture_output=True, text=True, timeout=300, env=env)
         if r.returncode != 0:
-            raise SandboxError(f"no pude levantar Postgres: {(r.stderr or r.stdout).strip()[-300:]}")
+            raise SandboxError(T("no pude levantar Postgres: {0}", (r.stderr or r.stdout).strip()[-300:]))
     if _psql("SELECT 1", tries=60).returncode != 0:
-        raise SandboxError("Postgres no respondió en 60 s")
+        raise SandboxError(T("Postgres no respondió en 60 s"))
 
 
 def db_name(slug: str) -> str:
@@ -336,12 +337,12 @@ def ensure_database(slug: str) -> str:
            "REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;\nREVOKE CONNECT ON DATABASE template1 FROM PUBLIC;\n")
     r = _psql(sql)
     if r.returncode != 0:
-        raise SandboxError(f"no pude crear el usuario de la base: {r.stderr.strip()[-300:]}")
+        raise SandboxError(T("no pude crear el usuario de la base: {0}", r.stderr.strip()[-300:]))
     exists = _psql(f"SELECT 1 FROM pg_database WHERE datname = '{name}'").stdout.strip() == "1"
     if not exists:
         r = _psql(f"CREATE DATABASE {name} OWNER {name};\nREVOKE CONNECT, TEMPORARY ON DATABASE {name} FROM PUBLIC;\n")
         if r.returncode != 0:
-            raise SandboxError(f"no pude crear la base: {r.stderr.strip()[-300:]}")
+            raise SandboxError(T("no pude crear la base: {0}", r.stderr.strip()[-300:]))
     return f"postgres://{name}:{pw}@postgres:5432/{name}"
 
 

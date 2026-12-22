@@ -24,6 +24,7 @@ from pathlib import Path
 
 import yaml
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.context")
@@ -245,11 +246,11 @@ def _check(value, top: int) -> int | None:
     try:
         v = int(value)
     except (TypeError, ValueError):
-        raise ContextError("valor inválido") from None
+        raise ContextError(T("valor inválido")) from None
     if v < MIN_WINDOW:
-        raise ContextError(f"el mínimo es {MIN_WINDOW // 1024}K")
+        raise ContextError(T("el mínimo es {0}K", MIN_WINDOW // 1024))
     if v > top:
-        raise ContextError(f"el servidor tiene {top // 1024}K por sesión: no se puede pasar de eso")
+        raise ContextError(T("el servidor tiene {0}K por sesión: no se puede pasar de eso", top // 1024))
     return v
 
 
@@ -260,7 +261,7 @@ def set_limit(kind: str, model: str, value) -> str:
     if kind == "agents":
         row = next((r for r in agent_models() if r["key"] == model), None)
         if not row:
-            raise ContextError("ningún subagente usa ese modelo en ese servidor")
+            raise ContextError(T("ningún subagente usa ese modelo en ese servidor"))
         v = _check(value, row["max"])
         changed = 0
         for name, prof, cfg in _subagents():
@@ -270,11 +271,11 @@ def set_limit(kind: str, model: str, value) -> str:
     elif kind == "opencode":
         row = next((r for r in opencode_models() if r["model"] == model), None)
         if not row:
-            raise ContextError("OpenCode no tiene ese modelo configurado")
+            raise ContextError(T("OpenCode no tiene ese modelo configurado"))
         v = _check(value, row["max"])
         who = "OpenCode"
     else:
-        raise ContextError("tipo desconocido")
+        raise ContextError(T("tipo desconocido"))
     if v:
         data[kind][model] = v
     else:
@@ -285,7 +286,7 @@ def set_limit(kind: str, model: str, value) -> str:
     if kind == "opencode":
         write_team_opencode()
     log.info("contexto: %s %s → %s", kind, model, v or "el del modelo")
-    return f"Memoria de {who}: {_k(v) if v else 'la del modelo'}. Vale desde la próxima tarea."
+    return T("Memoria de {0}: {1}. Vale desde la próxima tarea.", who, _k(v) if v else T("la del modelo"))
 
 
 def _k(n: int | None) -> str:

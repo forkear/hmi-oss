@@ -16,6 +16,7 @@ import logging
 import threading
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.push")
@@ -73,7 +74,7 @@ def _valid(sub) -> bool:
 
 def subscribe(user: str, sub: dict) -> int:
     if not _valid(sub):
-        raise ValueError("suscripción inválida")
+        raise ValueError(T("suscripción inválida"))
     with _lock:
         data = _load()
         mine = [s for s in data.get(user, []) if s.get("endpoint") != sub["endpoint"]]

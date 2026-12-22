@@ -14,7 +14,8 @@ import re
 
 import httpx
 
-from . import system
+from .i18n import T
+from . import i18n, system
 
 log = logging.getLogger("hmi.task_draft")
 
@@ -68,11 +69,11 @@ def parse(raw: str, agents: list[dict], projects: list[dict], project: str = "")
     raw = _THINK.sub("", raw or "").strip()
     m = re.search(r"\{.*\}", raw, re.S)
     if not m:
-        raise DraftError("el modelo no devolvió un borrador")
+        raise DraftError(T("el modelo no devolvió un borrador"))
     try:
         data = json.loads(m.group(0))
     except ValueError as e:
-        raise DraftError("el modelo devolvió un borrador ilegible") from e
+        raise DraftError(T("el modelo devolvió un borrador ilegible")) from e
     ids = [a["id"] for a in agents]
     steps = []
     for s in (data.get("steps") if isinstance(data, dict) else None) or []:
@@ -86,7 +87,7 @@ def parse(raw: str, agents: list[dict], projects: list[dict], project: str = "")
         if title and body:
             steps.append({"agent": agent, "title": title, "body": body})
     if not steps:
-        raise DraftError("no entendí qué tarea armar: probá contarlo de nuevo")
+        raise DraftError(T("no entendí qué tarea armar: probá contarlo de nuevo"))
     slugs = {p["slug"] for p in projects}
     chosen = project if project else str(data.get("project") or "").strip()
     return {"steps": steps[:MAX_STEPS], "project": chosen if chosen in slugs else ""}
@@ -95,10 +96,10 @@ def parse(raw: str, agents: list[dict], projects: list[dict], project: str = "")
 async def _complete(prompt: str) -> str:
     m = system.models().get("main")
     if not m:
-        raise DraftError("no hay un modelo principal configurado en Hermes")
+        raise DraftError(T("no hay un modelo principal configurado en Hermes"))
     headers = {"Authorization": f"Bearer {m['key']}"} if m.get("key") else {}
     body = {"model": m["model"], "temperature": 0.2, "max_tokens": 1200,
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [{"role": "user", "content": i18n.prompt(prompt, i18n.current())}],
             "chat_template_kwargs": {"enable_thinking": False}}       # respuesta directa, sin razonamiento largo
     async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=90, write=20, pool=5)) as c:
         try:
@@ -107,24 +108,24 @@ async def _complete(prompt: str) -> str:
                 body.pop("chat_template_kwargs")
                 r = await c.post(f"{m['url']}/chat/completions", json=body, headers=headers)
         except httpx.HTTPError as e:
-            raise DraftError("el modelo principal no responde") from e
+            raise DraftError(T("el modelo principal no responde")) from e
     if r.status_code != 200:
         log.warning("borrador de tarea: HTTP %s: %s", r.status_code, r.text[:200])
-        raise DraftError(f"el modelo principal respondió con error ({r.status_code})")
+        raise DraftError(T("el modelo principal respondió con error ({0})", r.status_code))
     try:
         from . import usage
         usage.record(m["url"], m["model"], r.json().get("usage"))
         return r.json()["choices"][0]["message"]["content"] or ""
     except (ValueError, KeyError, IndexError, TypeError) as e:
-        raise DraftError("respuesta inválida del modelo") from e
+        raise DraftError(T("respuesta inválida del modelo")) from e
 
 
 async def draft(text: str, agents: list[dict], projects: list[dict], project: str = "") -> dict:
     text = (text or "").strip()
     if len(text) < 4:
-        raise DraftError("contá qué querés que haga el equipo")
+        raise DraftError(T("contá qué querés que haga el equipo"))
     if not agents:
-        raise DraftError("todavía no hay subagentes: creá uno primero")
+        raise DraftError(T("todavía no hay subagentes: creá uno primero"))
     raw = await _complete(build_prompt(text, agents, projects, project))
     out = parse(raw, agents, projects, project)
     log.info("borrador de tarea: %d paso(s) para %s", len(out["steps"]), ", ".join(s["agent"] for s in out["steps"]))

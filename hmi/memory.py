@@ -21,6 +21,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
+from .i18n import T
 from .config import settings
 from .forget import core_id, parse_entries
 from .monitor import redact
@@ -64,7 +65,7 @@ def _lance_table(home: Path):
     try:
         import lancedb
     except ImportError as e:
-        raise MemoryUnavailable("falta la librería lancedb en el entorno de la HMI") from e
+        raise MemoryUnavailable(T("falta la librería lancedb en el entorno de la HMI")) from e
     path = home / "lancedb"
     if not (path / f"{TABLE}.lance").exists():
         return None
@@ -141,7 +142,7 @@ class Embedder:
                 r.raise_for_status()
                 vectors = [d["embedding"] for d in sorted(r.json()["data"], key=lambda d: d["index"])]
             except (httpx.HTTPError, KeyError, ValueError) as e:
-                raise MemoryUnavailable("el servicio de embeddings no responde") from e
+                raise MemoryUnavailable(T("el servicio de embeddings no responde")) from e
             self._cache.update(zip(batch, vectors))
         return [self._cache[t] for t in texts]
 
@@ -260,7 +261,7 @@ class MemoryGraph:
         try:
             core_vecs = await self.embedder.embed([c["text"] for c in core]) if core else []
         except MemoryUnavailable as e:
-            notice = f"Sin posiciones para el núcleo: {e}."
+            notice = T("Sin posiciones para el núcleo: {0}.", e)
             core_vecs = None
         nodes: list[dict] = []
         vectors: list = []

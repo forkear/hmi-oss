@@ -23,6 +23,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 from .identity import main_label
 from .monitor import redact
@@ -77,7 +78,7 @@ def profiles(home: Path | None = None) -> list[dict]:
         out.append({"id": name, "main": name == "default",
                     "name": main_label(home) if name == "default" else name,
                     "description": str(meta.get("description") or "").strip()
-                    or ("Agente principal: coordina al equipo." if name == "default" else ""),
+                    or (T("Agente principal: coordina al equipo.") if name == "default" else ""),
                     "model": _model_label(cfg := _yaml(path / "config.yaml")),
                     "node": {"url": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("base_url") or ""),
                              "model": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("default") or "")},
@@ -318,8 +319,8 @@ def _eyes(cfg: dict) -> dict:
     return {"url": str(v.get("base_url") or ""), "model": str(v.get("model") or "")}
 
 
-_CLASS_HINTS = [("vision", r"visi[oó]n|capturas|imágenes"), ("security", r"seguridad|vulnerab|auditor"), ("research", r"investig|busca.*informaci|fuentes"),
-                ("dev", r"desarroll|program|opencode|código"), ("writer", r"redact|textos|escrib")]
+_CLASS_HINTS = [("vision", r"visi[oó]n|capturas|imágenes|screenshot"), ("security", r"seguridad|vulnerab|auditor|security"), ("research", r"investig|busca.*informaci|fuentes|research"),
+                ("dev", r"desarroll|program|opencode|código|develop"), ("writer", r"redact|textos|escrib|writer|copywrit")]
 
 
 def role_of(p: dict) -> str:
@@ -366,7 +367,7 @@ async def _opencode_cmd(args: list[str], timeout: float) -> tuple[int | None, st
         return r.returncode, _ANSI.sub("", r.stdout + r.stderr)
     exe = _opencode_bin()
     if not exe:
-        return None, "OpenCode no está instalado"
+        return None, T("OpenCode no está instalado")
     with tempfile.TemporaryDirectory(prefix="hmi-opencode-") as d:
         proc = await asyncio.create_subprocess_exec(exe, *[a.replace("{dir}", d) for a in args],
                                                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, cwd=d)
@@ -383,7 +384,7 @@ def opencode_config() -> dict:
     try:
         cfg = json.loads(path.read_text())
     except (OSError, ValueError) as e:
-        return {"available": opencode_available(), "error": f"no pude leer {path.name}: {type(e).__name__}"}
+        return {"available": opencode_available(), "error": T("no pude leer {0}: {1}", path.name, type(e).__name__)}
     providers = []
     for pid, p in (cfg.get("provider") or {}).items():
         if not isinstance(p, dict):
@@ -488,9 +489,9 @@ async def add_account(pid: str, key: str) -> int:
     pid = (pid or "").strip()
     key = (key or "").strip()
     if pid not in ACCOUNT_PROVIDERS:
-        raise OpenCodeError("proveedor desconocido")
+        raise OpenCodeError(T("proveedor desconocido"))
     if not (8 <= len(key) <= 400) or any(c.isspace() for c in key):
-        raise OpenCodeError("esa clave no parece válida: pegala completa, sin espacios")
+        raise OpenCodeError(T("esa clave no parece válida: pegala completa, sin espacios"))
     data = _auth()
     data[pid] = {"type": "api", "key": key}
     await asyncio.to_thread(_write_auth, data)
@@ -503,13 +504,13 @@ async def remove_account(pid: str) -> None:
     global _models_cache
     data = _auth()
     if pid not in data:
-        raise OpenCodeError("esa cuenta no está guardada")
+        raise OpenCodeError(T("esa cuenta no está guardada"))
     try:
         default = json.loads(opencode_path().read_text()).get("model") or ""
     except (OSError, ValueError):
         default = ""
     if pid != "opencode" and default.startswith(f"{pid}/"):
-        raise OpenCodeError("su modelo es el predeterminado: elegí otro antes de quitarla")
+        raise OpenCodeError(T("su modelo es el predeterminado: elegí otro antes de quitarla"))
     del data[pid]
     await asyncio.to_thread(_write_auth, data)
     _models_cache = (0.0, [])
@@ -519,7 +520,7 @@ async def remove_account(pid: str) -> None:
 async def set_opencode_model(model: str) -> str:
     """Cambia el modelo por defecto de OpenCode. Devuelve el anterior."""
     if not _MODEL.match(model or "") or model not in await opencode_models():
-        raise OpenCodeError("ese modelo no está en la lista de OpenCode")
+        raise OpenCodeError(T("ese modelo no está en la lista de OpenCode"))
     raw = opencode_path().read_text()
     cfg = json.loads(raw)
     before = cfg.get("model") or ""
@@ -539,7 +540,7 @@ _URL = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~\-/]*)?$"
 def _norm_url(url: str) -> str:
     url = (url or "").strip().rstrip("/")
     if not _URL.match(url):
-        raise OpenCodeError("la dirección tiene que ser como http://192.168.1.30:8080/v1")
+        raise OpenCodeError(T("la dirección tiene que ser como http://192.168.1.30:8080/v1"))
     return url if url.endswith("/v1") else f"{url}/v1"
 
 
@@ -553,15 +554,15 @@ async def probe_server(url: str, key: str = "") -> dict:
         async with httpx.AsyncClient(timeout=httpx.Timeout(8, connect=4)) as c:
             r = await c.get(f"{url}/models", headers=headers)
     except httpx.HTTPError as e:
-        return {"ok": False, "url": url, "error": f"no responde ({type(e).__name__})"}
+        return {"ok": False, "url": url, "error": T("no responde ({0})", type(e).__name__)}
     took = round(time.monotonic() - t0, 2)
     if r.status_code != 200:
-        return {"ok": False, "url": url, "error": f"respondió {r.status_code}", "took": took}
+        return {"ok": False, "url": url, "error": T("respondió {0}", r.status_code), "took": took}
     try:
         data = r.json().get("data") or []
         models = [str(m.get("id")) for m in data if isinstance(m, dict) and m.get("id")]
     except (ValueError, AttributeError):
-        return {"ok": False, "url": url, "error": "no parece una API compatible con OpenAI", "took": took}
+        return {"ok": False, "url": url, "error": T("no parece una API compatible con OpenAI"), "took": took}
     clean = [re.sub(r"-0000\d-of-0000\d$", "", m.rsplit("/", 1)[-1].removesuffix(".gguf")) for m in models]
     return {"ok": True, "url": url, "models": sorted(set(clean))[:40], "took": took}
 
@@ -577,13 +578,13 @@ async def add_server(name: str, url: str, key: str = "", models: list[str] | Non
     """Suma un servidor de la red a OpenCode (como proveedor compatible con OpenAI) con sus modelos."""
     name = re.sub(r"\s+", " ", name or "").strip()[:60]
     if len(name) < 2:
-        raise OpenCodeError("poné un nombre para el servidor")
+        raise OpenCodeError(T("poné un nombre para el servidor"))
     probe = await probe_server(url, key)
     if not probe["ok"]:
-        raise OpenCodeError(f"el servidor {probe['url']} {probe['error']}")
+        raise OpenCodeError(T("el servidor {0} {1}", probe['url'], probe['error']))
     chosen = [m for m in (models or probe["models"]) if re.fullmatch(r"[A-Za-z0-9._:@+-]{1,120}", m)]
     if not chosen:
-        raise OpenCodeError("ese servidor no ofrece ningún modelo")
+        raise OpenCodeError(T("ese servidor no ofrece ningún modelo"))
     raw = opencode_path().read_text()
     cfg = json.loads(raw)
     providers = cfg.setdefault("provider", {})
@@ -679,7 +680,7 @@ def remove_servers_at(url: str) -> int:
             same = False
         if same:
             if str(cfg.get("model") or "").startswith(f"{pid}/"):
-                raise OpenCodeError("tiene el modelo predeterminado para programar: elegí otro antes de quitarlo")
+                raise OpenCodeError(T("tiene el modelo predeterminado para programar: elegí otro antes de quitarlo"))
             gone.append(pid)
     for pid in gone:
         del providers[pid]
@@ -706,9 +707,9 @@ def remove_server(pid: str) -> None:
     cfg = json.loads(raw)
     providers = cfg.get("provider") or {}
     if pid not in providers:
-        raise OpenCodeError("ese servidor no existe")
+        raise OpenCodeError(T("ese servidor no existe"))
     if str(cfg.get("model") or "").startswith(f"{pid}/"):
-        raise OpenCodeError("es el modelo predeterminado: elegí otro antes de quitarlo")
+        raise OpenCodeError(T("es el modelo predeterminado: elegí otro antes de quitarlo"))
     del providers[pid]
     backup = _write_opencode(cfg, raw)
     global _models_cache
@@ -719,16 +720,16 @@ def remove_server(pid: str) -> None:
 async def test_opencode_model(model: str, timeout: float = 180) -> dict:
     """Le pide al modelo una respuesta mínima con `opencode run` en una carpeta vacía: ¿responde, en cuánto?"""
     if not _MODEL.match(model or "") or model not in await opencode_models():
-        return {"ok": False, "error": "ese modelo no está en la lista de OpenCode"}
+        return {"ok": False, "error": T("ese modelo no está en la lista de OpenCode")}
     if not opencode_available():
-        return {"ok": False, "error": "OpenCode no está instalado"}
+        return {"ok": False, "error": T("OpenCode no está instalado")}
     t0 = time.monotonic()
     code, text = await _opencode_cmd(["run", "--dir", "{dir}", "-m", model, "Respondé solamente con la palabra: LISTO"],
                                      timeout)
     if code is None:
-        return {"ok": False, "error": text or f"no respondió en {int(timeout)} s"}
+        return {"ok": False, "error": text or T("no respondió en {0} s", int(timeout))}
     took = round(time.monotonic() - t0, 1)
     text = text.strip()
     ok = code == 0 and "LISTO" in text.upper()
     return {"ok": ok, "took": took, "output": _clip(text, 400),
-            "error": None if ok else (f"salió con código {code}" if code else "respuesta inesperada")}
+            "error": None if ok else (T("salió con código {0}", code) if code else T("respuesta inesperada"))}

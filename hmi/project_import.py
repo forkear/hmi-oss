@@ -29,6 +29,7 @@ import threading
 import time
 from pathlib import Path
 
+from .i18n import T
 from . import gitsafe, projects
 from .config import settings
 from .projects import ProjectError
@@ -150,7 +151,8 @@ def resolve(text: str) -> Path:
     """La ruta que escribió la persona (como la conoce en su máquina) → dónde la ve la app. Nunca sale de la carpeta."""
     r = _roots()
     if not r or not r[1].is_dir():
-        raise ProjectError("esta instalación no tiene una carpeta para importar: elegila con ./hmictl importar-desde CARPETA")
+        raise ProjectError(T("esta instalación no tiene una carpeta para importar: elegila con ./hmictl "
+                             "importar-desde CARPETA"))
     host, mount = r
     text = (text or "").strip()
     if text.startswith("~"):                 # la ~ de la persona, no la del contenedor
@@ -160,18 +162,18 @@ def resolve(text: str) -> Path:
     try:
         rel = p.relative_to(host) if p.is_absolute() else p
     except ValueError:
-        raise ProjectError(f"solo se puede importar desde {host}") from None
+        raise ProjectError(T("solo se puede importar desde {0}", host)) from None
     base = mount.resolve()
     try:
         target = (base / rel).resolve()
     except (OSError, RuntimeError, ValueError):
-        raise ProjectError("ruta inválida") from None
+        raise ProjectError(T("ruta inválida")) from None
     if target != base and base not in target.parents:
-        raise ProjectError(f"solo se puede importar desde {host}")
+        raise ProjectError(T("solo se puede importar desde {0}", host))
     if any(x.startswith(".") for x in target.relative_to(base).parts):
-        raise ProjectError("esa es una carpeta oculta: no se importa")
+        raise ProjectError(T("esa es una carpeta oculta: no se importa"))
     if not target.is_dir():
-        raise ProjectError("esa carpeta no existe")
+        raise ProjectError(T("esa carpeta no existe"))
     return target
 
 
@@ -188,7 +190,7 @@ def browse(text: str = "") -> dict:
     try:
         entries = sorted(os.scandir(here), key=lambda e: e.name.lower())
     except OSError:
-        raise ProjectError("no puedo leer esa carpeta") from None
+        raise ProjectError(T("no puedo leer esa carpeta")) from None
     for e in entries:
         try:
             if e.name.startswith(".") or e.name in REGENERATED or not e.is_dir(follow_symlinks=False):
@@ -312,9 +314,9 @@ def _src_is_git(src: Path) -> bool:
     r = _src_git(src, "rev-parse", "--git-dir")
     if r.returncode != 0:
         if "dubious ownership" in r.stderr:
-            raise ProjectError("esa carpeta es de otro usuario de la máquina: git no deja leerla")
-        raise ProjectError("esa carpeta tiene un .git que no se puede leer: "
-                           + (r.stderr.strip().splitlines() or ["error de git"])[-1][:200])
+            raise ProjectError(T("esa carpeta es de otro usuario de la máquina: git no deja leerla"))
+        raise ProjectError(T("esa carpeta tiene un .git que no se puede leer: ")
+                           + (r.stderr.strip().splitlines() or [T("error de git")])[-1][:200])
     return True
 
 
@@ -326,7 +328,7 @@ def inspect(text: str) -> dict:
     """Qué se va a importar, antes de hacerlo: no cambia nada."""
     src = resolve(text)
     if src == _roots()[1].resolve():
-        raise ProjectError("elegí la carpeta de un proyecto, no la que los contiene a todos")
+        raise ProjectError(T("elegí la carpeta de un proyecto, no la que los contiene a todos"))
     git = _src_is_git(src)
     out = {"path": _host_path(src), "name": src.name, "git": git, "tech": technologies(src), "env": env_names(src),
            "preview": bool(detect(src)[0]), "branch": "", "commits": 0, "pending": 0, "warnings": []}
@@ -340,11 +342,11 @@ def inspect(text: str) -> dict:
         tracked = [f for f in _src_git(src, "ls-files", "-z").stdout.split("\0")
                    if ENV_FILE.match(Path(f).name) and not ENV_SAMPLE.search(Path(f).name)]
         if tracked:
-            out["warnings"].append(f"{', '.join(tracked[:3])} ya está dentro de tu repositorio: conviene sacarlo de git.")
+            out["warnings"].append(T("{0} ya está dentro de tu repositorio: conviene sacarlo de git.", ', '.join(tracked[:3])))
     if _uses_lfs(src):
-        out["warnings"].append("Usa Git LFS: todavía no se puede importar desde la carpeta.")
+        out["warnings"].append(T("Usa Git LFS: todavía no se puede importar desde la carpeta."))
     if (src / ".gitmodules").is_file():
-        out["warnings"].append("Tiene submódulos de git: no se importan (quedan vacíos).")
+        out["warnings"].append(T("Tiene submódulos de git: no se importan (quedan vacíos)."))
     return out
 
 
@@ -354,16 +356,16 @@ def _g(path: Path, *args: str, check: bool = True, timeout: int = 600) -> str:
     r = subprocess.run(projects._gitcmd(path, *args), capture_output=True, text=True, errors="replace", timeout=timeout,
                        stdin=subprocess.DEVNULL)
     if check and r.returncode != 0:
-        raise ProjectError("git: " + ((r.stderr or r.stdout).strip().splitlines() or ["falló"])[-1][:300])
+        raise ProjectError("git: " + ((r.stderr or r.stdout).strip().splitlines() or [T("falló")])[-1][:300])
     return r.stdout
 
 
 def _free(name: str) -> str:
     slug = projects.slugify(name)
     if len(slug) < 2:
-        raise ProjectError("poné un nombre de proyecto (letras o números)")
+        raise ProjectError(T("poné un nombre de proyecto (letras o números)"))
     if projects.path_of(slug).exists():
-        raise ProjectError(f"ya existe el proyecto «{slug}»: elegí otro nombre")
+        raise ProjectError(T("ya existe el proyecto «{0}»: elegí otro nombre", slug))
     return slug
 
 
@@ -373,7 +375,7 @@ def _stage(slug: str) -> Path:
     d.mkdir(parents=True)
     r = subprocess.run(["git", *gitsafe.SAFE_OPTS, "init", "-q", "-b", "importando", str(d)], capture_output=True, text=True, timeout=30)
     if r.returncode != 0:
-        raise ProjectError("no pude crear el repositorio")
+        raise ProjectError(T("no pude crear el repositorio"))
     ex = d / ".git" / "info" / "exclude"
     ex.parent.mkdir(exist_ok=True)
     ex.write_text(EXCLUDE)
@@ -441,8 +443,8 @@ def _overlay(src: Path, dest: Path, with_env: bool) -> dict:
             rep["files"] += 1
             rep["bytes"] += st.st_size
             if rep["files"] > MAX_FILES or rep["bytes"] > MAX_BYTES:
-                raise ProjectError(f"la carpeta es demasiado grande para importarla (más de {MAX_BYTES // 1024**3} GB o "
-                                   f"{MAX_FILES} archivos): sacá datos pesados o cloná el repositorio")
+                raise ProjectError(T("la carpeta es demasiado grande para importarla (más de {0} GB o {1} archivos): sacá "
+                                     "datos pesados o cloná el repositorio", MAX_BYTES // 1024**3, MAX_FILES))
             to = dest / name
             _no_links(dest, to.parent)
             to.parent.mkdir(parents=True, exist_ok=True)
@@ -469,7 +471,7 @@ def _no_links(base: Path, d: Path) -> None:
     """Que ninguna carpeta del camino sea un enlace (se escribiría afuera de la copia)."""
     while d != base:
         if d.is_symlink():
-            raise ProjectError(f"«{d.relative_to(base)}» es un enlace en el repositorio y una carpeta en tu copia: no se importa")
+            raise ProjectError(T("«{0}» es un enlace en el repositorio y una carpeta en tu copia: no se importa", d.relative_to(base)))
         d = d.parent
 
 
@@ -525,7 +527,7 @@ def _first_paragraph(base: Path) -> str:
 def _finish(dest: Path, slug: str, name: str, base_branch: str, objective: str, rec: dict) -> dict:
     """Lo de la HMI (en .hmi/, con su propio git), la rama del equipo y, recién ahí, el proyecto a la vista."""
     if (dest / projects.META).exists() or (dest / projects.META).is_symlink():
-        raise ProjectError(f"el proyecto ya tiene una carpeta {projects.META}: la HMI usa ese nombre")
+        raise ProjectError(T("el proyecto ya tiene una carpeta {0}: la HMI usa ese nombre", projects.META))
     work = _work_branch(dest)
     _g(dest, "switch", "-q", "-c", work)
     if _g(dest, "status", "--porcelain").strip():
@@ -549,7 +551,7 @@ def _finish(dest: Path, slug: str, name: str, base_branch: str, objective: str, 
         projects._set_cfg(dest, "kind", kind)
     final = projects.path_of(slug)
     if final.exists():
-        raise ProjectError(f"ya existe el proyecto «{slug}»")
+        raise ProjectError(T("ya existe el proyecto «{0}»", slug))
     rec = {**rec, "base": base_branch, "work": work, "at": int(time.time())}
     _remember(slug, rec)
     try:
@@ -569,15 +571,15 @@ def import_folder(text: str, name: str = "", objective: str = "", with_env: bool
     """Copia una carpeta de esta máquina (con su historial y también lo que no se guardó en git)."""
     src = resolve(text)
     if src == _roots()[1].resolve():
-        raise ProjectError("elegí la carpeta de un proyecto, no la que los contiene a todos")
+        raise ProjectError(T("elegí la carpeta de un proyecto, no la que los contiene a todos"))
     name = _name(name, src.name)
     slug = _free(name)
     if not _lock.acquire(blocking=False):
-        raise ProjectError("ya se está importando otro proyecto: esperá a que termine")
+        raise ProjectError(T("ya se está importando otro proyecto: esperá a que termine"))
     try:
         git = _src_is_git(src)
         if _uses_lfs(src):
-            raise ProjectError("el proyecto usa Git LFS: todavía no se puede importar desde la carpeta")
+            raise ProjectError(T("el proyecto usa Git LFS: todavía no se puede importar desde la carpeta"))
         dest = _stage(slug)
         head = _src_git(src, "rev-parse", "--verify", "-q", "HEAD").stdout.strip() if git else ""
         base = (_src_git(src, "symbolic-ref", "--short", "-q", "HEAD").stdout.strip() if git else "") or "main"
@@ -606,7 +608,7 @@ def import_folder(text: str, name: str = "", objective: str = "", with_env: bool
         return {**r, "report": rep}
     except (OSError, subprocess.SubprocessError, gitsafe.UnsafeRepo) as e:
         log.exception("importar %s", slug)
-        raise ProjectError(f"no pude copiar la carpeta ({type(e).__name__})") from None
+        raise ProjectError(T("no pude copiar la carpeta ({0})", type(e).__name__)) from None
     finally:
         shutil.rmtree(projects.root() / STAGING / slug, ignore_errors=True)
         _lock.release()
@@ -627,15 +629,16 @@ def import_clone(url: str, name: str = "", objective: str = "", token: str = "",
     """Clona un repositorio (https con token si es privado, o ssh con la clave del proyecto)."""
     url = (url or "").strip()
     if re.match(r"^https://[^/]*@", url):
-        raise ProjectError("la dirección trae una clave adentro: ponela sin clave y cargá el token en su campo")
+        raise ProjectError(T("la dirección trae una clave adentro: ponela sin clave y cargá el token en su campo"))
     if not projects.REMOTE_URL.match(url):
-        raise ProjectError("no reconozco esa dirección: usá https://github.com/usuario/repo.git o git@github.com:usuario/repo.git")
+        raise ProjectError(T("no reconozco esa dirección: usá https://github.com/usuario/repo.git o "
+                             "git@github.com:usuario/repo.git"))
     if len(env) > MAX_ENV:
-        raise ProjectError("ese .env es demasiado grande")
+        raise ProjectError(T("ese .env es demasiado grande"))
     name = _name(name, repo_name(url))
     slug = _free(name)
     if not _lock.acquire(blocking=False):
-        raise ProjectError("ya se está importando otro proyecto: esperá a que termine")
+        raise ProjectError(T("ya se está importando otro proyecto: esperá a que termine"))
     done = False
     try:
         if token:
@@ -651,20 +654,20 @@ def import_clone(url: str, name: str = "", objective: str = "", token: str = "",
             raise ProjectError(projects._remote_error(r))
         heads = [b.removeprefix("origin/") for b in _g(dest, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/remotes/origin").split()]
         if not heads:
-            raise ProjectError("ese repositorio está vacío: creá un proyecto nuevo y poné ahí su dirección")
+            raise ProjectError(T("ese repositorio está vacío: creá un proyecto nuevo y poné ahí su dirección"))
         base = m[1] if m and m[1] in heads else next((b for b in ("main", "master") if b in heads), heads[0])
         _g(dest, "switch", "-q", "-c", base, "--track", f"origin/{base}")
         if env.strip():
             _write_env(dest, env)
         out = _finish(dest, slug, name, base, objective, {"from": "git", "source": url, "git": True})
         done = True
-        warn = ["Usa Git LFS: los archivos grandes quedan como punteros."] if _uses_lfs(projects.path_of(slug)) else []
+        warn = [T("Usa Git LFS: los archivos grandes quedan como punteros.")] if _uses_lfs(projects.path_of(slug)) else []
         return {**out, "report": {"warnings": warn}}
     except subprocess.TimeoutExpired:
-        raise ProjectError("el servidor tardó demasiado en responder") from None
+        raise ProjectError(T("el servidor tardó demasiado en responder")) from None
     except (OSError, subprocess.SubprocessError, gitsafe.UnsafeRepo) as e:
         log.exception("clonar %s", slug)
-        raise ProjectError(f"no pude clonarlo ({type(e).__name__})") from None
+        raise ProjectError(T("no pude clonarlo ({0})", type(e).__name__)) from None
     finally:
         shutil.rmtree(projects.root() / STAGING / slug, ignore_errors=True)
         if token and not done:                             # la clave SSH se conserva para reintentar; el token no
@@ -687,12 +690,12 @@ def _write_env(base: Path, text: str) -> None:
 def set_env(slug: str, text: str) -> None:
     """Reemplaza el .env de la copia del equipo (nunca va a git ni se vuelve a mostrar)."""
     if not info(slug):
-        raise ProjectError("ese proyecto no es importado")
+        raise ProjectError(T("ese proyecto no es importado"))
     if not text.strip() or len(text) > MAX_ENV:
-        raise ProjectError("pegá el contenido del .env")
+        raise ProjectError(T("pegá el contenido del .env"))
     base = projects.path_of(slug)
     if projects._git(base, "ls-files", "--", ".env", check=False).strip():
-        raise ProjectError("el .env de este proyecto está dentro de git: sacalo de ahí antes de cargar otro")
+        raise ProjectError(T("el .env de este proyecto está dentro de git: sacalo de ahí antes de cargar otro"))
     _write_env(base, text)
 
 
@@ -700,18 +703,18 @@ def sync(slug: str) -> str:
     """Trae a la rama del equipo lo nuevo de la rama principal del original. Si choca, no deja nada a medias."""
     rec = info(slug)
     if not rec:
-        raise ProjectError("ese proyecto no es importado")
+        raise ProjectError(T("ese proyecto no es importado"))
     path, base, work = projects.path_of(slug), rec["base"], rec["work"]
     st = projects.git_state(slug)
     if st["branch"] != work:
-        raise ProjectError(f"el proyecto no está en la rama «{work}»")
+        raise ProjectError(T("el proyecto no está en la rama «{0}»", work))
     if st["dirty"]:
-        raise ProjectError("hay cambios sin guardar en la copia: probá cuando termine la tarea")
+        raise ProjectError(T("hay cambios sin guardar en la copia: probá cuando termine la tarea"))
     try:
         if rec["from"] == "carpeta":
             src = resolve(rec["source"])
             if not _src_is_git(src):
-                raise ProjectError("tu carpeta no usa git: no hay de dónde traer lo nuevo")
+                raise ProjectError(T("tu carpeta no usa git: no hay de dónde traer lo nuevo"))
             _g(path, "fetch", "-q", "--update-shallow", "--no-recurse-submodules", str(src),
                f"+refs/heads/{base}:refs/heads/{base}", timeout=CLONE_TIMEOUT)
         else:
@@ -721,18 +724,18 @@ def sync(slug: str) -> str:
                 raise ProjectError(projects._remote_error(r))
             _g(path, "update-ref", f"refs/heads/{base}", f"refs/remotes/origin/{base}")
     except subprocess.TimeoutExpired:
-        raise ProjectError("tardó demasiado en responder") from None
+        raise ProjectError(T("tardó demasiado en responder")) from None
     n = _g(path, "rev-list", "--count", f"HEAD..refs/heads/{base}").strip()
     if n == "0":
-        return f"ya tenía todo lo de {base}"
+        return T("ya tenía todo lo de {0}", base)
     r = subprocess.run(projects._gitcmd(path, "merge", "-q", "--no-edit", "-m", f"Trae lo nuevo de {base}", f"refs/heads/{base}"),
                        capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
         files = _g(path, "diff", "--name-only", "--diff-filter=U", check=False).split("\n")
         _g(path, "merge", "--abort", check=False)
-        raise ProjectError(f"lo nuevo de {base} choca con lo del equipo en " + (", ".join(f for f in files[:6] if f) or "algunos archivos")
-                           + ": no se tocó nada. Pedile a un agente que lo integre o hacelo a mano")
-    return f"traje {n} {'cambio' if n == '1' else 'cambios'} de {base}"
+        raise ProjectError(T("lo nuevo de {0} choca con lo del equipo en ", base) + (", ".join(f for f in files[:6] if f) or T("algunos archivos"))
+                           + T(": no se tocó nada. Pedile a un agente que lo integre o hacelo a mano"))
+    return T("traje {0} {1} de {2}", n, T("cambio") if n == "1" else T("cambios"), base)
 
 
 def for_branch(base: Path, wt: Path) -> None:
@@ -807,5 +810,5 @@ async def start_team(slug: str, agents: list[str], learn: bool = True) -> str:
     if not can:
         return ""
     who = next((a for a in can if roles[a] == "dev"), can[0])
-    await team_actions.assign_task(who, LEARN_TITLE, LEARN, project=slug)
+    await team_actions.assign_task(who, T(LEARN_TITLE), LEARN, project=slug)
     return who

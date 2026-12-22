@@ -24,6 +24,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.team")
@@ -67,7 +68,7 @@ def listing() -> list[dict]:
         if not isinstance(r, dict):
             continue
         if r.get("status") == "pending" and now - r.get("ts", 0) > EXPIRE:
-            r.update(status="expired", resolved=now, message="Venció sin respuesta.")
+            r.update(status="expired", resolved=now, message=T("Venció sin respuesta."))
             _write(f, r)
         if r.get("status") != "pending" and now - r.get("resolved", r.get("ts", 0)) > KEEP_DONE:
             f.unlink(missing_ok=True)
@@ -99,21 +100,21 @@ def submit(kind: str, name: str, **data) -> dict:
         return _submit_rumbo(name, data)
     name = check_name(name)
     if any(r["name"] == name and r["kind"] == kind for r in pending()):
-        raise TeamError(f"ya hay una solicitud pendiente para {kind} de {name}")
+        raise TeamError(T("ya hay una solicitud pendiente para {0} de {1}", kind, name))
     if kind == "alta":
         if name in existing_profiles():
-            raise TeamError(f"ya existe un subagente «{name}»")
+            raise TeamError(T("ya existe un subagente «{0}»", name))
         if data.get("role") not in ROLES:
-            raise TeamError("rol desconocido: " + ", ".join(ROLES))
+            raise TeamError(T("rol desconocido: ") + ", ".join(ROLES))
         if not (data.get("description") or ROLES[data["role"]]["description"]):
-            raise TeamError("falta la descripción del rol (--descripcion)")
+            raise TeamError(T("falta la descripción del rol (--descripcion)"))
         if bool(data.get("task_title")) != bool(data.get("task_body")):
-            raise TeamError("para la primera tarea hacen falta el título y el pedido")
+            raise TeamError(T("para la primera tarea hacen falta el título y el pedido"))
     elif kind == "baja":
         if name not in existing_profiles():
-            raise TeamError(f"no hay ningún subagente «{name}»")
+            raise TeamError(T("no hay ningún subagente «{0}»", name))
     else:
-        raise TeamError("solicitud desconocida")
+        raise TeamError(T("solicitud desconocida"))
     r = {"id": "r_" + secrets.token_hex(5), "kind": kind, "name": name, "status": "pending",
          "ts": time.time(), "by": data.pop("by", "principal"),
          **{k: (str(v).strip()[:6000] if isinstance(v, str) else v) for k, v in data.items() if v not in (None, "")}}
@@ -129,16 +130,16 @@ def _submit_rumbo(slug: str, data: dict) -> dict:
     from .team_actions import TeamError
     slug = (slug or "").strip().lower()
     if not projects.exists(slug):
-        raise TeamError(f"no existe el proyecto «{slug}»")
+        raise TeamError(T("no existe el proyecto «{0}»", slug))
     if any(r["name"] == slug and r["kind"] == "rumbo" for r in pending()):
-        raise TeamError(f"ya hay un cambio de rumbo pendiente para {slug}: esperá a que el usuario lo resuelva")
+        raise TeamError(T("ya hay un cambio de rumbo pendiente para {0}: esperá a que el usuario lo resuelva", slug))
     before = rumbo.read(slug)
     after = rumbo.clean({**before, **{k: v for k, v in data.items() if k in rumbo.MAX and v is not None}})
     if after == rumbo.clean(before):
-        raise TeamError("eso no cambia nada del rumbo actual")
+        raise TeamError(T("eso no cambia nada del rumbo actual"))
     motivo = str(data.get("motivo") or "").strip()[:400]
     if len(motivo) < 5:
-        raise TeamError("falta el motivo (--motivo): qué dijo el usuario que cambió")
+        raise TeamError(T("falta el motivo (--motivo): qué dijo el usuario que cambió"))
     r = {"id": "r_" + secrets.token_hex(5), "kind": "rumbo", "name": slug, "status": "pending", "ts": time.time(),
          "by": data.get("by", "principal"), "before": before, "after": after, "motivo": motivo,
          "project_name": projects.name_of(slug)}
@@ -151,11 +152,11 @@ def describe(r: dict) -> str:
     """Una línea para la tarjeta y para los avisos."""
     from .team_actions import ROLES
     if r["kind"] == "rumbo":
-        return f"Cambiar el rumbo de «{r.get('project_name') or r['name']}»"
+        return T("Cambiar el rumbo de «{0}»", r.get('project_name') or r['name'])
     if r["kind"] == "alta":
         role = ROLES.get(r.get("role") or "", {}).get("label", r.get("role", ""))
-        return f"Dar de alta a «{r['name']}» ({role})"
-    return f"Dar de baja a «{r['name']}»" + (" y mandar su carpeta a la papelera" if r.get("remove_workspace") else "")
+        return T("Dar de alta a «{0}» ({1})", r['name'], role)
+    return T("Dar de baja a «{0}»", r['name']) + (T(" y mandar su carpeta a la papelera") if r.get("remove_workspace") else "")
 
 
 # ---------------------------------------------------------------- novedades
@@ -221,13 +222,13 @@ def _one(text, n: int = 160) -> str:
 
 
 def change_text(t: dict) -> str:
-    verb = NOTABLE[t["status"]]
+    verb = T(NOTABLE[t["status"]])
     extra = ""
     if t["status"] == "done" and t.get("summary"):
         extra = ": " + _one(t["summary"])
     elif t["status"] == "blocked" and (t.get("error") or t.get("summary")):
         extra = ": " + _one(t.get("error") or t.get("summary"))
-    return f"{t['assignee']} {verb} la tarea «{t['title']}» ({t['id']}){extra}"
+    return T("{0} {1} la tarea «{2}» ({3}){4}", t["assignee"], verb, t["title"], t["id"], extra)
 
 
 # ---------------------------------------------------------------- resolver
@@ -237,16 +238,16 @@ async def resolve(req_id: str, approve: bool, busy: bool = False) -> dict:
     from .team_actions import TeamError, assign_task, create_agent, delete_agent
     r = get(req_id)
     if not r or r.get("status") != "pending":
-        raise TeamError("esa solicitud ya no está pendiente")
+        raise TeamError(T("esa solicitud ya no está pendiente"))
     if time.time() - r.get("ts", 0) > EXPIRE:
-        r.update(status="expired", resolved=time.time(), message="Venció sin respuesta.")
+        r.update(status="expired", resolved=time.time(), message=T("Venció sin respuesta."))
         save(r)
-        raise TeamError("la solicitud venció")
+        raise TeamError(T("la solicitud venció"))
     what = describe(r)
     if not approve:
-        r.update(status="rejected", resolved=time.time(), message="El usuario la rechazó.")
+        r.update(status="rejected", resolved=time.time(), message=T("El usuario la rechazó."))
         save(r)
-        add_news(f"El usuario rechazó tu solicitud: {what}.")
+        add_news(T("El usuario rechazó tu solicitud: {0}.", what))
         return r
     try:
         if r["kind"] == "rumbo":
@@ -255,22 +256,22 @@ async def resolve(req_id: str, approve: bool, busy: bool = False) -> dict:
                 await asyncio.to_thread(rumbo.write, r["name"], r["after"], r.get("motivo", ""))
             except rumbo.RumboError as e:
                 raise TeamError(str(e)) from None
-            msg = f"El rumbo de «{r.get('project_name') or r['name']}» quedó actualizado."
+            msg = T("El rumbo de «{0}» quedó actualizado.", r.get('project_name') or r['name'])
         elif r["kind"] == "alta":
             await create_agent(r["name"], r.get("role", "custom"), r.get("description", ""), r.get("soul", ""))
-            msg = f"{r['name']} se sumó al equipo."
+            msg = T("{0} se sumó al equipo.", r['name'])
             if r.get("task_title"):
                 t = await assign_task(r["name"], r["task_title"], r["task_body"], created_by="principal")
-                msg += f" Primera tarea asignada: «{t['title']}» ({t['id']})."
+                msg += T(" Primera tarea asignada: «{0}» ({1}).", t['title'], t['id'])
         else:
             await delete_agent(r["name"], bool(r.get("remove_workspace")), busy)
-            msg = f"{r['name']} fue dado de baja (copia 30 días en la papelera del equipo)."
+            msg = T("{0} fue dado de baja (copia 30 días en la papelera del equipo).", r['name'])
     except TeamError as e:
-        r.update(status="failed", resolved=time.time(), message=f"Aprobada, pero falló: {e}")
+        r.update(status="failed", resolved=time.time(), message=T("Aprobada, pero falló: {0}", e))
         save(r)
-        add_news(f"El usuario aprobó «{what}», pero falló: {e}.")
+        add_news(T("El usuario aprobó «{0}», pero falló: {1}.", what, e))
         raise
     r.update(status="done", resolved=time.time(), message=msg)
     save(r)
-    add_news(f"El usuario aprobó tu solicitud. {msg}")
+    add_news(T("El usuario aprobó tu solicitud. {0}", msg))
     return r

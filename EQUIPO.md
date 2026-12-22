@@ -667,7 +667,7 @@ lo usan** se manda a ese servicio. Tu voz no: lo que decís lo escucha el Whispe
 
 - El idioma de la voz no cambia el idioma en que contesta el agente: para que hable inglés, hablale o pedíselo en inglés.
 - Algunas voces de Piper (japonés, tailandés y dos en chino) necesitan piezas que la HMI no trae: no aparecen en el catálogo.
-- Las instrucciones internas de los agentes están en castellano, aunque la app se use en inglés.
+- Las instrucciones internas de los agentes están escritas en castellano, pero contestan, se reúnen y escriben informes en el idioma de la instalación.
 
 ## 22. Consumo, modelos y cuánto piensa cada agente
 

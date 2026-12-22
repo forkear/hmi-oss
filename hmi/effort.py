@@ -19,6 +19,8 @@ import time
 
 import httpx
 
+from .i18n import T
+
 log = logging.getLogger("hmi.effort")
 
 FILE = "effort.json"
@@ -78,10 +80,10 @@ def _try(model: str, opts: dict) -> None:
         with _client(key) as c:
             r = c.post(f"{norm_url(url)}/chat/completions", json=body, timeout=60)
     except httpx.HTTPError:
-        raise EffortError("su servidor no responde: probá de nuevo cuando esté libre") from None
+        raise EffortError(T("su servidor no responde: probá de nuevo cuando esté libre")) from None
     if r.status_code != 200:
         log.warning("esfuerzo: %s rechazó %s: %s", model, opts, r.text[:300])
-        raise EffortError("el servidor rechazó ese nivel, así que lo dejé como estaba")
+        raise EffortError(T("el servidor rechazó ese nivel, así que lo dejé como estaba"))
 
 
 def parse_variants(text: str) -> dict[str, list[str]]:
@@ -155,12 +157,12 @@ def choose(agent: str, level: str) -> str:
     from .worker import model_for
     agent = check_name(agent)
     if agent not in existing_profiles():
-        raise EffortError("ese subagente no existe")
+        raise EffortError(T("ese subagente no existe"))
     if level:
         model = model_for(agent)
         opts = known(model)["levels"].get(level)
         if not opts:
-            raise EffortError("su modelo no acepta ese nivel")
+            raise EffortError(T("su modelo no acepta ese nivel"))
         _try(model, opts)
     path = profile_dir(agent) / FILE
     if level:

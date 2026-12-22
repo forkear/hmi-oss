@@ -21,6 +21,8 @@ from pathlib import Path
 
 import yaml
 
+from .i18n import T
+
 
 log = logging.getLogger("hmi.powers")
 
@@ -83,7 +85,7 @@ def _profile(name: str) -> Path:
     from .team_actions import check_name, existing_profiles, profile_dir
     name = check_name(name)
     if name not in existing_profiles():
-        raise PowersError("ese subagente no existe")
+        raise PowersError(T("ese subagente no existe"))
     return profile_dir(name)
 
 
@@ -91,7 +93,7 @@ def _config(prof: Path) -> dict:
     try:
         return yaml.safe_load((prof / "config.yaml").read_text()) or {}
     except (OSError, yaml.YAMLError) as e:
-        raise PowersError(f"no pude leer la configuración del agente ({type(e).__name__})") from None
+        raise PowersError(T("no pude leer la configuración del agente ({0})", type(e).__name__)) from None
 
 
 def _write_config(prof: Path, cfg: dict) -> None:
@@ -160,6 +162,7 @@ def count_tokens(texts: list[str], url: str = "") -> tuple[list[int], bool]:
 _TOOLS_PROBE = r"""
 import json, sys
 from tools.schemas import get_tool_definitions
+
 sets = [s for s in sys.argv[1].split(",") if s] + ["kanban"]
 def blob(ss):
     return json.dumps(get_tool_definitions(enabled_toolsets=ss, quiet_mode=True), ensure_ascii=False)
@@ -250,7 +253,7 @@ def set_power(name: str, kind: str, item: str, on: bool) -> str:
     item = str(item or "").strip()
     if kind == "skill":
         if item not in {s["name"] for s in skills_of(prof)}:
-            raise PowersError("esa skill no está instalada en el agente")
+            raise PowersError(T("esa skill no está instalada en el agente"))
         sk = dict(cfg.get("skills") or {})
         disabled = [str(x) for x in (sk.get("disabled") or [])]
         disabled = [x for x in disabled if x != item] + ([] if on else [item])
@@ -258,20 +261,20 @@ def set_power(name: str, kind: str, item: str, on: bool) -> str:
         cfg["skills"] = sk
     elif kind == "tool":
         if item not in TOOLSETS and item not in toolsets_of(cfg):
-            raise PowersError("herramienta desconocida")
+            raise PowersError(T("herramienta desconocida"))
         if item in REQUIRED and not on:
-            raise PowersError(f"«{TOOLSETS[item][0]}» no se puede apagar: sin eso no puede trabajar")
+            raise PowersError(T("«{0}» no se puede apagar: sin eso no puede trabajar", T(TOOLSETS[item][0])))
         pt = dict(cfg.get("platform_toolsets") or {})
         cur = toolsets_of(cfg)
         cur = [x for x in cur if x != item] + ([item] if on else [])
         pt["cli"] = sorted(set(cur))
         cfg["platform_toolsets"] = pt
     else:
-        raise PowersError("tipo desconocido")
+        raise PowersError(T("tipo desconocido"))
     _write_config(prof, cfg)
-    label = TOOLSETS.get(item, (item,))[0] if kind == "tool" else item
+    label = T(TOOLSETS.get(item, (item,))[0]) if kind == "tool" else item
     log.info("poderes: %s %s %s", prof.name, "prendió" if on else "apagó", label)
-    return f"{prof.name}: «{label}» {'prendida' if on else 'apagada'}. Vale desde su próxima tarea."
+    return T("{0}: «{1}» {2}. Vale desde su próxima tarea.", prof.name, label, T("prendida") if on else T("apagada"))
 
 
 def default_off(name: str) -> list[str]:

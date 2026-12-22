@@ -169,8 +169,9 @@ clean login.
 ### Each person's language
 
 Under **More → Accounts and permissions → App language** each person chooses their own; it applies on all their devices and
-doesn't change anyone else's. It's separate from the language you speak into the microphone (**More → Voice**). The app and
-these guides are in both languages; some server notices and the agents (how they work, meet and speak) are still in Spanish.
+doesn't change anyone else's. It's separate from the language you speak into the microphone (**More → Voice**). The app,
+its notices and these guides are in both languages. The main agent replies in each person's language; meetings, tasks and reports,
+which everyone shares, come out in the language of the installation. What was already written isn't translated.
 
 ## 7. HTTPS and certificates
 
@@ -310,7 +311,7 @@ More → **Voice**:
 - **Piper voices**: the ones that come included and run here, without internet. The official catalog has more than 180, in 56 languages; ▶ plays a sample before downloading it.
 - **Voice services** (Owner only): a server of yours with the OpenAI format, an OpenAI account or an ElevenLabs one. How they work, the spending cap and what leaves your network: [EQUIPO.md, section 21](EQUIPO.md#21-voices-languages-and-services).
 
-The language of the menus is chosen separately (see [Each person's language](#each-persons-language)). The agents' internal instructions are in Spanish.
+The language of the menus is chosen separately (see [Each person's language](#each-persons-language)). The main agent replies in that language; meetings, tasks and reports, which everyone shares, come out in the language of the installation.
 
 ### Conversations
 The thin line above the text field shows how much of the model's window the conversation takes up (measured with what Hermes has stored; a turn's `usage` is no good because it adds up all its calls). Hermes only summarizes it near the limit. **Summarize and continue** (in the drawer, or tapping the line twice) opens a new conversation with a summary of the current one as context.
