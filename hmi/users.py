@@ -32,7 +32,7 @@ VIEW = {
     "team_project_detail", "team_task_detail", "team_context", "team_powers", "nodes", "opencode", "usage", "agent_effort",
     "voices", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
-    "meeting_get", "meeting_listen", "meeting_minutes", "meeting_replay", "users", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
+    "meeting_get", "meeting_listen", "meeting_minutes", "meeting_replay", "users", "ui_lang", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
 }
 DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
@@ -121,7 +121,7 @@ class UserStore:
         except UserError:
             return None
         return {"username": username, "name": u.get("name") or username, "role": u.get("role", "observador"),
-                "lang": u.get("lang") or ""} if u else None
+                "lang": u.get("lang") or "", "ui_lang": u.get("ui_lang") or ""} if u else None
 
     def listing(self) -> list[dict]:
         return [{"username": k, "name": v.get("name") or k, "role": v.get("role"), "role_label": ROLES.get(v.get("role"), "?"),
@@ -164,13 +164,13 @@ class UserStore:
         data[username].update(self._hash(password))
         self._save(data)
 
-    def set_lang(self, username: str, lang: str) -> None:
-        """En qué idioma habla ("" = el de la instalación, "auto" = detectarlo)."""
+    def set_lang(self, username: str, lang: str, key: str = "lang") -> None:
+        """En qué idioma habla ("" = el de la instalación, "auto" = detectarlo); con key="ui_lang", en cuál ve la app."""
         with self._lock:
             data = self._load()
             if username not in data:
                 raise UserError("no existe ese usuario")
-            data[username]["lang"] = lang
+            data[username][key] = lang
             self._save(data)
 
     def set_role(self, *args, **kw) -> None:

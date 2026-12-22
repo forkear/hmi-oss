@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import i18n
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -136,7 +138,8 @@ class Settings:
 
     # Voz
     stt_url: str = _env("HMI_STT_URL", "")
-    stt_language: str = _env("HMI_STT_LANGUAGE", "es")
+    lang: str = i18n.default()                              # idioma de la instalación (HMI_LANG); cada cuenta puede elegir otro
+    stt_language: str = _env("HMI_STT_LANGUAGE", i18n.default())
     piper_voice: Path = Path(_env("HMI_PIPER_VOICE", str(ROOT / "voices" / "es_MX-claude-high.onnx")))
     voices_dir: Path = Path(_env("HMI_VOICES", str(ROOT / "voices")))      # voces de Piper descargadas
     voice_langs: str = _env("HMI_VOICE_LANGS", "")          # recorta el catálogo de voces a estos idiomas ("es,en"); vacío: todos

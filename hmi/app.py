@@ -20,7 +20,7 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .auth import COOKIE_NAME
@@ -36,7 +36,7 @@ from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
                       passwords, sessions, state, stt, tts, users, vision, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, flows, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
+from . import agents, flows, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .turn import parse_image, shot_id, start_turn
@@ -203,8 +203,15 @@ def _client_ip(request: Request) -> str:
 
 
 @app.api_route("/", methods=["GET", "HEAD"])
-async def index():
-    return FileResponse(settings.public_dir / "index.html")
+async def index(request: Request):
+    """La página, en el idioma de la cuenta (o el de la instalación si todavía no entró): lo lee js/i18n.js."""
+    lang = ui_lang(sessions.user_of(request.cookies.get(COOKIE_NAME)))
+    html = await asyncio.to_thread((settings.public_dir / "index.html").read_text)
+    return HTMLResponse(html.replace('<html lang="es">', f'<html lang="{lang}">', 1))
+
+
+def ui_lang(username: str) -> str:
+    return i18n.norm((users.get(username) or {}).get("ui_lang") if username else "", settings.lang)
 
 
 @app.get("/api/shot/{name}")
@@ -310,7 +317,7 @@ async def login(request: Request):
         return JSONResponse({"error": "invalid"}, status_code=401)
     limiter.success(ip)
     token = sessions.create(request.headers.get("user-agent", ""), username)
-    resp = JSONResponse({"ok": True})
+    resp = JSONResponse({"ok": True, "lang": ui_lang(username)})
     resp.set_cookie(COOKIE_NAME, token, max_age=settings.session_days * 86400, httponly=True,
                     secure=True, samesite="strict", path="/")
     log.info("login correcto desde %s", ip)
@@ -630,6 +637,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(voice_demo(client, str(msg.get("key") or "")[:200], msg.get("speaker")))
             elif kind.startswith("voice_service_"):
                 asyncio.create_task(voice_service(client, kind, msg))
+            elif kind == "ui_lang":
+                await set_ui_lang(client, str(msg.get("lang") or "")[:6])
             elif kind == "speech_lang":
                 await speech_lang(client, str(msg.get("lang") or "")[:6])
             elif kind == "voice_download":
@@ -989,7 +998,7 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
                            "new_key": new_key,
                            "mcp_url": f"https://{client.ws.headers.get('host', '')}/mcp",
                            "users": users.listing() if client.role == "dueno" else [],
-                           "roles": ROLES, "message": note})
+                           "default_lang": settings.lang, "roles": ROLES, "message": note})
     except UserError as e:
         await client.send({"type": "users", "error": str(e)})
 
@@ -1749,6 +1758,18 @@ async def voice_service(client: Client, kind: str, msg: dict) -> None:
     await client.send({"type": "voice_service", "ok": True, "message": note})
     await send_voices(client)
     await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+
+
+async def set_ui_lang(client: Client, lang: str) -> None:
+    """En qué idioma ve la app esta persona ("" = el de la instalación). La app se recarga sola."""
+    if lang and lang not in i18n.LANGS:
+        return
+    try:
+        await asyncio.to_thread(users.set_lang, client.user, lang, "ui_lang")
+    except UserError as e:
+        await client.send({"type": "error", "message": f"No pude guardarlo: {e}."})
+        return
+    await client.send({"type": "ui_lang", "lang": ui_lang(client.user)})
 
 
 async def speech_lang(client: Client, lang: str) -> None:

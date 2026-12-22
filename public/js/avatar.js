@@ -9,6 +9,7 @@
    Coordenadas de los puntos de la cara: píxeles de la imagen ORIGINAL (417 × 626).
    ============================================================ */
 
+import { T as translate } from "./i18n.js";
 import { Avatar as SvgAvatar, MOODS, ACTIVITY, GESTURES, IDLE_GESTURES, NO_GESTURE, Particles, env } from "./avatar-svg.js";
 import { LiteAvatar, LITE_STYLES } from "./avatar-lite.js";
 
@@ -222,7 +223,7 @@ class PhotoAvatar {
     this.cv = document.createElement("canvas");
     this.cv.className = "av-gl";
     this.cv.setAttribute("role", "img");
-    this.cv.setAttribute("aria-label", "Avatar del agente");
+    this.cv.setAttribute("aria-label", translate("Avatar del agente"));
     container.appendChild(this.cv);
     this.gl = webglContext(this.cv);
     this.particles = new Particles(canvas);

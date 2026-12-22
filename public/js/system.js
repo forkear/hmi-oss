@@ -4,9 +4,10 @@
    cada 15 s y no tiene que cerrar lo que está abierto ni sacar el foco.
    ============================================================ */
 
+import { T, LOCALE } from "./i18n.js";
 import { can } from "./perms.js";
 
-const n1 = (v, d = 1) => Number(v).toLocaleString("es-AR", { maximumFractionDigits: d });
+const n1 = (v, d = 1) => Number(v).toLocaleString(LOCALE, { maximumFractionDigits: d });
 const shortModel = (m) => String(m || "").split("/").pop().replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
 const ICON = {
   chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>',
@@ -42,12 +43,12 @@ const chip = (text, kind = "") => h(`span.sy-chip${kind ? `.is-${kind}` : ""}`, 
 
 export function ago(ts) {
   const s = Math.max(0, Date.now() / 1000 - (ts || 0));
-  return s < 90 ? "recién" : s < 3600 ? `hace ${Math.round(s / 60)} min` : s < 86400 ? `hace ${Math.round(s / 3600)} h` : `hace ${Math.round(s / 86400)} d`;
+  return s < 90 ? T("recién") : s < 3600 ? T`hace ${Math.round(s / 60)} min` : s < 86400 ? T`hace ${Math.round(s / 3600)} h` : T`hace ${Math.round(s / 86400)} d`;
 }
 
 const when = (iso) => {
   const d = new Date(iso || NaN);
-  return isNaN(d) ? "—" : d.toLocaleString("es-AR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  return isNaN(d) ? "—" : d.toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" });
 };
 
 export class SystemView {
@@ -71,7 +72,7 @@ export class SystemView {
   setStatus(m) { this.st = m; this.render(); }
   setVersions(m) { this.ver = m; this.checking = false; this.render(); }
   setSpeed(m) { this.speed[m.target] = m; this.render(); }
-  setConfig(text) { this.config = text || "(vacía)"; this.render(); }
+  setConfig(text) { this.config = text || T("(vacía)"); this.render(); }
   setGateway(state) { this.restarting = state === "restarting"; this.render(); }
 
   toggle(id) { if (!this.open.delete(id)) this.open.add(id); this.render(); }
@@ -110,30 +111,30 @@ export class SystemView {
 
   asking(id, text, yes, fn, kind = "") {
     if (this.ask !== id) return null;
-    return h("div.sy-ask", { role: "group", "aria-label": "Confirmar" }, h("p", text), h("div.sy-acts",
-      this.btn(yes, () => { this.ask = ""; fn(); this.render(); }, kind), this.btn("Cancelar", () => { this.ask = ""; this.render(); }, "ghost")));
+    return h("div.sy-ask", { role: "group", "aria-label": T("Confirmar") }, h("p", text), h("div.sy-acts",
+      this.btn(yes, () => { this.ask = ""; fn(); this.render(); }, kind), this.btn(T("Cancelar"), () => { this.ask = ""; this.render(); }, "ghost")));
   }
 
   // ------------------------------------------------------------ estado general
 
   hero() {
     const m = this.st, name = this.d.name();
-    if (!m) return h("div.sy-hero", h("span.sy-dot"), h("div", h("p.sy-hero__t", "Revisando…")));
-    const links = Object.entries(m.platforms || {}).map(([k, v]) => ({ name: k === "api_server" ? "la app" : k === "telegram" ? "Telegram" : k, ok: v === "connected" }));
+    if (!m) return h("div.sy-hero", h("span.sy-dot"), h("div", h("p.sy-hero__t", T("Revisando…"))));
+    const links = Object.entries(m.platforms || {}).map(([k, v]) => ({ name: k === "api_server" ? T("la app") : k === "telegram" ? "Telegram" : k, ok: v === "connected" }));
     const down = links.filter((l) => !l.ok).map((l) => l.name);
-    const bad = Object.entries(m.checks || {}).filter(([, v]) => v !== "ok").map(([k]) => (k === "disk" ? "disco" : k));
-    const [kind, title, text] = this.restarting ? ["wait", "Reiniciando Hermes…", `${name} vuelve en unos segundos.`]
-      : m.error ? ["bad", "Hermes no responde", `${name} no puede contestar. Probá reiniciarlo, abajo en Mantenimiento.`]
-      : !m.ok || m.gateway !== "running" || bad.length ? ["bad", "Hay algo para revisar", bad.length ? `Fallan estos chequeos: ${bad.join(", ")}.` : `Hermes informa: ${m.gateway || "sin estado"}.`]
-      : down.length ? ["wait", "Funciona, con algo desconectado", `Sin conexión: ${down.join(", ")}.`]
-      : ["ok", "Todo funciona", `${name} está en línea${links.some((l) => l.name === "Telegram") ? ", también por Telegram" : ""}.`];
+    const bad = Object.entries(m.checks || {}).filter(([, v]) => v !== "ok").map(([k]) => (k === "disk" ? T("disco") : k));
+    const [kind, title, text] = this.restarting ? ["wait", T("Reiniciando Hermes…"), T`${name} vuelve en unos segundos.`]
+      : m.error ? ["bad", T("Hermes no responde"), T`${name} no puede contestar. Probá reiniciarlo, abajo en Mantenimiento.`]
+      : !m.ok || m.gateway !== "running" || bad.length ? ["bad", T("Hay algo para revisar"), bad.length ? T`Fallan estos chequeos: ${bad.join(", ")}.` : T`Hermes informa: ${m.gateway || T("sin estado")}.`]
+      : down.length ? ["wait", T("Funciona, con algo desconectado"), T`Sin conexión: ${down.join(", ")}.`]
+      : ["ok", T("Todo funciona"), T`${name} está en línea${links.some((l) => l.name === "Telegram") ? T(", también por Telegram") : ""}.`];
     const out = [h(`div.sy-hero.is-${kind}`, { role: "status" }, h("span.sy-dot"), h("div", h("p.sy-hero__t", title), h("p.sy-hero__s", text)))];
     const disk = m.disk || {};
     if (disk.used != null) {
       const lv = disk.free_gb < 5 ? "bad" : disk.free_gb < 12 ? "wait" : "ok";
-      out[0].append(h(`div.sy-disk.is-${lv}`, h("div.sy-disk__top", h("span", "Disco"), h("b", `${n1(disk.free_gb, disk.free_gb < 10 ? 1 : 0)} GB libres`)),
-        h("div.sy-disk__bar", { role: "img", "aria-label": `${n1(disk.used, 0)} % usado` }, h("i", { width: `${Math.min(100, disk.used)}%` })),
-        lv === "ok" ? null : h("p.sy-row__s", "Queda poco. En la máquina, ./hmictl limpiar --cache libera lo que Docker ya no usa.")));
+      out[0].append(h(`div.sy-disk.is-${lv}`, h("div.sy-disk__top", h("span", T("Disco")), h("b", T`${n1(disk.free_gb, disk.free_gb < 10 ? 1 : 0)} GB libres`)),
+        h("div.sy-disk__bar", { role: "img", "aria-label": T`${n1(disk.used, 0)} % usado` }, h("i", { width: `${Math.min(100, disk.used)}%` })),
+        lv === "ok" ? null : h("p.sy-row__s", T("Queda poco. En la máquina, ./hmictl limpiar --cache libera lo que Docker ya no usa."))));
     }
     return out;
   }
@@ -143,12 +144,12 @@ export class SystemView {
   models() {
     const list = Object.entries(this.st?.models || {});
     if (!list.length) return null;
-    return this.group("Modelos", list.map(([key, mod]) => {
+    return this.group(T("Modelos"), list.map(([key, mod]) => {
       const r = this.speed[key];
       const res = !r || r.pending ? null : r.error ? h("p.sy-note.is-bad", r.error)
-        : h("div.sy-nums", h("div", h("b", r.tps ? n1(r.tps, 0) : "—"), h("small", "tokens por segundo")), h("div", h("b", `${n1(r.ttft, 2)} s`), h("small", "hasta empezar a responder")));
-      return this.row(key === "vision" ? "eye" : "chip", key === "vision" ? "Modelo de visión" : `Modelo de ${this.d.name()}`, shortModel(mod.model),
-        can("speedtest") ? this.btn(r?.pending ? "Midiendo…" : r ? "Medir otra vez" : "Medir velocidad", () => {
+        : h("div.sy-nums", h("div", h("b", r.tps ? n1(r.tps, 0) : "—"), h("small", T("tokens por segundo"))), h("div", h("b", `${n1(r.ttft, 2)} s`), h("small", "hasta empezar a responder")));
+      return this.row(key === "vision" ? "eye" : "chip", key === "vision" ? T("Modelo de visión") : T`Modelo de ${this.d.name()}`, shortModel(mod.model),
+        can("speedtest") ? this.btn(r?.pending ? T("Midiendo…") : r ? T("Medir otra vez") : T("Medir velocidad"), () => {
           this.speed[key] = { pending: true };
           this.d.send({ type: "speedtest", target: key });
           this.render();
@@ -160,32 +161,32 @@ export class SystemView {
 
   versions() {
     const m = this.ver;
-    if (!m) return this.group("Versiones", this.row("box", "Consultando…"));
+    if (!m) return this.group(T("Versiones"), this.row("box", T("Consultando…")));
     const oc = m.opencode, he = m.hermes, mine = can("opencode_update");
-    const state = (v) => (!v.latest || !v.now ? chip("sin datos") : v.new ? chip(`Nueva: ${v.latest}`, "new") : chip("Al día", "ok"));
-    const notes = (v) => h("a.sy-link", { href: v.notes, target: "_blank", rel: "noopener noreferrer" }, "Qué trae");
+    const state = (v) => (!v.latest || !v.now ? chip(T("sin datos")) : v.new ? chip(T`Nueva: ${v.latest}`, "new") : chip(T("Al día"), "ok"));
+    const notes = (v) => h("a.sy-link", { href: v.notes, target: "_blank", rel: "noopener noreferrer" }, T("Qué trae"));
     const acts = !m.busy && mine && this.ask !== "oc-up" && this.ask !== "oc-back" ? [
-      oc.new && m.stack ? this.btn(`Actualizar a ${oc.latest}`, () => this.confirm("oc-up"), "go") : null,
-      oc.previous ? this.btn(`Volver a ${oc.previous}`, () => this.confirm("oc-back"), "ghost") : null].filter(Boolean) : [];
+      oc.new && m.stack ? this.btn(T`Actualizar a ${oc.latest}`, () => this.confirm("oc-up"), "go") : null,
+      oc.previous ? this.btn(T`Volver a ${oc.previous}`, () => this.confirm("oc-back"), "ghost") : null].filter(Boolean) : [];
     const fresh = oc.result?.text && Date.now() / 1000 - oc.result.at < 86400;
     const ocBelow = [
       m.busy ? h("p.sy-note.is-run", { role: "status" }, m.busy) : fresh ? h(`p.sy-note${oc.result.ok ? "" : ".is-bad"}`, oc.result.text) : null,
       acts.length || oc.new ? h("div.sy-acts", acts, oc.new ? notes(oc) : null) : null,
-      this.asking("oc-up", `Pasa de ${oc.now} a ${oc.latest}. Primero se prueba con una tarea chiquita, que usa tu modelo unos minutos. Si falla, seguís con la que tenés.`,
-        "Actualizar", () => this.change("opencode_update", "Empezando…"), "go"),
-      this.asking("oc-back", `OpenCode vuelve a la versión ${oc.previous}. Tus proyectos no se tocan.`, `Volver a ${oc.previous}`, () => this.change("opencode_revert", "Volviendo…"), "go")];
-    const heSub = `${he.now || "?"} · el motor de ${this.d.name()}`;
-    return this.group("Versiones",
-      this.row("code", "OpenCode", `${oc.now || "?"} · con lo que programan los agentes`, state(oc), ocBelow.some(Boolean) ? h("div.sy-below", ocBelow) : null),
+      this.asking("oc-up", T`Pasa de ${oc.now} a ${oc.latest}. Primero se prueba con una tarea chiquita, que usa tu modelo unos minutos. Si falla, seguís con la que tenés.`,
+        T("Actualizar"), () => this.change("opencode_update", T("Empezando…")), "go"),
+      this.asking("oc-back", T`OpenCode vuelve a la versión ${oc.previous}. Tus proyectos no se tocan.`, T`Volver a ${oc.previous}`, () => this.change("opencode_revert", T("Volviendo…")), "go")];
+    const heSub = T`${he.now || "?"} · el motor de ${this.d.name()}`;
+    return this.group(T("Versiones"),
+      this.row("code", "OpenCode", T`${oc.now || "?"} · con lo que programan los agentes`, state(oc), ocBelow.some(Boolean) ? h("div.sy-below", ocBelow) : null),
       he.new && mine ? this.fold("hermes", "core", "Hermes", heSub, state(he), () => [
-        h("p", "Guarda las charlas y la memoria, así que se actualiza desde la máquina, en la carpeta de la HMI. El comando la prueba con una copia de tus datos y pregunta antes de cambiar."),
-        h("div.sy-cmd", h("code", "./hmictl actualizar hermes"), this.btn("Copiar", async (e) => {
+        h("p", T("Guarda las charlas y la memoria, así que se actualiza desde la máquina, en la carpeta de la HMI. El comando la prueba con una copia de tus datos y pregunta antes de cambiar.")),
+        h("div.sy-cmd", h("code", "./hmictl actualizar hermes"), this.btn(T("Copiar"), async (e) => {
           const b = e.currentTarget;
-          try { await navigator.clipboard.writeText("./hmictl actualizar hermes"); b.textContent = "Copiado"; } catch { this.d.toast("Seleccionalo y copialo a mano."); }
+          try { await navigator.clipboard.writeText("./hmictl actualizar hermes"); b.textContent = T("Copiado"); } catch { this.d.toast(T("Seleccionalo y copialo a mano.")); }
         }, "ghost")), notes(he)]) : this.row("core", "Hermes", heSub, state(he)),
-      m.app ? this.row("box", "HMI", `${m.app} · esta aplicación`) : null,
-      h("div.sy-foot", h("span", this.checking ? "Buscando…" : m.check_error ? `No pude consultar: ${m.check_error}` : m.checked ? `Revisado ${ago(m.checked)}. Nada se actualiza solo.` : "Nada se actualiza solo."),
-        this.btn("Buscar ahora", () => { this.checking = true; this.d.send({ type: "versions", check: true }); this.render(); }, "ghost", this.checking || !!m.busy)));
+      m.app ? this.row("box", "HMI", T`${m.app} · esta aplicación`) : null,
+      h("div.sy-foot", h("span", this.checking ? T("Buscando…") : m.check_error ? T`No pude consultar: ${m.check_error}` : m.checked ? T`Revisado ${ago(m.checked)}. Nada se actualiza solo.` : T("Nada se actualiza solo.")),
+        this.btn(T("Buscar ahora"), () => { this.checking = true; this.d.send({ type: "versions", check: true }); this.render(); }, "ghost", this.checking || !!m.busy)));
   }
 
   change(type, text) {
@@ -197,14 +198,14 @@ export class SystemView {
 
   jobs() {
     const list = this.st?.jobs || [];
-    if (!list.length) return this.group("Tareas programadas", this.row("clock", "No hay ninguna", `Pedísela a ${this.d.name()}: «recordame todos los lunes…»`));
-    return this.group("Tareas programadas", list.map((j) => {
-      const every = String(j.schedule || "").replace(/^every (\d+)\s*m$/, "cada $1 min").replace(/^every (\d+)\s*h$/, "cada $1 h").replace(/^every (\d+)\s*d$/, "cada $1 días");
+    if (!list.length) return this.group(T("Tareas programadas"), this.row("clock", T("No hay ninguna"), T`Pedísela a ${this.d.name()}: «recordame todos los lunes…»`));
+    return this.group(T("Tareas programadas"), list.map((j) => {
+      const every = String(j.schedule || "").replace(/^every (\d+)\s*m$/, T("cada $1 min")).replace(/^every (\d+)\s*h$/, T("cada $1 h")).replace(/^every (\d+)\s*d$/, T("cada $1 días"));
       const failed = j.last_status && j.last_status !== "ok";
       const act = (action) => () => this.d.send({ type: "job", id: j.id, action });
-      return this.row("clock", j.name, [every, j.enabled ? `próxima: ${when(j.next)}` : "", j.last ? `última: ${when(j.last)}` : ""].filter(Boolean).join(" · "),
-        failed ? chip(`Falló (${j.last_status})`, "bad") : j.enabled ? chip("Activa", "ok") : chip("Pausada"),
-        can("job") ? h("div.sy-below", h("div.sy-acts", this.btn("Ejecutar ahora", act("run")), this.btn(j.enabled ? "Pausar" : "Reanudar", act(j.enabled ? "pause" : "resume"), "ghost"))) : null);
+      return this.row("clock", j.name, [every, j.enabled ? T`próxima: ${when(j.next)}` : "", j.last ? T`última: ${when(j.last)}` : ""].filter(Boolean).join(" · "),
+        failed ? chip(T`Falló (${j.last_status})`, "bad") : j.enabled ? chip(T("Activa"), "ok") : chip(T("Pausada")),
+        can("job") ? h("div.sy-below", h("div.sy-acts", this.btn(T("Ejecutar ahora"), act("run")), this.btn(j.enabled ? T("Pausar") : T("Reanudar"), act(j.enabled ? "pause" : "resume"), "ghost"))) : null);
     }));
   }
 
@@ -212,17 +213,17 @@ export class SystemView {
 
   care() {
     const rows = [], name = this.d.name();
-    if (can("restart_gateway")) rows.push(this.row("restart", "Reiniciar Hermes", `Si ${name} no responde. Se corta unos segundos.`,
-      this.ask === "restart" ? null : this.btn(this.restarting ? "Reiniciando…" : "Reiniciar", () => {
-        if (this.d.busy()) return this.d.toast(`Esperá a que ${name} termine de responder.`);
+    if (can("restart_gateway")) rows.push(this.row("restart", T("Reiniciar Hermes"), T`Si ${name} no responde. Se corta unos segundos.`,
+      this.ask === "restart" ? null : this.btn(this.restarting ? T("Reiniciando…") : T("Reiniciar"), () => {
+        if (this.d.busy()) return this.d.toast(T`Esperá a que ${name} termine de responder.`);
         this.confirm("restart");
       }, "warn", this.restarting),
-      this.ask === "restart" ? h("div.sy-below", this.asking("restart", `${name} y Telegram se cortan unos segundos. Las tareas que estén usando Hermes se interrumpen.`, "Reiniciar",
+      this.ask === "restart" ? h("div.sy-below", this.asking("restart", T`${name} y Telegram se cortan unos segundos. Las tareas que estén usando Hermes se interrumpen.`, T("Reiniciar"),
         () => this.d.send({ type: "restart_gateway" }), "warn")) : null));
-    if (can("system_config")) rows.push(this.fold("config", "file", "Configuración de Hermes", "Solo lectura, con las claves ocultas", null, () => {
+    if (can("system_config")) rows.push(this.fold("config", "file", T("Configuración de Hermes"), T("Solo lectura, con las claves ocultas"), null, () => {
       if (this.config == null) { this.config = ""; this.d.send({ type: "system_config" }); }
-      return this.config ? h("pre.sys-config", { tabindex: "0" }, this.config) : h("p", "Leyendo…");
+      return this.config ? h("pre.sys-config", { tabindex: "0" }, this.config) : h("p", T("Leyendo…"));
     }));
-    return rows.length ? this.group("Mantenimiento", rows) : null;
+    return rows.length ? this.group(T("Mantenimiento"), rows) : null;
   }
 }

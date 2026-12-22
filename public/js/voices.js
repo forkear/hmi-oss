@@ -4,10 +4,11 @@
    y las voces de Piper: instaladas y el catálogo en todos sus idiomas.
    ============================================================ */
 
+import { T, LOCALE } from "./i18n.js";
 import { unlockAudio } from "./audio.js";
 import { can } from "./perms.js";
 
-const num = (n) => Number(n || 0).toLocaleString("es-AR");
+const num = (n) => Number(n || 0).toLocaleString(LOCALE);
 const fold = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const SHOWN = 40;
 
@@ -30,14 +31,14 @@ export function installVoices(TeamView, k) {
     if (m.pct == null) { delete this.voxPct[m.key]; if (here(this)) this._soft(); return; }
     this.voxPct[m.key] = m.pct;
     const el = this.body.querySelector(`[data-voice="${CSS.escape(m.key)}"] .tv-row__meta`);
-    if (el) el.textContent = `Descargando… ${m.pct} %`;
+    if (el) el.textContent = T`Descargando… ${m.pct} %`;
   };
   P.voiceDemoDone = function () { this.voxPlaying = ""; if (here(this)) this._soft(); };
   P.voiceServiceDone = function (m) {
     const st = this.voxSvc;
     if (st) st.busy = false;
     if (!m.ok && this.screen.kind === "voice" && st) { st.error = m.message; this.render(); this.body.scrollTop = 0; return; }
-    this.d.toast(m.ok ? m.message : `No se pudo: ${m.message}.`, 5000);
+    this.d.toast(m.ok ? m.message : T`No se pudo: ${m.message}.`, 5000);
     if (m.ok && this.screen.kind === "voice" && st?.leave) { this.voxSvc = null; this.stack.pop(); }
     if (here(this)) this.render();
   };
@@ -54,7 +55,7 @@ export function installVoices(TeamView, k) {
   P._listenBtn = function (key, speaker, name) {
     const on = this.voxPlaying === `${key}|${speaker ?? ""}`;
     return this.btn(on ? "…" : h("span", { html: svg("play") }), "tv-btn--sm tv-vox__play", () => this._listen(key, speaker),
-      { disabled: on, "aria-label": `Escuchar ${name}`, needs: key.startsWith("srv:") ? "agent_voice" : "voice_demo" });
+      { disabled: on, "aria-label": T`Escuchar ${name}`, needs: key.startsWith("srv:") ? "agent_voice" : "voice_demo" });
   };
   P._link = function (icon, title, sub, on, extra = null) {
     return h("button.tv-row.tv-acct", { type: "button", on: { click: on } }, h("span.tv-acct__i", { html: svg(icon) }),
@@ -66,11 +67,11 @@ export function installVoices(TeamView, k) {
     this._askVoices();
     const m = this.vox;
     const action = this.helpBtn("equipo", "21-voces-idiomas-y-servicios");
-    if (!m) return { title: "Voz", body: [this.empty("Consultando las voces…")], action };
-    const langs = Object.entries(m.langs).sort((a, b) => a[1].localeCompare(b[1], "es"));
-    const mine = h("select.tv-input", { "aria-label": "En qué idioma hablás", on: { change: (e) => this.d.send({ type: "speech_lang", lang: e.target.value }) } },
-      h("option", { value: "", selected: !m.lang }, `${m.langs[m.default_lang] || m.default_lang} (el de esta instalación)`),
-      h("option", { value: "auto", selected: m.lang === "auto" }, "Detectarlo solo"),
+    if (!m) return { title: T("Voz"), body: [this.empty(T("Consultando las voces…"))], action };
+    const langs = Object.entries(m.langs).sort((a, b) => a[1].localeCompare(b[1], LOCALE));
+    const mine = h("select.tv-input", { "aria-label": T("En qué idioma hablás"), on: { change: (e) => this.d.send({ type: "speech_lang", lang: e.target.value }) } },
+      h("option", { value: "", selected: !m.lang }, T`${m.langs[m.default_lang] || m.default_lang} (el de esta instalación)`),
+      h("option", { value: "auto", selected: m.lang === "auto" }, T("Detectarlo solo")),
       langs.filter(([c]) => c !== m.default_lang).map(([c, n]) => h("option", { value: c, selected: m.lang === c }, n)));
     const agents = this.people.map((p) => {
       const v = m.agents[p.id] || {};
@@ -78,24 +79,24 @@ export function installVoices(TeamView, k) {
         h("span.tv-row__main", h("span.tv-row__title", display(p)), h("span.tv-row__meta", v.label || "")),
         can("agent_voice") ? h("span.tv-chev", { html: svg("chev") }) : null);
     });
-    const svc = m.services.map((s) => this._link("server", s.name, s.problem ? `Ahora ${s.problem}` : `${s.voices.length} ${s.voices.length === 1 ? "voz" : "voces"}${s.cap ? ` · ${num(s.used)} de ${num(s.cap)} caracteres este mes` : ""}`,
+    const svc = m.services.map((s) => this._link("server", s.name, s.problem ? T`Ahora ${s.problem}` : `${s.voices.length} ${s.voices.length === 1 ? T("voz") : T("voces")}${s.cap ? T` · ${num(s.used)} de ${num(s.cap)} caracteres este mes` : ""}`,
       () => { this.voxSvc = { cap: s.cap || "" }; this.push({ kind: "voice", id: `service:${s.id}` }); }));
-    return { title: "Voz", action, body: [
-      can("speech_lang") ? this.section("En qué idioma hablás", mine, h("p.tv-hint", "Así te escucha la app cuando usás el micrófono. Es solo para tu cuenta. "
-        + (m.lang === "auto" ? "Detectarlo solo puede fallar con frases muy cortas." : ""))) : null,
-      this.section("La voz de cada agente", h("div.tv-list", agents)),
-      can("voice_service_add") ? this.section("Servicios de voz",
-        h("p.tv-hint", "Además de Piper, que viene incluido, podés usar un servidor de voz tuyo o tu cuenta de ElevenLabs. Si uno falla, el agente sigue hablando con Piper."),
+    return { title: T("Voz"), action, body: [
+      can("speech_lang") ? this.section(T("En qué idioma hablás"), mine, h("p.tv-hint", T("Así te escucha la app cuando usás el micrófono. Es solo para tu cuenta. ")
+        + (m.lang === "auto" ? T("Detectarlo solo puede fallar con frases muy cortas.") : ""))) : null,
+      this.section(T("La voz de cada agente"), h("div.tv-list", agents)),
+      can("voice_service_add") ? this.section(T("Servicios de voz"),
+        h("p.tv-hint", T("Además de Piper, que viene incluido, podés usar un servidor de voz tuyo o tu cuenta de ElevenLabs. Si uno falla, el agente sigue hablando con Piper.")),
         svc.length ? h("div.tv-list", svc) : null,
-        this.btn(h("span", { html: `${svg("plus")} Sumar un servicio` }), "tv-btn--add tv-btn--wide", () => { this.voxSvc = { kind: "openai" }; this.push({ kind: "voice", id: "add" }); })) : null,
-      this.section("Voces de Piper", h("div.tv-list",
-        this._link("download", "Instaladas y catálogo", `${m.installed.length} ${m.installed.length === 1 ? "instalada" : "instaladas"} · ${m.available.length} para descargar`, () => { this.voxQ = ""; this.push({ kind: "voice", id: "piper" }); }))),
+        this.btn(h("span", { html: T`${svg("plus")} Sumar un servicio` }), "tv-btn--add tv-btn--wide", () => { this.voxSvc = { kind: "openai" }; this.push({ kind: "voice", id: "add" }); })) : null,
+      this.section(T("Voces de Piper"), h("div.tv-list",
+        this._link("download", T("Instaladas y catálogo"), T`${m.installed.length} ${m.installed.length === 1 ? T("instalada") : T("instaladas")} · ${m.available.length} para descargar`, () => { this.voxQ = ""; this.push({ kind: "voice", id: "piper" }); }))),
     ] };
   };
 
   P.vVoice = function (s) {
     this._askVoices();
-    if (!this.vox) return { title: "Voz", body: [this.empty("Consultando las voces…")] };
+    if (!this.vox) return { title: T("Voz"), body: [this.empty(T("Consultando las voces…"))] };
     const [what, id] = [s.id.split(":")[0], s.id.slice(s.id.indexOf(":") + 1)];
     return what === "agent" ? this.vVoicePick(id) : what === "piper" ? this.vPiper() : what === "add" ? this.vServiceAdd() : this.vService(id);
   };
@@ -118,28 +119,28 @@ export function installVoices(TeamView, k) {
       const spk = on ? cur.speaker ?? speakers[0]?.id ?? null : speakers[0]?.id ?? null;
       return h(`div.tv-vox${on ? ".is-on" : ""}`, h("button.tv-vox__pick", { type: "button", "aria-pressed": String(on), on: { click: () => { if (!on) pick(key, spk); } } },
         h("i.tv-vox__dot", { "aria-hidden": "true" }), h("span.tv-row__main", h("span.tv-row__title", name), sub ? h("span.tv-row__meta", sub) : null)),
-      on && speakers.length ? h("select.tv-input.tv-vox__spk", { "aria-label": "Hablante", on: { change: (e) => pick(key, Number(e.target.value)) } },
-        speakers.map((x) => h("option", { value: x.id, selected: x.id === spk }, /^\D/.test(x.name) && x.name.length > 3 ? x.name : `Hablante ${x.id + 1}`))) : null,
+      on && speakers.length ? h("select.tv-input.tv-vox__spk", { "aria-label": T("Hablante"), on: { change: (e) => pick(key, Number(e.target.value)) } },
+        speakers.map((x) => h("option", { value: x.id, selected: x.id === spk }, /^\D/.test(x.name) && x.name.length > 3 ? x.name : T`Hablante ${x.id + 1}`))) : null,
       this._listenBtn(key, spk, name));
     };
     const match = (...t) => !q || fold(t.join(" ")).includes(q);
     const groups = m.services.map((s) => {
       const vs = s.voices.filter((v) => match(v.name, v.info, s.name)).sort((a, b) => (b.key === cur.key) - (a.key === cur.key));
       return vs.length ? this.section(`${s.name} · ${vs.length}`,
-        s.external ? h("p.tv-hint", `Lo que diga ${display(p)} se manda a ese servicio, fuera de tu red${s.cap ? `. Tope del mes: ${num(s.used)} de ${num(s.cap)} caracteres` : ""}.`) : null,
-        s.problem ? h("p.tv-hint.tv-hint--err", `Ahora ${s.problem}: mientras tanto habla con Piper.`) : null,
+        s.external ? h("p.tv-hint", T`Lo que diga ${display(p)} se manda a ese servicio, fuera de tu red${s.cap ? T`. Tope del mes: ${num(s.used)} de ${num(s.cap)} caracteres` : ""}.`) : null,
+        s.problem ? h("p.tv-hint.tv-hint--err", T`Ahora ${s.problem}: mientras tanto habla con Piper.`) : null,
         h("div.tv-list", vs.slice(0, SHOWN).map((v) => row(v.key, v.name, v.info))),
-        vs.length > SHOWN ? h("p.tv-hint", `Hay ${vs.length - SHOWN} más: buscá por nombre.`) : null) : null;
+        vs.length > SHOWN ? h("p.tv-hint", T`Hay ${vs.length - SHOWN} más: buscá por nombre.`) : null) : null;
     });
     const piper = m.installed.filter((v) => match(v.name, v.country, v.lang_name));
     const total = m.installed.length + m.services.reduce((n, s) => n + s.voices.length, 0);
     const none = !piper.length && groups.every((g) => !g);
-    return { title: `Voz de ${display(p)}`, sub: cur.label || "", body: [
-      total > 8 ? this._voxSearch("Buscar una voz") : null, groups,
-      piper.length ? this.section("Piper", h("div.tv-list", piper.map((v) => row(v.key, piperName(v), `${v.lang_name} · calidad ${v.quality}`, v.speakers)))) : null,
-      none ? this.empty("Ninguna voz se llama así.") : null,
-      h("p.tv-hint", "Tocá una voz para elegirla: vale desde la próxima frase. "
-        + (can("voice_download") ? "Para tener más, descargá otras de Piper o sumá un servicio en Más → Voz." : "Las que faltan las suma el Dueño en Más → Voz.")),
+    return { title: T`Voz de ${display(p)}`, sub: cur.label || "", body: [
+      total > 8 ? this._voxSearch(T("Buscar una voz")) : null, groups,
+      piper.length ? this.section("Piper", h("div.tv-list", piper.map((v) => row(v.key, piperName(v), T`${v.lang_name} · calidad ${v.quality}`, v.speakers)))) : null,
+      none ? this.empty(T("Ninguna voz se llama así.")) : null,
+      h("p.tv-hint", T("Tocá una voz para elegirla: vale desde la próxima frase. ")
+        + (can("voice_download") ? T("Para tener más, descargá otras de Piper o sumá un servicio en Más → Voz.") : T("Las que faltan las suma el Dueño en Más → Voz."))),
     ].flat() };
   };
 
@@ -153,29 +154,29 @@ export function installVoices(TeamView, k) {
     const names = Object.fromEntries(all.map((v) => [v.lang, v.lang_name]));
     const list = all.filter((v) => (q ? true : !lang || v.lang === lang) && (!q || fold(`${v.name} ${v.country} ${v.lang_name}`).includes(q)));
     const row = (v, ...acts) => h("div.tv-vox", { "data-voice": v.key }, h("div.tv-vox__pick", h("span.tv-row__main", h("span.tv-row__title", piperName(v)),
-      h("span.tv-row__meta", this.voxPct?.[v.key] != null ? `Descargando… ${this.voxPct[v.key]} %`
-        : `${v.lang_name} · calidad ${v.quality}${v.size_mb ? ` · ${v.size_mb} MB` : ""}${v.speakers.length ? ` · ${v.speakers.length} hablantes` : ""}`))),
+      h("span.tv-row__meta", this.voxPct?.[v.key] != null ? T`Descargando… ${this.voxPct[v.key]} %`
+        : T`${v.lang_name} · calidad ${v.quality}${v.size_mb ? ` · ${v.size_mb} MB` : ""}${v.speakers.length ? T` · ${v.speakers.length} hablantes` : ""}`))),
     this._listenBtn(v.key, v.speakers[0]?.id ?? null, v.name), ...acts);
-    const drop = (v) => m.in_use.includes(v.key) ? h("small.tv-vox__use", "en uso") : this.btn(this.voxSure === v.key ? "¿Seguro?" : "Borrar", "tv-btn--sm tv-btn--danger", () => {
+    const drop = (v) => m.in_use.includes(v.key) ? h("small.tv-vox__use", T("en uso")) : this.btn(this.voxSure === v.key ? T("¿Seguro?") : T("Borrar"), "tv-btn--sm tv-btn--danger", () => {
       if (this.voxSure !== v.key) { this.voxSure = v.key; this.render(); return; }
       this.voxSure = "";
       this.d.send({ type: "voice_delete", key: v.key });
     }, { needs: "voice_delete" });
-    return { title: "Voces de Piper", body: [
-      this.section(`Instaladas · ${m.installed.length}`, h("div.tv-list", m.installed.map((v) => row(v, drop(v))))),
-      can("voice_download") ? this.section("Para descargar",
-        h("select.tv-input", { "aria-label": "Idioma", on: { change: (e) => { this.voxLang = e.target.value; this.voxQ = ""; this.render(); } } },
-          h("option", { value: "", selected: !lang }, `Todos los idiomas · ${all.length}`),
-          Object.keys(count).sort((a, b) => names[a].localeCompare(names[b], "es")).map((c) => h("option", { value: c, selected: c === lang }, `${names[c]} · ${count[c]}`))),
-        this._voxSearch("Buscar en todos los idiomas"),
+    return { title: T("Voces de Piper"), body: [
+      this.section(T`Instaladas · ${m.installed.length}`, h("div.tv-list", m.installed.map((v) => row(v, drop(v))))),
+      can("voice_download") ? this.section(T("Para descargar"),
+        h("select.tv-input", { "aria-label": T("Idioma"), on: { change: (e) => { this.voxLang = e.target.value; this.voxQ = ""; this.render(); } } },
+          h("option", { value: "", selected: !lang }, T`Todos los idiomas · ${all.length}`),
+          Object.keys(count).sort((a, b) => names[a].localeCompare(names[b], LOCALE)).map((c) => h("option", { value: c, selected: c === lang }, `${names[c]} · ${count[c]}`))),
+        this._voxSearch(T("Buscar en todos los idiomas")),
         m.error ? h("p.tv-hint.tv-hint--err", m.error) : null,
-        list.length ? h("div.tv-list", list.slice(0, SHOWN).map((v) => row(v, this.btn("Descargar", "tv-btn--sm", () => {
+        list.length ? h("div.tv-list", list.slice(0, SHOWN).map((v) => row(v, this.btn(T("Descargar"), "tv-btn--sm", () => {
           (this.voxPct ??= {})[v.key] = 0;
           this.d.send({ type: "voice_download", key: v.key });
           this.render();
-        }, { disabled: this.voxPct?.[v.key] != null })))) : m.error ? null : this.empty(q ? "Ninguna voz coincide." : "Ya tenés todas las de este idioma."),
-        list.length > SHOWN ? h("p.tv-hint", `Hay ${list.length - SHOWN} más: elegí un idioma o buscá por nombre.`) : null,
-        h("p.tv-hint", "Voces oficiales de Piper. Se bajan de su repositorio y se verifican antes de usarlas. Corren acá: lo que dicen no sale de tu red.")) : null,
+        }, { disabled: this.voxPct?.[v.key] != null })))) : m.error ? null : this.empty(q ? T("Ninguna voz coincide.") : T("Ya tenés todas las de este idioma.")),
+        list.length > SHOWN ? h("p.tv-hint", T`Hay ${list.length - SHOWN} más: elegí un idioma o buscá por nombre.`) : null,
+        h("p.tv-hint", T("Voces oficiales de Piper. Se bajan de su repositorio y se verifican antes de usarlas. Corren acá: lo que dicen no sale de tu red."))) : null,
     ] };
   };
 
@@ -185,20 +186,20 @@ export function installVoices(TeamView, k) {
     const own = st.kind === "openai";
     const inp = (key, attrs) => h("input.tv-input", { value: st[key] || "", autocomplete: "off", autocapitalize: "none", spellcheck: "false", ...attrs, on: { input: (e) => { st[key] = e.target.value; } } });
     const opt = (id, label, desc) => h("button.tv-option", { type: "button", "aria-pressed": String(st.kind === id), disabled: !!st.busy, on: { click: () => { st.kind = id; st.error = ""; this.render(); } } }, h("b", label), h("small", desc));
-    return { title: "Sumar un servicio de voz", body: [
-      st.error ? h("p.tv-result.is-bad", { role: "alert" }, `No se pudo: ${st.error}.`) : null,
-      h("div.tv-pick.tv-pick--col", opt("openai", "Servidor de voz", "Uno tuyo que hable el formato de OpenAI (Kokoro-FastAPI, LocalAI…), o la cuenta de OpenAI."),
-        opt("elevenlabs", "ElevenLabs", "Con la clave de tu cuenta. Es pago según lo que se habla.")),
-      own ? field("Dirección", inp("url", { type: "url", inputmode: "url", placeholder: "http://192.168.1.30:8880/v1" }), "La HMI se conecta, no lo instala. Si corre en esta misma máquina: http://host.docker.internal:PUERTO/v1.") : null,
-      field(own ? "Clave (si la pide)" : "Clave de tu cuenta", inp("key", { type: "password", autocomplete: "new-password", placeholder: own ? "opcional" : "sk_…" }),
-        own ? "" : "En ElevenLabs: Developers → API Keys. Alcanza con permiso para Text to Speech y para leer las voces (Voices). Queda en el servidor y no se vuelve a mostrar."),
-      field("Nombre (opcional)", inp("name", { maxLength: 40, autocapitalize: "sentences", placeholder: own ? "ej. Voz de casa" : "ElevenLabs" })),
-      own ? h("details.tv-more", { open: !!(st.voices || st.model) }, h("summary", "Si el servidor no dice qué voces tiene"),
-        field("Voces", inp("voices", { placeholder: "ana, beto" }), "Separadas por comas, como las llama el servidor."), field("Modelo", inp("model", { placeholder: "se detecta solo" }))) : null,
-      h("p.tv-hint", own ? "Se prueba con una palabra antes de guardarlo. Si está en internet, lo que digan los agentes que lo usen sale de tu red."
-        : "Lo que digan los agentes que la usen sale de tu red. Arranca con un tope de 30.000 caracteres por mes, que podés cambiar; al llegar, siguen con Piper."),
-    ], bar: this.btn(st.busy ? "Probando…" : "Probar y guardar", "tv-btn--primary tv-btn--wide", () => {
-      st.error = own && !st.url?.trim() ? "falta la dirección" : !own && !st.key?.trim() ? "falta la clave" : "";
+    return { title: T("Sumar un servicio de voz"), body: [
+      st.error ? h("p.tv-result.is-bad", { role: "alert" }, T`No se pudo: ${st.error}.`) : null,
+      h("div.tv-pick.tv-pick--col", opt("openai", T("Servidor de voz"), T("Uno tuyo que hable el formato de OpenAI (Kokoro-FastAPI, LocalAI…), o la cuenta de OpenAI.")),
+        opt("elevenlabs", "ElevenLabs", T("Con la clave de tu cuenta. Es pago según lo que se habla."))),
+      own ? field(T("Dirección"), inp("url", { type: "url", inputmode: "url", placeholder: "http://192.168.1.30:8880/v1" }), T("La HMI se conecta, no lo instala. Si corre en esta misma máquina: http://host.docker.internal:PUERTO/v1.")) : null,
+      field(own ? T("Clave (si la pide)") : T("Clave de tu cuenta"), inp("key", { type: "password", autocomplete: "new-password", placeholder: own ? T("opcional") : "sk_…" }),
+        own ? "" : T("En ElevenLabs: Developers → API Keys. Alcanza con permiso para Text to Speech y para leer las voces (Voices). Queda en el servidor y no se vuelve a mostrar.")),
+      field(T("Nombre (opcional)"), inp("name", { maxLength: 40, autocapitalize: "sentences", placeholder: own ? T("ej. Voz de casa") : "ElevenLabs" })),
+      own ? h("details.tv-more", { open: !!(st.voices || st.model) }, h("summary", T("Si el servidor no dice qué voces tiene")),
+        field(T("Voces"), inp("voices", { placeholder: "ana, beto" }), T("Separadas por comas, como las llama el servidor.")), field(T("Modelo"), inp("model", { placeholder: T("se detecta solo") }))) : null,
+      h("p.tv-hint", own ? T("Se prueba con una palabra antes de guardarlo. Si está en internet, lo que digan los agentes que lo usen sale de tu red.")
+        : T("Lo que digan los agentes que la usen sale de tu red. Arranca con un tope de 30.000 caracteres por mes, que podés cambiar; al llegar, siguen con Piper.")),
+    ], bar: this.btn(st.busy ? T("Probando…") : T("Probar y guardar"), "tv-btn--primary tv-btn--wide", () => {
+      st.error = own && !st.url?.trim() ? T("falta la dirección") : !own && !st.key?.trim() ? T("falta la clave") : "";
       if (st.error) { this.render(); this.body.scrollTop = 0; return; }
       st.busy = st.leave = true;
       this.d.send({ type: "voice_service_add", kind: st.kind, url: st.url || "", key: (st.key || "").trim(), name: st.name || "", model: own ? st.model || "" : "", voices: own ? st.voices || "" : "" });
@@ -208,22 +209,22 @@ export function installVoices(TeamView, k) {
 
   P.vService = function (id) {
     const s = this.vox.services.find((x) => x.id === id), st = this.voxSvc ??= {};
-    if (!s) return { title: "Servicio de voz", body: [this.empty("Ese servicio ya no está.")] };
+    if (!s) return { title: T("Servicio de voz"), body: [this.empty(T("Ese servicio ya no está."))] };
     const send = (type, extra = {}, leave = false) => { Object.assign(st, { busy: true, leave, error: "" }); this.d.send({ type, id, ...extra }); this.render(); };
     const users = this.people.filter((p) => (this.vox.agents[p.id]?.key || "").startsWith(`srv:${id}:`)).map(display);
-    const cap = h("input.tv-input", { type: "number", min: 0, step: 1000, inputmode: "numeric", value: st.cap ?? s.cap ?? "", placeholder: "sin tope", "aria-label": "Tope de caracteres por mes", on: { input: (e) => { st.cap = e.target.value; } } });
+    const cap = h("input.tv-input", { type: "number", min: 0, step: 1000, inputmode: "numeric", value: st.cap ?? s.cap ?? "", placeholder: T("sin tope"), "aria-label": T("Tope de caracteres por mes"), on: { input: (e) => { st.cap = e.target.value; } } });
     return { title: s.name, sub: s.kind_label, body: [
-      st.error ? h("p.tv-result.is-bad", { role: "alert" }, `No se pudo: ${st.error}.`) : null,
-      this.section("Estado", h("p.tv-hint", s.problem ? `Ahora ${s.problem}. Mientras tanto se habla con Piper.` : `${s.voices.length} ${s.voices.length === 1 ? "voz" : "voces"}${users.length ? `. La usan: ${users.join(", ")}` : ". Todavía no la usa nadie"}.`),
+      st.error ? h("p.tv-result.is-bad", { role: "alert" }, T`No se pudo: ${st.error}.`) : null,
+      this.section(T("Estado"), h("p.tv-hint", s.problem ? T`Ahora ${s.problem}. Mientras tanto se habla con Piper.` : `${s.voices.length} ${s.voices.length === 1 ? T("voz") : T("voces")}${users.length ? T`. La usan: ${users.join(", ")}` : T(". Todavía no la usa nadie")}.`),
         s.url ? h("p.tv-mono.tv-imp__path", s.url) : null,
-        this.btn(st.busy && !st.leave ? "Consultando…" : "Probar y releer las voces", "tv-btn--wide", () => send("voice_service_refresh"), { disabled: !!st.busy })),
-      s.kind === "elevenlabs" ? this.section("Modelo", h("div.tv-pick.tv-pick--col", [["eleven_flash_v2_5", "Rápido", "Contesta enseguida. Para charlar."], ["eleven_multilingual_v2", "Mejor calidad", "Suena mejor y tarda más en empezar."]].map(([v, l, d]) =>
+        this.btn(st.busy && !st.leave ? T("Consultando…") : T("Probar y releer las voces"), "tv-btn--wide", () => send("voice_service_refresh"), { disabled: !!st.busy })),
+      s.kind === "elevenlabs" ? this.section(T("Modelo"), h("div.tv-pick.tv-pick--col", [["eleven_flash_v2_5", T("Rápido"), T("Contesta enseguida. Para charlar.")], ["eleven_multilingual_v2", T("Mejor calidad"), T("Suena mejor y tarda más en empezar.")]].map(([v, l, d]) =>
         h("button.tv-option", { type: "button", "aria-pressed": String(s.model === v), disabled: !!st.busy, on: { click: () => { if (s.model !== v) send("voice_service_set", { model: v }); } } }, h("b", l), h("small", d))))) : null,
-      this.section("Tope por mes", h("p.tv-hint", `Este mes: ${num(s.used)} caracteres. Al llegar al tope los agentes siguen hablando con Piper. Vacío o 0: sin tope.`),
-        h("div.tv-row2", cap, this.btn("Guardar", "tv-btn--sm tv-btn--primary", () => send("voice_service_set", { cap: Number(cap.value) || 0 }), { disabled: !!st.busy }))),
-      h("section.tv-sec.tv-danger", h("h3.tv-label", "Zona peligrosa"), st.sure ? [h("p", `Se borra su clave${users.length ? ` y ${users.join(", ")} ${users.length === 1 ? "vuelve" : "vuelven"} a su voz de Piper` : ""}.`),
-        h("div.tv-actions", this.btn("Sí, quitar", "tv-btn--danger", () => send("voice_service_remove", {}, true), { disabled: !!st.busy }), this.btn("Cancelar", "", () => { st.sure = false; this.render(); }))]
-        : this.btn("Quitar el servicio", "tv-btn--danger tv-btn--wide", () => { st.sure = true; this.render(); })),
+      this.section(T("Tope por mes"), h("p.tv-hint", T`Este mes: ${num(s.used)} caracteres. Al llegar al tope los agentes siguen hablando con Piper. Vacío o 0: sin tope.`),
+        h("div.tv-row2", cap, this.btn(T("Guardar"), "tv-btn--sm tv-btn--primary", () => send("voice_service_set", { cap: Number(cap.value) || 0 }), { disabled: !!st.busy }))),
+      h("section.tv-sec.tv-danger", h("h3.tv-label", T("Zona peligrosa")), st.sure ? [h("p", T`Se borra su clave${users.length ? T` y ${users.join(", ")} ${users.length === 1 ? T("vuelve") : T("vuelven")} a su voz de Piper` : ""}.`),
+        h("div.tv-actions", this.btn(T("Sí, quitar"), "tv-btn--danger", () => send("voice_service_remove", {}, true), { disabled: !!st.busy }), this.btn(T("Cancelar"), "", () => { st.sure = false; this.render(); }))]
+        : this.btn(T("Quitar el servicio"), "tv-btn--danger tv-btn--wide", () => { st.sure = true; this.render(); })),
     ] };
   };
 }

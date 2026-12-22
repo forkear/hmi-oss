@@ -12,45 +12,47 @@ set -euo pipefail
 cd "$(dirname "$0")"
 . deploy/lib.sh
 VERSION="$(cat VERSION 2>/dev/null || echo dev)"
-[ -f deploy/.env ] || { cartel dormida "HMI $VERSION · todavía no está instalada: corré ./instalar"; exit 1; }
+[ -f deploy/.env ] || { cartel dormida "$(L "HMI $VERSION · todavía no está instalada: corré ./instalar" "HMI $VERSION · not installed yet: run ./instalar")"; exit 1; }
 DC=(docker compose -f deploy/compose.yaml --env-file deploy/.env)
 
 # Una línea por servicio: nombre|estado|desde cuándo
-servicios() { "${DC[@]}" ps -a --format '{{.Service}}|{{.State}}|{{.Status}}' 2>/dev/null; }
+servicios() { "${DC[@]}" ps -a --format '{{.Service}}|{{.State}}|{{.Status}}'; }
 para_que() {
   case "$1" in
-    hmi) echo "la aplicación" ;; hermes) echo "el agente principal" ;; equipo) echo "los pedidos de los agentes" ;;
-    guard) echo "guardián de Docker" ;; proxy) echo "salida a internet de los agentes" ;; postgres) echo "base de datos de los proyectos" ;;
+    hmi) echo "$(L "la aplicación" "the application")" ;; hermes) echo "$(L "el agente principal" "the main agent")" ;; equipo) echo "$(L "los pedidos de los agentes" "the agents' requests")" ;;
+    guard) echo "$(L "guardián de Docker" "Docker guard")" ;; proxy) echo "$(L "salida a internet de los agentes" "the agents' internet access")" ;; postgres) echo "$(L "base de datos de los proyectos" "the projects' database")" ;;
   esac
 }
 # Deja en CARA y RESUMEN cómo está todo
 mirar() {
   local bien total
-  LISTA="$(servicios || true)"
+  if ! LISTA="$(servicios 2>&1)"; then
+    CARA=mal; RESUMEN="$(L "Docker no pudo decir cómo está" "Docker couldn't tell how it is"): $(printf '%s' "$LISTA" | tail -1)"; LISTA=""; return 0
+  fi
   total="$(printf '%s' "$LISTA" | grep -c . || true)"; bien="$(printf '%s\n' "$LISTA" | grep -c '|running|' || true)"
-  if [ "$bien" = 0 ]; then CARA=dormida; RESUMEN="está parada (./hmictl arrancar)"
-  elif [ "$bien" = "$total" ]; then CARA=bien; RESUMEN="todo en marcha"
-  else CARA=mal; RESUMEN="$bien de $total servicios en marcha (./hmictl estado)"; fi
+  if [ "$bien" = 0 ]; then CARA=dormida; RESUMEN="$(L "está parada (./hmictl arrancar)" "stopped (./hmictl arrancar)")"
+  elif [ "$bien" = "$total" ]; then CARA=bien; RESUMEN="$(L "todo en marcha" "everything running")"
+  else CARA=mal; RESUMEN="$(L "$bien de $total servicios en marcha (./hmictl estado)" "$bien of $total services running (./hmictl estado)")"; fi
 }
 ayuda() {
   mirar; cartel "$CARA" "HMI $VERSION · $RESUMEN"
   grupo() { printf '\n%s// %s%s%s\n' "$M" "$C$B" "$1" "$O"; }
   cmd() { printf '   %s%-22s%s %s\n' "$C" "$1" "$O" "$2"; }
-  grupo "Todos los días"
-  cmd "estado" "qué está corriendo"
-  cmd "doctor" "revisa todo y dice cómo arreglarlo"
-  cmd "logs [servicio]" "los mensajes, en vivo"
-  cmd "arrancar | parar" "prende o apaga la HMI"
-  cmd "reiniciar [servicio]" "todo, o uno solo"
-  grupo "Versiones"
-  cmd "versiones" "qué hay puesto y qué salió"
-  cmd "actualizar" "la HMI (tus datos quedan)"
-  cmd "actualizar hermes" "prueba la nueva y la pone"
-  cmd "volver hermes" "la anterior, con sus datos de entonces"
-  grupo "Mantenimiento"
-  cmd "limpiar [--cache]" "borra imágenes viejas"
-  cmd "importar-desde DIR" "carpeta con tus proyectos"
-  printf '\n   %sEjemplo: ./hmictl doctor%s\n\n' "$D" "$O"
+  grupo "$(L "Todos los días" "Every day")"
+  cmd "estado" "$(L "qué está corriendo" "what's running")"
+  cmd "doctor" "$(L "revisa todo y dice cómo arreglarlo" "checks everything and says how to fix it")"
+  cmd "logs [servicio]" "$(L "los mensajes, en vivo" "the messages, live")"
+  cmd "arrancar | parar" "$(L "prende o apaga la HMI" "start or stop HMI")"
+  cmd "reiniciar [servicio]" "$(L "todo, o uno solo" "restart everything, or just one")"
+  grupo "$(L "Versiones" "Versions")"
+  cmd "versiones" "$(L "qué hay puesto y qué salió" "what's installed and what's new")"
+  cmd "actualizar" "$(L "la HMI (tus datos quedan)" "update HMI (your data stays)")"
+  cmd "actualizar hermes" "$(L "prueba la nueva y la pone" "try the new Hermes and switch to it")"
+  cmd "volver hermes" "$(L "la anterior, con sus datos de entonces" "back to the previous one, with its data")"
+  grupo "$(L "Mantenimiento" "Maintenance")"
+  cmd "limpiar [--cache]" "$(L "borra imágenes viejas" "delete old images")"
+  cmd "importar-desde DIR" "$(L "carpeta con tus proyectos" "folder with your projects to import")"
+  printf '\n   %s%s: ./hmictl doctor%s\n\n' "$D" "$(L Ejemplo Example)" "$O"
 }
 estado() {
   mirar; cartel "$CARA" "HMI $VERSION · $RESUMEN"; printf '\n'
@@ -71,36 +73,36 @@ case "${1:-ayuda}" in
   logs)       "${DC[@]}" logs --tail 200 -f ${2:-} ;;
   doctor)     if [ -t 1 ]; then docker exec -it hmi-app /opt/hmi/deploy/entry.sh doctor; else docker exec hmi-app /opt/hmi/deploy/entry.sh doctor; fi ;;
   importar-desde)
-    [ -n "${2:-}" ] && [ -d "$2" ] || { echo "Uso: ./hmictl importar-desde CARPETA (la que contiene tus proyectos)" >&2; exit 1; }
+    [ -n "${2:-}" ] && [ -d "$2" ] || { echo "$(L "Uso: ./hmictl importar-desde CARPETA (la que contiene tus proyectos)" "Usage: ./hmictl importar-desde FOLDER (the one with your projects)")" >&2; exit 1; }
     DIR="$(cd "$2" && pwd -P)"
     HOME_HMI="$(sed -n 's/^HMI_HOME=//p' deploy/.env)"
-    case "$DIR" in /|/home|/Users|/etc*|/var*|/proc*|/sys*|/dev*|/root) echo "Esa carpeta es demasiado amplia: elegí la de tus proyectos." >&2; exit 1 ;;
-      *[\$\"\'\#:\`]*) echo "El nombre de la carpeta tiene caracteres que no se pueden usar acá." >&2; exit 1 ;; esac
-    case "$HOME_HMI/" in "$DIR"/*) echo "Esa carpeta contiene los datos de la HMI: elegí una más específica (ej. ~/codigos)." >&2; exit 1 ;; esac
+    case "$DIR" in /|/home|/Users|/etc*|/var*|/proc*|/sys*|/dev*|/root) echo "$(L "Esa carpeta es demasiado amplia: elegí la de tus proyectos." "That folder is too broad: choose the one with your projects.")" >&2; exit 1 ;;
+      *[\$\"\'\#:\`]*) echo "$(L "El nombre de la carpeta tiene caracteres que no se pueden usar acá." "The folder name has characters that can't be used here.")" >&2; exit 1 ;; esac
+    case "$HOME_HMI/" in "$DIR"/*) echo "$(L "Esa carpeta contiene los datos de la HMI: elegí una más específica (ej. ~/codigos)." "That folder contains HMI's data: choose a more specific one (e.g. ~/code).")" >&2; exit 1 ;; esac
     TMP="$(mktemp deploy/.env.XXXXXX)"; chmod 600 "$TMP"
     { grep -v '^HMI_IMPORT_DIR=' deploy/.env || true; echo "HMI_IMPORT_DIR=$DIR"; } > "$TMP" && mv "$TMP" deploy/.env
     "${DC[@]}" up -d --no-deps hmi
-    echo "Listo: en Proyectos → Importar aparecen las carpetas de $DIR (solo lectura; los agentes no las ven)." ;;
+    echo "$(L "Listo: en Proyectos → Importar aparecen las carpetas de $DIR (solo lectura; los agentes no las ven)." "Done: the folders in $DIR show up in Projects → Import (read only; the agents can't see them).")" ;;
   actualizar)
     case "${2:-}" in
       "") git pull --ff-only && ./instalar ;;
       hermes) exec deploy/hermes.sh actualizar "${3:-}" ;;
-      opencode) echo "OpenCode se actualiza desde la app: Más → Sistema → Versiones." ;;
+      opencode) echo "$(L "OpenCode se actualiza desde la app: Más → Sistema → Versiones." "OpenCode is updated from the app: More → System → Versions.")" ;;
       *) echo "Uso: ./hmictl actualizar [hermes [vX.Y.Z]]" >&2; exit 2 ;;
     esac ;;
   volver)
-    [ "${2:-}" = hermes ] || { echo "Uso: ./hmictl volver hermes   (OpenCode, desde la app: Más → Sistema)" >&2; exit 2; }
+    [ "${2:-}" = hermes ] || { echo "$(L "Uso: ./hmictl volver hermes   (OpenCode, desde la app: Más → Sistema)" "Usage: ./hmictl volver hermes   (OpenCode, from the app: More → System)")" >&2; exit 2; }
     exec deploy/hermes.sh volver ;;
   versiones)  docker exec hmi-app python -m hmi.versions ;;
   limpiar)
     ANTES="$(df -Pk . | awk 'NR==2{print $4}')"
-    echo "Imágenes viejas de la HMI borradas: $(limpiar_imagenes)"
+    echo "$(L "Imágenes viejas de la HMI borradas: $(limpiar_imagenes)" "Old HMI images deleted: $(limpiar_imagenes)")"
     if [ "${2:-}" = --cache ]; then
-      echo "Borro la caché de construcción de Docker (es de toda la máquina; no toca datos, solo hace más lenta la próxima construcción)…"
+      echo "$(L "Borro la caché de construcción de Docker (es de toda la máquina; no toca datos, solo hace más lenta la próxima construcción)…" "Deleting Docker's build cache (it's machine-wide; no data is touched, only the next build is slower)…")"
       docker builder prune -f | tail -1
     else
-      echo "La caché de construcción de Docker también ocupa lugar: ./hmictl limpiar --cache"
+      echo "$(L "La caché de construcción de Docker también ocupa lugar: ./hmictl limpiar --cache" "Docker's build cache takes space too: ./hmictl limpiar --cache")"
     fi
-    echo "Espacio liberado: $(( ($(df -Pk . | awk 'NR==2{print $4}') - ANTES) / 1024 )) MB" ;;
-  *) printf '%s✗%s no conozco «%s». Los comandos: ./hmictl ayuda\n' "$M" "$O" "$1" >&2; exit 2 ;;
+    echo "$(L "Espacio liberado" "Space freed"): $(( ($(df -Pk . | awk 'NR==2{print $4}') - ANTES) / 1024 )) MB" ;;
+  *) printf '%s✗%s %s «%s»: ./hmictl ayuda\n' "$M" "$O" "$(L "no conozco" "unknown command")" "$1" >&2; exit 2 ;;
 esac

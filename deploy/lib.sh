@@ -49,3 +49,7 @@ cartel() {
   printf '  %s╚═╝  ╚═╝╚═╝     ╚═╝╚═╝%s   %s═══╧═══╧═══%s\n' "$C" "$O" "$M" "$O"
   printf '  %s%s%s\n' "$D" "${2:-}" "$O"
 }
+
+# Idioma de los mensajes: L "castellano" "english". Lo elige ./instalar y queda en deploy/.env (HMI_LANG).
+IDIOMA="${HMI_LANG:-$(env_de HMI_LANG 2>/dev/null || true)}"
+L() { if [ "${IDIOMA:-es}" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }

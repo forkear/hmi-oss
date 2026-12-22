@@ -6,17 +6,18 @@
    Nada se guarda: al terminar la reunión, se olvida.
    ============================================================ */
 
+import { T, LOCALE } from "./i18n.js";
 import { VoicePlayer } from "./audio.js";
 import { can } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
 // (la respuesta de «decidir con la voz» la muestra main.js; acá se libera el botón)
 
-const KIND_LABEL = { feature: "Funcionalidad", quality: "Calidad", security: "Seguridad" };
+const KIND_LABEL = { feature: T("Funcionalidad"), quality: T("Calidad"), security: T("Seguridad") };
 const PHASES = {
-  opening: "Apertura", reports: "Qué hizo cada uno", ideas: "Ideas", votes: "Votación", closing: "Cierre",
-  done: "Terminó", stopped: "Detenida", error: "Se cortó",
+  opening: T("Apertura"), reports: T("Qué hizo cada uno"), ideas: T("Ideas"), votes: T("Votación"), closing: T("Cierre"),
+  done: T("Terminó"), stopped: T("Detenida"), error: T("Se cortó"),
 };
-const day = (ts, long = false) => !ts ? "?" : new Date(ts * 1000).toLocaleDateString("es-AR",
+const day = (ts, long = false) => !ts ? "?" : new Date(ts * 1000).toLocaleDateString(LOCALE,
   long ? { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "numeric" });
 const RUNNING = new Set(["opening", "reports", "ideas", "votes", "closing"]);
 
@@ -106,7 +107,7 @@ export function installMeeting(TeamView, k) {
       return;
     } else if (m.type === "meeting_phase") {
       mt.data.phase = m.phase;
-      if (m.error) { mt.data.error = m.error; this.d.toast(`La reunión se cortó: ${m.error}`, 6000); }
+      if (m.error) { mt.data.error = m.error; this.d.toast(T`La reunión se cortó: ${m.error}`, 6000); }
     } else if (m.type === "meeting_proposals") {
       mt.data.proposals = m.proposals;
       if (m.dropped) mt.data.dropped = m.dropped;
@@ -127,13 +128,13 @@ export function installMeeting(TeamView, k) {
     const d = this._mt.data;
     const live = d && RUNNING.has(d.phase);
     const pending = d ? (d.proposals || []).filter((p) => p.status === "pending").length : 0;
-    const sub = live ? `En curso · ${PHASES[d.phase]}${d.project ? ` · ${d.project_name}` : ""}`
-      : d && pending ? `${PHASES[d.phase]} · ${pending} ${pending === 1 ? "propuesta" : "propuestas"} para revisar`
-        : "Cada agente cuenta qué hizo y propone mejoras. Vos aprobás o descartás.";
+    const sub = live ? T`En curso · ${PHASES[d.phase]}${d.project ? ` · ${d.project_name}` : ""}`
+      : d && pending ? T`${PHASES[d.phase]} · ${pending} ${pending === 1 ? T("propuesta") : T("propuestas")} para revisar`
+        : T("Cada agente cuenta qué hizo y propone mejoras. Vos aprobás o descartás.");
     // terminada y sin nada por decidir: tocarla arranca una nueva (no reabre la anterior)
     return h(`button.tv-card.mt-card${live ? ".is-live" : ""}`, { type: "button", on: { click: () => this.push({ kind: "meeting", fresh: !live && !pending }) } },
       h("span.mt-card__ic", { html: svg("people") }),
-      h("span.mt-card__main", h("span.mt-card__title", live || pending ? "Reunión del equipo" : "Hacer una reunión"), h("span.mt-card__sub", sub)),
+      h("span.mt-card__main", h("span.mt-card__title", live || pending ? T("Reunión del equipo") : T("Hacer una reunión")), h("span.mt-card__sub", sub)),
       live ? h("span.mt-card__dot") : h("span.tv-chev", { html: svg("chev") }));
   };
 
@@ -162,8 +163,8 @@ export function installMeeting(TeamView, k) {
     const projects = (this.data?.projects || []).filter((p) => !p.archived);
     const mins = this._mt.minutes.get(st.project);
     if (!mins && this._mtAsked !== st.project) { this._mtAsked = st.project; this.d.send({ type: "meeting_minutes", project: st.project }); }
-    const sel = h("select.tv-input", { "aria-label": "Tema de la reunión", on: { change: (e) => { st.project = e.target.value; st.touched = true; this.render(); } } },
-      h("option", { value: "", selected: !st.project }, "Todo el trabajo del equipo"),
+    const sel = h("select.tv-input", { "aria-label": T("Tema de la reunión"), on: { change: (e) => { st.project = e.target.value; st.touched = true; this.render(); } } },
+      h("option", { value: "", selected: !st.project }, T("Todo el trabajo del equipo")),
       projects.map((p) => h("option", { value: p.slug, selected: st.project === p.slug }, p.name)));
     const chips = h("div.tv-filter.mt-who", subs.map((p) => h("button.tv-fchip", {
       type: "button", "aria-pressed": String(st.agents.has(p.id)),
@@ -171,20 +172,20 @@ export function installMeeting(TeamView, k) {
     }, this.avatar(p, "sm"), k.display(p))));
     const n = st.agents.size;
     return {
-      title: "Reunión del equipo", sub: "Queda una minuta, no la charla",
+      title: T("Reunión del equipo"), sub: T("Queda una minuta, no la charla"),
       body: [
-        h("p.tv-lead", `${this.person("default") ? k.display(this.person("default")) : "El agente principal"} abre la reunión, cada uno cuenta qué hizo, `
-          + "propone ideas y vota las de los demás. Al final ves las propuestas ordenadas por puntaje y decidís cuáles se hacen."),
-        this.section("Tema", sel),
-        this.section(`Quiénes participan · ${n}`, subs.length ? chips
-          : this.empty(st.project ? "Este proyecto no tiene a nadie en su equipo: sumalos desde su ficha." : "Todavía no hay subagentes.")),
-        mins?.length ? h("p.tv-hint.mt-follow", `Sigue desde la reunión del ${day(mins[0].date)}: cada uno cuenta solo lo nuevo, `
-          + "no se vuelve a proponer lo que descartaste y lo que quedó sin decidir aparece en Propuestas.") : null,
-        h("p.tv-hint", "En la reunión solo hablan: no usan herramientas, no tocan archivos y no crean tareas. "
-          + "Las voces suenan en este dispositivo; si tenés la voz apagada, la leés. Al terminar queda una minuta."),
+        h("p.tv-lead", T`${this.person("default") ? k.display(this.person("default")) : T("El agente principal")} abre la reunión, cada uno cuenta qué hizo, `
+          + T("propone ideas y vota las de los demás. Al final ves las propuestas ordenadas por puntaje y decidís cuáles se hacen.")),
+        this.section(T("Tema"), sel),
+        this.section(T`Quiénes participan · ${n}`, subs.length ? chips
+          : this.empty(st.project ? T("Este proyecto no tiene a nadie en su equipo: sumalos desde su ficha.") : T("Todavía no hay subagentes."))),
+        mins?.length ? h("p.tv-hint.mt-follow", T`Sigue desde la reunión del ${day(mins[0].date)}: cada uno cuenta solo lo nuevo, `
+          + T("no se vuelve a proponer lo que descartaste y lo que quedó sin decidir aparece en Propuestas.")) : null,
+        h("p.tv-hint", T("En la reunión solo hablan: no usan herramientas, no tocan archivos y no crean tareas. ")
+          + T("Las voces suenan en este dispositivo; si tenés la voz apagada, la leés. Al terminar queda una minuta.")),
         this._mtMinutes(st.project, mins),
       ],
-      bar: this.btn(this._mtBusy ? "Juntando al equipo…" : "Empezar la reunión", "tv-btn--primary", () => {
+      bar: this.btn(this._mtBusy ? T("Juntando al equipo…") : T("Empezar la reunión"), "tv-btn--primary", () => {
         if (this._mtBusy || !n) return;
         this._mtBusy = true;
         this._mtStarting = true;
@@ -198,29 +199,29 @@ export function installMeeting(TeamView, k) {
   /** Reuniones anteriores del tema elegido: fecha, cómo quedaron las propuestas y la minuta. */
   P._mtMinutes = function (project, mins) {
     const mt = this._mt;
-    if (!mins) return this.section("Reuniones anteriores", h("p.tv-hint", "Buscando…"));
-    if (!mins.length) return this.section("Reuniones anteriores", h("p.tv-hint", "Es la primera reunión sobre este tema."));
+    if (!mins) return this.section(T("Reuniones anteriores"), h("p.tv-hint", T("Buscando…")));
+    if (!mins.length) return this.section(T("Reuniones anteriores"), h("p.tv-hint", T("Es la primera reunión sobre este tema.")));
     const count = (m, st) => (m.proposals || []).filter((p) => p.status === st).length;
-    const LABEL = { approved: "✓ aprobada", discarded: "descartada", pending: "sin decidir" };
-    const forget = this.btn(this._mtForgetting ? "Olvidando…" : "Olvidar las reuniones anteriores", "tv-btn--sm tv-btn--danger", (e) => {
+    const LABEL = { approved: "✓ aprobada", discarded: T("descartada"), pending: T("sin decidir") };
+    const forget = this.btn(this._mtForgetting ? T("Olvidando…") : T("Olvidar las reuniones anteriores"), "tv-btn--sm tv-btn--danger", (e) => {
       const b = e.currentTarget;
-      if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = "¿Seguro? La próxima arranca de cero"; return; }
+      if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = T("¿Seguro? La próxima arranca de cero"); return; }
       this._mtForgetting = true;
       this.d.send({ type: "meeting_forget", project });
       this.render();
     }, { disabled: this._mtForgetting });
-    return this.section(`Reuniones anteriores · ${mins.length}`, h("div.tv-list", mins.map((m) => {
+    return this.section(T`Reuniones anteriores · ${mins.length}`, h("div.tv-list", mins.map((m) => {
       const open = mt.openMin.has(m.id);
-      const sum = [`${(m.proposals || []).length} propuestas`, count(m, "approved") ? `${count(m, "approved")} aprobadas` : null,
-        count(m, "pending") ? `${count(m, "pending")} sin decidir` : null].filter(Boolean).join(" · ");
+      const sum = [T`${(m.proposals || []).length} propuestas`, count(m, "approved") ? T`${count(m, "approved")} aprobadas` : null,
+        count(m, "pending") ? T`${count(m, "pending")} sin decidir` : null].filter(Boolean).join(" · ");
       return h("div.mt-min",
         h("button.mt-min__head", { type: "button", "aria-expanded": String(open), on: { click: () => { open ? mt.openMin.delete(m.id) : mt.openMin.add(m.id); this.render(); } } },
-          h("span.mt-min__date", day(m.date, true), m.auto ? h("small.mt-min__auto", "automática") : null), h("span.mt-min__sum", sum), h("span.tv-chev", { html: svg("chev") })),
+          h("span.mt-min__date", day(m.date, true), m.auto ? h("small.mt-min__auto", T("automática")) : null), h("span.mt-min__sum", sum), h("span.tv-chev", { html: svg("chev") })),
         open ? h("div.mt-min__body",
-          (m.lines || []).length ? this.btn(h("span", { html: `${svg("play")} Escuchar esta reunión` }), "tv-btn--sm tv-btn--primary",
+          (m.lines || []).length ? this.btn(h("span", { html: T`${svg("play")} Escuchar esta reunión` }), "tv-btn--sm tv-btn--primary",
             () => { this._mtPlayer.stop(); this.d.send({ type: "meeting_replay", project: project || "", id: m.id }); }) : null,
           h("p.mt-min__who", (m.participants || []).join(", ")),
-          h("div.mt-min__txt", m.summary || "(sin minuta)"),
+          h("div.mt-min__txt", m.summary || T("(sin minuta)")),
           (m.proposals || []).length ? h("ul.mt-min__props", m.proposals.map((p) => h(`li.is-${p.status}`,
             h("b", p.title), ` — ${p.auto ? "✓ aprobada sola" : LABEL[p.status] || p.status}${p.score ? ` · ${String(p.score).replace(".", ",")}` : ""}${p.agent && p.status === "approved" ? ` (${p.agent})` : ""}`))) : null) : null);
     })), forget);
@@ -254,7 +255,7 @@ export function installMeeting(TeamView, k) {
     // al terminar (y ya escuchado todo), una sola vez: a las propuestas
     if (!live && !pending && props.length && !mt.autoTab) { mt.autoTab = true; mt.tab = "props"; }
     const tab = mt.tab;
-    const seg = h("div.tv-seg.mt-tabs", { role: "tablist" }, [["room", "Sala"], ["log", "Transcripción"], ["props", `Propuestas${props.length ? ` · ${props.length}` : ""}`]]
+    const seg = h("div.tv-seg.mt-tabs", { role: "tablist" }, [["room", T("Sala")], ["log", T("Transcripción")], ["props", T`Propuestas${props.length ? ` · ${props.length}` : ""}`]]
       .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { mt.tab = id; this.renderTab(); } } }, label)));
 
     let content;
@@ -268,40 +269,40 @@ export function installMeeting(TeamView, k) {
       content = props.length || (d.dropped || []).length ? [this._mtBalance(d, props),
         open.length && !live && !pending && can("meeting_voice") ? this._mtVoice() : null,
         open.length ? h("div.tv-list", open.map((p, i) => this._mtProposal(p, i + 1)))
-          : props.length ? h("p.tv-hint.mt-alldone", "Decidiste todas las propuestas. Cerrando la reunión…") : null,
-        decided.length ? h("details.tv-more.mt-decided", h("summary", `Decididas · ${ok} ${ok === 1 ? "aprobada" : "aprobadas"}, ${decided.length - ok} ${decided.length - ok === 1 ? "descartada" : "descartadas"}`),
+          : props.length ? h("p.tv-hint.mt-alldone", T("Decidiste todas las propuestas. Cerrando la reunión…")) : null,
+        decided.length ? h("details.tv-more.mt-decided", h("summary", T`Decididas · ${ok} ${ok === 1 ? T("aprobada") : T("aprobadas")}, ${decided.length - ok} ${decided.length - ok === 1 ? T("descartada") : T("descartadas")}`),
           h("div.tv-list", decided.map((p) => this._mtProposal(p)))) : null,
         this._mtDropped(d)]
-        : this.empty(live ? "Todavía no hay propuestas: llegan en la ronda de ideas." : "No hubo propuestas en esta reunión.");
+        : this.empty(live ? T("Todavía no hay propuestas: llegan en la ronda de ideas.") : T("No hubo propuestas en esta reunión."));
     }
 
     // silenciar no corta: siguen hablando (se ve quién habla y el subtítulo) y se puede volver a activar
-    const voiceBtn = this.btn(h("span", { html: mt.muted ? `${svg("mute")} Activar voz` : `${svg("sound")} Silenciar` }), `tv-btn--sm${mt.muted ? "" : " is-on"}`, () => {
+    const voiceBtn = this.btn(h("span", { html: mt.muted ? T`${svg("mute")} Activar voz` : T`${svg("sound")} Silenciar` }), `tv-btn--sm${mt.muted ? "" : " is-on"}`, () => {
       mt.muted = !mt.muted;
       this._mtPlayer.setMuted(mt.muted);
-      this.d.toast(mt.muted ? "Silenciados: la reunión sigue, con subtítulos." : "Voz activada.", 2000);
+      this.d.toast(mt.muted ? T("Silenciados: la reunión sigue, con subtítulos.") : T("Voz activada."), 2000);
       this.render();
     }, { "aria-pressed": String(mt.muted) });
-    const listenBtn = !mt.listening && live ? this.btn("Escuchar acá", "tv-btn--sm", () => this.d.send({ type: "meeting_listen" })) : null;
+    const listenBtn = !mt.listening && live ? this.btn(T("Escuchar acá"), "tv-btn--sm", () => this.d.send({ type: "meeting_listen" })) : null;
     // "en curso" = el servidor sigue generando o todavía hay frases por sonar
     const endBtn = !can("meeting_stop") ? null : live || pending
-      ? this.btn(h("span", { html: `${svg("stop")} Cortar` }), "tv-btn--sm tv-btn--danger", () => {
+      ? this.btn(h("span", { html: T`${svg("stop")} Cortar` }), "tv-btn--sm tv-btn--danger", () => {
         if (live) this.d.send({ type: "meeting_stop" });
         this._mtPlayer.stop();
         d.lines.forEach((l) => mt.shown.add(l.n));
         mt.speaking = ""; mt.caption = "";
         this.render();
       })
-      : this.btn("Terminar la reunión", "tv-btn--sm", () => {
-        if (pend && d.phase === "done") this.d.toast(`${pend} ${pend === 1 ? "propuesta queda" : "propuestas quedan"} para la próxima reunión.`, 4000);
+      : this.btn(T("Terminar la reunión"), "tv-btn--sm", () => {
+        if (pend && d.phase === "done") this.d.toast(T`${pend} ${pend === 1 ? T("propuesta queda") : T("propuestas quedan")} para la próxima reunión.`, 4000);
         this._mtClose(true);
       });
     return {
-      title: d.project ? `Reunión · ${d.project_name}` : "Reunión del equipo",
-      sub: `${PHASES[phase] || phase}${live || pending ? " · en vivo" : ""}`,
-      body: [seg, d.error ? h("p.tv-hint.mt-err", `Se cortó: ${d.error}`) : null,
-        d.finished ? h("p.tv-hint.mt-finished", "Nadie propuso nada nuevo y no quedan tareas abiertas: el proyecto quedó como terminado. "
-          + "Si querés seguir, pedile algo nuevo (una tarea o un cambio de rumbo) y se reabre solo.") : null,
+      title: d.project ? T`Reunión · ${d.project_name}` : T("Reunión del equipo"),
+      sub: `${PHASES[phase] || phase}${live || pending ? T(" · en vivo") : ""}`,
+      body: [seg, d.error ? h("p.tv-hint.mt-err", T`Se cortó: ${d.error}`) : null,
+        d.finished ? h("p.tv-hint.mt-finished", T("Nadie propuso nada nuevo y no quedan tareas abiertas: el proyecto quedó como terminado. ")
+          + T("Si querés seguir, pedile algo nuevo (una tarea o un cambio de rumbo) y se reabre solo.")) : null,
         ...[content].flat()],
       bar: h("div.mt-controls", voiceBtn, listenBtn, endBtn),
     };
@@ -332,7 +333,7 @@ export function installMeeting(TeamView, k) {
       this._mtCloseTimer = 0;
       if (this._mt.data?.id !== d.id) return;
       const ok = props.filter((p) => p.status === "approved").length;
-      this.d.toast(ok ? `Listo: ${ok} ${ok === 1 ? "tarea creada" : "tareas creadas"}. Reunión cerrada.` : "Listo: reunión cerrada.", 3500);
+      this.d.toast(ok ? T`Listo: ${ok} ${ok === 1 ? "tarea creada" : "tareas creadas"}. Reunión cerrada.` : T("Listo: reunión cerrada."), 3500);
       this._mtClose(true);
     }, 1800);
   };
@@ -356,8 +357,8 @@ export function installMeeting(TeamView, k) {
     });
     const speaker = d.people.find((p) => p.id === mt.speaking);
     const cap = mt.caption && speaker ? mt.caption : "";
-    const status = !live ? (d.phase === "done" ? "La reunión terminó." : PHASES[d.phase])
-      : phase === "votes" ? "Están votando las propuestas…" : speaker ? "" : "Pensando…";
+    const status = !live ? (d.phase === "done" ? T("La reunión terminó.") : PHASES[d.phase])
+      : phase === "votes" ? T("Están votando las propuestas…") : speaker ? "" : T("Pensando…");
     return [
       h(`div.mt-grid.mt-grid--${Math.min(n, 6)}`, tiles),
       h("div.mt-caption", { "aria-live": "polite" },
@@ -377,9 +378,9 @@ export function installMeeting(TeamView, k) {
       lines.push(h(`div.mt-line${mt.speaking === l.agent && l.n === Math.max(...mt.shown) ? ".is-speaking" : ""}${l.main ? ".is-main" : ""}`,
         this.avatar(prof, "sm"), h("div.mt-line__txt", h("b", l.name), h("p", l.text))));
     }
-    if (live && !d.lines.some((l) => !mt.shown.has(l.n))) lines.push(h("p.mt-wait", d.phase === "votes" ? "Están votando las propuestas…" : "Pensando…"));
-    const minute = d.summary ? h("details.mt-minute", { open: true }, h("summary", "Minuta"), h("div", d.summary)) : null;
-    return h("div.mt-log", minute, lines.length ? lines : h("p.mt-wait", "Arrancando…"));
+    if (live && !d.lines.some((l) => !mt.shown.has(l.n))) lines.push(h("p.mt-wait", d.phase === "votes" ? T("Están votando las propuestas…") : T("Pensando…")));
+    const minute = d.summary ? h("details.mt-minute", { open: true }, h("summary", T("Minuta")), h("div", d.summary)) : null;
+    return h("div.mt-log", minute, lines.length ? lines : h("p.mt-wait", T("Arrancando…")));
   };
 
   /** Equilibrio de la reunión: cuántas propuestas de cada tipo (funcionalidad, calidad, seguridad). */
@@ -388,18 +389,18 @@ export function installMeeting(TeamView, k) {
     const n = (kind) => own.filter((p) => (p.kind || "feature") === kind).length;
     const chip = (kind, label) => h(`span.mt-kind.mt-kind--${kind}`, `${n(kind)} ${label}`);
     return h("div.mt-balance",
-      h("div.mt-balance__row", chip("feature", n("feature") === 1 ? "funcionalidad" : "funcionalidades"),
-        chip("quality", "de calidad"), chip("security", "de seguridad")),
+      h("div.mt-balance__row", chip("feature", n("feature") === 1 ? T("funcionalidad") : T("funcionalidades")),
+        chip("quality", T("de calidad")), chip("security", T("de seguridad"))),
       d.project && d.priorities === false ? h("p.tv-hint.mt-balance__warn",
-        `Este proyecto no tiene prioridades en su rumbo: contáselas a ${k.mainName()} y las ideas van a apuntar mejor.`) : null);
+        T`Este proyecto no tiene prioridades en su rumbo: contáselas a ${k.mainName()} y las ideas van a apuntar mejor.`) : null);
   };
 
   /** Propuestas que quedaron fuera por el equilibrio (una revisión de más, o sin código nuevo que revisar). */
   P._mtDropped = function (d) {
     const list = d.dropped || [];
     if (!list.length) return null;
-    return h("details.tv-more.mt-dropped", h("summary", `Quedaron fuera por el equilibrio · ${list.length}`),
-      h("ul.mt-objs", list.map((x) => h("li", h("b", x.title), ` — de ${x.by_name}: ${x.why}.`))));
+    return h("details.tv-more.mt-dropped", h("summary", T`Quedaron fuera por el equilibrio · ${list.length}`),
+      h("ul.mt-objs", list.map((x) => h("li", h("b", x.title), T` — de ${x.by_name}: ${x.why}.`))));
   };
 
   /** Decidir con la voz: «aprobá la uno y la tres, descartá la dos». */
@@ -407,7 +408,7 @@ export function installMeeting(TeamView, k) {
     const mt = this._mt;
     const busy = mt.voice;
     return h("div.mt-voice",
-      this.btn(h("span", { html: `${svg("mic")} ${busy === "listening" ? "Listo, decidí" : busy === "thinking" ? "Entendiendo…" : "Decidir con la voz"}` }),
+      this.btn(h("span", { html: `${svg("mic")} ${busy === "listening" ? T("Listo, decidí") : busy === "thinking" ? T("Entendiendo…") : T("Decidir con la voz")}` }),
         busy === "listening" ? "tv-btn--danger" : "tv-btn--add", async () => {
           if (busy === "thinking") return;
           if (busy === "listening") {
@@ -417,12 +418,12 @@ export function installMeeting(TeamView, k) {
             this.render();
             return;
           }
-          try { await this.d.dictation.start(); } catch { return this.d.toast("No pude abrir el micrófono."); }
+          try { await this.d.dictation.start(); } catch { return this.d.toast(T("No pude abrir el micrófono.")); }
           mt.voice = "listening"; mt.voiceSince = Date.now();
           this.render();
         }),
-      voiceStatus(busy, { level: this.d.dictation?.level, since: mt.voiceSince, thinking: "Entendiendo qué decidiste…" }),
-      h("p.tv-hint", "Por ejemplo: «aprobá la uno y la tres, descartá la dos»."));
+      voiceStatus(busy, { level: this.d.dictation?.level, since: mt.voiceSince, thinking: T("Entendiendo qué decidiste…") }),
+      h("p.tv-hint", T("Por ejemplo: «aprobá la uno y la tres, descartá la dos».")));
   };
 
   P._mtProposal = function (p, num = 0) {
@@ -434,27 +435,27 @@ export function installMeeting(TeamView, k) {
     const head = h("button.mt-prop__head", { type: "button", "aria-expanded": String(open), on: { click: () => { open ? mt.open.delete(p.n) : mt.open.add(p.n); this.render(); } } },
       num ? h("span.mt-num", String(num)) : null,
       h("span.mt-score", h("b", score), stars),
-      h("span.mt-prop__main", p.carried ? h("span.mt-prop__from", `De la reunión del ${day(p.from_date)}`) : null,
+      h("span.mt-prop__main", p.carried ? h("span.mt-prop__from", T`De la reunión del ${day(p.from_date)}`) : null,
         h("span.mt-prop__tags", p.kind ? h(`span.mt-kind.mt-kind--${p.kind}`, KIND_LABEL[p.kind] || p.kind) : null,
-          p.similar ? h("span.mt-kind.mt-kind--dup", { title: `Parecida a «${p.similar.title}» (${p.similar.where})` }, "parecida") : null),
+          p.similar ? h("span.mt-kind.mt-kind--dup", { title: T`Parecida a «${p.similar.title}» (${p.similar.where})` }, T("parecida")) : null),
         h("span.mt-prop__title", p.title),
-        h("span.mt-prop__meta", `Propone ${p.by_name} · la haría ${to ? k.display(to) : p.agent}${p.votes?.length ? ` · ${p.votes.length} votos` : ""}`
-          + `${p.objections?.length ? ` · ${p.objections.length} ${p.objections.length === 1 ? "reparo" : "reparos"}` : ""}`)),
+        h("span.mt-prop__meta", T`Propone ${p.by_name} · la haría ${to ? k.display(to) : p.agent}${p.votes?.length ? T` · ${p.votes.length} votos` : ""}`
+          + `${p.objections?.length ? ` · ${p.objections.length} ${p.objections.length === 1 ? T("reparo") : T("reparos")}` : ""}`)),
       h("span.tv-chev", { html: svg("chev") }));
     const detail = open ? h("div.mt-prop__body",
-      p.serves ? h("p.mt-prop__serves", h("b", "Sirve a: "), p.serves) : null,
-      p.similar ? h("p.mt-prop__dup", h("b", "Parecida a: "), `«${p.similar.title}» (${p.similar.where})`) : null,
+      p.serves ? h("p.mt-prop__serves", h("b", T("Sirve a: ")), p.serves) : null,
+      p.similar ? h("p.mt-prop__dup", h("b", T("Parecida a: ")), `«${p.similar.title}» (${p.similar.where})`) : null,
       h("p", p.body),
-      p.objections?.length ? h("ul.mt-objs", p.objections.map((o) => h("li", h("b", `Reparo de ${o.name}`), ` — ${o.why}`))) : null,
+      p.objections?.length ? h("ul.mt-objs", p.objections.map((o) => h("li", h("b", T`Reparo de ${o.name}`), ` — ${o.why}`))) : null,
       p.votes?.length ? h("ul.mt-votes", p.votes.map((v) => h("li", h("b", `${v.name} · ${v.score}`), v.why ? ` — ${v.why}` : ""))) : null) : null;
     let foot;
     if (p.status === "approved") {
-      foot = h("div.mt-prop__done", p.task ? "✓ Tarea creada" : "✓ Aprobada · creando la tarea…",
-        p.task ? this.btn("Ver tarea", "tv-btn--sm", () => this.push({ kind: "task", id: p.task })) : null);
+      foot = h("div.mt-prop__done", p.task ? T("✓ Tarea creada") : T("✓ Aprobada · creando la tarea…"),
+        p.task ? this.btn(T("Ver tarea"), "tv-btn--sm", () => this.push({ kind: "task", id: p.task })) : null);
     } else if (p.status === "discarded") {
-      foot = h("div.mt-prop__done.is-off", "Descartada");
+      foot = h("div.mt-prop__done.is-off", T("Descartada"));
     } else {
-      const who = h("select.tv-input.mt-prop__who", { "aria-label": "Quién la hace" },
+      const who = h("select.tv-input.mt-prop__who", { "aria-label": T("Quién la hace") },
         this.subagents.filter((s) => !mt.data?.project || this.crew(mt.data.project).includes(s.id))
           .map((s) => h("option", { value: s.id, selected: s.id === p.agent }, k.display(s))));
       // se marca al tocar; el servidor confirma (o la devuelve a «sin decidir» si no pudo crear la tarea)
@@ -463,9 +464,9 @@ export function installMeeting(TeamView, k) {
         this.d.send({ type: "meeting_proposal", n: p.n, action, ...(action === "approve" ? { edit: { agent: who.value } } : {}) });
         this.render();
       };
-      foot = !can("meeting_proposal") ? h("div.mt-prop__done.is-off", "Sin decidir (lo decide un Líder)") : h("div.mt-prop__acts", who,
-        this.btn("Aprobar", "tv-btn--sm tv-btn--add", () => decide("approve")),
-        this.btn("Descartar", "tv-btn--sm", () => decide("discard")));
+      foot = !can("meeting_proposal") ? h("div.mt-prop__done.is-off", T("Sin decidir (lo decide un Líder)")) : h("div.mt-prop__acts", who,
+        this.btn(T("Aprobar"), "tv-btn--sm tv-btn--add", () => decide("approve")),
+        this.btn(T("Descartar"), "tv-btn--sm", () => decide("discard")));
     }
     return h(`div.mt-prop.is-${p.status}`, head, detail, foot);
   };
@@ -475,10 +476,10 @@ export function installMeeting(TeamView, k) {
    AJUSTES DEL PROYECTO: rumbo y reuniones automáticas
    ============================================================ */
 const RUMBO = [
-  ["objetivo", "Objetivo", "Qué es y para quién. Es lo que escribiste al crear el proyecto."],
-  ["prioridades", "Prioridades ahora", "En qué conviene avanzar. Ej.: que cargue rápido en el celular; agregar ciudades."],
-  ["fuera", "Fuera de alcance", "Qué NO hacer. Ej.: nada de funciones nuevas sin pedirlas; sin dependencias pesadas."],
-  ["terminado", "Terminado cuando", "Cómo sería «listo». Ej.: 5 ciudades y funciona sin internet."],
+  ["objetivo", T("Objetivo"), T("Qué es y para quién. Es lo que escribiste al crear el proyecto.")],
+  ["prioridades", T("Prioridades ahora"), T("En qué conviene avanzar. Ej.: que cargue rápido en el celular; agregar ciudades.")],
+  ["fuera", T("Fuera de alcance"), T("Qué NO hacer. Ej.: nada de funciones nuevas sin pedirlas; sin dependencias pesadas.")],
+  ["terminado", T("Terminado cuando"), T("Cómo sería «listo». Ej.: 5 ciudades y funciona sin internet.")],
 ];
 const DAYS = ["L", "M", "X", "J", "V", "S", "D"];
 
@@ -495,7 +496,7 @@ export function installProjectAuto(TeamView, k) {
       if (m.draft) {
         tl.busy = null; tl.open = false;
         (this._schedDraft ??= new Map()).set(m.slug, { ...m.draft });
-        this.d.toast("Revisá los días y horarios y guardá.", 4000);
+        this.d.toast(T("Revisá los días y horarios y guardá."), 4000);
       }
       this._amTell.set(m.slug, tl);
       if (this.screen.kind === "project") this._soft();
@@ -509,8 +510,8 @@ export function installProjectAuto(TeamView, k) {
       const st = (this._rb ??= new Map()).get(m.slug) || {};
       if (m.heard != null) { st.tell = m.heard; st.heard = m.heard; }
       if (m.error) { st.busy = null; st.heard = ""; this.d.toast(m.error, 5000); }
-      if (m.draft) { st.busy = null; st.fields = { ...m.draft }; st.telling = false; this.d.toast("Revisá el rumbo y guardalo.", 4000); }
-      if (m.saved) { this._rb.delete(m.slug); this.d.toast("Rumbo guardado.", 2500); this._soft(); return; }
+      if (m.draft) { st.busy = null; st.fields = { ...m.draft }; st.telling = false; this.d.toast(T("Revisá el rumbo y guardalo."), 4000); }
+      if (m.saved) { this._rb.delete(m.slug); this.d.toast(T("Rumbo guardado."), 2500); this._soft(); return; }
       this._rb.set(m.slug, st);
     }
     if (this.screen.kind === "project") this._soft();
@@ -528,37 +529,37 @@ export function installProjectAuto(TeamView, k) {
       h("textarea.tv-input.rb-input", { rows: key === "objetivo" ? 3 : 2, value: fields[key] || "", placeholder: hint,
         on: { input: (e) => { set({ fields: { ...fields, [key]: e.target.value } }); fields[key] = e.target.value; k.grow(e.target); this._rbDirty(slug); } } })));
     const tell = st.telling ? h("div.rb-tell",
-      h("p.tv-hint", "Contale con tus palabras hacia dónde querés llevar el proyecto, qué no querés y cuándo estaría listo. Lo ordena en las cuatro partes y vos lo revisás antes de guardar."),
-      h("textarea.tv-input", { rows: 3, value: st.tell || "", placeholder: "Quiero que…", on: { input: (e) => { st.tell = e.target.value; set({ tell: e.target.value }); k.grow(e.target); } } }),
+      h("p.tv-hint", T("Contale con tus palabras hacia dónde querés llevar el proyecto, qué no querés y cuándo estaría listo. Lo ordena en las cuatro partes y vos lo revisás antes de guardar.")),
+      h("textarea.tv-input", { rows: 3, value: st.tell || "", placeholder: T("Quiero que…"), on: { input: (e) => { st.tell = e.target.value; set({ tell: e.target.value }); k.grow(e.target); } } }),
       voiceStatus(st.busy, { level: this.d.dictation?.level, since: st.since, heard: st.heard,
-        thinking: st.dictated ? "Procesando lo que dijiste…" : `${k.mainName()} lo está ordenando…` }),
+        thinking: st.dictated ? T("Procesando lo que dijiste…") : T`${k.mainName()} lo está ordenando…` }),
       h("div.tv-actions",
-        this.btn(h("span", { html: `${svg("mic")} ${st.busy === "listening" ? "Terminar de hablar" : "Dictar"}` }), st.busy === "listening" ? "tv-btn--danger" : "", () => this._rbDictate(slug), { disabled: st.busy === "thinking" }),
-        this.btn(st.busy === "thinking" ? "Ordenando…" : "Ordenarlo", "tv-btn--primary", () => {
-          if (!(st.tell || "").trim()) return this.d.toast("Escribí o dictá hacia dónde querés llevarlo.");
+        this.btn(h("span", { html: `${svg("mic")} ${st.busy === "listening" ? T("Terminar de hablar") : T("Dictar")}` }), st.busy === "listening" ? "tv-btn--danger" : "", () => this._rbDictate(slug), { disabled: st.busy === "thinking" }),
+        this.btn(st.busy === "thinking" ? T("Ordenando…") : T("Ordenarlo"), "tv-btn--primary", () => {
+          if (!(st.tell || "").trim()) return this.d.toast(T("Escribí o dictá hacia dónde querés llevarlo."));
           set({ busy: "thinking", dictated: false, heard: "" });
           this.d.send({ type: "rumbo_draft", slug, text: st.tell });
           this.render();
         }, { disabled: !!st.busy }),
-        this.btn("Cancelar", "", () => {
+        this.btn(T("Cancelar"), "", () => {
           if (st.busy === "listening") this.d.dictation?.stop();          // que no quede el micrófono abierto
           set({ telling: false, busy: null }); this.render();
         }))) : null;
     const hist = (p.rumbo_history || []);
-    const histBox = hist.length ? h("details.am-log.rb-hist", h("summary", `Cómo fue cambiando · ${hist.length}`),
+    const histBox = hist.length ? h("details.am-log.rb-hist", h("summary", T`Cómo fue cambiando · ${hist.length}`),
       h("ul.am-hist", hist.map((x) => h("li",
         h("button.rb-hist__row", { type: "button", on: { click: () => this.push({ kind: "diff", id: slug, hash: x.hash }) } },
-          h("time", shortDay(x.ts)), " ", x.motivo || (x.subject === "Rumbo del proyecto" ? "Cambio de rumbo" : x.subject === "Proyecto creado" ? "Se creó el proyecto" : x.subject)))))) : null;
-    return this.section("Rumbo",
-      h("p.tv-hint", "Hacia dónde va el proyecto. Lo leen los agentes en cada tarea y en cada reunión: proponen en esa dirección y nunca algo de «Fuera de alcance». Se guarda en el AGENTS.md del proyecto, que ellos no pueden tocar."),
+          h("time", shortDay(x.ts)), " ", x.motivo || (x.subject === "Rumbo del proyecto" ? T("Cambio de rumbo") : x.subject === "Proyecto creado" ? T("Se creó el proyecto") : x.subject)))))) : null;
+    return this.section(T("Rumbo"),
+      h("p.tv-hint", T("Hacia dónde va el proyecto. Lo leen los agentes en cada tarea y en cada reunión: proponen en esa dirección y nunca algo de «Fuera de alcance». Se guarda en el AGENTS.md del proyecto, que ellos no pueden tocar.")),
       ...inputs,
-      changed && saved.objetivo ? h("label.tv-field", h("span.tv-field__label", "¿Por qué cambia? (opcional, queda en la historia)"),
-        h("input.tv-input", { type: "text", value: st.motivo || "", maxLength: 400, placeholder: "Ej.: ahora también es para pescadores",
+      changed && saved.objetivo ? h("label.tv-field", h("span.tv-field__label", T("¿Por qué cambia? (opcional, queda en la historia)")),
+        h("input.tv-input", { type: "text", value: st.motivo || "", maxLength: 400, placeholder: T("Ej.: ahora también es para pescadores"),
           on: { input: (e) => { st.motivo = e.target.value; this._rb.set(slug, { ...st, fields }); } } })) : null,
       h("div.tv-actions.rb-actions",
-        !st.telling ? this.btn(h("span", { html: `${svg("chat")} Contáselo a ${k.mainName()}` }), "", () => { set({ telling: true }); this.render(); }) : null,
-        changed ? this.btn("Guardar rumbo", "tv-btn--primary", () => this.d.send({ type: "project_rumbo_set", slug, rumbo: fields, motivo: st.motivo || "" })) : null,
-        changed ? this.btn("Descartar", "", () => { this._rb.delete(slug); this.render(); }) : null),
+        !st.telling ? this.btn(h("span", { html: T`${svg("chat")} Contáselo a ${k.mainName()}` }), "", () => { set({ telling: true }); this.render(); }) : null,
+        changed ? this.btn(T("Guardar rumbo"), "tv-btn--primary", () => this.d.send({ type: "project_rumbo_set", slug, rumbo: fields, motivo: st.motivo || "" })) : null,
+        changed ? this.btn(T("Descartar"), "", () => { this._rb.delete(slug); this.render(); }) : null),
       tell, histBox);
   };
 
@@ -582,7 +583,7 @@ export function installProjectAuto(TeamView, k) {
     const st = this._rb.get(slug) || {};
     if (st.busy === "listening") {
       const rec = await this.d.dictation?.stop();
-      if (!rec || rec.duration < 0.6) { st.busy = null; this.d.toast("Muy corto: hablá un poco más."); return this.render(); }
+      if (!rec || rec.duration < 0.6) { st.busy = null; this.d.toast(T("Muy corto: hablá un poco más.")); return this.render(); }
       Object.assign(st, { busy: "thinking", dictated: true, heard: "" });
       this.render();
       this.d.send({ type: "rumbo_draft", slug, data: rec.data, mime: rec.mime });
@@ -590,7 +591,7 @@ export function installProjectAuto(TeamView, k) {
     }
     if (st.busy) return;
     try { await this.d.dictation.start(); }
-    catch (e) { return this.d.toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado." : "No pude abrir el micrófono."); }
+    catch (e) { return this.d.toast(e?.name === "NotAllowedError" ? T("Permiso de micrófono denegado.") : T("No pude abrir el micrófono.")); }
     Object.assign(st, { busy: "listening", since: Date.now(), heard: "" });
     this._rb.set(slug, st);
     this.render();
@@ -600,7 +601,7 @@ export function installProjectAuto(TeamView, k) {
     const tl = (this._amTell ??= new Map()).get(slug) || {};
     if (tl.busy === "listening") {
       const rec = await this.d.dictation?.stop();
-      if (!rec || rec.duration < 0.6) { tl.busy = null; this.d.toast("Muy corto: hablá un poco más."); return this.render(); }
+      if (!rec || rec.duration < 0.6) { tl.busy = null; this.d.toast(T("Muy corto: hablá un poco más.")); return this.render(); }
       Object.assign(tl, { busy: "thinking", dictated: true, heard: "" });
       this.render();
       this.d.send({ type: "meeting_schedule_draft", slug, data: rec.data, mime: rec.mime });
@@ -608,7 +609,7 @@ export function installProjectAuto(TeamView, k) {
     }
     if (tl.busy) return;
     try { await this.d.dictation.start(); }
-    catch (e) { return this.d.toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado." : "No pude abrir el micrófono."); }
+    catch (e) { return this.d.toast(e?.name === "NotAllowedError" ? T("Permiso de micrófono denegado.") : T("No pude abrir el micrófono.")); }
     Object.assign(tl, { busy: "listening", since: Date.now(), heard: "" });
     this._amTell.set(slug, tl);
     this.render();
@@ -624,7 +625,7 @@ export function installProjectAuto(TeamView, k) {
     }
     if (!cur) {
       if (this._schedAsked !== slug) { this._schedAsked = slug; this.d.send({ type: "meeting_schedule", slug }); }
-      return this.section("Reuniones automáticas", h("p.tv-hint", "Cargando…"));
+      return this.section(T("Reuniones automáticas"), h("p.tv-hint", T("Cargando…")));
     }
     const drafts = (this._schedDraft ??= new Map());
     const d = drafts.get(slug) || { enabled: cur.enabled, mode: cur.mode || "horario", times: [...cur.times], days: [...cur.days], top: cur.top, min_score: cur.min_score };
@@ -636,9 +637,9 @@ export function installProjectAuto(TeamView, k) {
     const r = p?.rumbo || {};
     const ready = !!(r.fuera || r.terminado) || cur.enabled;
     const toggle = h("label.tv-check.am-switch", h("input", { type: "checkbox", checked: d.enabled, disabled: !ready, on: { change: (e) => put({ enabled: e.target.checked }) } }),
-      " Hacer reuniones automáticas");
-    const needs = !ready ? h("p.tv-hint.am-needs", "Para prenderlas, completá arriba en el rumbo «Fuera de alcance» o «Terminado cuando». "
-      + "Sin eso, el equipo no sabe qué no hacer ni cuándo parar, y propone cualquier cosa.") : null;
+      T(" Hacer reuniones automáticas"));
+    const needs = !ready ? h("p.tv-hint.am-needs", T("Para prenderlas, completá arriba en el rumbo «Fuera de alcance» o «Terminado cuando». ")
+      + T("Sin eso, el equipo no sabe qué no hacer ni cuándo parar, y propone cualquier cosa.")) : null;
     // Hora y minutos en dos listas y un botón: el selector nativo de hora se cerraba cuando la pantalla se
     // refrescaba sola (cada pocos segundos, con el equipo trabajando) y agregaba horas a medio elegir.
     // Lo elegido vive afuera de la pantalla, así un refresco no lo pierde; elegir no redibuja nada.
@@ -646,20 +647,20 @@ export function installProjectAuto(TeamView, k) {
     this._amPick.set(slug, pick);
     const two = (n) => String(n).padStart(2, "0");
     const times = h("div.am-times",
-      d.times.map((t) => h("span.am-chip", t, h("button", { type: "button", "aria-label": `Quitar ${t}`, html: svg("close"), on: { click: () => put({ times: d.times.filter((x) => x !== t) }) } }))),
+      d.times.map((t) => h("span.am-chip", t, h("button", { type: "button", "aria-label": T`Quitar ${t}`, html: svg("close"), on: { click: () => put({ times: d.times.filter((x) => x !== t) }) } }))),
       h("div.am-pick",
-        h("select.tv-input.tv-input--sm", { "aria-label": "Hora", on: { change: (e) => { pick.h = e.target.value; } } },
+        h("select.tv-input.tv-input--sm", { "aria-label": T("Hora"), on: { change: (e) => { pick.h = e.target.value; } } },
           Array.from({ length: 24 }, (_, i) => h("option", { value: two(i), selected: pick.h === two(i) }, two(i)))),
         h("span.am-pick__sep", ":"),
-        h("select.tv-input.tv-input--sm", { "aria-label": "Minutos", on: { change: (e) => { pick.m = e.target.value; } } },
+        h("select.tv-input.tv-input--sm", { "aria-label": T("Minutos"), on: { change: (e) => { pick.m = e.target.value; } } },
           ["00", "15", "30", "45"].map((v) => h("option", { value: v, selected: pick.m === v }, v))),
-        this.btn(h("span", { html: `${svg("plus")} Agregar` }), "tv-btn--sm", () => {
+        this.btn(h("span", { html: T`${svg("plus")} Agregar` }), "tv-btn--sm", () => {
           const v = `${pick.h}:${pick.m}`;
-          if (d.times.includes(v)) return this.d.toast(`Ya está ${v}.`);
+          if (d.times.includes(v)) return this.d.toast(T`Ya está ${v}.`);
           put({ times: [...d.times, v].sort() });
         })));
     const modes = h("div.tv-filter.am-mode",
-      [["horario", "En horarios fijos"], ["libre", "Cuando no haya trabajo"]].map(([v, label]) =>
+      [["horario", T("En horarios fijos")], ["libre", T("Cuando no haya trabajo")]].map(([v, label]) =>
         h("button.tv-fchip", { type: "button", "aria-pressed": String(d.mode === v),
           on: { click: () => put({ mode: v, top: v === "libre" && !d.top ? 1 : d.top }) } }, label)));
     // Contáselo al agente principal: "de lunes a viernes a las 9 y a las 15" → días y horarios para revisar
@@ -667,19 +668,19 @@ export function installProjectAuto(TeamView, k) {
     const tl = tellAll.get(slug) || {};
     const setT = (patch) => { tellAll.set(slug, { ...tl, ...patch }); };
     const tell = tl.open ? h("div.rb-tell",
-      h("p.tv-hint", "Decilo como te salga: «de lunes a viernes a las 9 y a las 3 de la tarde», «solo los martes a las 10». Lo ordena y lo revisás antes de guardar."),
-      h("textarea.tv-input", { rows: 2, value: tl.text || "", placeholder: "Quiero reuniones…", on: { input: (e) => { tl.text = e.target.value; setT({ text: e.target.value }); k.grow(e.target); } } }),
+      h("p.tv-hint", T("Decilo como te salga: «de lunes a viernes a las 9 y a las 3 de la tarde», «solo los martes a las 10». Lo ordena y lo revisás antes de guardar.")),
+      h("textarea.tv-input", { rows: 2, value: tl.text || "", placeholder: T("Quiero reuniones…"), on: { input: (e) => { tl.text = e.target.value; setT({ text: e.target.value }); k.grow(e.target); } } }),
       voiceStatus(tl.busy, { level: this.d.dictation?.level, since: tl.since, heard: tl.heard,
-        thinking: tl.dictated ? "Procesando lo que dijiste…" : "Ordenando los días y horarios…" }),
+        thinking: tl.dictated ? T("Procesando lo que dijiste…") : T("Ordenando los días y horarios…") }),
       h("div.tv-actions",
-        this.btn(h("span", { html: `${svg("mic")} ${tl.busy === "listening" ? "Terminar de hablar" : "Dictar"}` }), tl.busy === "listening" ? "tv-btn--danger" : "", () => this._amDictate(slug), { disabled: tl.busy === "thinking" }),
-        this.btn(tl.busy === "thinking" ? "Ordenando…" : "Ordenarlo", "tv-btn--primary", () => {
-          if (!(tl.text || "").trim()) return this.d.toast("Escribí o dictá qué días y a qué hora.");
+        this.btn(h("span", { html: `${svg("mic")} ${tl.busy === "listening" ? T("Terminar de hablar") : T("Dictar")}` }), tl.busy === "listening" ? "tv-btn--danger" : "", () => this._amDictate(slug), { disabled: tl.busy === "thinking" }),
+        this.btn(tl.busy === "thinking" ? T("Ordenando…") : T("Ordenarlo"), "tv-btn--primary", () => {
+          if (!(tl.text || "").trim()) return this.d.toast(T("Escribí o dictá qué días y a qué hora."));
           setT({ busy: "thinking" });
           this.d.send({ type: "meeting_schedule_draft", slug, text: tl.text });
           this.render();
         }, { disabled: !!tl.busy }),
-        this.btn("Cancelar", "", () => {
+        this.btn(T("Cancelar"), "", () => {
           if (tl.busy === "listening") this.d.dictation?.stop();
           setT({ open: false, busy: null }); this.render();
         }))) : null;
@@ -688,37 +689,37 @@ export function installProjectAuto(TeamView, k) {
     const num = (label, key, opts) => h("label.tv-field.am-num", h("span.tv-field__label", label),
       h("select.tv-input", { on: { change: (e) => put({ [key]: Number(e.target.value) }) } }, opts.map(([v, t]) => h("option", { value: v, selected: d[key] === v }, t))));
     const freeNow = (cur.mode || "horario") === "libre";
-    const state = !cur.enabled ? "Apagadas."
-      : p?.finished ? "Proyecto terminado: no hay más reuniones. Se reabre con una tarea nueva o un cambio de rumbo."
-      : cur.state === "resting" ? (freeNow ? "En reposo: la última reunión no dejó tareas nuevas (las propuestas esperan tu decisión). Se despierta sola cuando algo cambie."
-        : "En reposo: dos reuniones seguidas sin nada nuevo. Se despierta sola cuando algo cambie (una tarea, un commit, una decisión tuya).")
-      : freeNow ? (cur.waiting ? `${cur.waiting[0].toUpperCase()}${cur.waiting.slice(1)}.` : "Se reúnen apenas el proyecto se quede sin tareas para hacer.")
-        : cur.pending ? `Le toca la de las ${cur.pending.slice(-5)}: ${cur.waiting || cur.busy || "arrancando"}.`
-          : cur.next ? `Próxima: ${nextText(cur.next)}.${cur.busy ? ` Si a esa hora el equipo sigue ocupado (${cur.busy.replace(/^esperando que /, "")}), espera.` : ""}` : "Sin horarios.";
+    const state = !cur.enabled ? T("Apagadas.")
+      : p?.finished ? T("Proyecto terminado: no hay más reuniones. Se reabre con una tarea nueva o un cambio de rumbo.")
+      : cur.state === "resting" ? (freeNow ? T("En reposo: la última reunión no dejó tareas nuevas (las propuestas esperan tu decisión). Se despierta sola cuando algo cambie.")
+        : T("En reposo: dos reuniones seguidas sin nada nuevo. Se despierta sola cuando algo cambie (una tarea, un commit, una decisión tuya)."))
+      : freeNow ? (cur.waiting ? `${cur.waiting[0].toUpperCase()}${cur.waiting.slice(1)}.` : T("Se reúnen apenas el proyecto se quede sin tareas para hacer."))
+        : cur.pending ? T`Le toca la de las ${cur.pending.slice(-5)}: ${cur.waiting || cur.busy || T("arrancando")}.`
+          : cur.next ? T`Próxima: ${nextText(cur.next)}.${cur.busy ? T` Si a esa hora el equipo sigue ocupado (${cur.busy.replace(/^esperando que /, "")}), espera.` : ""}` : T("Sin horarios.");
     const hist = (cur.history || []).length ? h("ul.am-hist", cur.history.map((x) => h(`li.is-${x.kind}`, h("time", shortDay(x.ts)), " ", x.text))) : null;
-    return this.section("Reuniones automáticas",
-      h("p.tv-hint", "El equipo se reúne solo, sin voz ni pantalla. Queda la minuta, y las mejores propuestas se convierten en tareas. "
-        + "Si una reunión no propone nada nuevo, el proyecto queda terminado y no hay más reuniones. ",
-        this.helpLink("guia", "", "Reuniones automáticas", "¿Cómo funcionan?")),
+    return this.section(T("Reuniones automáticas"),
+      h("p.tv-hint", T("El equipo se reúne solo, sin voz ni pantalla. Queda la minuta, y las mejores propuestas se convierten en tareas. ")
+        + T("Si una reunión no propone nada nuevo, el proyecto queda terminado y no hay más reuniones. "),
+        this.helpLink("guia", "", T("Reuniones automáticas"), T("¿Cómo funcionan?"))),
       toggle, needs,
-      !tl.open ? this.btn(h("span", { html: `${svg("chat")} Contáselo a ${k.mainName()}` }), "am-tellbtn", () => { setT({ open: true }); this.render(); }) : tell,
+      !tl.open ? this.btn(h("span", { html: T`${svg("chat")} Contáselo a ${k.mainName()}` }), "am-tellbtn", () => { setT({ open: true }); this.render(); }) : tell,
       h("p.am-state" + (cur.enabled && cur.state === "resting" ? ".is-rest" : cur.enabled ? ".is-on" : ""), state),
       d.enabled ? [
-        h("div.tv-field", h("span.tv-field__label", "Cuándo"), modes),
-        free ? h("p.tv-hint", "Apenas el proyecto se queda sin tareas para hacer (y nadie del equipo está trabajando), se reúnen, votan, "
-          + "las mejores pasan a ser tareas y trabajan. Así hasta terminar el proyecto. Las tareas bloqueadas te esperan a vos y no cuentan.")
-          : [h("div.tv-field", h("span.tv-field__label", "Horarios de inicio"), times,
-              h("p.tv-hint", "La reunión empieza a esa hora, o apenas el equipo termine lo que está haciendo, y termina sola: no tiene hora de fin.")),
-            h("div.tv-field", h("span.tv-field__label", "Días"), days)],
+        h("div.tv-field", h("span.tv-field__label", T("Cuándo")), modes),
+        free ? h("p.tv-hint", T("Apenas el proyecto se queda sin tareas para hacer (y nadie del equipo está trabajando), se reúnen, votan, ")
+          + T("las mejores pasan a ser tareas y trabajan. Así hasta terminar el proyecto. Las tareas bloqueadas te esperan a vos y no cuentan."))
+          : [h("div.tv-field", h("span.tv-field__label", T("Horarios de inicio")), times,
+              h("p.tv-hint", T("La reunión empieza a esa hora, o apenas el equipo termine lo que está haciendo, y termina sola: no tiene hora de fin."))),
+            h("div.tv-field", h("span.tv-field__label", T("Días")), days)],
         h("div.am-nums",
-          num("Aprobar solas", "top", [[0, "Ninguna"], [1, "La mejor"], [2, "Las 2 mejores"], [3, "Las 3 mejores"], [4, "Las 4 mejores"], [5, "Las 5 mejores"]]
+          num(T("Aprobar solas"), "top", [[0, T("Ninguna")], [1, T("La mejor")], [2, T("Las 2 mejores")], [3, T("Las 3 mejores")], [4, T("Las 4 mejores")], [5, T("Las 5 mejores")]]
             .filter(([v]) => !free || v > 0)),
-          num("Con puntaje desde", "min_score", [3, 3.5, 4, 4.5].map((v) => [v, v.toFixed(1).replace(".", ",")]))),
-        h("p.tv-hint", "Sin tope por día. Las propuestas que no se aprueban solas quedan para que las decidas vos."),
+          num(T("Con puntaje desde"), "min_score", [3, 3.5, 4, 4.5].map((v) => [v, v.toFixed(1).replace(".", ",")]))),
+        h("p.tv-hint", T("Sin tope por día. Las propuestas que no se aprueban solas quedan para que las decidas vos.")),
       ] : null,
-      changed ? h("div.tv-actions", this.btn(d.saving ? "Guardando…" : "Guardar", "tv-btn--primary", save, { disabled: !!d.saving }),
-        this.btn("Descartar", "", () => { drafts.delete(slug); this.render(); })) : null,
-      hist ? h("details.am-log", h("summary", "Últimas reuniones automáticas"), hist) : null);
+      changed ? h("div.tv-actions", this.btn(d.saving ? T("Guardando…") : T("Guardar"), "tv-btn--primary", save, { disabled: !!d.saving }),
+        this.btn(T("Descartar"), "", () => { drafts.delete(slug); this.render(); })) : null,
+      hist ? h("details.am-log", h("summary", T("Últimas reuniones automáticas")), hist) : null);
   };
 }
 
@@ -728,11 +729,11 @@ function nextText(slot) {
   const today = new Date();
   const tomorrow = new Date(Date.now() + 86400000);
   const same = (a, b) => a.toDateString() === b.toDateString();
-  return same(d, today) ? `hoy a las ${time}` : same(d, tomorrow) ? `mañana a las ${time}`
-    : `${d.toLocaleDateString("es-AR", { weekday: "long" })} a las ${time}`;
+  return same(d, today) ? T`hoy a las ${time}` : same(d, tomorrow) ? T`mañana a las ${time}`
+    : T`${d.toLocaleDateString(LOCALE, { weekday: "long" })} a las ${time}`;
 }
 
 function shortDay(ts) {
   const d = new Date(ts * 1000);
-  return d.toDateString() === new Date().toDateString() ? "hoy" : d.toLocaleDateString("es-AR", { weekday: "short", day: "numeric" });
+  return d.toDateString() === new Date().toDateString() ? T("hoy") : d.toLocaleDateString(LOCALE, { weekday: "short", day: "numeric" });
 }

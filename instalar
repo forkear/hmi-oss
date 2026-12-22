@@ -10,6 +10,7 @@
 #
 # No instala ni configura servidores de modelos: la HMI se conecta al que ya tengas (http://IP:puerto/v1).
 # Opciones: --carpeta DIR (HMI_HOME, por defecto ~/hmi)  --puerto N (8443)  --si (no preguntar)
+#           --idioma es|en (--lang)
 #           --respuestas ARCHIVO.yaml (sin asistente: ver hmi/installer.py, from_answers)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -24,13 +25,26 @@ while [ $# -gt 0 ]; do
     --carpeta) HMI_HOME="$2"; shift 2 ;;
     --puerto) PORT="$2"; shift 2 ;;
     --si|-y) YES=1; shift ;;
+    --idioma|--lang) export HMI_LANG="$2"; shift 2 ;;
     --respuestas) ANSWERS="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; YES=1; shift 2 ;;
-    -h|--help) sed -n 2,12p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,14p "$0"; exit 0 ;;
     *) echo "opción desconocida: $1" >&2; exit 2 ;;
   esac
 done
 
-. deploy/lib.sh          # colores y cartel
+. deploy/lib.sh          # colores, cartel e idioma
+# Idioma: el que se pasó, el que ya tenía, o se pregunta (Enter: el del sistema). Después cada persona elige el suyo en la app.
+if [ -z "$IDIOMA" ]; then
+  case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in es*) IDIOMA=es ;; *) IDIOMA=en ;; esac
+  if [ "$YES" != 1 ]; then
+    [ "$IDIOMA" = es ] && N=1 || N=2
+    printf '\n   %sIdioma / Language%s\n     1. Español\n     2. English\n' "$C$B" "$O"
+    read -r -p "   [$N] › " r </dev/tty || r=""
+    case "${r:-$N}" in 1|es*|ES*|Es*) IDIOMA=es ;; 2|en*|EN*|En*) IDIOMA=en ;; esac
+  fi
+fi
+case "$IDIOMA" in es|en) ;; *) echo "idioma / language: es | en" >&2; exit 2 ;; esac
+export HMI_LANG="$IDIOMA"
 paso() { printf '\n%s// %s%s%s\n' "$M" "$C$B" "$1" "$O"; }
 ok()   { printf '   %s✓%s %s\n' "$C" "$O" "$1"; }
 aviso(){ printf '   %s!%s %s\n' "$G" "$O" "$1"; }
@@ -39,16 +53,16 @@ falla(){ printf '   %s✗%s %s\n' "$M" "$O" "$1" >&2; exit 1; }
 correr() {
   printf '   %s$ %s%s\n' "$D" "$*" "$O"
   if [ "$YES" != 1 ]; then
-    read -r -p "   ¿Lo corro? [S/n] " r </dev/tty
-    case "$r" in n|N|no) falla "cancelado: corrélo vos y volvé a ejecutar ./instalar" ;; esac
+    read -r -p "   $(L "¿Lo corro? [S/n]" "Run it? [Y/n]") " r </dev/tty
+    case "$r" in n|N|no) falla "$(L "cancelado: corrélo vos y volvé a ejecutar ./instalar" "cancelled: run it yourself and then run ./instalar again")" ;; esac
   fi
   "$@"
 }
 
-cartel bien "Instalador · versión $VERSION"
+cartel bien "$(L "Instalador · versión $VERSION" "Installer · version $VERSION")"
 
 # ---------------------------------------------------------------- 1. sistema y Docker
-paso "Sistema"
+paso "$(L "Sistema" "System")"
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 case "$OS" in
@@ -59,7 +73,7 @@ case "$OS" in
     ok "Linux ($DISTRO, $ARCH)" ;;
   Darwin)
     ok "macOS $(sw_vers -productVersion 2>/dev/null) ($ARCH)" ;;
-  *) falla "sistema no soportado: $OS (en Windows, usá WSL2 con Ubuntu)" ;;
+  *) falla "$(L "sistema no soportado: $OS (en Windows, usá WSL2 con Ubuntu)" "unsupported system: $OS (on Windows, use WSL2 with Ubuntu)")" ;;
 esac
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo"
 
@@ -72,12 +86,12 @@ elif [ "$OS" = Darwin ]; then
   if command -v docker >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
     if command -v colima >/dev/null 2>&1; then correr colima start
     elif command -v orb >/dev/null 2>&1; then correr orb start
-    else aviso "Docker está instalado pero no arrancado: abrí Docker Desktop (o el que uses) y volvé a correr ./instalar"; exit 1
+    else aviso "$(L "Docker está instalado pero no arrancado: abrí Docker Desktop (o el que uses) y volvé a correr ./instalar" "Docker is installed but not running: open Docker Desktop (or the one you use) and run ./instalar again")"; exit 1
     fi
   else
-    aviso "No hay ningún motor de contenedores. Instalo Colima (libre, MIT) con Homebrew."
+    aviso "$(L "No hay ningún motor de contenedores. Instalo Colima (libre, MIT) con Homebrew." "There's no container engine. Installing Colima (free, MIT) with Homebrew.")"
     if ! command -v brew >/dev/null 2>&1; then
-      aviso "Falta Homebrew (https://brew.sh)."
+      aviso "$(L "Falta Homebrew (https://brew.sh)." "Homebrew is missing (https://brew.sh).")"
       correr /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
       eval "$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)"
     fi
@@ -90,32 +104,32 @@ elif [ "$OS" = Darwin ]; then
 else
   case "$DISTRO $LIKE" in
     *debian*|*ubuntu*|*fedora*|*rhel*|*centos*)
-      aviso "Falta Docker. Lo instalo con el script oficial de Docker (usa apt o dnf)."
+      aviso "$(L "Falta Docker. Lo instalo con el script oficial de Docker (usa apt o dnf)." "Docker is missing. Installing it with Docker's official script (uses apt or dnf).")"
       correr sh -c "curl -fsSL https://get.docker.com | $SUDO sh" ;;
     *arch*)
-      aviso "Falta Docker."
+      aviso "$(L "Falta Docker." "Docker is missing.")"
       correr $SUDO pacman -S --needed docker docker-compose ;;
-    *) falla "no sé instalar Docker en $DISTRO: instalalo (con Compose) y volvé a correr ./instalar" ;;
+    *) falla "$(L "no sé instalar Docker en $DISTRO: instalalo (con Compose) y volvé a correr ./instalar" "I don't know how to install Docker on $DISTRO: install it (with Compose) and run ./instalar again")" ;;
   esac
   correr $SUDO systemctl enable --now docker
   if ! id -nG | grep -qw docker; then
     correr $SUDO usermod -aG docker "$USER"
-    aviso "Te sumé al grupo docker: cerrá la sesión, volvé a entrar y corré ./instalar de nuevo."
+    aviso "$(L "Te sumé al grupo docker: cerrá la sesión, volvé a entrar y corré ./instalar de nuevo." "You were added to the docker group: log out, log back in and run ./instalar again.")"
     exit 0
   fi
 fi
-docker_ok || falla "Docker no responde (docker info)"
+docker_ok || falla "$(L "Docker no responde (docker info)" "Docker isn't responding (docker info)")"
 
 # ---------------------------------------------------------------- 2. carpeta e imágenes
-paso "Carpeta de la HMI"
+paso "$(L "Carpeta de la HMI" "HMI folder")"
 mkdir -p "$HMI_HOME" "$HMI_HOME/importar"
 HMI_HOME="$(cd "$HMI_HOME" && pwd)"
 ok "$HMI_HOME"
 if [ "$OS" = Darwin ] && case "$HMI_HOME" in "$HOME"/*) false ;; *) true ;; esac; then
-  aviso "En Mac conviene que esté dentro de tu carpeta personal (es la que se comparte con los contenedores)."
+  aviso "$(L "En Mac conviene que esté dentro de tu carpeta personal (es la que se comparte con los contenedores)." "On a Mac it should be inside your home folder (the one shared with the containers).")"
 fi
 
-paso "Imágenes (la primera vez tarda unos minutos)"
+paso "$(L "Imágenes (la primera vez tarda unos minutos)" "Images (the first time takes a few minutes)")"
 export HMI_HOME
 deploy/construir.sh todo | while read -r l; do ok "$l"; done
 
@@ -130,18 +144,18 @@ fi
 touch deploy/.env; chmod 600 deploy/.env
 set_env() { if grep -q "^$1=" deploy/.env; then sed -i.bak "s#^$1=.*#$1=$2#" deploy/.env && rm -f deploy/.env.bak; else echo "$1=$2" >> deploy/.env; fi; }
 set_env HMI_HOME "$HMI_HOME"; set_env HMI_UID "$(id -u)"; set_env HMI_GID "$(id -g)"
-set_env HMI_PORT "$PORT"; set_env HMI_IMAGE "hmi:$VERSION"
+set_env HMI_LANG "$IDIOMA"; set_env HMI_PORT "$PORT"; set_env HMI_IMAGE "hmi:$VERSION"
 if [ -n "$ANSWERS" ]; then
-  docker run --rm --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HMI_SETUP_FILE=/respuestas.yaml \
+  docker run --rm --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HMI_LANG="$IDIOMA" -e HMI_SETUP_FILE=/respuestas.yaml \
     -v "$ANSWERS:/respuestas.yaml:ro" -v "$HMI_HOME:$HMI_HOME" \
-    --add-host host.docker.internal:host-gateway "hmi:$VERSION" setup || falla "no se pudo preparar"
+    --add-host host.docker.internal:host-gateway "hmi:$VERSION" setup || falla "$(L "no se pudo preparar" "it couldn't be set up")"
 elif [ ! -f "$HMI_HOME/data/users.json" ] || [ ! -f "$HMI_HOME/hermes/config.yaml" ]; then
-  docker run --rm -it --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HMI_HOST_IPS="$IPS" \
+  docker run --rm -it --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HMI_LANG="$IDIOMA" -e HMI_HOST_IPS="$IPS" \
     -e HMI_HOSTNAME="$(hostname -s 2>/dev/null || hostname)" -e HMI_DATA="$HMI_HOME/data" \
     -e HMI_HERMES_HOME="$HMI_HOME/hermes" -v "$HMI_HOME:$HMI_HOME" \
     --add-host host.docker.internal:host-gateway "hmi:$VERSION" setup </dev/tty
 else
-  ok "ya estaba configurada (lo demás se cambia desde la app)"
+  ok "$(L "ya estaba configurada (lo demás se cambia desde la app)" "already configured (the rest is changed from the app)")"
 fi
 # servidores de modelos que el proxy deja pasar a los agentes (OpenCode)
 MODEL_HOSTS="$(docker run --rm --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HOME="$HMI_HOME" \
@@ -150,31 +164,31 @@ MODEL_HOSTS="$(docker run --rm --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME
 set_env MODEL_HOSTS "$MODEL_HOSTS"
 
 # ---------------------------------------------------------------- 4. arrancar
-paso "Arrancando"
+paso "$(L "Arrancando" "Starting")"
 docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build >/dev/null
-ok "stack en marcha"
+ok "$(L "stack en marcha" "stack running")"
 SUBNET="$(sed -n 's/^HMI_SANDBOX_SUBNET=//p' deploy/.env)"; SUBNET="${SUBNET:-172.31.250.0/24}"
 if [ "$SUBNET" = 172.31.250.0/24 ]; then FW_UNIT=hmi-sandbox-firewall; else FW_UNIT="hmi-sandbox-firewall-$(printf '%s' "$SUBNET" | tr './' '--')"; fi
 if [ "$OS" = Linux ] && ! systemctl is-active --quiet "$FW_UNIT" 2>/dev/null; then
-  aviso "Falta cerrar esta máquina a los contenedores de los agentes (una regla de firewall)."
-  correr $SUDO sandbox/install-firewall.sh "$SUBNET" || aviso "sin la regla, los agentes podrían ver servicios de esta máquina"
+  aviso "$(L "Falta cerrar esta máquina a los contenedores de los agentes (una regla de firewall)." "This machine still has to be closed to the agents' containers (a firewall rule).")"
+  correr $SUDO sandbox/install-firewall.sh "$SUBNET" || aviso "$(L "sin la regla, los agentes podrían ver servicios de esta máquina" "without the rule, the agents could see services on this machine")"
 fi
 # Opcional: detrás de tu nginx, con tu dominio y tu certificado (en vez del certificado propio de la HMI)
 if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
-  ok "detrás de nginx (ya configurado)"
+  ok "$(L "detrás de nginx (ya configurado)" "behind nginx (already configured)")"
 elif [ "$YES" = 0 ] && command -v nginx >/dev/null 2>&1; then
-  paso "Nginx (opcional)"
-  echo "   Tenés nginx. Si ya tenés un dominio y un certificado para él (por ejemplo *.casa.lan), la HMI puede quedar"
-  echo "   en https://hmi.tu-dominio con ese certificado. Si no, sigue con el suyo propio (puerto $PORT)."
-  read -r -p "   Dominio para la HMI (Enter para saltear): " NG_DOM </dev/tty || NG_DOM=""
+  paso "$(L "Nginx (opcional)" "Nginx (optional)")"
+  echo "$(L "   Tenés nginx. Si ya tenés un dominio y un certificado para él (por ejemplo *.casa.lan), la HMI puede quedar" "   You have nginx. If you already have a domain and a certificate for it (for example *.home.lan), HMI can live")"
+  echo "$(L "   en https://hmi.tu-dominio con ese certificado. Si no, sigue con el suyo propio (puerto $PORT)." "   at https://hmi.your-domain with that certificate. Otherwise it keeps its own (port $PORT).")"
+  read -r -p "$(L "   Dominio para la HMI (Enter para saltear): " "   Domain for HMI (Enter to skip): ")" NG_DOM </dev/tty || NG_DOM=""
   if [ -n "$NG_DOM" ]; then
-    read -r -p "   Certificado (.crt o .pem): " NG_CRT </dev/tty
-    read -r -p "   Clave (.key): " NG_KEY </dev/tty
+    read -r -p "$(L "   Certificado (.crt o .pem): " "   Certificate (.crt or .pem): ")" NG_CRT </dev/tty
+    read -r -p "$(L "   Clave (.key): " "   Key (.key): ")" NG_KEY </dev/tty
     NG_VIS="${NG_DOM#*.}"
     if ( correr $SUDO deploy/instalar-nginx.sh --dominio "$NG_DOM" --cert "$NG_CRT" --key "$NG_KEY" --vistas "$NG_VIS" --prefijo hp- ); then
-      docker compose -f deploy/compose.yaml --env-file deploy/.env up -d >/dev/null && ok "la HMI ahora va por nginx"
+      docker compose -f deploy/compose.yaml --env-file deploy/.env up -d >/dev/null && ok "$(L "la HMI ahora va por nginx" "HMI now goes through nginx")"
     else
-      aviso "no se aplicó: sigue con su propio certificado (se puede repetir con deploy/instalar-nginx.sh)"
+      aviso "$(L "no se aplicó: sigue con su propio certificado (se puede repetir con deploy/instalar-nginx.sh)" "not applied: it keeps its own certificate (you can try again with deploy/instalar-nginx.sh)")"
     fi
   fi
 fi
@@ -186,8 +200,8 @@ done
 ./hmictl doctor || true
 FIRST_IP="${IPS%% *}"
 if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
-  printf '\n   %sListo.%s Abrí la HMI en el dominio que configuraste en nginx (https://…).\n\n' "$C$B" "$O"
+  printf '\n   %s%s%s\n\n' "$C$B" "$(L "Listo. Abrí la HMI en el dominio que configuraste en nginx (https://…)." "Done. Open HMI at the domain you set up in nginx (https://…).")" "$O"
 else
-  printf '\n   %sListo.%s Abrí %shttps://%s:%s%s\n' "$C$B" "$O" "$B" "${FIRST_IP:-localhost}" "$PORT" "$O"
-  printf '   %sPara que el navegador confíe, instalá el certificado: https://%s:%s/ca%s\n\n' "$D" "${FIRST_IP:-localhost}" "$PORT" "$O"
+  printf '\n   %s%s%s %shttps://%s:%s%s\n' "$C$B" "$(L "Listo. Abrí" "Done. Open")" "$O" "$B" "${FIRST_IP:-localhost}" "$PORT" "$O"
+  printf '   %s%s: https://%s:%s/ca%s\n\n' "$D" "$(L "Para que el navegador confíe, instalá el certificado" "To make the browser trust it, install the certificate")" "${FIRST_IP:-localhost}" "$PORT" "$O"
 fi

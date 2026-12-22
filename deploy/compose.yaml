@@ -19,6 +19,7 @@ x-common: &common
   user: "${HMI_UID}:${HMI_GID}"
   environment: &env
     HMI_HOME: ${HMI_HOME}
+    HMI_LANG: ${HMI_LANG:-es}
     HMI_HERMES_HOME: ${HMI_HOME}/hermes
     HMI_DATA: ${HMI_HOME}/data
     HMI_CERT: ${HMI_HOME}/certs/server.crt

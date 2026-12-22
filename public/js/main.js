@@ -2,6 +2,7 @@
    HMI — app
    ============================================================ */
 
+import { T, LANG, LOCALE, translateMessage, translatePage } from "./i18n.js";
 import { Avatar } from "./avatar.js";
 import { VoicePlayer, Recorder, unlockAudio, resumeAudio, micSupported, blobToBase64 } from "./audio.js";
 import { VoiceLoop } from "./conversation.js";
@@ -61,6 +62,8 @@ const state = {
   attach: null,        // foto de la galería esperando el próximo mensaje
 };
 
+translatePage();
+
 // Estilo del agente principal (por dispositivo): "full" = la foto animada; los demás ahorran batería.
 const avatar = new Avatar($("avatar"), $("particles"), store.get("avatarStyle", "full"));
 document.documentElement.dataset.avatar = avatar.style;
@@ -73,14 +76,14 @@ setGallery(gallery);
 
 /* ============================================================ layout */
 
-const MOOD_LABELS = { neutral: "SERENA", joy: "ALEGRE", love: "CARIÑOSA", sad: "TRISTE", tired: "CANSADA",
-  angry: "FURIOSA", surprised: "SORPRENDIDA" };
-const ACT_LABELS = { idle: "EN ESPERA", listening: "ESCUCHANDO", thinking: "PROCESANDO", working: "EJECUTANDO",
-  speaking: "HABLANDO", sleeping: "DORMIDA" };
+const MOOD_LABELS = { neutral: T("SERENA"), joy: T("ALEGRE"), love: T("CARIÑOSA"), sad: T("TRISTE"), tired: T("CANSADA"),
+  angry: T("FURIOSA"), surprised: T("SORPRENDIDA") };
+const ACT_LABELS = { idle: T("EN ESPERA"), listening: T("ESCUCHANDO"), thinking: T("PROCESANDO"), working: T("EJECUTANDO"),
+  speaking: T("HABLANDO"), sleeping: T("DORMIDA") };
 {
   const setMood = avatar.setMood.bind(avatar);
   const setActivity = avatar.setActivity.bind(avatar);
-  avatar.setMood = (m) => { setMood(m); $("moodReadout").textContent = `ÁNIMO // ${MOOD_LABELS[m] || String(m).toUpperCase()}`; };
+  avatar.setMood = (m) => { setMood(m); $("moodReadout").textContent = T`ÁNIMO // ${MOOD_LABELS[m] || String(m).toUpperCase()}`; };
   avatar.setActivity = (a) => {
     setActivity(a);
     const label = ACT_LABELS[a] || String(a).toUpperCase();
@@ -234,7 +237,7 @@ function resetTerminal() {
 function expandTerminal(on) {
   $("monitor").classList.toggle("is-expanded", on);
   const b = $("monitorExpand");
-  b.setAttribute("aria-label", on ? "Salir de pantalla completa" : "Pantalla completa");
+  b.setAttribute("aria-label", on ? T("Salir de pantalla completa") : T("Pantalla completa"));
   b.title = b.getAttribute("aria-label");
   if (on && !isDesktop()) setPanel("term");
 }
@@ -263,7 +266,7 @@ $("monitorAll").addEventListener("click", () => {
   const opened = monitor.toggleAll();
   const b = $("monitorAll");
   b.classList.toggle("is-on", opened);
-  b.setAttribute("aria-label", opened ? "Plegar todo" : "Desplegar todo");
+  b.setAttribute("aria-label", opened ? T("Plegar todo") : T("Desplegar todo"));
   b.title = b.getAttribute("aria-label");
 });
 $("monitorClose").addEventListener("click", () => {
@@ -314,7 +317,7 @@ function b64urlToBytes(s) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 async function pushToggle() {
-  if (!pushState.supported) return toast("Este navegador no recibe avisos. En iPhone: instalá la app en la pantalla de inicio (Compartir → Agregar).", 7000);
+  if (!pushState.supported) return toast(T("Este navegador no recibe avisos. En iPhone: instalá la app en la pantalla de inicio (Compartir → Agregar)."), 7000);
   const reg = await navigator.serviceWorker.ready;
   const cur = await reg.pushManager.getSubscription();
   if (cur) {
@@ -323,7 +326,7 @@ async function pushToggle() {
     pushState.on = false;
     return teamView.render();
   }
-  if ((await Notification.requestPermission()) !== "granted") return toast("Sin permiso para avisos: habilitalo en los ajustes del navegador.", 6000);
+  if ((await Notification.requestPermission()) !== "granted") return toast(T("Sin permiso para avisos: habilitalo en los ajustes del navegador."), 6000);
   if (!pushState.key) { send({ type: "push_key" }); pushState.wantOn = true; return; }
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToBytes(pushState.key) });
   send({ type: "push_subscribe", sub: sub.toJSON() });
@@ -337,21 +340,21 @@ function setStatus(kind, text) {
 }
 
 function idleStatus() {
-  if (!state.connected) return setStatus("offline", "Sin conexión");
-  if (state.recording) return setStatus("listening", "Escuchando…");
+  if (!state.connected) return setStatus("offline", T("Sin conexión"));
+  if (state.recording) return setStatus("listening", T("Escuchando…"));
   if (state.busy) return;
-  if (player.playing) return setStatus("busy", "Hablando…");
-  setStatus("online", "En línea");
+  if (player.playing) return setStatus("busy", T("Hablando…"));
+  setStatus("online", T("En línea"));
 }
 
-const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 const fmtDay = (ts) => {
   const d = new Date(ts * 1000);
   const today = new Date();
   const yesterday = new Date(Date.now() - 86400000);
-  if (d.toDateString() === today.toDateString()) return "Hoy";
-  if (d.toDateString() === yesterday.toDateString()) return "Ayer";
-  return d.toLocaleDateString("es-AR", { weekday: "long", day: "numeric", month: "long" });
+  if (d.toDateString() === today.toDateString()) return T("Hoy");
+  if (d.toDateString() === yesterday.toDateString()) return T("Ayer");
+  return d.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
 };
 
 const ICONS = {
@@ -404,7 +407,7 @@ function showEmpty() {
   const e = document.createElement("div");
   e.className = "empty";
   e.id = "empty";
-  e.innerHTML = "<strong>Te escucho</strong>Escribime o tocá el micrófono para hablar.";
+  e.innerHTML = T("<strong>Te escucho</strong>Escribime o tocá el micrófono para hablar.");
   el.log.appendChild(e);
 }
 
@@ -424,7 +427,7 @@ function addPhotoNote(m, text) {
   const d = document.createElement("details");
   d.className = "msg__photo";
   const s = document.createElement("summary");
-  s.textContent = `Lo que vio ${mainName()}`;
+  s.textContent = T`Lo que vio ${mainName()}`;
   const p = document.createElement("p");
   p.textContent = text;
   d.append(s, p);
@@ -441,7 +444,7 @@ function addNotice(text, ts) {
   n.className = "notice";
   const h = document.createElement("p");
   h.className = "notice__title";
-  h.textContent = "Aviso del equipo";
+  h.textContent = T("Aviso del equipo");
   n.append(h, ...lines.map((ln) => Object.assign(document.createElement("p"), { className: "notice__line", textContent: ln })));
   n.addEventListener("click", () => openTeam(true));
   el.log.appendChild(n);
@@ -464,14 +467,14 @@ function addUser(text, { source = "text", ts = Date.now() / 1000, image = null, 
     const img = document.createElement("img");
     img.className = "msg__img";
     img.src = image;
-    img.alt = `Lo que vio ${mainName()}`;
-    img.addEventListener("click", () => gallery.open({ type: "image", src: image, title: "Cámara" }));
+    img.alt = T`Lo que vio ${mainName()}`;
+    img.addEventListener("click", () => gallery.open({ type: "image", src: image, title: T("Cámara") }));
     img.addEventListener("load", () => scrollToBottom(false));
     m.appendChild(img);
   } else if (image) {                         // del historial: solo la marca
     const tag = document.createElement("span");
     tag.className = "msg__imgtag";
-    tag.textContent = "▣ IMAGEN";
+    tag.textContent = T("▣ IMAGEN");
     m.appendChild(tag);
   }
   m.appendChild(document.createTextNode(text));
@@ -489,7 +492,7 @@ const MEDIA_LINE = /^[ \t]*[`*_]*MEDIA:[ \t]*\S*[`*_]*[ \t]*$/gim;
 const stripMedia = (text) => text.replace(MEDIA_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
 
 const fmtSize = (n) => n >= 1048576 ? `${num(n / 1048576)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
-const MEDIA_ACTION = { pdf: "Abrir PDF", text: "Ver texto", file: "Descargar" };
+const MEDIA_ACTION = { pdf: T("Abrir PDF"), text: T("Ver texto"), file: T("Descargar") };
 
 /** Adjuntos de un mensaje del agente principal: imagen, audio, video, PDF, texto o descarga. */
 function addAttachments(msgEl, files) {
@@ -501,7 +504,7 @@ function addAttachments(msgEl, files) {
     if (f.error || !f.token) {
       const d = document.createElement("div");
       d.className = "att att--error";
-      d.textContent = `📎 ${f.name}: ${f.error || "no disponible"}`;
+      d.textContent = `📎 ${f.name}: ${f.error || T("no disponible")}`;
       box.appendChild(d);
       continue;
     }
@@ -510,7 +513,7 @@ function addAttachments(msgEl, files) {
       const b = document.createElement("button");
       b.type = "button";
       b.className = "att att--image";
-      b.setAttribute("aria-label", `Ver ${f.name}`);
+      b.setAttribute("aria-label", T`Ver ${f.name}`);
       const img = Object.assign(document.createElement("img"), { src: url, alt: f.name, loading: "lazy" });
       img.addEventListener("load", () => { if (nearBottom()) scrollToBottom(true); }, { once: true });
       b.appendChild(img);
@@ -535,7 +538,7 @@ function addAttachments(msgEl, files) {
       const icon = { pdf: "📄", text: "📝" }[f.kind] || "📦";
       a.append(Object.assign(document.createElement("span"), { className: "att__icon", textContent: icon }),
         Object.assign(document.createElement("span"), { className: "att__name", textContent: f.name }),
-        Object.assign(document.createElement("small"), { textContent: `${MEDIA_ACTION[f.kind] || "Abrir"} · ${fmtSize(f.size)}` }));
+        Object.assign(document.createElement("small"), { textContent: `${MEDIA_ACTION[f.kind] || T("Abrir")} · ${fmtSize(f.size)}` }));
       box.appendChild(a);
     }
   }
@@ -547,7 +550,7 @@ function renderAssistant(body, text, key, { live = false, onBlock } = {}) {
   const { chat, blocks } = splitMonitorBlocks(stripMedia(text));
   monBlocks.set(key, blocks);
   body.innerHTML = renderMarkdown(chat).replace(/(?:<p>)?\u0001MON(\d+)\u0001(?:<\/p>)?/g,
-    (_, i) => `<button type="button" class="mon-chip" data-mon="${key}" data-i="${i}">▤ Ver en terminal</button>`);
+    (_, i) => T`<button type="button" class="mon-chip" data-mon="${key}" data-i="${i}">▤ Ver en terminal</button>`);
   blocks.forEach((b, i) => {
     monitor.markdown(key, i, b.content, { reveal: live });
     if (live) onBlock?.(i);
@@ -560,7 +563,7 @@ el.log.addEventListener("click", (e) => {
   console.log("Chip click:", chip.dataset);
   // Chip de galería multimedia
   if (chip.dataset.gallery) {
-    console.log("Abriendo galería:", chip.dataset);
+    console.log(T("Abriendo galería:"), chip.dataset);
     gallery.open({
       type: chip.dataset.gallery,
       src: chip.dataset.src,
@@ -617,7 +620,7 @@ function agentMessage({ ts = Date.now() / 1000, text = "", typing = false } = {}
   tools.hidden = true;
   const body = document.createElement("div");
   body.className = "msg__body";
-  if (typing) body.innerHTML = `<span class="typing" aria-label="${who()} está pensando"><i></i><i></i><i></i></span>`;
+  if (typing) body.innerHTML = T`<span class="typing" aria-label="${who()} está pensando"><i></i><i></i><i></i></span>`;
   const key = typing ? null : `h${++historyKey}`;
   if (key) renderAssistant(body, text, key);
   m.append(tools, body);
@@ -626,7 +629,7 @@ function agentMessage({ ts = Date.now() / 1000, text = "", typing = false } = {}
   return { el: m, body, tools, text, key };
 }
 
-const num = (v, d = 1) => Number(v).toLocaleString("es-AR", { maximumFractionDigits: d });
+const num = (v, d = 1) => Number(v).toLocaleString(LOCALE, { maximumFractionDigits: d });
 
 function addMeta(msg, text, ts, stats = null) {
   if (!text.trim()) return;
@@ -635,20 +638,20 @@ function addMeta(msg, text, ts, stats = null) {
   const play = document.createElement("button");
   play.type = "button";
   play.innerHTML = ICONS.play;
-  play.setAttribute("aria-label", "Escuchar");
-  play.title = "Escuchar";
+  play.setAttribute("aria-label", T("Escuchar"));
+  play.title = T("Escuchar");
   play.addEventListener("click", () => speakText(text, play));
   const copy = document.createElement("button");
   copy.type = "button";
   copy.innerHTML = ICONS.copy;
-  copy.setAttribute("aria-label", "Copiar");
-  copy.title = "Copiar";
+  copy.setAttribute("aria-label", T("Copiar"));
+  copy.title = T("Copiar");
   copy.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(text);
-      toast("Copiado");
+      toast(T("Copiado"));
     } catch {
-      toast("No se pudo copiar");
+      toast(T("No se pudo copiar"));
     }
   });
   const time = document.createElement("span");
@@ -660,9 +663,9 @@ function addMeta(msg, text, ts, stats = null) {
     st.className = "msg__stats";
     const parts = [`${num(stats.ttft)} s`];
     if (stats.tps) parts.push(`${num(stats.tps, 0)} tok/s`);
-    else if (stats.tools) parts.push(`${num(stats.total)} s con herramientas`);
+    else if (stats.tools) parts.push(T`${num(stats.total)} s con herramientas`);
     st.textContent = parts.join(" · ");
-    st.title = "Tiempo hasta la primera palabra" + (stats.tps ? ` · velocidad (${stats.tokens} tokens)` : "");
+    st.title = T("Tiempo hasta la primera palabra") + (stats.tps ? T` · velocidad (${stats.tokens} tokens)` : "");
     meta.appendChild(st);
   }
   msg.appendChild(meta);
@@ -728,7 +731,7 @@ function toolSummary(t, ev) {
   t.summary.textContent = `🖥 ${[...t.toolNames].join(" · ")}`;
 }
 
-const CHOICE_LABELS = { once: "Permitir", session: "Permitir en esta sesión", always: "Siempre", deny: "Denegar" };
+const CHOICE_LABELS = { once: T("Permitir"), session: T("Permitir en esta sesión"), always: T("Siempre"), deny: T("Denegar") };
 
 function approvalCard(t, ev) {
   const card = document.createElement("div");
@@ -736,7 +739,7 @@ function approvalCard(t, ev) {
   card.dataset.run = ev.run_id;
   const title = document.createElement("p");
   title.className = "approval__title";
-  title.textContent = `${who()} pide permiso para ejecutar:`;
+  title.textContent = T`${who()} pide permiso para ejecutar:`;
   card.appendChild(title);
   if (ev.description) {
     const d = document.createElement("p");
@@ -766,10 +769,10 @@ function approvalCard(t, ev) {
   card.appendChild(actions);
   t.el.insertBefore(card, t.body);
   scrollToBottom(true);
-  setStatus("busy", "Esperando tu permiso");
+  setStatus("busy", T("Esperando tu permiso"));
   avatar.setActivity("idle");
   avatar.setMood("surprised");
-  if (state.tts) speakText("Necesito tu permiso para continuar.");
+  if (state.tts) speakText(T("Necesito tu permiso para continuar."));
 }
 
 function startTurn(id) {
@@ -778,7 +781,7 @@ function startTurn(id) {
   state.turn = { id, ...t, text: "", toolNames: new Set(), presented: new Set(), renderQueued: false, started: false };
   state.lastTurn = id;
   scrollToBottom(true);
-  setStatus("busy", "Pensando…");
+  setStatus("busy", T("Pensando…"));
   avatar.setActivity("thinking");
   updateAction();
   if (state.talk) updatePill();
@@ -844,7 +847,7 @@ function send(msg) {
     state.ws.send(msg.image ? photoFrame(msg) : JSON.stringify(msg));
     return true;
   }
-  toast("Sin conexión con el servidor. Reintentando…");
+  toast(T("Sin conexión con el servidor. Reintentando…"));
   return false;
 }
 
@@ -859,7 +862,7 @@ function connect() {
   if (state.ws && state.ws.readyState <= WebSocket.OPEN) return;
   const ws = new WebSocket(`wss://${location.host}/ws`);
   state.ws = ws;
-  setStatus("connecting", "Conectando…");
+  setStatus("connecting", T("Conectando…"));
 
   ws.onopen = () => {
     state.connected = true;
@@ -882,9 +885,9 @@ function connect() {
       showLogin();
       return;
     }
-    setStatus("offline", "Sin conexión — reintentando");
+    setStatus("offline", T("Sin conexión — reintentando"));
     offlineTimer = setTimeout(() => !state.connected && avatar.setActivity("sleeping"), 6000);
-    if (state.busy) endTurn({ error: "Se cortó la conexión." });
+    if (state.busy) endTurn({ error: T("Se cortó la conexión.") });
     clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(connect, state.reconnectDelay);
     state.reconnectDelay = Math.min(state.reconnectDelay * 1.8, 12000);
@@ -893,13 +896,13 @@ function connect() {
   ws.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
-    handlers[m.type]?.(m);
+    handlers[m.type]?.(translateMessage(m));
   };
 }
 
 const handlers = {
   push(m) {
-    if (m.error) return toast(`No se pudo: ${m.error}`);
+    if (m.error) return toast(T`No se pudo: ${m.error}`);
     if (m.key) pushState.key = m.key;
     if (m.devices != null) pushState.devices = m.devices;
     if (m.message) toast(m.message);
@@ -907,9 +910,9 @@ const handlers = {
     teamView.render();
   },
   meeting_ready(m) {
-    notify({ kind: "team", title: `La reunión de ${m.project_name || "el equipo"} está lista`,
-      body: `${m.made ? `${m.made} tareas creadas solas. ` : ""}${m.pending ? `${m.pending} propuestas para decidir.` : ""}`.trim() || "Escuchala cuando quieras.",
-      action: { label: "Escuchar", run: () => openReplay(m.project, m.id) }, ms: 15000 });
+    notify({ kind: "team", title: T`La reunión de ${m.project_name || T("el equipo")} está lista`,
+      body: `${m.made ? T`${m.made} tareas creadas solas. ` : ""}${m.pending ? T`${m.pending} propuestas para decidir.` : ""}`.trim() || T("Escuchala cuando quieras."),
+      action: { label: T("Escuchar"), run: () => openReplay(m.project, m.id) }, ms: 15000 });
   },
   meeting_voice(m) { toast(m.message, 5000); teamView.onMeeting(m); },
   // Un Dueño le cambió el rol: vale ya, sin volver a entrar.
@@ -917,7 +920,7 @@ const handlers = {
     state.me = m.user || state.me;
     setPerms(m.user?.role, m.perms);
     teamView.render(true);
-    toast(`Tu rol ahora es ${m.user?.role_label || m.user?.role}.`, 4000);
+    toast(T`Tu rol ahora es ${m.user?.role_label || m.user?.role}.`, 4000);
   },
   ready(m) {
     // ¿Se actualizó la HMI mientras esta pantalla estaba abierta? Recargar para no seguir con la versión vieja
@@ -936,7 +939,7 @@ const handlers = {
     renderHistory(m.history || []);
     setContext(m.context, m.context_info);
     if (!m.voice) el.voiceBtn.hidden = true;
-    if (m.hermes === false) toast(`${mainName()} no está disponible: Hermes no responde.`, 6000);
+    if (m.hermes === false) toast(T`${mainName()} no está disponible: Hermes no responde.`, 6000);
     state.busy = !!m.busy;
     if (m.busy) startTurn(null);
     else {
@@ -953,11 +956,11 @@ const handlers = {
   pong() { state.lastPong = performance.now(); },
   health(m) {
     if (m.hermes) {
-      toast(`${mainName()} volvió a estar disponible.`, 2500);
+      toast(T`${mainName()} volvió a estar disponible.`, 2500);
       if (!state.busy) idleStatus();
     } else {
-      setStatus("offline", "Hermes no responde");
-      toast(`${mainName()} no está disponible: Hermes no responde.`, 6000);
+      setStatus("offline", T("Hermes no responde"));
+      toast(T`${mainName()} no está disponible: Hermes no responde.`, 6000);
     }
   },
   user_message(m) {
@@ -969,7 +972,7 @@ const handlers = {
     if (m.source !== "notice") avatar.play("nod");   // "te escuché"
   },
   looking() {
-    setStatus("busy", "Mirando la foto…");
+    setStatus("busy", T("Mirando la foto…"));
   },
   photo(m) {
     addPhotoNote(userNodes.get(m.turn), m.text);
@@ -980,7 +983,7 @@ const handlers = {
     startTurn(m.turn);
   },
   thinking() {
-    if (state.turn && !state.turn.text) setStatus("busy", "Pensando…");
+    if (state.turn && !state.turn.text) setStatus("busy", T("Pensando…"));
   },
   tool(m) {
     if (!state.turn) return;
@@ -1011,15 +1014,15 @@ const handlers = {
     }
     if (!m.ok) {
       // Que se pueda reintentar: la tarjeta no se cierra y se ve por qué falló.
-      r.textContent = `No se pudo enviar la respuesta${m.error ? `: ${m.error}` : ""}. Probá de nuevo.`;
+      r.textContent = T`No se pudo enviar la respuesta${m.error ? `: ${m.error}` : ""}. Probá de nuevo.`;
       r.classList.add("is-error");
       card.querySelectorAll(".approval__actions button").forEach((x) => (x.disabled = false));
       return;
     }
     card.classList.add("is-done");
     r.classList.remove("is-error");
-    r.textContent = m.choice === "deny" ? "Denegado." : "Permitido.";
-    setStatus("busy", "Pensando…");
+    r.textContent = m.choice === "deny" ? T("Denegado.") : T("Permitido.");
+    setStatus("busy", T("Pensando…"));
     avatar.setActivity("thinking");
   },
   cue(m) {
@@ -1031,7 +1034,7 @@ const handlers = {
     t.text += m.text;
     if (!t.started) {
       t.started = true;
-      setStatus("busy", state.tts ? "Hablando…" : "Escribiendo…");
+      setStatus("busy", state.tts ? T("Hablando…") : T("Escribiendo…"));
       if (state.tts && !player.playing) avatar.setActivity("idle");
     }
     if (!state.tts) avatar.setActivity("speaking");
@@ -1044,15 +1047,15 @@ const handlers = {
   context(m) { setContext(m.pct, m); },
   summarizing(m) {
     el.summarize.disabled = !!m.on;
-    el.summarize.querySelector("b").textContent = m.on ? "Resumiendo…" : "Resumir y seguir";
-    if (m.on) toast(`${who()} está resumiendo la conversación…`, 4000);
+    el.summarize.querySelector("b").textContent = m.on ? T("Resumiendo…") : T("Resumir y seguir");
+    if (m.on) toast(T`${who()} está resumiendo la conversación…`, 4000);
   },
   audio(m) {
     if (!state.tts) return applyCues(m.cues || []);
     player.enqueue(m.data, m.text, m.cues || []);
   },
   speech(m) {
-    if (!m.data) return toast("No pude generar la voz.");
+    if (!m.data) return toast(T("No pude generar la voz."));
     player.stop();
     player.enqueue(m.data, "");
   },
@@ -1063,17 +1066,17 @@ const handlers = {
   system_config(m) { systemView.setConfig(m.text); },
   speedtest(m) { systemView.setSpeed(m); },
   job_done(m) {
-    toast(m.ok ? { run: "Tarea lanzada.", pause: "Tarea pausada.", resume: "Tarea reanudada." }[m.action] || "Listo."
-      : "Hermes no aceptó la acción.");
+    toast(m.ok ? { run: T("Tarea lanzada."), pause: T("Tarea pausada."), resume: T("Tarea reanudada.") }[m.action] || T("Listo.")
+      : T("Hermes no aceptó la acción."));
   },
   gateway(m) {
     systemView.setGateway(m.state);
     if (m.state === "restarting") {
-      toast("Reiniciando el gateway de Hermes…", 4000);
+      toast(T("Reiniciando el gateway de Hermes…"), 4000);
       return;
     }
-    if (m.state === "up") toast("Hermes volvió a estar en línea.", 3000);
-    else toast(m.state === "failed" ? `No pude reiniciar: ${m.message || ""}` : "Hermes no volvió todavía.", 6000);
+    if (m.state === "up") toast(T("Hermes volvió a estar en línea."), 3000);
+    else toast(m.state === "failed" ? T`No pude reiniciar: ${m.message || ""}` : T("Hermes no volvió todavía."), 6000);
   },
   transcribing() {
     clearEmpty();
@@ -1083,7 +1086,7 @@ const handlers = {
     p.innerHTML = `<span class="msg__voice">${ICONS.mic}</span><span class="typing"><i></i><i></i><i></i></span>`;
     el.log.appendChild(p);
     scrollToBottom(true);
-    setStatus("busy", "Transcribiendo…");
+    setStatus("busy", T("Transcribiendo…"));
     avatar.setActivity("thinking");
   },
   transcript(m) {
@@ -1092,10 +1095,10 @@ const handlers = {
     if (m.noise) {               // Whisper no entendió nada útil: era ruido
       avatar.setActivity("idle");
       idleStatus();
-      toast("No te escuché bien. ¿Lo repetís?");
+      toast(T("No te escuché bien. ¿Lo repetís?"));
       return;
     }
-    toast(m.error || "No te escuché bien. ¿Lo repetís?");
+    toast(m.error || T("No te escuché bien. ¿Lo repetís?"));
     avatar.setActivity("idle");
     avatar.setMood("sad");
     setTimeout(() => avatar.setMood("neutral"), 2500);
@@ -1117,13 +1120,13 @@ const handlers = {
       lastDay = null;
       const d = document.createElement("div");
       d.className = "divider";
-      d.textContent = "A partir de un recuerdo";
+      d.textContent = T("A partir de un recuerdo");
       const q = document.createElement("blockquote");
       q.className = "memory-seed";
       q.textContent = m.memory.text;
       el.log.append(d, q);
       requestAnimationFrame(() => scrollToBottom(true));
-      toast(`${who()} ya sabe de qué van a hablar. Escribile o hablale cuando quieras.`, 4500);
+      toast(T`${who()} ya sabe de qué van a hablar. Escribile o hablale cuando quieras.`, 4500);
       if (isDesktop()) el.input.focus({ preventScroll: true });
     } else if (m.resumed) {
       el.log.replaceChildren();
@@ -1135,17 +1138,17 @@ const handlers = {
       }
       const d = document.createElement("div");
       d.className = "divider";
-      d.textContent = `Retomado de ${m.resumed.label}: ${m.resumed.title}`;
+      d.textContent = T`Retomado de ${m.resumed.label}: ${m.resumed.title}`;
       el.log.appendChild(d);
       if (m.summary) {
         const det = document.createElement("details");
         det.className = "summary-seed";
-        det.innerHTML = "<summary>Ver el resumen</summary><div></div>";
+        det.innerHTML = T("<summary>Ver el resumen</summary><div></div>");
         det.querySelector("div").textContent = m.summary;
         el.log.appendChild(det);
       }
       requestAnimationFrame(() => scrollToBottom(true));
-      toast(`${who()} ya tiene el contexto. Seguí cuando quieras.`);
+      toast(T`${who()} ya tiene el contexto. Seguí cuando quieras.`);
     } else if (m.history?.length) {
       renderHistory(m.history);
     } else {
@@ -1164,12 +1167,12 @@ const handlers = {
     enterPreview(m.session, m.history || []);
   },
   deleted_many(m) {
-    toast(m.failed ? `Borré ${m.count}; ${m.failed} no se pudieron borrar` : `Borré ${m.count} conversaciones`);
+    toast(m.failed ? T`Borré ${m.count}; ${m.failed} no se pudieron borrar` : T`Borré ${m.count} conversaciones`);
   },
   deleted(m) {
     state.sessions = state.sessions.filter((x) => x.id !== m.id);
     if (state.preview?.id === m.id) send({ type: "hello", tts: state.tts });
-    toast("Conversación borrada");
+    toast(T("Conversación borrada"));
   },
 };
 
@@ -1193,7 +1196,7 @@ player.oncues = applyCues;
 player.onstart = () => {
   loop.setPlayback(true);
   avatar.setActivity("speaking");
-  if (!state.busy) setStatus("busy", "Hablando…");
+  if (!state.busy) setStatus("busy", T("Hablando…"));
   if (state.talk) updatePill();
 };
 player.onend = () => {
@@ -1245,7 +1248,7 @@ function setVoice(on, { gesture = true } = {}) {
   state.tts = on;
   store.set("tts", on);
   el.voiceBtn.setAttribute("aria-pressed", String(on));
-  el.voiceBtn.title = on ? `Silenciar a ${who()}` : `Activar la voz de ${who()}`;
+  el.voiceBtn.title = on ? T`Silenciar a ${who()}` : T`Activar la voz de ${who()}`;
   if (on && gesture) unlockAudio();     // el audio solo se puede abrir en un toque del usuario
   else player.stop();
   if (state.connected) send({ type: "settings", tts: on });
@@ -1253,7 +1256,7 @@ function setVoice(on, { gesture = true } = {}) {
 
 el.voiceBtn.addEventListener("click", () => {
   setVoice(!state.tts);
-  toast(state.tts ? "Voz activada" : "Voz silenciada", 1600);
+  toast(state.tts ? T("Voz activada") : T("Voz silenciada"), 1600);
 });
 
 /* ============================================================ micrófono */
@@ -1261,7 +1264,7 @@ el.voiceBtn.addEventListener("click", () => {
 async function listen() {
   if (state.recording || state.busy || state.talk) return;
   if (!micSupported()) {
-    toast(window.isSecureContext ? "Este navegador no permite grabar audio." : "El micrófono necesita HTTPS con certificado confiable.");
+    toast(window.isSecureContext ? T("Este navegador no permite grabar audio.") : T("El micrófono necesita HTTPS con certificado confiable."));
     return;
   }
   player.stop();
@@ -1269,14 +1272,14 @@ async function listen() {
     await recorder.start();
   } catch (e) {
     console.warn(e);
-    toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado. Habilitalo en el navegador." : "No pude abrir el micrófono.");
+    toast(e?.name === "NotAllowedError" ? T("Permiso de micrófono denegado. Habilitalo en el navegador.") : T("No pude abrir el micrófono."));
     return;
   }
   state.recording = true;
   setDock("record");
   levels.length = 0;
   avatar.setActivity("listening");
-  setStatus("listening", "Escuchando…");
+  setStatus("listening", T("Escuchando…"));
 }
 
 async function finishRecording(cancel = false) {
@@ -1289,7 +1292,7 @@ async function finishRecording(cancel = false) {
   idleStatus();
   if (!result) return;
   if (result.duration < 0.5) {
-    toast("Muy corto. Mantené el mensaje un poco más.");
+    toast(T("Muy corto. Mantené el mensaje un poco más."));
     return;
   }
   const data = await blobToBase64(result.blob);
@@ -1340,17 +1343,17 @@ function updatePill() {
   let kind, text;
   if (loop.muted) {
     kind = "muted";
-    text = player.playing ? `${who()} habla — micrófono silenciado` : "Micrófono silenciado";
+    text = player.playing ? T`${who()} habla — micrófono silenciado` : T("Micrófono silenciado");
   } else if (state.hearing) {
-    kind = "hearing"; text = "Te escucho…";
+    kind = "hearing"; text = T("Te escucho…");
   } else if (state.voicePending) {
-    kind = "thinking"; text = "Un momento…";
+    kind = "thinking"; text = T("Un momento…");
   } else if (player.playing) {
-    kind = "speaking"; text = `${who()} habla — hablale para interrumpir`;
+    kind = "speaking"; text = T`${who()} habla — hablale para interrumpir`;
   } else if (state.busy) {
-    kind = "thinking"; text = "Pensando… (podés interrumpirla)";
+    kind = "thinking"; text = T("Pensando… (podés interrumpirla)");
   } else {
-    kind = "listening"; text = "Te escucho, hablá cuando quieras";
+    kind = "listening"; text = T("Te escucho, hablá cuando quieras");
   }
   el.talkPill.dataset.state = kind;
   el.talkPillText.textContent = text;
@@ -1410,8 +1413,8 @@ function setMuted(muted) {
   state.hearing = false;
   if (!state.voicePending) player.duck(1);
   el.talkMute.setAttribute("aria-pressed", String(muted));
-  el.talkMute.setAttribute("aria-label", muted ? "Activar micrófono" : "Silenciar micrófono");
-  el.talkMute.title = muted ? "Activar micrófono" : "Silenciar micrófono";
+  el.talkMute.setAttribute("aria-label", muted ? T("Activar micrófono") : T("Silenciar micrófono"));
+  el.talkMute.title = muted ? T("Activar micrófono") : T("Silenciar micrófono");
   loop.touch();
   updatePill();
 }
@@ -1419,7 +1422,7 @@ function setMuted(muted) {
 async function enterTalk() {
   if (state.talk) return;
   if (!micSupported()) {
-    toast(window.isSecureContext ? "Este navegador no permite grabar audio." : "El micrófono necesita HTTPS con certificado confiable.");
+    toast(window.isSecureContext ? T("Este navegador no permite grabar audio.") : T("El micrófono necesita HTTPS con certificado confiable."));
     return;
   }
   unlockAudio();
@@ -1429,7 +1432,7 @@ async function enterTalk() {
     await loop.start();
   } catch (e) {
     console.warn(e);
-    toast(e?.name === "NotAllowedError" ? "Permiso de micrófono denegado. Habilitalo en el navegador." : "No pude abrir el micrófono.");
+    toast(e?.name === "NotAllowedError" ? T("Permiso de micrófono denegado. Habilitalo en el navegador.") : T("No pude abrir el micrófono."));
     return;
   }
   state.talk = true;
@@ -1496,7 +1499,7 @@ function wakeUp() {
     state.ws = null;
     state.connected = false;
     clearInterval(pingTimer);
-    if (state.busy) endTurn({ error: "Se cortó la conexión." });
+    if (state.busy) endTurn({ error: T("Se cortó la conexión.") });
     state.reconnectDelay = 1000;
     connect();
   }, 3000);
@@ -1519,7 +1522,7 @@ function updateAction() {
   const hasText = el.input.value.trim().length > 0 || !!state.attach;
   const mode = state.busy ? "stop" : hasText ? "send" : "mic";
   el.action.dataset.mode = mode;
-  el.action.setAttribute("aria-label", { stop: "Detener respuesta", send: "Enviar", mic: "Grabar mensaje de voz" }[mode]);
+  el.action.setAttribute("aria-label", { stop: T("Detener respuesta"), send: T("Enviar"), mic: T("Grabar mensaje de voz") }[mode]);
 }
 
 /** El campo crece con el texto hasta ~40% de la pantalla (lo fija el CSS) y después hace scroll.
@@ -1539,7 +1542,7 @@ function autosize() {
   const count = $("inputCount");
   count.hidden = len < max * 0.8;
   if (!count.hidden) {
-    count.textContent = `${len.toLocaleString("es-AR")} / ${max.toLocaleString("es-AR")}`;
+    count.textContent = `${len.toLocaleString(LOCALE)} / ${max.toLocaleString(LOCALE)}`;
     count.classList.toggle("is-full", len >= max);
   }
 }
@@ -1548,7 +1551,7 @@ function setExpanded(on) {
   if (on) el.composer.dataset.expanded = "";
   else delete el.composer.dataset.expanded;
   $("inputExpand").setAttribute("aria-pressed", String(on));
-  $("inputExpand").setAttribute("aria-label", on ? "Achicar el texto" : "Agrandar el texto");
+  $("inputExpand").setAttribute("aria-label", on ? T("Achicar el texto") : T("Agrandar el texto"));
   $("inputExpand").title = $("inputExpand").getAttribute("aria-label");
   el.input.style.height = "";
   autosize();
@@ -1595,7 +1598,7 @@ el.input.addEventListener("keydown", (e) => {
 el.input.addEventListener("paste", (e) => {
   const pasted = e.clipboardData?.getData("text") || "";
   const room = el.input.maxLength - (el.input.value.length - (el.input.selectionEnd - el.input.selectionStart));
-  if (pasted.length > room) toast(`El texto pegado se cortó: el máximo son ${el.input.maxLength.toLocaleString("es-AR")} caracteres.`, 5000);
+  if (pasted.length > room) toast(T`El texto pegado se cortó: el máximo son ${el.input.maxLength.toLocaleString(LOCALE)} caracteres.`, 5000);
   requestAnimationFrame(() => { el.input.scrollTop = el.input.scrollHeight; });
 });
 {
@@ -1638,8 +1641,8 @@ function setStage(mode, manual = false) {
   const down = $("sizeDown"), up = $("sizeUp");
   down.disabled = i === 0;
   up.disabled = i === SIZES.length - 1;
-  down.setAttribute("aria-label", mode === "full" ? "Salir de pantalla completa" : mode === "normal" || mode === "compact" ? `Achicar a ${who()}` : "Achicar");
-  up.setAttribute("aria-label", mode === "mini" ? `Mostrar a ${who()}` : mode === "normal" ? "Pantalla completa" : `Agrandar a ${who()}`);
+  down.setAttribute("aria-label", mode === "full" ? T("Salir de pantalla completa") : mode === "normal" || mode === "compact" ? T`Achicar a ${who()}` : T("Achicar"));
+  up.setAttribute("aria-label", mode === "mini" ? T`Mostrar a ${who()}` : mode === "normal" ? T("Pantalla completa") : T`Agrandar a ${who()}`);
   down.title = down.getAttribute("aria-label");
   up.title = up.getAttribute("aria-label");
   const full = mode === "full";
@@ -1730,7 +1733,7 @@ async function openCam() {
     await camera.start("environment");
   } catch (e) {
     console.warn(e);
-    toast(e?.name === "NotAllowedError" ? "Permiso de cámara denegado. Habilitalo en el navegador." : "No pude abrir la cámara.");
+    toast(e?.name === "NotAllowedError" ? T("Permiso de cámara denegado. Habilitalo en el navegador.") : T("No pude abrir la cámara."));
     return;
   }
   state.cam = true;
@@ -1738,7 +1741,7 @@ async function openCam() {
   $("cam").hidden = $("camBar").hidden = false;
   if (el.app.dataset.stage === "compact" || el.app.dataset.stage === "mini") setStage("normal");
   $("stageCam").setAttribute("aria-pressed", "true");
-  toast(`${who()} ve lo que ves: lo que le digas o escribas va con la imagen.`, 3500);
+  toast(T`${who()} ve lo que ves: lo que le digas o escribas va con la imagen.`, 3500);
 }
 
 function closeCam() {
@@ -1784,9 +1787,9 @@ $("attachInput").addEventListener("change", async (e) => {
   if (!file) return;
   try {
     setAttach(await shrinkImage(file));
-    toast("Foto lista: escribí o decí tu pregunta, o mandala así.", 3000);
+    toast(T("Foto lista: escribí o decí tu pregunta, o mandala así."), 3000);
   } catch {
-    toast("No pude abrir esa imagen.");
+    toast(T("No pude abrir esa imagen."));
   }
 });
 
@@ -1862,10 +1865,10 @@ camBox.addEventListener("keydown", (e) => {
   }
 });
 $("camClose").addEventListener("click", closeCam);
-$("camFlip").addEventListener("click", () => camera.flip().catch(() => toast("No pude cambiar de cámara.")));
+$("camFlip").addEventListener("click", () => camera.flip().catch(() => toast(T("No pude cambiar de cámara."))));
 $("camShot").addEventListener("click", () => {
   if (state.busy) {
-    toast(`${who()} todavía está respondiendo.`);
+    toast(T`${who()} todavía está respondiendo.`);
     return;
   }
   unlockAudio();
@@ -1888,7 +1891,7 @@ function loadMemView() {
     memView = new MemoryView($("memview"), {
       send,
       onStart: (node) => {
-        if (state.busy) { toast(`Esperá a que ${who()} termine de responder.`); return; }
+        if (state.busy) { toast(T`Esperá a que ${who()} termine de responder.`); return; }
         if (send({ type: "memory_start", id: node.id })) setSection("chat");
       },
     });
@@ -1896,7 +1899,7 @@ function loadMemView() {
   }).catch((err) => {
     memLoading = null;
     console.error(err);
-    toast("No pude abrir la memoria: falló la carga.", 5000);
+    toast(T("No pude abrir la memoria: falló la carga."), 5000);
     throw err;
   });
   return memLoading;
@@ -1938,10 +1941,10 @@ handlers.memory_changed = () => { if (memView?.open) send({ type: "memory_graph"
 function ago(ts) {
   if (!ts) return "";
   const s = Math.max(0, Date.now() / 1000 - ts);
-  if (s < 60) return "recién";
-  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
-  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
-  return new Date(ts * 1000).toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+  if (s < 60) return T("recién");
+  if (s < 3600) return T`hace ${Math.round(s / 60)} min`;
+  if (s < 86400) return T`hace ${Math.round(s / 3600)} h`;
+  return new Date(ts * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
 }
 const mk = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? { className: cls } : {}, text != null ? { textContent: text } : {});
 
@@ -2034,14 +2037,14 @@ function openTeam(open, tab = "home") { setSection(open ? TEAM_SECTION[tab] || "
 handlers.team_summary = (m) => {
   $("navAlert").hidden = !m.alerts;
   document.querySelector('.nav__btn[data-section="pulse"]').setAttribute("aria-label",
-    m.alerts ? `Estado del sistema: ${m.alerts} tarea${m.alerts > 1 ? "s" : ""} trabada${m.alerts > 1 ? "s" : ""}` : "Estado del sistema");
+    m.alerts ? T`Estado del sistema: ${m.alerts} tarea${m.alerts > 1 ? "s" : ""} trabada${m.alerts > 1 ? "s" : ""}` : T("Estado del sistema"));
   el.app.classList.toggle("team-working", !!m.working);
   document.documentElement.classList.toggle("team-working", !!m.working);
   for (const b of document.querySelectorAll(".team-badge")) {
     b.hidden = !m.attention;
     b.textContent = m.attention > 9 ? "9+" : String(m.attention);
   }
-  const label = `Equipo${m.working ? `: ${m.working} trabajando` : ""}${m.attention ? `, ${m.attention} para revisar` : ""}`;
+  const label = T`Equipo${m.working ? T`: ${m.working} trabajando` : ""}${m.attention ? T`, ${m.attention} para revisar` : ""}`;
   document.querySelector('.nav__btn[data-section="team"]').setAttribute("aria-label", label);
 };
 handlers.team = (m) => teamView.update(m);
@@ -2065,7 +2068,7 @@ function openPulse(open) {
     });
     pulseView.setMainActivity(document.documentElement.dataset.act || "idle");
     return pulseView;
-  }).catch((e) => { pulseLoading = null; toast(`No se pudo abrir el mapa: ${e.message}`); });
+  }).catch((e) => { pulseLoading = null; toast(T`No se pudo abrir el mapa: ${e.message}`); });
   pulseLoading.then((v) => { if (v && !root.hidden) v.show(true); });
 }
 handlers.pulse = (m) => pulseView?.setData(m);
@@ -2089,33 +2092,33 @@ function requestCard(r, compact = false) {
   card.append(mk("p", "team-req__title", `${mainName()} pide: ${r.label}`));
   const det = [];
   if (r.kind === "rumbo") {
-    card.append(mk("p", "team-req__desc", `Porque: ${r.motivo}`));
-    for (const [key, label] of [["objetivo", "Objetivo"], ["prioridades", "Prioridades ahora"], ["fuera", "Fuera de alcance"], ["terminado", "Terminado cuando"]]) {
+    card.append(mk("p", "team-req__desc", T`Porque: ${r.motivo}`));
+    for (const [key, label] of [["objetivo", T("Objetivo")], ["prioridades", T("Prioridades ahora")], ["fuera", T("Fuera de alcance")], ["terminado", T("Terminado cuando")]]) {
       const a = (r.before || {})[key] || "", b = (r.after || {})[key] || "";
       if (a === b) continue;
       const box = mk("div", "team-req__diff");
       box.append(mk("b", null, label));
       if (a) box.append(mk("p", "is-old", a));
-      box.append(mk("p", "is-new", b || "(vacío)"));
+      box.append(mk("p", "is-new", b || T("(vacío)")));
       card.append(box);
     }
   } else if (r.kind === "alta") {
     if (r.description) det.push(r.description);
-    if (r.task_title) det.push(`Primera tarea: «${r.task_title}»`);
-  } else det.push("Antes de borrar se guarda una copia 30 días en la papelera del equipo.");
+    if (r.task_title) det.push(T`Primera tarea: «${r.task_title}»`);
+  } else det.push(T("Antes de borrar se guarda una copia 30 días en la papelera del equipo."));
   for (const d of det) card.append(mk("p", "team-req__desc", d));
   if (r.task_body && !compact) {
     const pre = mk("details", "team-req__more");
-    pre.append(mk("summary", null, "Ver el pedido"), mk("p", null, r.task_body));
+    pre.append(mk("summary", null, T("Ver el pedido")), mk("p", null, r.task_body));
     card.append(pre);
   }
   const actions = mk("div", "team-req__actions");
-  for (const [approve, label] of [[true, r.kind === "alta" ? "Aprobar alta" : r.kind === "rumbo" ? "Cambiar el rumbo" : "Aprobar baja"], [false, "Rechazar"]]) {
+  for (const [approve, label] of [[true, r.kind === "alta" ? T("Aprobar alta") : r.kind === "rumbo" ? T("Cambiar el rumbo") : T("Aprobar baja")], [false, T("Rechazar")]]) {
     const b = mk("button", approve ? "is-yes" : "is-no", label);
     b.type = "button";
     b.addEventListener("click", () => {
       actions.querySelectorAll("button").forEach((x) => (x.disabled = true));
-      b.textContent = approve ? "Aprobando…" : "Rechazando…";
+      b.textContent = approve ? T("Aprobando…") : T("Rechazando…");
       send({ type: "team_request", id: r.id, approve });
     });
     actions.append(b);
@@ -2136,8 +2139,8 @@ handlers.team_requests = (m) => {
   const before = new Set(state.teamReqs || []);
   state.teamReqs = (m.items || []).filter((r) => r.status === "pending").map((r) => r.id);
   const fresh = (m.items || []).find((r) => r.status === "pending" && !before.has(r.id));
-  if (state.reqsSeen && fresh) notify({ kind: "team", title: `${mainName()} te pide una aprobación`, body: fresh.label || "",
-    action: can("team_request") ? { label: "Ver", run: () => setSection("team") } : null, ms: 9000 });
+  if (state.reqsSeen && fresh) notify({ kind: "team", title: T`${mainName()} te pide una aprobación`, body: fresh.label || "",
+    action: can("team_request") ? { label: T("Ver"), run: () => setSection("team") } : null, ms: 9000 });
   state.reqsSeen = true;
   renderRequests(m.items);
 };
@@ -2150,19 +2153,19 @@ handlers.team_event = (m) => {
 function teamNotice(m) {
   const text = String(m.text || "");
   const stuck = /trabad|no pude detenerlo|se detuvo|sin veredicto/i.test(text);
-  const [kind, title] = stuck ? ["warn", "Una tarea necesita atención"]
-    : m.status === "done" ? ["ok", "Terminó una tarea"]
-    : m.status === "review" ? ["team", "Una tarea espera tu revisión"]
-    : m.status === "blocked" || m.status === "triage" ? ["warn", "Una tarea se trabó"]
-    : ["team", "Novedad del equipo"];
+  const [kind, title] = stuck ? ["warn", T("Una tarea necesita atención")]
+    : m.status === "done" ? ["ok", T("Terminó una tarea")]
+    : m.status === "review" ? ["team", T("Una tarea espera tu revisión")]
+    : m.status === "blocked" || m.status === "triage" ? ["warn", T("Una tarea se trabó")]
+    : ["team", T("Novedad del equipo")];
   const commit = text.match(/\[commit ([0-9a-f]{5,12})[^\]]*\]/);
   const body = text.replace(/\s*\[commit [^\]]*\]/, "").replace(/\s*\(t_[0-9a-f]+\)/, "").trim();
-  const meta = [m.project ? teamView.projectName?.(m.project) || m.project : "", commit ? `cambio ${commit[1]}` : ""].filter(Boolean).join(" · ");
+  const meta = [m.project ? teamView.projectName?.(m.project) || m.project : "", commit ? T`cambio ${commit[1]}` : ""].filter(Boolean).join(" · ");
   return { kind, title, body: body.length > 220 ? `${body.slice(0, 218)}…` : body, meta,
-    action: m.task ? { label: "Ver tarea", run: () => openTask(m.task) } : null, ms: stuck ? 12000 : 8000 };
+    action: m.task ? { label: T("Ver tarea"), run: () => openTask(m.task) } : null, ms: stuck ? 12000 : 8000 };
 }
 handlers.team_done = (m) => {
-  if (!teamView.done(m)) toast(m.ok ? m.message : `No se pudo: ${m.message}`, m.ok ? 3500 : 6000);
+  if (!teamView.done(m)) toast(m.ok ? m.message : T`No se pudo: ${m.message}`, m.ok ? 3500 : 6000);
 };
 handlers.opencode = (m) => teamView.setOpenCode(m);
 handlers.team_powers = (m) => teamView.setPowers(m);
@@ -2171,7 +2174,7 @@ handlers.agent_effort = (m) => teamView.setEffort(m);
 handlers.team_context = (m) => teamView.setContext(m);
 handlers.nodes = (m) => teamView.setNodes(m);
 handlers.users = (m) => teamView.setUsers(m);
-handlers.opencode_saved = (m) => { toast(`OpenCode ahora usa ${m.model}.`); send({ type: "opencode" }); };
+handlers.opencode_saved = (m) => { toast(T`OpenCode ahora usa ${m.model}.`); send({ type: "opencode" }); };
 handlers.opencode_test = (m) => teamView.ocTested(m);
 
 handlers.help = (m) => teamView.setHelp(m);
@@ -2181,15 +2184,15 @@ handlers.voice_current = () => { if (teamView.vox) send({ type: "voices" }); };
 handlers.voice_service = (m) => teamView.voiceServiceDone(m);
 handlers.voice_demo = (m) => {
   teamView.voiceDemoDone();
-  if (m.error) return toast(`No pude reproducir la voz: ${m.error}`);
+  if (m.error) return toast(T`No pude reproducir la voz: ${m.error}`);
   player.stop();
   hideCaption();
   player.enqueue(m.data, "", []);
 };
 handlers.voice_progress = (m) => {
   teamView.voiceProgress(m);
-  if (m.error) toast(`No pude bajar la voz: ${m.error}`, 5000);
-  else if (m.done) toast("Voz descargada. Elegila en la voz de cada agente.", 4000);
+  if (m.error) toast(T`No pude bajar la voz: ${m.error}`, 5000);
+  else if (m.done) toast(T("Voz descargada. Elegila en la voz de cada agente."), 4000);
 };
 
 /* ============================================================ panel Sistema */
@@ -2209,8 +2212,9 @@ $("openSysBtn").addEventListener("click", () => setSection("more", "sys"));
 $("sysClose").addEventListener("click", () => setSection("more"));
 $("sysBackdrop").addEventListener("click", () => openSys(false));
 $("sysBack").addEventListener("click", () => setSection("more"));
+handlers.ui_lang = () => location.reload();
 handlers.versions = (m) => systemView.setVersions(m);
-handlers.versions_done = (m) => toast(m.ok ? m.message : `No se pudo: ${m.message}`, m.ok ? 6000 : 12000);
+handlers.versions_done = (m) => toast(m.ok ? m.message : T`No se pudo: ${m.message}`, m.ok ? 6000 : 12000);
 
 /* ============================================================ menú */
 
@@ -2228,7 +2232,7 @@ function menuHalf() {
 
 function setMenuSize(size) {
   el.menu.dataset.size = size;
-  $("menuGrip").setAttribute("aria-label", size === "full" ? "Achicar menú" : "Agrandar menú");
+  $("menuGrip").setAttribute("aria-label", size === "full" ? T("Achicar menú") : T("Agrandar menú"));
 }
 
 function openMenu(open) {
@@ -2391,7 +2395,7 @@ function setContext(pct, info) {
   el.ctxLineFill.style.width = p + "%";
   el.ctxLine.dataset.level = p >= 85 ? "high" : p >= 60 ? "warn" : "ok";
   el.ctxLine.hidden = p <= 0;
-  el.ctxLine.setAttribute("aria-label", `Contexto usado: ${Math.round(p)}%`);
+  el.ctxLine.setAttribute("aria-label", T`Contexto usado: ${Math.round(p)}%`);
   showContextLabel(false);
 }
 
@@ -2400,7 +2404,7 @@ function showContextLabel(open) {
   clearTimeout(ctxTimer);
   const { pct, tokens, window: w } = state.ctx;
   if (open && tokens && w) {
-    el.ctxLineVal.textContent = `${Math.round(pct)}% · ${fmtTokens(tokens)} de ${fmtTokens(w)} tokens · tocá para resumir`;
+    el.ctxLineVal.textContent = T`${Math.round(pct)}% · ${fmtTokens(tokens)} de ${fmtTokens(w)} tokens · tocá para resumir`;
     el.ctxLine.dataset.open = "";
     ctxTimer = setTimeout(() => showContextLabel(false), 4000);
   } else {
@@ -2424,7 +2428,7 @@ state.drawerOpen = false;
 function setSession(sess) {
   if (!sess) return;
   state.session = sess;
-  const title = sess.count ? sess.title : "Conversación nueva";
+  const title = sess.count ? sess.title : T("Conversación nueva");
   el.convTitle.textContent = title;
   document.title = sess.count ? `${title} · ${who()}` : who();
 }
@@ -2433,10 +2437,10 @@ const relDate = (ts) => {
   if (!ts) return "";
   const d = new Date(ts * 1000), now = new Date();
   const days = Math.floor((now - d) / 86400000);
-  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
-  if (days < 1 || (days < 2 && now.getDate() - d.getDate() === 1)) return "ayer";
-  if (days < 7) return d.toLocaleDateString("es-AR", { weekday: "long" });
-  return d.toLocaleDateString("es-AR", { day: "numeric", month: "short" });
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+  if (days < 1 || (days < 2 && now.getDate() - d.getDate() === 1)) return T("ayer");
+  if (days < 7) return d.toLocaleDateString(LOCALE, { weekday: "long" });
+  return d.toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
 };
 
 function openDrawer(open) {
@@ -2462,7 +2466,7 @@ function renderSessions() {
   if (!items.length) {
     const e = document.createElement("p");
     e.className = "drawer__empty";
-    e.textContent = q ? "No hay conversaciones con eso." : state.tab === "own" ? "Todavía no hay conversaciones." : "No hay charlas de otros canales.";
+    e.textContent = q ? T("No hay conversaciones con eso.") : state.tab === "own" ? T("Todavía no hay conversaciones.") : T("No hay charlas de otros canales.");
     el.convList.appendChild(e);
     return;
   }
@@ -2478,21 +2482,21 @@ function clearIdleButton(n) {
   b.type = "button";
   b.className = "drawer__clear";
   const own = state.tab === "own";
-  const label = `Borrar ${n === 1 ? "la que no está" : `las ${n} que no están`} en uso`;
+  const label = T`Borrar ${n === 1 ? T("la que no está") : T`las ${n} que no están`} en uso`;
   b.textContent = label;
-  b.title = own ? "Todas menos la conversación actual" : "Todas menos la charla activa de cada canal";
+  b.title = own ? T("Todas menos la conversación actual") : T("Todas menos la charla activa de cada canal");
   let armed = 0;
   b.addEventListener("click", () => {
-    if (state.busy) return toast("Esperá a que termine de responder.");
+    if (state.busy) return toast(T("Esperá a que termine de responder."));
     if (Date.now() - armed > 4000) {
       armed = Date.now();
       b.classList.add("is-confirm");
-      b.textContent = `¿Seguro? Se borran ${n} para siempre. Tocá de nuevo`;
+      b.textContent = T`¿Seguro? Se borran ${n} para siempre. Tocá de nuevo`;
       setTimeout(() => { if (b.isConnected && Date.now() - armed >= 4000) { b.classList.remove("is-confirm"); b.textContent = label; } }, 4100);
       return;
     }
     b.disabled = true;
-    b.textContent = "Borrando…";
+    b.textContent = T("Borrando…");
     send({ type: "delete_inactive", scope: own ? "own" : "other" });
   });
   return b;
@@ -2516,7 +2520,7 @@ function sessionRow(x) {
   if (x.id === state.session?.id) {
     const now = document.createElement("span");
     now.className = "conv__badge conv__badge--now";
-    now.textContent = "Actual";
+    now.textContent = T("Actual");
     meta.appendChild(now);
   } else if (!x.own) {
     const b = document.createElement("span");
@@ -2526,11 +2530,11 @@ function sessionRow(x) {
     if (x.active) {
       const a = document.createElement("span");
       a.className = "conv__badge conv__badge--now";
-      a.textContent = "En uso";
+      a.textContent = T("En uso");
       meta.appendChild(a);
     }
   }
-  meta.append(`${relDate(x.last_active)} · ${x.count} mensajes`);
+  meta.append(T`${relDate(x.last_active)} · ${x.count} mensajes`);
   const prev = document.createElement("span");
   prev.className = "conv__preview";
   prev.textContent = x.preview;
@@ -2544,7 +2548,7 @@ function sessionRow(x) {
   const more = document.createElement("button");
   more.type = "button";
   more.className = "conv__more";
-  more.setAttribute("aria-label", "Opciones");
+  more.setAttribute("aria-label", T("Opciones"));
   more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>';
   line.append(main, more);
   row.appendChild(line);
@@ -2562,19 +2566,19 @@ function sessionRow(x) {
     return b;
   };
   if (x.own) {
-    btn("Renombrar", () => renameRow(row, x));
+    btn(T("Renombrar"), () => renameRow(row, x));
   } else {
-    btn("Ver", () => { send({ type: "open_session", id: x.id }); openDrawer(false); });
-    btn("Retomar acá", () => { send({ type: "resume_session", id: x.id }); openDrawer(false); });
+    btn(T("Ver"), () => { send({ type: "open_session", id: x.id }); openDrawer(false); });
+    btn(T("Retomar acá"), () => { send({ type: "resume_session", id: x.id }); openDrawer(false); });
   }
   const confirmText = x.active
-    ? `¿Seguro? Es la charla activa de ${x.label}: ahí empieza de cero`
-    : "¿Seguro? Tocá de nuevo";
-  const del = btn("Borrar", () => {
+    ? T`¿Seguro? Es la charla activa de ${x.label}: ahí empieza de cero`
+    : T("¿Seguro? Tocá de nuevo");
+  const del = btn(T("Borrar"), () => {
     if (!del.classList.contains("is-confirm")) {
       del.classList.add("is-confirm");
       del.textContent = confirmText;
-      setTimeout(() => { del.classList.remove("is-confirm"); del.textContent = "Borrar"; }, 4000);
+      setTimeout(() => { del.classList.remove("is-confirm"); del.textContent = T("Borrar"); }, 4000);
       return;
     }
     send({ type: "delete_session", id: x.id });
@@ -2594,10 +2598,10 @@ function renameRow(row, x) {
   const input = document.createElement("input");
   input.value = x.title;
   input.maxLength = 80;
-  input.setAttribute("aria-label", "Nuevo nombre");
+  input.setAttribute("aria-label", T("Nuevo nombre"));
   const ok = document.createElement("button");
   ok.type = "submit";
-  ok.textContent = "Guardar";
+  ok.textContent = T("Guardar");
   form.append(input, ok);
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -2617,7 +2621,7 @@ function renameRow(row, x) {
 function enterPreview(sess, history) {
   state.preview = sess;
   el.previewTitle.textContent = sess.title;
-  el.previewMeta.textContent = `${sess.label} · ${sess.count} mensajes · solo lectura`;
+  el.previewMeta.textContent = T`${sess.label} · ${sess.count} mensajes · solo lectura`;
   el.previewBar.hidden = false;
   el.chat.classList.add("is-preview");
   el.composer.classList.add("is-disabled");
@@ -2638,12 +2642,12 @@ previewDelete.addEventListener("click", () => {
   if (!state.preview) return;
   if (!previewDelete.classList.contains("is-confirm")) {
     previewDelete.classList.add("is-confirm");
-    previewDelete.textContent = state.preview.active ? "¿Seguro? Es la charla activa" : "¿Seguro?";
-    setTimeout(() => { previewDelete.classList.remove("is-confirm"); previewDelete.textContent = "Borrar"; }, 4000);
+    previewDelete.textContent = state.preview.active ? T("¿Seguro? Es la charla activa") : T("¿Seguro?");
+    setTimeout(() => { previewDelete.classList.remove("is-confirm"); previewDelete.textContent = T("Borrar"); }, 4000);
     return;
   }
   previewDelete.classList.remove("is-confirm");
-  previewDelete.textContent = "Borrar";
+  previewDelete.textContent = T("Borrar");
   send({ type: "delete_session", id: state.preview.id });
 });
 el.previewResume.addEventListener("click", () => state.preview && send({ type: "resume_session", id: state.preview.id }));
@@ -2652,19 +2656,19 @@ el.convTitle.addEventListener("click", () => openDrawer(true));
 el.convClose.addEventListener("click", () => openDrawer(false));
 el.convBackdrop.addEventListener("click", () => openDrawer(false));
 el.convNew.addEventListener("click", () => {
-  if (state.busy) return toast("Esperá a que termine de responder.");
+  if (state.busy) return toast(T("Esperá a que termine de responder."));
   send({ type: "new_session" });
   openDrawer(false);
 });
 // Conversación nueva desde la cabecera: segundo toque para confirmar (la actual queda en la lista).
 let hudNewArmed = 0;
 $("hudNew").addEventListener("click", () => {
-  if (state.busy) return toast("Esperá a que termine de responder.");
+  if (state.busy) return toast(T("Esperá a que termine de responder."));
   if (Date.now() - hudNewArmed > 3000) {
     hudNewArmed = Date.now();
     $("hudNew").classList.add("is-armed");
     setTimeout(() => $("hudNew").classList.remove("is-armed"), 3000);
-    return toast("Tocá de nuevo para empezar una conversación nueva.", 2600);
+    return toast(T("Tocá de nuevo para empezar una conversación nueva."), 2600);
   }
   hudNewArmed = 0;
   $("hudNew").classList.remove("is-armed");
@@ -2679,22 +2683,22 @@ el.convDrawer.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("
 
 let confirmClear = 0;
 el.summarize.addEventListener("click", () => {
-  if (state.busy) return toast("Esperá a que termine de responder.");
+  if (state.busy) return toast(T("Esperá a que termine de responder."));
   openDrawer(false);
   send({ type: "summarize_session" });
 });
 
 el.clearChat.addEventListener("click", () => {
-  if (state.busy) return toast("Esperá a que termine de responder.");
+  if (state.busy) return toast(T("Esperá a que termine de responder."));
   const label = el.clearChat.querySelector("span");
   if (Date.now() - confirmClear > 3000) {
     confirmClear = Date.now();
-    label.textContent = "¿Seguro? Se borra para siempre";
-    setTimeout(() => (label.textContent = "Borrar esta conversación"), 3000);
+    label.textContent = T("¿Seguro? Se borra para siempre");
+    setTimeout(() => (label.textContent = T("Borrar esta conversación")), 3000);
     return;
   }
   confirmClear = 0;
-  label.textContent = "Borrar esta conversación";
+  label.textContent = T("Borrar esta conversación");
   openDrawer(false);
   send({ type: "clear_session" });   // el servidor la borra en Hermes y abre una nueva
 });
@@ -2707,7 +2711,7 @@ function showLogin() {
   el.login.hidden = false;
   el.login.classList.remove("is-leaving");
   avatar.setActivity("sleeping");
-  setStatus("offline", "Dormida");
+  setStatus("offline", T("Dormida"));
   setTimeout(() => el.password.focus(), 50);
 }
 
@@ -2724,6 +2728,8 @@ el.loginForm.addEventListener("submit", async (e) => {
       body: JSON.stringify({ password: el.password.value, username: $("username").value.trim().toLowerCase() }),
     });
     if (r.ok) {
+      const { lang } = await r.json().catch(() => ({}));
+      if (lang && lang !== LANG) { location.reload(); return; }     // su cuenta usa otro idioma
       el.password.value = "";
       el.login.classList.add("is-leaving");
       document.body.classList.remove("is-locked");
@@ -2739,14 +2745,14 @@ el.loginForm.addEventListener("submit", async (e) => {
     }
     const body = await r.json().catch(() => ({}));
     el.loginError.textContent = r.status === 429
-      ? `Demasiados intentos. Probá en ${Math.ceil((body.retry_after || 60) / 60)} min.`
-      : (state.accounts ? "Usuario o contraseña incorrectos." : "Contraseña incorrecta.");
+      ? T`Demasiados intentos. Probá en ${Math.ceil((body.retry_after || 60) / 60)} min.`
+      : (state.accounts ? T("Usuario o contraseña incorrectos.") : T("Contraseña incorrecta."));
     el.loginForm.classList.remove("is-shaking");
     void el.loginForm.offsetWidth;
     el.loginForm.classList.add("is-shaking");
     avatar.onPoke();
   } catch {
-    el.loginError.textContent = "No pude conectar con el servidor.";
+    el.loginError.textContent = T("No pude conectar con el servidor.");
   } finally {
     el.loginBtn.disabled = false;
   }
@@ -2764,7 +2770,7 @@ function frame() {
     if (!player.playing) avatar.setInputLevel(state.hearing ? Math.max(0.25, loop.level()) : loop.level() * 0.5);
     if (!loop.muted && !player.playing && !state.busy && !state.voicePending && loop.quietFor() > TALK_IDLE_EXIT) {
       exitTalk();
-      toast("Modo conversación pausado: nadie habló en 3 minutos.", 4000);
+      toast(T("Modo conversación pausado: nadie habló en 3 minutos."), 4000);
     }
   }
   avatar.setMouthShape?.(player.playing ? player.mouthShape() : null);
@@ -2800,7 +2806,7 @@ async function init() {
   autosize();
   showEmpty();
   requestAnimationFrame(frame);
-  if (!window.isSecureContext) toast("Conexión no segura: el micrófono no va a funcionar.", 6000);
+  if (!window.isSecureContext) toast(T("Conexión no segura: el micrófono no va a funcionar."), 6000);
   try {
     const r = await fetch("/api/me", { credentials: "same-origin" });
     const me = await r.json();
@@ -2827,9 +2833,9 @@ async function init() {
         else { const [p, id] = hm[2].split(":").map(decodeURIComponent); openReplay(p, id); }
       }, 1500);
     }
-    if (!me.configured) el.loginError.textContent = "Falta configurar la contraseña en el servidor.";
+    if (!me.configured) el.loginError.textContent = T("Falta configurar la contraseña en el servidor.");
   } catch {
-    setStatus("offline", "Servidor inaccesible");
+    setStatus("offline", T("Servidor inaccesible"));
     avatar.setActivity("sleeping");
     setTimeout(init, 4000);
   }
@@ -2854,7 +2860,7 @@ function applyAgent(a, announce = false) {
   const changed = state.agent && state.agent.id !== a.id;
   state.agent = a;
   $("agentName").textContent = a.name;
-  el.input.placeholder = `Escribile a ${a.name}…`;
+  el.input.placeholder = T`Escribile a ${a.name}…`;
   $("miniName").textContent = a.name;
   document.querySelector('.nav__btn[data-section="chat"] span').textContent = a.name;
   el.app.dataset.agent = a.main ? "" : a.id;
@@ -2862,7 +2868,7 @@ function applyAgent(a, announce = false) {
   // El agente principal tiene su cara; un subagente se ve como el núcleo, con otro color.
   const style = a.main ? store.get("avatarStyle", "full") : "core";
   if (avatar.style !== style && avatar.setStyle(style)) document.documentElement.dataset.avatar = avatar.style;
-  if (changed && announce) toast(`Ahora hablás con ${a.name}.`, 2500);
+  if (changed && announce) toast(T`Ahora hablás con ${a.name}.`, 2500);
   renderAgentPop();
 }
 
@@ -2888,7 +2894,7 @@ function agentPop(open) {
 
 function chooseAgent(id) {
   if (id === state.agent?.id) return;
-  if (state.busy) { toast(`${who()} todavía está respondiendo.`); return; }
+  if (state.busy) { toast(T`${who()} todavía está respondiendo.`); return; }
   send({ type: "agent", id });
 }
 

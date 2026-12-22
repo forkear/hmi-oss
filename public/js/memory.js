@@ -3,12 +3,13 @@
 // que el agente principal encontraría, y cuando ella recuerda algo en una charla se resalta en vivo.
 // Se carga recién al abrir el panel (import dinámico desde main.js).
 
+import { T, LOCALE } from "./i18n.js";
 import { mainName } from "./names.js";
 import { can } from "./perms.js";
 
 const CORE = { memory: "#e3be6a", user: "#f6dc96" };
 const PALETTE = ["#00f0ff", "#ff2a6d", "#fcee0a", "#39ff88", "#b48cff", "#ff9b3d", "#4d8dff", "#ff7aa2", "#8cfbff"];
-const GROUP_NAMES = { get memory() { return `Núcleo · ${mainName()}`; }, user: "Núcleo · Usuario" };
+const GROUP_NAMES = { get memory() { return T`Núcleo · ${mainName()}`; }, user: T("Núcleo · Usuario") };
 
 export class MemoryView {
   /** @param {HTMLElement} root  el contenedor #memview (ya existe en index.html) */
@@ -62,10 +63,10 @@ export class MemoryView {
       this.forgetId = node.id;
       this.traces = [];
       $("#memForgetText").textContent = node.kind === "core"
-        ? `¿Olvidar esta entrada de ${node.group === "user" ? "USER.md" : "MEMORY.md"}? ${mainName()} la tiene siempre presente; deja de saberla desde la próxima conversación.`
-        : "¿Olvidar este recuerdo de la memoria larga?";
+        ? T`¿Olvidar esta entrada de ${node.group === "user" ? "USER.md" : "MEMORY.md"}? ${mainName()} la tiene siempre presente; deja de saberla desde la próxima conversación.`
+        : T("¿Olvidar este recuerdo de la memoria larga?");
       $("#memTracesWrap").hidden = true;
-      $("#memTracesList").replaceChildren(Object.assign(document.createElement("li"), { textContent: "Buscando dónde más aparece…" }));
+      $("#memTracesList").replaceChildren(Object.assign(document.createElement("li"), { textContent: T("Buscando dónde más aparece…") }));
       $("#memCardForget").hidden = true;
       this.forgetBox.hidden = false;
       $("#memForgetYes").disabled = true;
@@ -76,7 +77,7 @@ export class MemoryView {
     $("#memForgetYes").addEventListener("click", () => {
       if (!this.forgetId) return;
       $("#memForgetYes").disabled = true;
-      $("#memForgetYes").textContent = "Olvidando…";
+      $("#memForgetYes").textContent = T("Olvidando…");
       const traces = $("#memTracesChk").checked ? (this.traces || []).map((t) => t.id) : [];
       this.send({ type: "memory_forget", id: this.forgetId, traces });
     });
@@ -92,7 +93,7 @@ export class MemoryView {
     const $ = (id) => this.root.querySelector(id);
     this.forgetBox.hidden = true;
     $("#memCardForget").hidden = false;
-    $("#memForgetYes").textContent = "Sí, olvidar";
+    $("#memForgetYes").textContent = T("Sí, olvidar");
     $("#memForgetYes").disabled = false;
     this.forgetId = null;
   }
@@ -105,14 +106,14 @@ export class MemoryView {
     $("#memForgetYes").disabled = false;
     const list = $("#memTracesList");
     if (!items.length) {
-      list.replaceChildren(Object.assign(document.createElement("li"), { textContent: "No aparece en otras charlas guardadas." }));
+      list.replaceChildren(Object.assign(document.createElement("li"), { textContent: T("No aparece en otras charlas guardadas.") }));
       return;
     }
     $("#memTracesWrap").hidden = false;
-    $("#memTracesLabel").textContent = `Borrar también ${items.length} ${items.length === 1 ? "fragmento" : "fragmentos"} de charlas donde aparece`;
+    $("#memTracesLabel").textContent = T`Borrar también ${items.length} ${items.length === 1 ? T("fragmento") : T("fragmentos")} de charlas donde aparece`;
     list.replaceChildren(...items.map((t) => {
       const li = document.createElement("li");
-      li.append(Object.assign(document.createElement("b"), { textContent: t.role === "user" ? "Vos: " : `${mainName()}: ` }), t.text);
+      li.append(Object.assign(document.createElement("b"), { textContent: t.role === "user" ? T("Vos: ") : `${mainName()}: ` }), t.text);
       return li;
     }));
   }
@@ -122,7 +123,7 @@ export class MemoryView {
       this._banner(`⚠ ${m.error}`, 7000);
       const yes = this.root.querySelector("#memForgetYes");
       yes.disabled = false;
-      yes.textContent = "Sí, olvidar";
+      yes.textContent = T("Sí, olvidar");
       return;
     }
     this._closeForget();
@@ -130,8 +131,8 @@ export class MemoryView {
     this.input.value = "";          // lo buscado ya no está: que la búsqueda no tape los avisos
     this.clearSearch();
     this.undoId = m.trash;
-    const extra = m.turns ? ` y ${m.turns} ${m.turns === 1 ? "fragmento" : "fragmentos"} de charlas` : "";
-    this.root.querySelector("#memUndoText").textContent = `Olvidado: «${m.label}»${extra}`;
+    const extra = m.turns ? T` y ${m.turns} ${m.turns === 1 ? T("fragmento") : T("fragmentos")} de charlas` : "";
+    this.root.querySelector("#memUndoText").textContent = T`Olvidado: «${m.label}»${extra}`;
     this.root.querySelector("#memUndo").hidden = false;
     clearTimeout(this.undoTimer);
     this.undoTimer = setTimeout(() => this._hideUndo(), 15000);
@@ -146,7 +147,7 @@ export class MemoryView {
   }
 
   restored(m) {
-    this._banner(m.error ? `⚠ ${m.error}` : `↺ Restaurado: «${m.label}»`, 5000);
+    this._banner(m.error ? `⚠ ${m.error}` : T`↺ Restaurado: «${m.label}»`, 5000);
   }
 
   setTrash(items) {
@@ -154,7 +155,7 @@ export class MemoryView {
     const btn = $("#memTrashBtn");
     btn.hidden = !items.length || !can("memory_trash");
     btn.textContent = String(items.length);
-    btn.setAttribute("aria-label", `Papelera: ${items.length} ${items.length === 1 ? "elemento" : "elementos"}`);
+    btn.setAttribute("aria-label", T`Papelera: ${items.length} ${items.length === 1 ? T("elemento") : T("elementos")}`);
     btn.title = btn.getAttribute("aria-label");
     const list = $("#memTrashList");
     if (!items.length) {
@@ -164,14 +165,14 @@ export class MemoryView {
     }
     list.replaceChildren(...items.map((it) => {
       const li = document.createElement("li");
-      const when = new Date(it.ts * 1000).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      const when = new Date(it.ts * 1000).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       const where = it.type === "rows" ? "LanceDB" : it.group === "user" ? "USER.md" : "MEMORY.md";
       const info = document.createElement("div");
-      info.append(Object.assign(document.createElement("span"), { textContent: it.label || "(sin texto)" }),
-        Object.assign(document.createElement("small"), { textContent: `${where} · ${when}${it.turns ? ` · +${it.turns} fragmentos` : ""}` }));
+      info.append(Object.assign(document.createElement("span"), { textContent: it.label || T("(sin texto)") }),
+        Object.assign(document.createElement("small"), { textContent: `${where} · ${when}${it.turns ? T` · +${it.turns} fragmentos` : ""}` }));
       const b = document.createElement("button");
       b.type = "button";
-      b.textContent = "Restaurar";
+      b.textContent = T("Restaurar");
       b.addEventListener("click", () => { b.disabled = true; this.send({ type: "memory_restore", id: it.id }); });
       li.append(info, b);
       return li;
@@ -195,7 +196,7 @@ export class MemoryView {
 
   setGraph(g) {
     if (g.error) {
-      this.stats.textContent = "No pude leer la memoria";
+      this.stats.textContent = T("No pude leer la memoria");
       this._banner(`⚠ ${g.error}`, 0);
       return;
     }
@@ -206,9 +207,9 @@ export class MemoryView {
     this.colors = { ...CORE };
     groups.forEach((gr, i) => { this.colors[gr] = PALETTE[i % PALETTE.length]; });
     this._legend(groups);
-    this.stats.textContent = g.facts ? `${g.core} notas · ${g.facts} recuerdos` : `${g.core} ${g.core === 1 ? "nota" : "notas"}`;
+    this.stats.textContent = g.facts ? T`${g.core} notas · ${g.facts} recuerdos` : `${g.core} ${g.core === 1 ? T("nota") : T("notas")}`;
     if (g.notice && !/posiciones|embeddings/i.test(g.notice)) this._banner(`⚠ ${g.notice}`, 8000);
-    if (g.truncated) this._banner(`Se muestran los ${g.facts} recuerdos más nuevos (hay ${g.truncated} más).`, 6000);
+    if (g.truncated) this._banner(T`Se muestran los ${g.facts} recuerdos más nuevos (hay ${g.truncated} más).`, 6000);
     this._render();
     const idx = keepSel ? this.nodes.findIndex((n) => n.id === keepSel) : -1;
     this.select(idx);
@@ -241,15 +242,15 @@ export class MemoryView {
       return b;
     }));
     if (!idx.length) this.list.append(Object.assign(document.createElement("p"), { className: "memlist__empty",
-      textContent: q ? "No encontré nada con eso." : `${mainName()} todavía no anotó nada.` }));
+      textContent: q ? T("No encontré nada con eso.") : T`${mainName()} todavía no anotó nada.` }));
   }
 
   setHits(q, hits, error) {
     if (q !== this.input.value.trim()) return;
     if (error) { this._banner(`⚠ ${error}`, 5000); return; }
     this._light(hits.map((h) => [h.id, h.score]));
-    this._banner(hits.length ? `${hits.length} ${hits.length === 1 ? "recuerdo parecido" : "recuerdos parecidos"} a «${q}»`
-      : `Nada parecido a «${q}»`, 4000);
+    this._banner(hits.length ? `${hits.length} ${hits.length === 1 ? T("recuerdo parecido") : "recuerdos parecidos"} a «${q}»`
+      : T`Nada parecido a «${q}»`, 4000);
   }
 
   clearSearch() {
@@ -264,7 +265,7 @@ export class MemoryView {
     if (!this.open || !this.graph) { this.pendingRecall = { ids, query, t: performance.now() }; return; }
     this.input.value = "";
     this._light(ids.map((id, i) => [id, 1 - i * 0.01]));
-    this._banner(`✦ ${mainName()} recordó${query ? ` «${query}»` : ""}`, 6000);
+    this._banner(T`✦ ${mainName()} recordó${query ? ` «${query}»` : ""}`, 6000);
   }
 
   _light(pairs) {
@@ -291,11 +292,11 @@ export class MemoryView {
     this.card.querySelector("#memCardGroup").textContent = GROUP_NAMES[node.group] || node.group;
     this.card.querySelector("#memCardText").textContent = node.text;
     const meta = [];
-    if (node.kind === "core") meta.push(node.group === "user" ? "USER.md · siempre cargado" : "MEMORY.md · siempre cargado");
+    if (node.kind === "core") meta.push(node.group === "user" ? T("USER.md · siempre cargado") : T("MEMORY.md · siempre cargado"));
     else {
-      meta.push("memoria larga");
-      if (node.created) meta.push(new Date(node.created).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" }));
-      if (node.source) meta.push(node.source === "remember" ? "guardado a propósito" : node.source === "extraction" ? "extraído de una charla" : node.source);
+      meta.push(T("memoria larga"));
+      if (node.created) meta.push(new Date(node.created).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" }));
+      if (node.source) meta.push(node.source === "remember" ? T("guardado a propósito") : node.source === "extraction" ? T("extraído de una charla") : node.source);
     }
     this.card.querySelector("#memCardMeta").textContent = meta.join(" · ");
     const tags = this.card.querySelector("#memCardTags");
@@ -308,7 +309,7 @@ export class MemoryView {
       b.type = "button";
       b.style.setProperty("--node", this.colors[this.nodes[j].group] || "#8796b0");
       b.textContent = this.nodes[j].label;
-      b.title = `Parecido ${Math.round(w * 100)}%`;
+      b.title = T`Parecido ${Math.round(w * 100)}%`;
       b.addEventListener("click", () => this.select(j));
       return b;
     }));

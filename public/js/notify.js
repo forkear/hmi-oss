@@ -4,6 +4,7 @@
 //   notify({ kind, title, body, meta, action: { label, run }, ms })
 //   toast("texto", ms)  → igual que antes; el tipo se deduce del texto
 
+import { T } from "./i18n.js";
 const ICONS = {
   ok: '<path d="M5 12.5l4.2 4.2L19 7"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
@@ -27,7 +28,7 @@ export class Notifier {
     this.box = document.createElement("section");
     this.box.className = "ntf-stack";
     this.box.setAttribute("aria-live", "polite");
-    this.box.setAttribute("aria-label", "Notificaciones");
+    this.box.setAttribute("aria-label", T("Notificaciones"));
     document.body.append(this.box);
   }
 

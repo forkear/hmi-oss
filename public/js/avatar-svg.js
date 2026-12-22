@@ -7,6 +7,7 @@
    El color de acento (iris, halo, costuras) sigue al ánimo vía la variable CSS --accent.
    ============================================================ */
 
+import { T as translate } from "./i18n.js";
 const NS = "http://www.w3.org/2000/svg";
 
 /* Valores objetivo por ánimo; todo se interpola suavemente.
@@ -59,7 +60,7 @@ function buildSVG(uid) {
   svg.setAttribute("viewBox", "0 0 400 500");
   svg.setAttribute("class", "av-svg");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Avatar del agente");
+  svg.setAttribute("aria-label", translate("Avatar del agente"));
 
   // Rostro de porcelana: más fino hacia el mentón.
   const face = "M200 90 C246 90 268 122 268 166 C268 200 262 224 248 246 C234 266 216 281 200 284 C184 281 166 266 152 246 C138 224 132 200 132 166 C132 122 154 90 200 90 Z";

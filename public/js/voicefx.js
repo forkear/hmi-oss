@@ -1,6 +1,7 @@
 // Respuesta visual mientras se dicta: barras que siguen la voz y un reloj mientras escucha, y "procesando" con
 // lo que se entendió mientras el servidor transcribe y ordena. Se usa en el rumbo, las reuniones y las tareas.
 
+import { T } from "./i18n.js";
 const BARS = 9;
 
 /**
@@ -8,7 +9,7 @@ const BARS = 9;
  * level(): 0..1, el volumen del micrófono (opcional).
  * heard: lo que ya se transcribió (opcional; se muestra mientras procesa).
  */
-export function voiceStatus(busy, { level = null, heard = "", since = Date.now(), thinking = "Procesando lo que dijiste…" } = {}) {
+export function voiceStatus(busy, { level = null, heard = "", since = Date.now(), thinking = T("Procesando lo que dijiste…") } = {}) {
   if (busy !== "listening" && busy !== "thinking") return null;
   const box = document.createElement("div");
   box.className = `vfx vfx--${busy}`;
@@ -21,7 +22,7 @@ export function voiceStatus(busy, { level = null, heard = "", since = Date.now()
     for (let i = 0; i < BARS; i++) bars.append(document.createElement("i"));
     const txt = document.createElement("span");
     txt.className = "vfx__txt";
-    txt.textContent = "Te escucho… cuando termines, tocá «Terminar de hablar».";
+    txt.textContent = T("Te escucho… cuando termines, tocá «Terminar de hablar».");
     const clock = document.createElement("b");
     clock.className = "vfx__clock";
     box.append(bars, txt, clock);
@@ -47,7 +48,7 @@ export function voiceStatus(busy, { level = null, heard = "", since = Date.now()
     spin.setAttribute("aria-hidden", "true");
     const txt = document.createElement("span");
     txt.className = "vfx__txt";
-    txt.textContent = heard ? "Entendí esto; ahora lo ordeno…" : thinking;
+    txt.textContent = heard ? T("Entendí esto; ahora lo ordeno…") : thinking;
     box.append(spin, txt);
     if (heard) {
       const q = document.createElement("q");

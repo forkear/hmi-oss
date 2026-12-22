@@ -9,6 +9,7 @@
 // abre su ficha con lo que está haciendo, hace cuánto, si su proceso vive, y acciones.
 // Se carga recién al abrir el panel (import dinámico desde main.js).
 
+import { T, LOCALE } from "./i18n.js";
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, MeshBasicMaterial, IcosahedronGeometry, OctahedronGeometry,
   SphereGeometry, TorusGeometry, RingGeometry, BoxGeometry, BufferGeometry, Float32BufferAttribute, Points,
@@ -23,28 +24,28 @@ const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)")
 const TAU = Math.PI * 2;
 
 const MAIN_COLORS = { idle: "#00f0ff", listening: "#39ff88", thinking: "#fcee0a", working: "#ff9b3d", speaking: "#b48cff", sleeping: "#4b5873" };
-const MAIN_LABELS = { idle: "en espera", listening: "escuchando", thinking: "pensando", working: "usando herramientas", speaking: "hablando", sleeping: "dormida" };
+const MAIN_LABELS = { idle: T("en espera"), listening: T("escuchando"), thinking: T("pensando"), working: T("usando herramientas"), speaking: T("hablando"), sleeping: T("dormida") };
 const STATE = {           // estado del agente → [color fijo o null (usa su tono), brillo, parpadeo Hz, texto]
-  libre: [null, 0.35, 0, "libre"],
-  arrancando: [null, 0.75, 0.6, "arrancando"],
-  trabajando: [null, 1, 0.9, "trabajando"],
-  quieto: ["#ffb020", 0.8, 0.35, "quieto"],
-  trabado: ["#ff2a6d", 1, 1.2, "trabado"],
-  bucle: ["#ff2a6d", 1.1, 3, "en bucle"],
-  bloqueado: ["#ff5050", 0.55, 0, "bloqueado"],
+  libre: [null, 0.35, 0, T("libre")],
+  arrancando: [null, 0.75, 0.6, T("arrancando")],
+  trabajando: [null, 1, 0.9, T("trabajando")],
+  quieto: ["#ffb020", 0.8, 0.35, T("quieto")],
+  trabado: ["#ff2a6d", 1, 1.2, T("trabado")],
+  bucle: ["#ff2a6d", 1.1, 3, T("en bucle")],
+  bloqueado: ["#ff5050", 0.55, 0, T("bloqueado")],
 };
 const TASK_COLORS = { running: null, claimed: null, ready: "#4d8dff", todo: "#4d8dff", triage: "#ff2a6d", scheduled: "#4d8dff",
   blocked: "#ff2a6d", review: "#fcee0a", done: "#39ff88" };
-const TASK_LABELS = { running: "trabajando", claimed: "tomada", ready: "lista", todo: "en cola", triage: "por definir (se trabó dos veces)",
-  scheduled: "programada", blocked: "bloqueada", review: "a revisar", done: "terminada" };
-const PULSE_TEXT = { ok: "avanza", quieto: "quieto", trabado: "trabado", bucle: "en bucle" };
+const TASK_LABELS = { running: T("trabajando"), claimed: T("tomada"), ready: T("lista"), todo: T("en cola"), triage: T("por definir (se trabó dos veces)"),
+  scheduled: T("programada"), blocked: T("bloqueada"), review: T("a revisar"), done: T("terminada") };
+const PULSE_TEXT = { ok: T("avanza"), quieto: T("quieto"), trabado: T("trabado"), bucle: T("en bucle") };
 const TOOL_VERBS = {       // herramienta de Hermes → qué está haciendo, en criollo
-  terminal: "terminal", read_file: "lee", write_file: "escribe", patch: "edita", search_files: "busca",
-  execute_code: "ejecuta código", browser_exec: "navegador", web_search: "busca en la web", web_extract: "lee una página",
-  skill_view: "consulta una habilidad", kanban_show: "mira la tarea", kanban_list: "mira el tablero",
-  kanban_create: "crea una tarea", kanban_complete: "termina la tarea", kanban_block: "pide ayuda",
-  kanban_unblock: "desbloquea", kanban_comment: "comenta", kanban_heartbeat: "avisa que sigue",
-  lancedb_recall: "recuerda", lancedb_remember: "guarda un recuerdo", lancedb_forget: "olvida algo", delegate_task: "delega",
+  terminal: T("terminal"), read_file: T("lee"), write_file: T("escribe"), patch: T("edita"), search_files: T("busca"),
+  execute_code: T("ejecuta código"), browser_exec: T("navegador"), web_search: T("busca en la web"), web_extract: T("lee una página"),
+  skill_view: T("consulta una habilidad"), kanban_show: T("mira la tarea"), kanban_list: T("mira el tablero"),
+  kanban_create: T("crea una tarea"), kanban_complete: T("termina la tarea"), kanban_block: T("pide ayuda"),
+  kanban_unblock: T("desbloquea"), kanban_comment: T("comenta"), kanban_heartbeat: T("avisa que sigue"),
+  lancedb_recall: T("recuerda"), lancedb_remember: T("guarda un recuerdo"), lancedb_forget: T("olvida algo"), delegate_task: T("delega"),
 };
 const verb = (tool) => TOOL_VERBS[tool] || (tool || "").replace(/_/g, " ");
 const FOCUS_DIST = { main: 15, agent: 8.5, task: 5.5, svc: 7 };   // a qué distancia vuela la cámara al elegir un nodo
@@ -64,7 +65,7 @@ function ago(sec) {
   return `${Math.floor(sec / 3600)} h ${Math.floor((sec % 3600) / 60)} min`;
 }
 function clock(ts) {
-  return new Date(ts * 1000).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return new Date(ts * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 function mk(tag, cls, text) {
   const e = document.createElement(tag);
@@ -543,8 +544,8 @@ export class PulseView {
       if (n.kind === "main") {
         b.textContent = mainName();
         const busyTeam = (this.data?.agents || []).filter((a) => !a.main && WORKING.includes(a.state)).length;
-        s.textContent = MAIN_LABELS[this.mainAct] || "en espera";
-        if (busyTeam) task.textContent = `coordina · ${busyTeam} trabajando`;
+        s.textContent = MAIN_LABELS[this.mainAct] || T("en espera");
+        if (busyTeam) task.textContent = T`coordina · ${busyTeam} trabajando`;
         n.label.dataset.tone = this.mainAct === "idle" ? "" : "on";
       } else if (n.kind === "agent") {
         const a = n.data || {};
@@ -555,26 +556,26 @@ export class PulseView {
         if (r) {
           // lo importante a la vista: qué tarea, qué paso y hace cuánto se movió
           const lim = this.data?.limits || {};
-          s.textContent = r.loop ? (r.loop.period > 1 ? `en círculo · ${r.loop.times}/${lim.cycle_stop ?? 5} vueltas` : `en bucle · ${r.loop.times}/${lim.loop_stop ?? 8} repeticiones`)
-            : r.alive === false ? "trabado · proceso caído"
-            : `${st[3]} · ${r.idle < 20 ? "ahora" : `hace ${ago(r.idle)}`}`;
+          s.textContent = r.loop ? (r.loop.period > 1 ? T`en círculo · ${r.loop.times}/${lim.cycle_stop ?? 5} vueltas` : T`en bucle · ${r.loop.times}/${lim.loop_stop ?? 8} repeticiones`)
+            : r.alive === false ? T("trabado · proceso caído")
+            : `${st[3]} · ${r.idle < 20 ? T("ahora") : T`hace ${ago(r.idle)}`}`;
           task.textContent = `▸ ${t.title}`;
           if (r.tool) step.textContent = `› ${verb(r.tool)}${r.tool_args ? ` ${r.tool_args}` : ""}`;
-          else if (r.opencode) step.textContent = "› OpenCode programando";
+          else if (r.opencode) step.textContent = T("› OpenCode programando");
         } else {
-          const extra = [a.queued ? `${a.queued} en cola` : "", a.paused ? `${a.paused} en pausa` : "", a.blocked ? `${a.blocked} bloqueada${a.blocked > 1 ? "s" : ""}` : "", n.hidden ? `+${n.hidden}` : ""].filter(Boolean).join(" · ");
+          const extra = [a.queued ? T`${a.queued} en cola` : "", a.paused ? T`${a.paused} en pausa` : "", a.blocked ? T`${a.blocked} bloqueada${a.blocked > 1 ? "s" : ""}` : "", n.hidden ? `+${n.hidden}` : ""].filter(Boolean).join(" · ");
           s.textContent = st[3] + (extra ? ` · ${extra}` : "");
         }
         n.label.dataset.tone = a.state || "libre";
       } else if (n.kind === "task") {
         const d = n.data || {};
         b.textContent = d.title || n.task;
-        s.textContent = d.run?.pulse === "bucle" ? "en bucle" : d.run?.pulse === "trabado" ? "trabada" : "bloqueada";
+        s.textContent = d.run?.pulse === "bucle" ? T("en bucle") : d.run?.pulse === "trabado" ? T("trabada") : T("bloqueada");
         n.label.dataset.tone = "bad";
       } else if (n.kind === "svc") {
         const sv = n.data || {};
         b.textContent = sv.label || n.svc;
-        s.textContent = sv.ok ? "ok" : "sin respuesta";
+        s.textContent = sv.ok ? "ok" : T("sin respuesta");
         n.label.dataset.tone = sv.ok ? "ok" : "bad";
       }
     }
@@ -584,7 +585,7 @@ export class PulseView {
     const m = this.data;
     const subs = (m.agents || []).filter((a) => !a.main);
     const working = subs.filter((a) => ["trabajando", "arrancando", "quieto", "trabado", "bucle"].includes(a.state)).length;
-    this.sub.textContent = `${subs.length} agentes · ${working} trabajando · ${clock(m.at)}`;
+    this.sub.textContent = T`${subs.length} agentes · ${working} trabajando · ${clock(m.at)}`;
   }
 
   _strip() {
@@ -598,28 +599,28 @@ export class PulseView {
       if (attrs.feed) { c.type = "button"; c.dataset.feed = "1"; }
       chips.push(c);
     };
-    chip("pv-chip--ok", `● ${count("ok")} avanzan`);
-    if (count("quieto")) chip("pv-chip--warn", `◐ ${count("quieto")} quieto${count("quieto") > 1 ? "s" : ""}`);
+    chip("pv-chip--ok", T`● ${count("ok")} avanzan`);
+    if (count("quieto")) chip("pv-chip--warn", T`◐ ${count("quieto")} quieto${count("quieto") > 1 ? "s" : ""}`);
     const bad = count("trabado") + count("bucle");
-    if (bad) chip("pv-chip--bad", `▲ ${bad} trabad${bad > 1 ? "as" : "a"}`);
+    if (bad) chip("pv-chip--bad", T`▲ ${bad} trabad${bad > 1 ? "as" : "a"}`);
     const queued = (m.tasks || []).filter((t) => ["ready", "todo", "scheduled"].includes(t.status) && !t.paused).length;
-    if (queued) chip("", `${queued} en cola`);
+    if (queued) chip("", T`${queued} en cola`);
     const paused = (m.tasks || []).filter((t) => t.paused).length;
-    if (paused) chip("", `❚❚ ${paused} en pausa`);
+    if (paused) chip("", T`❚❚ ${paused} en pausa`);
     const blocked = (m.tasks || []).filter((t) => t.status === "blocked" || t.status === "triage").length;
-    if (blocked) chip("pv-chip--bad", `${blocked} bloqueada${blocked > 1 ? "s" : ""}`);
+    if (blocked) chip("pv-chip--bad", T`${blocked} bloqueada${blocked > 1 ? "s" : ""}`);
     const svc = m.services || [];
     const down = svc.filter((s) => !s.ok);
-    chip(down.length ? "pv-chip--bad" : "pv-chip--ok", down.length ? `${down.length} servicio${down.length > 1 ? "s" : ""} caído${down.length > 1 ? "s" : ""}` : `servicios ${svc.length}/${svc.length}`);
+    chip(down.length ? "pv-chip--bad" : "pv-chip--ok", down.length ? T`${down.length} servicio${down.length > 1 ? "s" : ""} caído${down.length > 1 ? "s" : ""}` : T`servicios ${svc.length}/${svc.length}`);
     const alarms = (m.events || []).filter((e) => e.alarm && m.at - e.at < 3600).length;
-    chip(alarms ? "pv-chip--bad" : "", alarms ? `Actividad · ${alarms} alerta${alarms > 1 ? "s" : ""}` : "Actividad", { feed: true });
+    chip(alarms ? "pv-chip--bad" : "", alarms ? T`Actividad · ${alarms} alerta${alarms > 1 ? "s" : ""}` : T("Actividad"), { feed: true });
     this.strip.replaceChildren(...chips);
   }
 
   _feed() {
     const list = this.feed.querySelector(".pv-feed__list");
     const ev = this.data?.events || [];
-    if (!ev.length) { list.replaceChildren(mk("p", "pv-feed__empty", "Sin movimiento en el tablero todavía.")); return; }
+    if (!ev.length) { list.replaceChildren(mk("p", "pv-feed__empty", T("Sin movimiento en el tablero todavía."))); return; }
     list.replaceChildren(...ev.map((e) => {
       const r = mk("button", `pv-ev${e.alarm ? " is-alarm" : ""} pv-ev--${e.kind}`);
       r.type = "button";
@@ -779,74 +780,74 @@ export class PulseView {
     const runRows = (t) => {
       const r = t.run;
       if (!r) return;
-      row("Pulso", `${PULSE_TEXT[r.pulse] || r.pulse} · sin actividad hace ${ago(r.idle)}`, `is-${r.pulse}`);
+      row(T("Pulso"), T`${PULSE_TEXT[r.pulse] || r.pulse} · sin actividad hace ${ago(r.idle)}`, `is-${r.pulse}`);
       const lim = this.data.limits || {};
-      if (r.loop?.period > 1) row("Repite", `en círculo, ${r.loop.times} vueltas (aviso a las ${lim.cycle_warn ?? 3}, se detiene a las ${lim.cycle_stop ?? 5}): ${r.loop.args}`, "is-bucle");
-      else if (r.loop) row("Repite", `${r.loop.times} veces (aviso a las ${lim.loop_warn ?? 5}, se detiene a las ${lim.loop_stop ?? 8}): ${r.loop.tool} · ${r.loop.args}`, "is-bucle");
-      if (r.loop?.done) row("Ojo", "OpenCode ya había terminado: si se detiene, vuelve a la cola para cerrarla");
-      if (r.tool) row("Último paso", `${r.tool}${r.tool_args ? ` · ${r.tool_args}` : ""}`);
-      if (r.activity) row("Hermes dice", r.activity);
-      if (r.tools != null) row("Pasos", `${plural(r.tools, "herramienta")} · ${plural(r.calls, "llamada")} al modelo`);
-      row("Trabajando hace", r.started ? ago(now - r.started) : "");
-      row("Proceso", r.alive === false ? `no existe (pid ${r.pid}): la tarea quedó huérfana` : r.alive ? `vivo (pid ${r.pid})` : "", r.alive === false ? "is-trabado" : "");
-      if (r.opencode) row("OpenCode", "programando ahora en la carpeta");
-      if (!r.session) row("Sesión", "todavía no aparece la sesión del agente");
+      if (r.loop?.period > 1) row(T("Repite"), T`en círculo, ${r.loop.times} vueltas (aviso a las ${lim.cycle_warn ?? 3}, se detiene a las ${lim.cycle_stop ?? 5}): ${r.loop.args}`, "is-bucle");
+      else if (r.loop) row(T("Repite"), T`${r.loop.times} veces (aviso a las ${lim.loop_warn ?? 5}, se detiene a las ${lim.loop_stop ?? 8}): ${r.loop.tool} · ${r.loop.args}`, "is-bucle");
+      if (r.loop?.done) row(T("Ojo"), T("OpenCode ya había terminado: si se detiene, vuelve a la cola para cerrarla"));
+      if (r.tool) row(T("Último paso"), `${r.tool}${r.tool_args ? ` · ${r.tool_args}` : ""}`);
+      if (r.activity) row(T("Hermes dice"), r.activity);
+      if (r.tools != null) row(T("Pasos"), T`${plural(r.tools, T("herramienta"))} · ${plural(r.calls, T("llamada"))} al modelo`);
+      row(T("Trabajando hace"), r.started ? ago(now - r.started) : "");
+      row(T("Proceso"), r.alive === false ? T`no existe (pid ${r.pid}): la tarea quedó huérfana` : r.alive ? T`vivo (pid ${r.pid})` : "", r.alive === false ? "is-trabado" : "");
+      if (r.opencode) row("OpenCode", T("programando ahora en la carpeta"));
+      if (!r.session) row(T("Sesión"), T("todavía no aparece la sesión del agente"));
     };
 
     if (id === "main") {
       title = mainName();
-      sub = "Agente principal · coordina al equipo";
+      sub = T("Agente principal · coordina al equipo");
       tone = this.mainAct;
       const me = this.byAgent?.get("default");
-      row("Ahora", MAIN_LABELS[this.mainAct] || this.mainAct);
-      if (this.data.main?.talking_to && this.data.main.talking_to !== "default") row("En el chat", `estás hablando con ${this.data.main.talking_to}`);
-      row("Modelo", me?.model);
+      row(T("Ahora"), MAIN_LABELS[this.mainAct] || this.mainAct);
+      if (this.data.main?.talking_to && this.data.main.talking_to !== "default") row(T("En el chat"), T`estás hablando con ${this.data.main.talking_to}`);
+      row(T("Modelo"), me?.model);
       const subs = (this.data.agents || []).filter((a) => !a.main);
-      row("Equipo", subs.map((a) => `${a.name} (${this._agentState(a)[3]})`).join(" · ") || "sin subagentes");
+      row(T("Equipo"), subs.map((a) => `${a.name} (${this._agentState(a)[3]})`).join(" · ") || T("sin subagentes"));
     } else if (id.startsWith("agent:")) {
       const a = this.byAgent.get(id.slice(6)) || {};
       title = a.name ? a.name[0].toUpperCase() + a.name.slice(1) : id.slice(6);
       sub = a.description || "";
       tone = a.state;
-      row("Estado", this._agentState(a)[3], `is-${a.state}`);
+      row(T("Estado"), this._agentState(a)[3], `is-${a.state}`);
       const t = a.task && this.byTask.get(a.task);
-      if (t) { row("Tarea", t.title); runRows(t); }
-      row("En cola", a.queued ? String(a.queued) : "");
-      row("Bloqueadas", a.blocked ? String(a.blocked) : "", "is-trabado");
-      row("A revisar", a.review ? String(a.review) : "");
-      row("Modelo", a.model);
+      if (t) { row(T("Tarea"), t.title); runRows(t); }
+      row(T("En cola"), a.queued ? String(a.queued) : "");
+      row(T("Bloqueadas"), a.blocked ? String(a.blocked) : "", "is-trabado");
+      row(T("A revisar"), a.review ? String(a.review) : "");
+      row(T("Modelo"), a.model);
       if (t) {
-        act("Ver en vivo", "pv-btn--main", () => this.d.openTask(t.id, true));
+        act(T("Ver en vivo"), "pv-btn--main", () => this.d.openTask(t.id, true));
         this._stopBtn(act, t.id, title);
       }
-      act("Hablarle", "", () => this.d.talkTo(a.id));
+      act(T("Hablarle"), "", () => this.d.talkTo(a.id));
     } else if (id.startsWith("task:")) {
       const t = this.byTask.get(id.slice(5)) || {};
       title = t.title || id.slice(5);
-      const who = this.byAgent.get(t.agent)?.name || t.agent || "sin asignar";
+      const who = this.byAgent.get(t.agent)?.name || t.agent || T("sin asignar");
       sub = `${who}${t.project ? ` · ${t.project}` : ""} · ${t.id}`;
       tone = t.run?.pulse || t.status;
-      row("Estado", t.paused ? "en pausa (no se ejecuta hasta reanudarla)" : TASK_LABELS[t.status] || t.status, t.status === "blocked" || t.status === "triage" ? "is-trabado" : "");
+      row(T("Estado"), t.paused ? T("en pausa (no se ejecuta hasta reanudarla)") : TASK_LABELS[t.status] || t.status, t.status === "blocked" || t.status === "triage" ? "is-trabado" : "");
       runRows(t);
-      if (t.failures) row("Fallos seguidos", String(t.failures), "is-quieto");
-      if (t.block) row("Bloqueo", t.block);
-      if (t.status === "done" && t.completed) row("Terminó", `hace ${ago(now - t.completed)}`);
-      else if (!t.run && t.created) row("Creada", `hace ${ago(now - t.created)}`);
+      if (t.failures) row(T("Fallos seguidos"), String(t.failures), "is-quieto");
+      if (t.block) row(T("Bloqueo"), t.block);
+      if (t.status === "done" && t.completed) row(T("Terminó"), T`hace ${ago(now - t.completed)}`);
+      else if (!t.run && t.created) row(T("Creada"), T`hace ${ago(now - t.created)}`);
       const parents = (this.data.links || []).filter((l) => l.to === t.id).map((l) => this.byTask.get(l.from)?.title || l.from);
-      if (parents.length) row("Sigue de", parents.join(" · "));
-      if (t.run) act("Ver en vivo", "pv-btn--main", () => this.d.openTask(t.id, true));
-      act("Abrir tarea", t.run ? "" : "pv-btn--main", () => this.d.openTask(t.id, false));
-      if (t.paused) act("▶ Reanudar", "pv-btn--main", () => this.d.send({ type: "team_task", id: t.id, action: "resume", text: "" }));
-      else if (["todo", "ready", "blocked"].includes(t.status)) act("❚❚ Pausar", "", () => this.d.send({ type: "team_task", id: t.id, action: "pause", text: "" }));
+      if (parents.length) row(T("Sigue de"), parents.join(" · "));
+      if (t.run) act(T("Ver en vivo"), "pv-btn--main", () => this.d.openTask(t.id, true));
+      act(T("Abrir tarea"), t.run ? "" : "pv-btn--main", () => this.d.openTask(t.id, false));
+      if (t.paused) act(T("▶ Reanudar"), "pv-btn--main", () => this.d.send({ type: "team_task", id: t.id, action: "resume", text: "" }));
+      else if (["todo", "ready", "blocked"].includes(t.status)) act(T("❚❚ Pausar"), "", () => this.d.send({ type: "team_task", id: t.id, action: "pause", text: "" }));
       if (t.run) this._stopBtn(act, t.id, who);
     } else if (id.startsWith("svc:")) {
       const s = (this.data.services || []).find((x) => x.id === id.slice(4)) || {};
       title = s.label || id.slice(4);
-      sub = "Servicio";
+      sub = T("Servicio");
       tone = s.ok ? "ok" : "bad";
-      row("Estado", s.ok ? "responde" : "no responde", s.ok ? "is-ok" : "is-trabado");
-      row("Detalle", s.detail);
-      act("Ver sistema", "", () => this.d.openSystem());
+      row(T("Estado"), s.ok ? T("responde") : T("no responde"), s.ok ? "is-ok" : "is-trabado");
+      row(T("Detalle"), s.detail);
+      act(T("Ver sistema"), "", () => this.d.openSystem());
     }
     const head = mk("div", "pv-card__head");
     const tt = mk("div", "pv-card__titles");
@@ -854,7 +855,7 @@ export class PulseView {
     if (sub) tt.append(mk("p", "pv-card__sub", sub));
     const x = mk("button", "pv-card__x");
     x.type = "button";
-    x.setAttribute("aria-label", "Cerrar");
+    x.setAttribute("aria-label", T("Cerrar"));
     x.textContent = "✕";
     x.addEventListener("click", () => this.select(null));
     head.append(tt, x);
@@ -869,17 +870,17 @@ export class PulseView {
   }
 
   _stopBtn(act, taskId, who) {
-    act("Detener", "pv-btn--danger", (e) => {
+    act(T("Detener"), "pv-btn--danger", (e) => {
       const b = e.currentTarget;
       if (!b.classList.contains("is-confirm")) {
         b.classList.add("is-confirm");
-        b.textContent = "¿Detener? Tocá de nuevo";
-        setTimeout(() => { b.classList.remove("is-confirm"); b.textContent = "Detener"; }, 3500);
+        b.textContent = T("¿Detener? Tocá de nuevo");
+        setTimeout(() => { b.classList.remove("is-confirm"); b.textContent = T("Detener"); }, 3500);
         return;
       }
       b.disabled = true;
-      b.textContent = "Deteniendo…";
-      this.d.stopTask(taskId, `Detenida desde el panel Estado (${who}).`);
+      b.textContent = T("Deteniendo…");
+      this.d.stopTask(taskId, T`Detenida desde el panel Estado (${who}).`);
     });
   }
 

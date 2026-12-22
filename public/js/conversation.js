@@ -10,6 +10,7 @@
    - `setMuted(true)` silencia el micrófono sin salir del modo.
    ============================================================ */
 
+import { T } from "./i18n.js";
 import { unlockAudio, micOpened, micClosed, MIME_CANDIDATES } from "./audio.js";
 
 function rms(analyser, buf) {
@@ -32,7 +33,7 @@ export class VoiceLoop {
   async start() {
     if (this.active) return;
     const c = unlockAudio();
-    if (!c) throw new Error("Sin Web Audio");
+    if (!c) throw new Error(T("Sin Web Audio"));
     micOpened();
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({

@@ -129,6 +129,9 @@ tu configuración, tus cuentas y tus proyectos.
 
 Todo lo tuyo queda en `~/hmi`: `hermes/` (el Hermes de la HMI), `equipo/proyectos/`, `data/`, `certs/`, `voices/`.
 
+**Idioma**: lo primero que pregunta es español o inglés (o `./instalar --idioma en`). Queda como idioma de la instalación: el
+instalador, `./hmictl` y la app para quien no elija otro. Se cambia con `HMI_LANG` en `deploy/.env` y `./hmictl arrancar`.
+
 **Sin preguntas** (por ejemplo, para que lo instale un agente de IA): `./instalar --respuestas archivo.yaml`
 (ver [INSTALAR-CON-IA.md](INSTALAR-CON-IA.md)).
 
@@ -164,6 +167,12 @@ cerrarle la sesión. Cambiarle la contraseña o darlo de baja sí cierra sus ses
 muestra el ingreso limpio.
 
 ---
+
+### El idioma de cada persona
+
+En **Más → Cuentas y permisos → Idioma de la app** cada uno elige el suyo; vale en todos sus dispositivos y no cambia el de los
+demás. Es aparte del idioma en que hablás por micrófono (**Más → Voz**). Por ahora está traducida la app; siguen en castellano
+algunos avisos del servidor, estas guías y los agentes (cómo trabajan, se reúnen y hablan).
 
 ## 7. HTTPS y certificados
 

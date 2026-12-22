@@ -4,20 +4,21 @@
    Guarda lo de cada turno para poder reabrirlo desde el chat.
    ============================================================ */
 
+import { T, LOCALE } from "./i18n.js";
 import { renderMarkdown } from "./markdown.js";
 import { mainName } from "./names.js";
 
 export const TOOL_NAMES = {
-  terminal: "Terminal", process_manage: "Terminal", execute_code: "Código",
-  web_search: "Búsqueda", web_extract: "Web", read_file: "Archivos", search_files: "Archivos",
-  write_file: "Archivos", patch: "Archivos", image_generate: "Imagen", vision_analyze: "Visión",
-  memory: "Memoria", session_search: "Recuerdos", skill_view: "Habilidades", skill_manage: "Habilidades",
-  skills_list: "Habilidades", todo_list: "Tareas", cronjob_manage: "Agenda", delegate_task: "Ayudante",
-  manage_connections: "Conexiones",
+  terminal: "Terminal", process_manage: "Terminal", execute_code: T("Código"),
+  web_search: T("Búsqueda"), web_extract: "Web", read_file: T("Archivos"), search_files: T("Archivos"),
+  write_file: T("Archivos"), patch: T("Archivos"), image_generate: T("Imagen"), vision_analyze: T("Visión"),
+  memory: T("Memoria"), session_search: T("Recuerdos"), skill_view: T("Habilidades"), skill_manage: T("Habilidades"),
+  skills_list: T("Habilidades"), todo_list: T("Tareas"), cronjob_manage: T("Agenda"), delegate_task: T("Ayudante"),
+  manage_connections: T("Conexiones"),
 };
 
 export const toolName = (tool = "") =>
-  TOOL_NAMES[tool] || (tool.startsWith("browser_") ? "Navegador" : tool.startsWith("ha_") ? "Casa" : tool || "Herramienta");
+  TOOL_NAMES[tool] || (tool.startsWith("browser_") ? T("Navegador") : tool.startsWith("ha_") ? T("Casa") : tool || T("Herramienta"));
 
 const h = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -97,7 +98,7 @@ export class Monitor {
     if (this.body.children.length) return;
     const e = h("div", "term__empty");
     e.append(h("span", "term__prompt", "hmi@agente:~$ "), h("span", "cursor"));
-    e.append(h("p", null, `Sin actividad todavía. Cuando ${mainName()} use la terminal, busque algo o te muestre algo, aparece acá.`));
+    e.append(h("p", null, T`Sin actividad todavía. Cuando ${mainName()} use la terminal, busque algo o te muestre algo, aparece acá.`));
     this.body.appendChild(e);
   }
 
@@ -124,8 +125,8 @@ export class Monitor {
       sec = h("section", "tsec");
       sec.dataset.turn = turn;
       const head = h("div", "tsec__head");
-      const time = new Date().toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" });
-      head.append(h("span", "tsec__mark", "▸"), h("span", null, turn === this.live ? `turno en curso · ${time}` : "turno anterior"));
+      const time = new Date().toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
+      head.append(h("span", "tsec__mark", "▸"), h("span", null, turn === this.live ? T`turno en curso · ${time}` : T("turno anterior")));
       sec.appendChild(head);
       this.sections.set(turn, sec);
       this.body.appendChild(sec);
@@ -174,8 +175,8 @@ export class Monitor {
     const running = steps.some((s) => s.status === "running");
     this.root.classList.toggle("is-working", running);
     const last = steps[steps.length - 1];
-    this.titleEl.textContent = !last ? "listo" : last.kind === "md" ? `${mainName()} te muestra` :
-      `${running ? "ejecutando · " : ""}${toolName(last.tool).toLowerCase()}`;
+    this.titleEl.textContent = !last ? T("listo") : last.kind === "md" ? T`${mainName()} te muestra` :
+      `${running ? T("ejecutando · ") : ""}${toolName(last.tool).toLowerCase()}`;
   }
 
   scrollEnd() {
@@ -330,10 +331,10 @@ export class Monitor {
     const cmd = h("span", "c");
     const out = h("span", step.exit_code ? "err" : null);
     pre.append(prompt, cmd, document.createTextNode("\n"), out);
-    const output = (step.output || "").replace(/\s+$/, "") || "(sin salida)";
+    const output = (step.output || "").replace(/\s+$/, "") || T("(sin salida)");
     if (!live) {
       cmd.textContent = step.command;
-      out.textContent = output + (step.exit_code ? `\n[código de salida ${step.exit_code}]` : "");
+      out.textContent = output + (step.exit_code ? T`\n[código de salida ${step.exit_code}]` : "");
       return pre;
     }
     // Animación: se escribe el comando y después aparece la salida línea por línea.
@@ -345,7 +346,7 @@ export class Monitor {
       cmd.textContent = command.slice(0, i);
       if (i < command.length) return setTimeout(type, 18);
       cmd.classList.remove("cursor");
-      const lines = (output + (step.exit_code ? `\n[código de salida ${step.exit_code}]` : "")).split("\n");
+      const lines = (output + (step.exit_code ? T`\n[código de salida ${step.exit_code}]` : "")).split("\n");
       let n = 0;
       const reveal = () => {
         n = Math.min(lines.length, n + Math.max(1, Math.ceil(lines.length / 25)));
@@ -392,7 +393,7 @@ export class Monitor {
     if (step.screenshot) {
       const img = h("img");
       img.src = step.screenshot;
-      img.alt = "Captura de la página";
+      img.alt = T("Captura de la página");
       box.appendChild(img);
     }
     if (step.text && !step.screenshot) box.appendChild(h("div", "mweb__text", step.text));
@@ -412,7 +413,7 @@ export class Monitor {
     if (step.image) {
       const img = h("img");
       img.src = step.image;
-      img.alt = step.prompt || "Imagen";
+      img.alt = step.prompt || T("Imagen");
       img.referrerPolicy = "no-referrer";
       box.appendChild(img);
     }

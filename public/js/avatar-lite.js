@@ -6,6 +6,7 @@
    Misma API pública que el avatar completo.
    ============================================================ */
 
+import { T as translate } from "./i18n.js";
 import { MOODS, ACTIVITY, GESTURES, NO_GESTURE, env } from "./avatar-svg.js";
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -28,7 +29,7 @@ export class LiteAvatar {
     this.cv = document.createElement("canvas");
     this.cv.className = "av-lite";
     this.cv.setAttribute("role", "img");
-    this.cv.setAttribute("aria-label", "Avatar del agente");
+    this.cv.setAttribute("aria-label", translate("Avatar del agente"));
     container.appendChild(this.cv);
     this.ctx = this.cv.getContext("2d");
     // Los ojos se recortan en un lienzo aparte y el brillo se aplica al copiarlos: así el

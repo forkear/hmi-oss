@@ -1,6 +1,7 @@
 /* Markdown mínimo y seguro: se escapa TODO primero y después se agregan
    solo las etiquetas permitidas. Los enlaces aceptan únicamente http(s). */
 
+import { T } from "./i18n.js";
 const esc = (s) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -39,7 +40,7 @@ function extractMultimedia(text) {
   const imgRe = /!\[([^\]\n]*)\]\((https:\/\/[^\s)]+)\)/g;
   let m;
   while ((m = imgRe.exec(text)) !== null) {
-    items.push({ type: "image", src: m[2], title: m[1] || "Imagen" });
+    items.push({ type: "image", src: m[2], title: m[1] || T("Imagen") });
   }
   const ytRe = /youtube\.com\/(watch\?v=|embed\/|shorts\/)([\w-]{6,})|youtu\.be\/([\w-]{6,})/g;
   while ((m = ytRe.exec(text)) !== null) {
@@ -71,7 +72,7 @@ function inline(text) {
     file || anchor ? `<a href="#" class="md-doclink" data-doc="${file}" data-anchor="${anchor || ""}">${label}</a>` : all);
   if (docMode) {
     s = s
-      .replace(/!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, alt, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">🖼 ${alt || "imagen"}</a>`)
+      .replace(/!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, alt, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">🖼 ${alt || T("imagen")}</a>`)
       .replace(/!\[([^\]\n]*)\]\(([^\s)]+)\)/g, (_, alt, src) => `<span class="md-img">🖼 ${alt || src}</span>`)
       .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
       .replace(/(^|[\s(])(?<![="])(https?:\/\/[^\s<")]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
