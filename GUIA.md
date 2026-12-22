@@ -351,11 +351,11 @@ Menú → "Equipo de Aurora". Aurora puede tener subagentes, cada uno con su rol
 Más → **Ayuda y guías**: estas mismas guías (qué es, cómo se usa, el equipo de agentes, la hoja de ruta y las licencias), con su índice, un buscador que lleva al párrafo exacto y el manual ilustrado en PDF. Son los archivos del proyecto tal cual, así que siempre están al día con la versión instalada. **Cómo funciona por dentro** (la guía técnica) la ve solo el Dueño. Algunas pantallas (Modelos, Memoria de trabajo, Cuentas y permisos, Reuniones automáticas) tienen un **?** que abre la ayuda justo en la parte que las explica.
 
 ### Panel Sistema
-- **Estado de Hermes**: ok/caído, gateway, plataformas conectadas (Telegram, API), modelo, disco, versión. Se refresca cada 15 s.
-- **Reiniciar Hermes** (con confirmación, nunca en medio de una respuesta): reinicia el Hermes de la HMI (`HMI_HERMES_RESTART`; en el stack, su contenedor).
-- **Velocidad de los modelos**: botón "Medir" que manda un prompt fijo directo al modelo y mide tiempo al primer token y tokens/s.
-- **Tareas programadas**: lista de jobs de Hermes con próxima/última ejecución y botones ejecutar ahora / pausar / reanudar.
-- **Configuración de Hermes**: el `config.yaml` en solo lectura, con todo valor cuyo nombre contenga key/token/secret/passw/credential/auth reemplazado por `•••`.
+- **Arriba, si todo anda**: Hermes, sus conexiones (la app, Telegram) y el espacio en disco. Si algo falla, dice qué. Se refresca cada 15 s.
+- **Modelos**: "Medir velocidad" manda un texto fijo directo al modelo y muestra los tokens por segundo y cuánto tarda en empezar.
+- **Versiones**: qué OpenCode y qué Hermes hay, si salió algo nuevo, y cómo actualizar o volver atrás (ver "Actualizar OpenCode y Hermes").
+- **Tareas programadas**: las de Hermes, con próxima y última ejecución, y botones para ejecutar ahora, pausar o reanudar.
+- **Mantenimiento** (Dueño): reiniciar Hermes (pide confirmación, nunca en medio de una respuesta) y ver su configuración en solo lectura, con las claves ocultas.
 - Debajo de cada respuesta: "0,9 s · 90 tok/s" (o el tiempo total si usó herramientas, porque ahí los tok/s no significan nada).
 
 ### Menú que no tapa el avatar
@@ -443,7 +443,7 @@ qué hay puesto, si salió algo nuevo y qué trae.
 | "Transcribiendo…" para siempre | El STT local tiró una excepción no atrapada | Toda falla de STT debe responder un error al cliente, nunca colgar |
 | El STT remoto lento demora todo | Timeout alto antes del respaldo | Timeout 15 s, conexión 3 s, después Whisper local |
 | "not_found" al chatear con Hermes | Hermes ≥ 0.23 exige que la sesión exista | `POST /api/sessions` antes; si fue borrada, crear una con id nuevo |
-| Fotos: "No pude ver la foto" | El modelo de visión no está cargado (LM Studio sin VRAM) | Liberar la GPU / "keep loaded"; probar con el botón "Medir" del panel Sistema |
+| Fotos: "No pude ver la foto" | El modelo de visión no está cargado (LM Studio sin VRAM) | Liberar la GPU / "keep loaded"; probar con "Medir velocidad" en Más → Sistema |
 | Fotos lentas y Hermes guarda imágenes | Hermes re-describe imágenes cada turno | Describir en la HMI y mandar solo texto (sección 11) |
 | La cámara deja un hueco negro sobre el avatar WebGL | Un `<video>` encima de un canvas WebGL | Dibujar el video en un `<canvas>` con `requestVideoFrameCallback`, el `<video>` invisible |
 | Brillo con manchas oscuras en los ojitos | `destination-out` recorta también el glow | Dibujar los ojos en un canvas aparte y aplicar el brillo al copiarlos |

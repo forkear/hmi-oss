@@ -10,6 +10,7 @@ import { Monitor, splitMonitorBlocks, toolName } from "./monitor.js";
 import { gallery } from "./gallery.js";
 import { Camera, cameraSupported } from "./camera.js";
 import { TeamView } from "./team.js";
+import { SystemView } from "./system.js";
 import { setPerms, can } from "./perms.js";
 import { Notifier } from "./notify.js";
 import { swipeBack } from "./swipeback.js";
@@ -1058,28 +1059,19 @@ const handlers = {
   turn_end(m) {
     endTurn(m);
   },
-  system(m) { renderSystem(m); },
-  system_config(m) {
-    const pre = $("sysConfig");
-    pre.textContent = m.text || "(vacía)";
-    pre.hidden = false;
-    $("sysConfigBtn").textContent = "Ocultar configuración";
-  },
-  speedtest(m) { renderSpeed(m); },
+  system(m) { systemView.setStatus(m); },
+  system_config(m) { systemView.setConfig(m.text); },
+  speedtest(m) { systemView.setSpeed(m); },
   job_done(m) {
     toast(m.ok ? { run: "Tarea lanzada.", pause: "Tarea pausada.", resume: "Tarea reanudada." }[m.action] || "Listo."
       : "Hermes no aceptó la acción.");
   },
   gateway(m) {
-    const btn = $("sysRestart");
+    systemView.setGateway(m.state);
     if (m.state === "restarting") {
-      btn.disabled = true;
-      btn.textContent = "Reiniciando…";
       toast("Reiniciando el gateway de Hermes…", 4000);
       return;
     }
-    btn.disabled = false;
-    btn.textContent = "Reiniciar gateway";
     if (m.state === "up") toast("Hermes volvió a estar en línea.", 3000);
     else toast(m.state === "failed" ? `No pude reiniciar: ${m.message || ""}` : "Hermes no volvió todavía.", 6000);
   },
@@ -2203,190 +2195,22 @@ handlers.voice_progress = (m) => {
 /* ============================================================ panel Sistema */
 
 let sysTimer = 0;
-const speedResults = {};
+const systemView = new SystemView({ root: $("sysBody"), send, toast, name: mainName, busy: () => state.busy });
 
 function openSys(open) {
   $("sys").hidden = $("sysBackdrop").hidden = !open;
   clearInterval(sysTimer);
   if (!open) return;
-  send({ type: "system" });
-  send({ type: "versions" });
-  sysTimer = setInterval(() => !$("sys").hidden && send({ type: "system" }), 15000);
+  systemView.show();
+  sysTimer = setInterval(() => !$("sys").hidden && systemView.refresh(), 15000);
   $("sysClose").focus({ preventScroll: true });
 }
 $("openSysBtn").addEventListener("click", () => setSection("more", "sys"));
 $("sysClose").addEventListener("click", () => setSection("more"));
 $("sysBackdrop").addEventListener("click", () => openSys(false));
 $("sysBack").addEventListener("click", () => setSection("more"));
-$("sysRestart").addEventListener("click", () => {
-  if (state.busy) return toast(`Esperá a que ${who()} termine de responder.`);
-  if (!confirm(`¿Reiniciar el gateway de Hermes? Telegram y ${mainName()} se cortan unos segundos.`)) return;
-  send({ type: "restart_gateway" });
-});
-$("sysConfigBtn").addEventListener("click", () => {
-  const pre = $("sysConfig");
-  if (!pre.hidden) {
-    pre.hidden = true;
-    $("sysConfigBtn").textContent = "Ver configuración";
-    return;
-  }
-  send({ type: "system_config" });
-});
-
-/* ---------- Versiones: qué hay puesto, qué hay nuevo; OpenCode se cambia acá y Hermes, en la máquina ---------- */
-$("sysVerCheck").addEventListener("click", () => {
-  $("sysVerCheck").disabled = true;
-  send({ type: "versions", check: true });
-});
-handlers.versions = (m) => {
-  $("sysVerCheck").disabled = !!m.busy;
-  const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text) x.textContent = text; return x; };
-  const row = (name, v, actions) => {
-    const state = !v.latest || !v.now ? "no pude consultarla" : v.new ? `hay una nueva: ${v.latest}` : "al día";
-    const { row: r } = sysRow(name, `${v.now || "?"} · ${state}`, actions);
-    r.classList.toggle("sys-ver--new", !!v.new);
-    if (v.new) {
-      const a = el("a", "sys-ver__notes", "Qué trae");
-      a.href = v.notes; a.target = "_blank"; a.rel = "noopener noreferrer";
-      r.querySelector(".sys-row__main").append(a);
-    }
-    return r;
-  };
-  const change = (type, label, busy, ask) => [label, (b) => {
-    if (!confirm(ask)) return;
-    b.disabled = true; b.textContent = busy;
-    send({ type });
-  }];
-  const oc = m.opencode, he = m.hermes, acts = [];
-  if (!m.busy && can("opencode_update")) {
-    if (oc.previous) acts.push(change("opencode_revert", `Volver a ${oc.previous}`, "Volviendo…", `¿Volver a OpenCode ${oc.previous}?`));
-    if (oc.new && m.stack) acts.push(change("opencode_update", "Actualizar", "Empezando…",
-      `¿Actualizar OpenCode de ${oc.now} a ${oc.latest}? Primero se prueba con una tarea chiquita (usa tu modelo unos minutos). Si falla, seguís con la que tenés.`));
-  }
-  const out = [row("OpenCode (programa)", oc, acts)];
-  if (m.busy) out.push(el("p", "sys-row__res", m.busy));
-  else if (oc.result?.text && Date.now() / 1000 - oc.result.at < 86400) out.push(el("p", `sys-row__res${oc.result.ok ? "" : " sys-bad"}`, oc.result.text));
-  out.push(row(`Hermes (${mainName()})`, he, []));
-  if (he.new && can("opencode_update")) out.push(el("p", "sheet__hint", "Hermes guarda las charlas y la memoria, y va dentro de la imagen: se actualiza en la máquina, con una prueba previa y una copia de los datos."),
-    el("pre", "sys-ver__cmd", "./hmictl actualizar hermes"));
-  if (m.app) out.push(sysRow("HMI", m.app).row);
-  $("sysVersions").replaceChildren(...out);
-};
+handlers.versions = (m) => systemView.setVersions(m);
 handlers.versions_done = (m) => toast(m.ok ? m.message : `No se pudo: ${m.message}`, m.ok ? 6000 : 12000);
-
-const fmtWhen = (iso) => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (isNaN(d)) return String(iso);
-  return d.toLocaleString("es-AR", { weekday: "short", hour: "2-digit", minute: "2-digit" });
-};
-
-function sysRow(name, sub, actions = []) {
-  const row = document.createElement("div");
-  row.className = "sys-row";
-  const main = document.createElement("div");
-  main.className = "sys-row__main";
-  const n = document.createElement("div");
-  n.className = "sys-row__name";
-  n.textContent = name;
-  const s = document.createElement("div");
-  s.className = "sys-row__sub";
-  s.textContent = sub;
-  main.append(n, s);
-  row.appendChild(main);
-  for (const [label, fn] of actions) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "sys-btn";
-    b.textContent = label;
-    b.addEventListener("click", () => fn(b));
-    row.appendChild(b);
-  }
-  return { row, main };
-}
-
-function renderSystem(m) {
-  const dl = $("sysHermes");
-  dl.replaceChildren();
-  const add = (k, v, cls) => {
-    const dt = document.createElement("dt");
-    dt.textContent = k;
-    const dd = document.createElement("dd");
-    dd.textContent = v;
-    if (cls) dd.className = cls;
-    dl.append(dt, dd);
-  };
-  if (m.error) {
-    add("Estado", m.error, "sys-bad");
-  } else {
-    add("Estado", m.ok ? "Funcionando" : "Con problemas", m.ok ? "sys-ok" : "sys-bad");
-    add("Gateway", m.gateway || "—", m.gateway === "running" ? "sys-ok" : "sys-bad");
-    const names = { telegram: "Telegram", api_server: `App (${mainName()})` };
-    for (const [k, v] of Object.entries(m.platforms || {})) add(names[k] || k, v === "connected" ? "conectado" : v, v === "connected" ? "sys-ok" : "sys-bad");
-    const bad = Object.entries(m.checks || {}).filter(([, v]) => v !== "ok").map(([k]) => k);
-    if (bad.length) add("Chequeos", `fallan: ${bad.join(", ")}`, "sys-bad");
-    add("Modelo", m.model || "—");
-    if (m.disk?.used != null) add("Disco", `${num(m.disk.used, 0)} % usado · ${num(m.disk.free_gb)} GB libres`);
-    add("Versión", m.version || "—");
-  }
-
-  const box = $("sysModels");
-  box.replaceChildren();
-  for (const [key, mod] of Object.entries(m.models || {})) {
-    const { row, main } = sysRow(mod.label, mod.model, [["Medir", (b) => {
-      b.disabled = true;
-      b.textContent = "Midiendo…";
-      speedResults[key] = { pending: true };
-      send({ type: "speedtest", target: key });
-    }]]);
-    row.dataset.model = key;
-    const res = document.createElement("div");
-    res.className = "sys-row__res";
-    main.appendChild(res);
-    box.appendChild(row);
-    paintSpeed(key);
-  }
-
-  const jobs = $("sysJobs");
-  jobs.replaceChildren();
-  if (!m.jobs?.length) {
-    const p = document.createElement("p");
-    p.className = "sheet__hint";
-    p.textContent = "No hay tareas programadas.";
-    jobs.appendChild(p);
-  }
-  for (const j of m.jobs || []) {
-    const when = String(j.schedule || "").replace(/^every (\d+)\s*m$/, "cada $1 min").replace(/^every (\d+)\s*h$/, "cada $1 h")
-      .replace(/^every (\d+)\s*d$/, "cada $1 días");
-    const sub = [when, j.enabled ? `próxima: ${fmtWhen(j.next)}` : "pausada",
-      j.last ? `última: ${fmtWhen(j.last)}${j.last_status && j.last_status !== "ok" ? ` (${j.last_status})` : ""}` : ""]
-      .filter(Boolean).join(" · ");
-    const act = (action) => () => send({ type: "job", id: j.id, action });
-    const { row } = sysRow(j.name, sub, [
-      ["Ejecutar", act("run")],
-      j.enabled ? ["Pausar", act("pause")] : ["Reanudar", act("resume")],
-    ]);
-    jobs.appendChild(row);
-  }
-}
-
-function paintSpeed(key) {
-  const row = $("sysModels").querySelector(`[data-model="${key}"]`);
-  const r = speedResults[key];
-  if (!row || !r) return;
-  const res = row.querySelector(".sys-row__res");
-  const btn = row.querySelector("button");
-  btn.disabled = !!r.pending;
-  btn.textContent = r.pending ? "Midiendo…" : "Medir";
-  res.classList.toggle("sys-bad", !!r.error);
-  res.textContent = r.pending ? "" : r.error ? r.error
-    : `${r.tps ? `${num(r.tps)} tok/s` : "—"} · primer token en ${num(r.ttft, 2)} s · ${r.tokens} tokens${r.estimated ? " (aprox.)" : ""}`;
-}
-
-function renderSpeed(m) {
-  speedResults[m.target] = m;
-  paintSpeed(m.target);
-}
 
 /* ============================================================ menú */
 

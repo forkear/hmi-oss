@@ -394,37 +394,7 @@
       </button>
     </div>
 
-    <div class="sheet__section">
-      <p class="sheet__label">Hermes</p>
-      <dl class="sys-grid" id="sysHermes"><dt>Estado</dt><dd>Consultando…</dd></dl>
-      <button type="button" class="sys-btn sys-btn--warn" id="sysRestart" data-needs="restart_gateway">Reiniciar gateway</button>
-      <p class="sheet__hint">Corta unos segundos a Telegram y al agente principal. Útil si Hermes no responde.</p>
-    </div>
-
-    <div class="sheet__section">
-      <p class="sheet__label">Versiones</p>
-      <div id="sysVersions" aria-live="polite"><p class="sheet__hint">Consultando…</p></div>
-      <button type="button" class="sys-btn sys-btn--ghost" id="sysVerCheck">Buscar versiones nuevas</button>
-      <p class="sheet__hint">Nada se actualiza solo: la app avisa y vos decidís.</p>
-    </div>
-
-    <div class="sheet__section">
-      <p class="sheet__label">Velocidad de los modelos</p>
-      <div class="sys-models" id="sysModels"></div>
-      <p class="sheet__hint">Se mide directo contra cada modelo: tiempo hasta el primer token y tokens por segundo.</p>
-    </div>
-
-    <div class="sheet__section">
-      <p class="sheet__label">Tareas programadas</p>
-      <div class="sys-jobs" id="sysJobs"></div>
-    </div>
-
-    <div class="sheet__section">
-      <p class="sheet__label">Configuración de Hermes</p>
-      <p class="sheet__hint">Solo lectura. Las claves y tokens se muestran ocultos.</p>
-      <button type="button" class="sys-btn" id="sysConfigBtn" data-needs="system_config">Ver configuración</button>
-      <pre class="sys-config" id="sysConfig" hidden></pre>
-    </div>
+    <div class="sy" id="sysBody"></div>
   </div>
 
   <!-- Equipo: pantalla propia (team.js): proyectos, tareas, agentes y OpenCode -->
