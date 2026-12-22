@@ -3,6 +3,8 @@
 // En órbita: cada subagente, unido al centro por un enlace por donde viajan "paquetes" mientras trabaja.
 // Alrededor de cada agente orbitan sus tareas (la que trabaja, brillante; las en cola, chicas).
 // Anillo exterior (pantallas anchas): los servicios (Hermes, modelos, memoria, voz, OpenCode).
+// Hermes es el motor del agente principal (se une al centro); los subagentes programan con OpenCode:
+// cada uno tiene un hilo tenue hasta OpenCode que se enciende mientras OpenCode trabaja en su tarea.
 // Cada tarea en curso tiene un pulso: ok · quieto · trabado · bucle (ver hmi/pulse.py). Tocar un nodo
 // abre su ficha con lo que está haciendo, hace cuánto, si su proceso vive, y acciones.
 // Se carga recién al abrir el panel (import dinámico desde main.js).
@@ -309,6 +311,11 @@ export class PulseView {
       new LineBasicMaterial({ color: base.clone(), transparent: true, opacity: 0.25, blending: AdditiveBlending, depthWrite: false }));
     this.world.add(line);
     node.link = { line, curve: new QuadraticBezierCurve3(new Vector3(), new Vector3(), new Vector3()) };
+    // hilo hasta OpenCode (su motor)
+    node.oc = new Line(new BufferGeometry().setFromPoints([new Vector3(), new Vector3()]),
+      new LineDashedMaterial({ color: 0x39ff88, dashSize: 0.22, gapSize: 0.16, transparent: true, opacity: 0,
+        blending: AdditiveBlending, depthWrite: false }));
+    this.world.add(node.oc);
     this.nodes.set(id, node);
     return node;
   }
@@ -354,7 +361,7 @@ export class PulseView {
   _drop(id) {
     const n = this.nodes.get(id);
     if (!n) return;
-    for (const o of [n.group, n.link?.line, n.tether, n.line]) {
+    for (const o of [n.group, n.link?.line, n.tether, n.line, n.oc]) {
       if (!o) continue;
       this.world.remove(o);
       o.traverse?.((x) => { x.geometry?.dispose(); x.material?.dispose(); });
@@ -1019,6 +1026,19 @@ export class PulseView {
     p.needsUpdate = true;
     n.link.line.material.color.copy(n.color);
     n.link.line.material.opacity = working ? 0.55 + 0.2 * blink : 0.16;
+    // hilo a OpenCode: tenue siempre, encendido mientras OpenCode trabaja en su tarea
+    const oc = this.nodes.get("svc:opencode");
+    n.oc.visible = !!oc;
+    if (oc) {
+      const busy = !!this.byTask?.get(a.task)?.run?.opencode;
+      const op = n.oc.geometry.attributes.position;
+      op.setXYZ(0, n.pos.x, n.pos.y, n.pos.z);
+      op.setXYZ(1, oc.pos.x, oc.pos.y, oc.pos.z);
+      op.needsUpdate = true;
+      n.oc.computeLineDistances();
+      n.oc.material.color.copy(oc.color);
+      n.oc.material.opacity = busy ? 0.45 + 0.25 * Math.sin(t * 4) : 0.06;
+    }
     // paquetes constantes mientras trabaja (más rápido si avanza; ninguno si está trabado)
     const flow = { trabajando: [3, 0.45], arrancando: [2, 0.3], quieto: [1, 0.12], bucle: [4, 0.9] }[a.state];
     n.flow = flow || null;
@@ -1067,7 +1087,8 @@ export class PulseView {
     p.setXYZ(1, n.pos.x, n.pos.y, n.pos.z);
     p.needsUpdate = true;
     n.line.material.color.copy(n.color);
-    n.line.material.opacity = bad ? 0.25 : 0.06;
+    // OpenCode no cuelga del centro: se une a los subagentes (ver _frameAgent)
+    n.line.material.opacity = n.svc === "opencode" ? 0 : bad ? 0.25 : 0.06;
   }
 
   _framePackets(dt, calm) {

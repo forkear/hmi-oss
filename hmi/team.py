@@ -348,12 +348,46 @@ def _opencode_bin() -> str | None:
                                              if p.exists()), None)
 
 
+def opencode_available() -> bool:
+    """¿Hay OpenCode para el equipo? En el stack vive en la imagen de trabajo, no en la de la app."""
+    if settings.stack:
+        from . import sandbox
+        return sandbox.image_ready()
+    return bool(_opencode_bin())
+
+
+async def _opencode_cmd(args: list[str], timeout: float) -> tuple[int | None, str]:
+    """Corre `opencode ARGS` donde vive OpenCode, en una carpeta vacía ({dir} se reemplaza por ella).
+    Devuelve (código, salida sin colores); código None si no está o no terminó a tiempo."""
+    if settings.stack:
+        from . import sandbox
+        try:
+            r = await asyncio.to_thread(sandbox.run_tool, ["opencode", *args], timeout=timeout)
+        except sandbox.SandboxError as e:
+            return None, str(e)
+        if r.timed_out:
+            return None, ""
+        return r.returncode, _ANSI.sub("", r.stdout + r.stderr)
+    exe = _opencode_bin()
+    if not exe:
+        return None, "OpenCode no está instalado"
+    with tempfile.TemporaryDirectory(prefix="hmi-opencode-") as d:
+        proc = await asyncio.create_subprocess_exec(exe, *[a.replace("{dir}", d) for a in args],
+                                                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, cwd=d)
+        try:
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            return None, ""
+    return proc.returncode, _ANSI.sub("", out.decode(errors="replace"))
+
+
 def opencode_config() -> dict:
     path = opencode_path()
     try:
         cfg = json.loads(path.read_text())
     except (OSError, ValueError) as e:
-        return {"available": bool(_opencode_bin()), "error": f"no pude leer {path.name}: {type(e).__name__}"}
+        return {"available": opencode_available(), "error": f"no pude leer {path.name}: {type(e).__name__}"}
     providers = []
     for pid, p in (cfg.get("provider") or {}).items():
         if not isinstance(p, dict):
@@ -363,7 +397,7 @@ def opencode_config() -> dict:
                           "models": [{"id": f"{pid}/{mid}", "name": (m or {}).get("name") or mid,
                                       "context": ((m or {}).get("limit") or {}).get("context")}
                                      for mid, m in (p.get("models") or {}).items()]})
-    return {"available": bool(_opencode_bin()), "model": cfg.get("model") or "", "providers": providers}
+    return {"available": opencode_available(), "model": cfg.get("model") or "", "providers": providers}
 
 
 _models_cache: tuple[float, list[str]] = (0.0, [])
@@ -374,17 +408,10 @@ async def opencode_models(refresh: bool = False) -> list[str]:
     global _models_cache
     if not refresh and _models_cache[1] and time.time() - _models_cache[0] < 600:
         return _models_cache[1]
-    exe = _opencode_bin()
-    if not exe:
-        return []
-    proc = await asyncio.create_subprocess_exec(exe, "models", stdout=asyncio.subprocess.PIPE,
-                                                stderr=asyncio.subprocess.DEVNULL, cwd=tempfile.gettempdir())
-    try:
-        out, _ = await asyncio.wait_for(proc.communicate(), 60)
-    except asyncio.TimeoutError:
-        proc.kill()
+    code, out = await _opencode_cmd(["models"], 90)
+    if code is None:
         return _models_cache[1]
-    models = [ln.strip() for ln in _ANSI.sub("", out.decode(errors="replace")).splitlines() if _MODEL.match(ln.strip())]
+    models = [ln.strip() for ln in out.splitlines() if _MODEL.match(ln.strip())]
     if models:
         _models_cache = (time.time(), models)
     return models
@@ -515,21 +542,15 @@ async def test_opencode_model(model: str, timeout: float = 180) -> dict:
     """Le pide al modelo una respuesta mínima con `opencode run` en una carpeta vacía: ¿responde, en cuánto?"""
     if not _MODEL.match(model or "") or model not in await opencode_models():
         return {"ok": False, "error": "ese modelo no está en la lista de OpenCode"}
-    exe = _opencode_bin()
-    if not exe:
+    if not opencode_available():
         return {"ok": False, "error": "OpenCode no está instalado"}
-    with tempfile.TemporaryDirectory(prefix="hmi-opencode-") as d:
-        t0 = time.monotonic()
-        proc = await asyncio.create_subprocess_exec(
-            exe, "run", "--dir", d, "-m", model, "Respondé solamente con la palabra: LISTO",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT, cwd=d)
-        try:
-            out, _ = await asyncio.wait_for(proc.communicate(), timeout)
-        except asyncio.TimeoutError:
-            proc.kill()
-            return {"ok": False, "error": f"no respondió en {int(timeout)} s"}
-        took = round(time.monotonic() - t0, 1)
-    text = _ANSI.sub("", out.decode(errors="replace")).strip()
-    ok = proc.returncode == 0 and "LISTO" in text.upper()
+    t0 = time.monotonic()
+    code, text = await _opencode_cmd(["run", "--dir", "{dir}", "-m", model, "Respondé solamente con la palabra: LISTO"],
+                                     timeout)
+    if code is None:
+        return {"ok": False, "error": text or f"no respondió en {int(timeout)} s"}
+    took = round(time.monotonic() - t0, 1)
+    text = text.strip()
+    ok = code == 0 and "LISTO" in text.upper()
     return {"ok": ok, "took": took, "output": _clip(text, 400),
-            "error": None if ok else (f"salió con código {proc.returncode}" if proc.returncode else "respuesta inesperada")}
+            "error": None if ok else (f"salió con código {code}" if code else "respuesta inesperada")}

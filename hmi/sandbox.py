@@ -183,6 +183,44 @@ def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict 
         return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
 
 
+_image_ok = (0.0, False)
+
+
+def image_ready() -> bool:
+    """¿Está la imagen de trabajo? (ahí vive OpenCode en el stack). Se mira cada 60 s."""
+    global _image_ok
+    if time.time() - _image_ok[0] < 60:
+        return _image_ok[1]
+    try:
+        ok = subprocess.run([_docker(), "image", "inspect", settings.sandbox_image], capture_output=True,
+                            timeout=20).returncode == 0
+    except (SandboxError, OSError, subprocess.TimeoutExpired):
+        ok = False
+    _image_ok = (time.time(), ok)
+    return ok
+
+
+def run_tool(cmd: list[str], *, timeout: float = 120) -> Result:
+    """Corre una herramienta suelta con OpenCode (`opencode models`, una prueba de modelo) en una
+    carpeta vacía que se borra al terminar: no toca ningún proyecto."""
+    check()
+    d = _state("scratch", f"t-{os.getpid()}-{int(time.time() * 1000) % 10**9}")
+    name = f"hmi-tool-{d.name}"
+    args = [_docker(), "run", "--rm", "--init", "--network", settings.sandbox_network,
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+            "--memory", MEMORY, "--cpus", CPUS, "--pids-limit", PIDS, "--label", LABEL,
+            "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(), "--name", name, settings.sandbox_image,
+            *[str(c).replace("{dir}", str(d)) for c in cmd]]
+    try:
+        r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        return Result(r.returncode, r.stdout, r.stderr)
+    except subprocess.TimeoutExpired as e:
+        kill(name)
+        return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def _txt(b) -> str:
     if b is None:
         return ""

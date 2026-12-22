@@ -298,6 +298,8 @@ async def services(force: bool = False) -> list[dict]:
     out.append({"id": "stt", "label": "Oído (STT)", "ok": remote or stt.local_available,
                 "detail": "remoto" if remote else ("Whisper local" if stt.local_available else "sin STT")})
     out.append({"id": "tts", "label": "Voz (Piper)", "ok": bool(tts.available), "detail": ""})
-    out.append({"id": "opencode", "label": "OpenCode", "ok": bool(team._opencode_bin()), "detail": ""})
+    oc = await asyncio.to_thread(team.opencode_available)
+    out.append({"id": "opencode", "label": "OpenCode", "ok": oc,
+                "detail": ("con los agentes del equipo" if oc else "no está instalado")})
     _services = (time.time(), out)
     return out
