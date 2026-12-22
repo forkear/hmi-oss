@@ -51,6 +51,13 @@ una tarea y una plantilla de proyecto.
 
 ---
 
+## La app en otros idiomas
+
+Hoy se puede escuchar y hablar en muchos idiomas (Más → Voz), pero la app está escrita en castellano. Falta traducir los
+menús y avisos, las instrucciones internas de los agentes y las guías, con el idioma elegido por cada persona.
+
+---
+
 ## Ideas sueltas
 
 - Que las tareas programadas entreguen a la app en lugar de a Telegram.

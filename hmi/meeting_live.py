@@ -16,7 +16,7 @@ import time
 
 from . import agents, meeting, minutes, projects, team, team_actions, voices
 from .meeting import Meeting, MeetingError
-from .runtime import Client, hub, tts
+from .runtime import Client, hub
 
 log = logging.getLogger("hmi.meeting")
 
@@ -43,13 +43,11 @@ def sentences(text: str) -> list[str]:
 
 async def _voice_audio(agent: str, text: str) -> tuple[list[str], list[str]]:
     """Audio de cada frase (WAV en base64) y el texto de esa frase, para los subtítulos."""
-    if not tts.available:
+    if not voices.available():
         return [], []
-    v = voices.current(agent)
-    path = voices.installed().get(v["key"])
     chunks, parts = [], []
     for s in sentences(voices_text(text)):
-        audio = await tts.synth(s, path, v.get("speaker"))
+        audio = await voices.say(s, agent)
         if audio:
             chunks.append(base64.b64encode(audio).decode())
             parts.append(s)

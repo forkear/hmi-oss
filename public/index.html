@@ -246,9 +246,9 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="17" r="2"/><circle cx="19" cy="15" r="2"/><circle cx="11" cy="13" r="1.6"/><path d="M12 7l-1 4.4M9.6 14.2L6.6 16M12.5 13.4l4.6 1.2M11.4 6.8l6.6 6.6" fill="none"/></svg>
         <span data-main-name="Memoria de {n}">Memoria</span>
       </button>
-      <button type="button" class="more__item" id="openVoxBtn" data-needs="voice_select">
+      <button type="button" class="more__item" id="openVoxBtn">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" fill="none"/></svg>
-        <span id="voxMenuLabel">Voz</span>
+        Voz
       </button>
       <button type="button" class="more__item" id="openAvatarBtn">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4" fill="none"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" fill="none"/></svg>
@@ -422,32 +422,6 @@
 
   <!-- Equipo: pantalla propia (team.js): proyectos, tareas, agentes y OpenCode -->
   <div class="tv" id="teamApp" role="dialog" aria-modal="true" aria-label="Equipo" hidden></div>
-
-  <!-- Voces de Piper -->
-  <div class="sheet-backdrop" id="voxBackdrop" hidden></div>
-  <div class="sheet sheet--sys" id="vox" role="dialog" aria-modal="true" aria-labelledby="voxTitle" data-size="full" hidden>
-    <div class="sheet__head">
-      <button class="sheet__close sheet__back" id="voxBack" type="button" aria-label="Volver al menú" title="Volver">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none"/></svg>
-      </button>
-      <h2 class="sheet__title" id="voxTitle">Voz</h2>
-      <button class="sheet__close" id="voxClose" type="button" aria-label="Cerrar" title="Cerrar">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none"/></svg>
-      </button>
-    </div>
-
-    <div class="sheet__section">
-      <p class="sheet__label">Instaladas</p>
-      <div class="sys-jobs" id="voxInstalled"><p class="sheet__hint">Consultando…</p></div>
-      <p class="sheet__hint">▶ para escucharla. "Usar" la elige para todos tus dispositivos y te dice cómo suena.</p>
-    </div>
-
-    <div class="sheet__section">
-      <p class="sheet__label">Para descargar</p>
-      <div class="sys-jobs" id="voxAvailable"></div>
-      <p class="sheet__hint">Voces oficiales de Piper. ▶ reproduce su muestra; se bajan del repositorio oficial y se verifican antes de usarlas.</p>
-    </div>
-  </div>
 
   <!-- Estado del sistema: mapa 3D de agentes, tareas y servicios (public/js/pulse.js, se carga al abrir) -->
   <section class="pulse" id="pulse" aria-labelledby="pvTitle" hidden>

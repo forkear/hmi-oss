@@ -57,7 +57,10 @@ forgetter = Forgetter(settings.hermes_home, settings.data_dir / "memory-trash")
 
 class State:
     """La charla de cada persona con el agente principal: su sesión de Hermes y su contexto (persistido para
-    sobrevivir reinicios). Cada uno tiene la suya; el agente es el mismo (una sola memoria)."""
+    sobrevivir reinicios). Cada uno tiene la suya; el agente es el mismo (una sola memoria).
+    La voz de cada agente es de todos (`shared`): suena igual para cualquiera y en las reuniones."""
+
+    SHARED = ("voice", "agent_voices")
 
     path = settings.data_dir / "state.json"
 
@@ -70,6 +73,17 @@ class State:
             raw = {"people": {"": {"session_id": raw.get("session_id", "hmi"), "context": raw.get("context", 0),
                                    **{k: v for k, v in raw.items() if k not in ("session_id", "context")}}}}
         self._all = raw
+        if "shared" not in raw:                  # antes la voz quedaba por persona: vale la del Dueño y, si no eligió, la de otro
+            people = [raw["people"].get("") or {}, *(v for k, v in sorted(raw["people"].items()) if k)]
+            raw["shared"] = {"voice": next((p["voice"] for p in people if p.get("voice")), None),
+                             "agent_voices": {a: v for p in reversed(people) for a, v in (p.get("agent_voices") or {}).items()}}
+            for p in raw["people"].values():
+                for k in self.SHARED:
+                    p.pop(k, None)
+
+    @property
+    def shared(self) -> dict:
+        return self._all["shared"]
 
     def _key(self) -> str:
         user = current_user.get() or ""
@@ -88,7 +102,8 @@ class State:
         return self.data["session_id"]
 
     def update(self, **kw) -> None:
-        self.data.update(kw)
+        for k, v in kw.items():
+            (self.shared if k in self.SHARED else self.data)[k] = v
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self._all))
@@ -194,6 +209,11 @@ hub = Hub()
 log = logging.getLogger("hmi")
 
 
+def _voice_ok() -> bool:
+    from . import voices
+    return voices.available()
+
+
 def context_info() -> dict:
     """Uso de la ventana de contexto de la conversación actual (tokens del último pedido)."""
     return {"pct": state.data.get("context", 0), "tokens": state.data.get("context_tokens", 0),
@@ -204,7 +224,7 @@ async def health() -> dict:
     """Qué partes funcionan. Solo booleanos: se puede consultar sin sesión."""
     hermes_ok, stt_remote = await asyncio.gather(hermes.health(), stt.remote_ok())
     return {"ok": hermes_ok and (stt_remote or stt.local_available),
-            "hermes": hermes_ok, "voice": tts.available,
+            "hermes": hermes_ok, "voice": _voice_ok(),
             "stt_remote": stt_remote, "stt_local": stt.local_available}
 
 

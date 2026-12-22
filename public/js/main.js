@@ -1885,22 +1885,6 @@ $("camShot").addEventListener("click", () => {
   }
 });
 
-/* ============================================================ voces de Piper */
-
-state.voices = null;
-const voxProgress = {};
-
-function openVox(open) {
-  $("vox").hidden = $("voxBackdrop").hidden = !open;
-  if (!open) return;
-  send({ type: "voices" });
-  $("voxClose").focus({ preventScroll: true });
-}
-$("openVoxBtn").addEventListener("click", () => setSection("more", "vox"));
-$("voxClose").addEventListener("click", () => setSection("more"));
-$("voxBackdrop").addEventListener("click", () => openVox(false));
-$("voxBack").addEventListener("click", () => setSection("more"));
-
 // ---------------------------------------------------------------- Memoria (constelación 3D)
 // js/memory.js y Three.js (public/vendor/three/) se cargan recién la primera vez que se abre.
 let memView = null;
@@ -2001,7 +1985,7 @@ const teamView = new TeamView($("teamApp"), {
   },
 });
 // Ajustes del equipo, una pantalla por tema (Más → Equipo)
-for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"], ["openHelp", "help"]]) {
+for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"], ["openHelp", "help"], ["openVoxBtn", "voices"]]) {
   $(id).addEventListener("click", () => setSection("more", `team-settings:${page}`));
 }
 $("openAvatarBtn").addEventListener("click", () => { setSection("chat"); if (el.app.dataset.stage === "mini") setStage("normal", true); openMenu(true); });
@@ -2019,7 +2003,7 @@ function markNav(name) {
 }
 
 /** Ir a una sección: chat (El agente principal), projects, tasks, team (agentes) o more (Más). `sub` abre una
-    pantalla de Más: memory, vox, sys o team-settings. */
+    pantalla de Más: memory, sys o team-settings. */
 function setSection(name, sub = null) {
   const prev = document.documentElement.dataset.section || "chat";
   if (name !== "chat" && el.app.dataset.stage === "full") setStage(state.stageManual, true);   // pantalla completa es solo del chat
@@ -2027,7 +2011,6 @@ function setSection(name, sub = null) {
   openMenu(false);
   agentPop(false);
   if (sub !== "sys") openSys(false);
-  if (sub !== "vox") openVox(false);
   if (sub !== "memory" && !$("memview").hidden) openMem(false);
   const teamSettings = (sub || "").startsWith("team-settings");
   if (teamSettings) teamView.page = sub.split(":")[1] || "models";
@@ -2037,7 +2020,6 @@ function setSection(name, sub = null) {
     else teamView.open(team);
   } else if (teamView.isOpen) teamView.close();
   if (sub === "sys") openSys(true);
-  if (sub === "vox") openVox(true);
   if (sub === "memory") openMem(true);
   openPulse(name === "pulse");
   $("more").hidden = !(name === "more" && !sub);
@@ -2198,112 +2180,22 @@ handlers.users = (m) => teamView.setUsers(m);
 handlers.opencode_saved = (m) => { toast(`OpenCode ahora usa ${m.model}.`); send({ type: "opencode" }); };
 handlers.opencode_test = (m) => teamView.ocTested(m);
 
-/** Una fila por voz (y por hablante, en las voces que traen hombre y mujer). */
-function voxRows(list, installed) {
-  const cur = state.voices?.current || {};
-  const out = [];
-  for (const v of list) {
-    const speakers = v.speakers.length ? v.speakers : [{ id: null, name: "" }];
-    for (const s of speakers) {
-      const inUse = installed && v.key === cur.key && (s.id ?? null) === (cur.speaker ?? (v.speakers.length ? 0 : null));
-      const name = `${v.name}${s.name ? ` (${s.name})` : ""} · ${v.country}`;
-      const prog = voxProgress[v.key];
-      let sub = `calidad ${v.quality}${v.size_mb ? ` · ${v.size_mb} MB` : ""}`;
-      if (inUse) sub += " · en uso";
-      if (prog?.pct != null) sub = `descargando… ${prog.pct} %`;
-      const play = (b) => {
-        unlockAudio();
-        b.disabled = true;
-        b.textContent = "…";
-        send({ type: "voice_demo", key: v.key, speaker: s.id });
-      };
-      const actions = [["▶", play]];
-      if (installed && !inUse) {
-        actions.push(["Usar", () => { unlockAudio(); send({ type: "voice_select", key: v.key, speaker: s.id }); }]);
-      }
-      if (installed && !inUse && v.key !== cur.key && s === speakers[0]) {
-        actions.push(["Borrar", (b) => {
-          if (!b.classList.contains("is-confirm")) {
-            b.classList.add("is-confirm");
-            b.textContent = "¿Seguro?";
-            setTimeout(() => { b.classList.remove("is-confirm"); b.textContent = "Borrar"; }, 3000);
-            return;
-          }
-          send({ type: "voice_delete", key: v.key });
-        }]);
-      }
-      if (!installed) {
-        actions.push([prog ? "Bajando…" : "Descargar", (b) => {
-          b.disabled = true;
-          voxProgress[v.key] = { pct: 0 };
-          send({ type: "voice_download", key: v.key });
-          renderVoices();
-        }]);
-      }
-      const { row } = sysRow(name, sub, actions);
-      row.dataset.key = v.key;
-      if (s.id != null) row.dataset.speaker = s.id;
-      if (inUse) row.classList.add("is-current");
-      row.querySelectorAll(".sys-btn").forEach((b) => {
-        if (b.textContent === "▶") { b.classList.add("vox-play"); b.setAttribute("aria-label", `Escuchar ${name}`); }
-        if (b.textContent === "Bajando…") b.disabled = true;
-        if (b.textContent === "Borrar") b.classList.add("sys-btn--warn");
-      });
-      out.push(row);
-    }
-  }
-  return out;
-}
-
-function renderVoices() {
-  const m = state.voices;
-  if (!m) return;
-  const inst = $("voxInstalled"), avail = $("voxAvailable");
-  inst.replaceChildren(...voxRows(m.installed, true));
-  const rows = voxRows(m.available, false);
-  if (rows.length) avail.replaceChildren(...rows);
-  else {
-    const p = document.createElement("p");
-    p.className = "sheet__hint";
-    p.textContent = m.error || "Ya tenés todas las voces disponibles en este idioma.";
-    avail.replaceChildren(p);
-  }
-}
-
 handlers.help = (m) => teamView.setHelp(m);
 for (const k of ["import_options", "import_browse", "import_inspect", "import_key", "import_done"]) handlers[k] = (m) => teamView.onImport(m);
-handlers.voices = (m) => {
-  state.voices = m;
-  for (const k of Object.keys(voxProgress)) if (!m.downloading.includes(k)) delete voxProgress[k];
-  for (const k of m.downloading) voxProgress[k] ??= { pct: 0 };
-  renderVoices();
-};
-handlers.voice_current = (m) => {
-  if (!state.voices) return;
-  state.voices.current = m.current;
-  renderVoices();
-};
+handlers.voices = (m) => teamView.setVoices(m);
+handlers.voice_current = () => { if (teamView.vox) send({ type: "voices" }); };
+handlers.voice_service = (m) => teamView.voiceServiceDone(m);
 handlers.voice_demo = (m) => {
-  $("vox").querySelectorAll(".vox-play").forEach((b) => { b.disabled = false; b.textContent = "▶"; });
+  teamView.voiceDemoDone();
   if (m.error) return toast(`No pude reproducir la voz: ${m.error}`);
   player.stop();
   hideCaption();
   player.enqueue(m.data, "", []);
 };
 handlers.voice_progress = (m) => {
-  if (m.error) {
-    delete voxProgress[m.key];
-    toast(`No pude bajar la voz: ${m.error}`, 5000);
-  } else if (m.done) {
-    delete voxProgress[m.key];
-    toast("Voz descargada. Tocá ▶ para escucharla o \"Usar\" para elegirla.", 4000);
-  } else {
-    voxProgress[m.key] = { pct: m.pct };
-    const row = $("voxAvailable").querySelector(`[data-key="${m.key}"] .sys-row__sub`);
-    if (row) row.textContent = `descargando… ${m.pct} %`;
-    return;
-  }
-  renderVoices();
+  teamView.voiceProgress(m);
+  if (m.error) toast(`No pude bajar la voz: ${m.error}`, 5000);
+  else if (m.done) toast("Voz descargada. Elegila en la voz de cada agente.", 4000);
 };
 
 /* ============================================================ panel Sistema */
@@ -2549,7 +2441,7 @@ function goBack() {
   if (state.drawerOpen) return openDrawer(false);
   if (!el.menu.hidden) return openMenu(false);
   if ($("monitor").classList.contains("is-expanded")) return expandTerminal(false);
-  if (sub === "memory" || sub === "sys" || sub === "vox") return setSection("more");
+  if (sub === "memory" || sub === "sys") return setSection("more");
   if (teamView.isOpen) return teamView.back();
   if (sec === "more") return setSection("chat");
   if (state.cam) return closeCam();
@@ -2569,7 +2461,6 @@ swipeBack(() => {
   if ($("monitor").classList.contains("is-expanded")) return { els: [$("monitor")], back: () => expandTerminal(false) };
   if (sub === "memory") return { els: [$("memview")], back: () => setSection("more") };
   if (sub === "sys") return { els: [$("sys")], back: () => setSection("more") };
-  if (sub === "vox") return { els: [$("vox")], back: () => setSection("more") };
   if (teamView.isOpen && teamView.stack.length) {
     const tv = teamView;
     return { els: [tv.head, tv.body, tv.bar], back: () => tv.back() };
@@ -3096,7 +2987,6 @@ function applyAgent(a, announce = false) {
   state.agent = a;
   $("agentName").textContent = a.name;
   el.input.placeholder = `Escribile a ${a.name}…`;
-  $("voxMenuLabel").textContent = `Voz de ${a.name}`;
   $("miniName").textContent = a.name;
   document.querySelector('.nav__btn[data-section="chat"] span').textContent = a.name;
   el.app.dataset.agent = a.main ? "" : a.id;

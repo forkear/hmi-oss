@@ -268,7 +268,6 @@ def team(home: Path | None = None) -> dict:
             t["comments"] = []
     people = profiles(home)
     from . import voices
-    have = voices.installed()
     for p in people:
         mine = [t for t in items if t["assignee"] == p["id"]]
         p["current"] = next(({"id": t["id"], "title": t["title"], "status": t["status"]}
@@ -277,7 +276,7 @@ def team(home: Path | None = None) -> dict:
         p["done"] = sum(t["status"] == "done" for t in mine)
         last = next((t for t in mine if t["completed"]), None)
         p["last"] = {"title": last["title"], "at": last["completed"]} if last else None
-        p["voice"] = voices.current(p["id"])["key"]
+        p["voice"] = voices.label(**voices.current(p["id"]))
         p["opencode"] = agent_opencode(p["id"]) if not p["main"] else ""
         if p.get("engine") == "opencode":          # lo que se muestra es con lo que programa de verdad
             from .worker import model_for
@@ -294,8 +293,7 @@ def team(home: Path | None = None) -> dict:
             "roles": [{"id": k, "label": v["label"], "description": v["description"], "soul": v["soul"]}
                       for k, v in ROLES.items()],
             "trash": trash_listing(), "projects": project_listing(),
-            "notify": _notify_mode(),
-            "voices": [{"key": k, "label": voice_label(k)} for k in sorted(have)]}
+            "notify": _notify_mode()}
 
 
 def done_counts(home: Path | None = None) -> dict[str, int]:
@@ -333,16 +331,6 @@ def role_of(p: dict) -> str:
         return r
     text = f"{p.get('description') or ''} {p.get('soul') or ''}".lower()
     return next((k for k, rx in _CLASS_HINTS if re.search(rx, text)), "custom")
-
-
-def voice_label(key: str) -> str:
-    """es_AR-daniela-high → "Daniela (Argentina)"."""
-    m = re.match(r"^([a-z]{2})_([A-Z]{2})-([^-]+)-(\w+)$", key)
-    if not m:
-        return key
-    country = {"AR": "Argentina", "MX": "México", "ES": "España", "US": "EE. UU.", "CO": "Colombia",
-               "CL": "Chile", "UY": "Uruguay", "PE": "Perú"}.get(m[2], m[2])
-    return f"{m[3].replace('_', ' ').title()} ({country})"
 
 
 # ---------------------------------------------------------------- OpenCode

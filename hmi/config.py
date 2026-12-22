@@ -139,7 +139,7 @@ class Settings:
     stt_language: str = _env("HMI_STT_LANGUAGE", "es")
     piper_voice: Path = Path(_env("HMI_PIPER_VOICE", str(ROOT / "voices" / "es_MX-claude-high.onnx")))
     voices_dir: Path = Path(_env("HMI_VOICES", str(ROOT / "voices")))      # voces de Piper descargadas
-    voice_langs: str = _env("HMI_VOICE_LANGS", "es")                        # idiomas del catálogo de voces
+    voice_langs: str = _env("HMI_VOICE_LANGS", "")          # recorta el catálogo de voces a estos idiomas ("es,en"); vacío: todos
     screenshots_dir: Path = Path(_env("HMI_SCREENSHOTS", str(HERMES_HOME / "cache" / "screenshots")))
 
     # Seguridad

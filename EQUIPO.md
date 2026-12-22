@@ -30,6 +30,7 @@ falta para instalarlo en otra máquina.
 18. [El agente principal coordina, no programa](#18-el-agente-principal-coordina-no-programa)
 19. [Arquitectura 3: OpenCode directo, verificación, MCP, episodios y avisos](#19-arquitectura-3-opencode-directo-verificación-mcp-episodios-y-avisos)
 20. [Importar un proyecto que ya existe](#20-importar-un-proyecto-que-ya-existe)
+21. [Voces: idiomas y servicios](#21-voces-idiomas-y-servicios)
 
 ---
 
@@ -616,3 +617,52 @@ lo que se deje en la carpeta `importar/` de la HMI.
   HMI. `localhost` adentro del contenedor es el contenedor.
 - Si un agente programa con un modelo de internet, el código que lee sale de tu red. La pantalla lo avisa.
 - Sin Git LFS (desde una carpeta) ni submódulos. Hasta 3 GB o 200.000 archivos.
+
+---
+
+## 21. Voces: idiomas y servicios
+
+Cada agente tiene **una** voz, la misma para todas las personas y en las reuniones. Se elige en **Más → Voz** o en su ficha
+(Líder y Dueño). Puede venir de:
+
+| | Dónde corre | Qué hace falta |
+|---|---|---|
+| **Piper** | en la HMI, sin internet | nada: viene incluido; se bajan más voces del catálogo oficial |
+| **Servidor de voz** | donde lo tengas | su dirección. Cualquiera con el formato de OpenAI (`/v1/audio/speech`): Kokoro-FastAPI, LocalAI, openedai-speech… o la cuenta de OpenAI |
+| **ElevenLabs** | en internet, pago | la clave de tu cuenta |
+
+La HMI **se conecta** a esos servicios: no los instala ni los configura.
+
+### Sumar un servicio
+
+Más → Voz → *Sumar un servicio* (solo el Dueño).
+
+- **Servidor de voz:** la dirección, por ejemplo `http://192.168.1.30:8880/v1`. Si corre en la misma máquina que la HMI,
+  `http://host.docker.internal:PUERTO/v1`. Se prueba con una palabra antes de guardarlo. Las voces se leen solas
+  (`/v1/audio/voices`); si el servidor no las informa, se escriben a mano.
+- **ElevenLabs:** la clave, con permiso para Text to Speech y para leer las voces. Aparecen las voces de tu cuenta.
+  El modelo **Rápido** contesta antes (para charlar); **Mejor calidad** tarda más en empezar.
+
+Las claves quedan en `data/voice-services.json` (solo las lee la HMI) y no se vuelven a mostrar.
+
+### Si falla, habla Piper
+
+Si el servicio no responde, se queda sin crédito, rechaza la clave o llega al tope, la frase la dice Piper con la última voz
+de Piper que tuvo ese agente. Aparece un aviso, y el motivo queda en Más → Voz. La HMI vuelve a intentar al minuto.
+
+### El gasto
+
+Los servicios pagos cobran por lo que se habla, y una reunión son varios agentes hablando. Cada servicio lleva la cuenta de
+caracteres del mes y un **tope**: los que están en internet arrancan en 30.000; los de tu red, sin tope. Es la cuenta de la
+HMI, no la del proveedor: lo que uses por fuera no figura.
+
+### Qué sale de tu red
+
+Con Piper o un servidor tuyo, nada. Con ElevenLabs, OpenAI u otro servidor en internet, **el texto que dicen los agentes que
+lo usan** se manda a ese servicio. Tu voz no: lo que decís lo escucha el Whisper de la HMI (o el servidor de `HMI_STT_URL`, si lo pusiste).
+
+### Límites
+
+- El idioma de la voz no cambia el idioma en que contesta el agente: para que hable inglés, hablale o pedíselo en inglés.
+- Algunas voces de Piper (japonés, tailandés y dos en chino) necesitan piezas que la HMI no trae: no aparecen en el catálogo.
+- Los menús y las instrucciones internas de los agentes están en castellano.

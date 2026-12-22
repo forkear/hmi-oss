@@ -298,10 +298,14 @@ En el menú, "Estilo":
 
 ¿Por qué así y no mandarle la imagen a Hermes? Si el modelo principal no tiene visión, Hermes vuelve a describir las últimas imágenes **en cada turno** (lento) y las guarda 24 h en su caché, con la retención fija en su código.
 
-### Voz (Piper)
-- Menú → "Voz": las voces instaladas, cada una con ▶ para escucharla y "Usar" para elegirla (vale para todos tus dispositivos y suena una muestra al elegirla).
-- Debajo, las voces oficiales de Piper en tu idioma que todavía no tenés: ▶ reproduce la muestra oficial y "Descargar" la baja del repositorio oficial, verificada, con barra de progreso.
-- En español hay 8: México (claude, ald), Argentina (daniela), España (davefx, sharvard hombre/mujer, carlfm, dos mls). Pesan de 28 a 114 MB.
+### Voz: idiomas, voces y servicios
+Más → **Voz**:
+- **En qué idioma hablás**: así te escucha la app por el micrófono. Es por cuenta: en una misma casa uno puede hablar en castellano y otro en inglés. También puede detectarlo sola (falla más con frases cortas).
+- **La voz de cada agente**: una para cada uno, de cualquier origen, la misma para todas las personas. También desde la ficha del agente.
+- **Voces de Piper**: las que vienen incluidas y corren acá, sin internet. El catálogo oficial tiene más de 180, en 56 idiomas; ▶ reproduce una muestra antes de bajarla.
+- **Servicios de voz** (solo el Dueño): un servidor tuyo con el formato de OpenAI, la cuenta de OpenAI o la de ElevenLabs. Cómo funcionan, el tope de gasto y qué sale de tu red: [EQUIPO.md, sección 21](EQUIPO.md#21-voces-idiomas-y-servicios).
+
+Los menús de la app y las instrucciones internas de los agentes están en castellano.
 
 ### Conversaciones
 La línea fina sobre el campo de texto muestra cuánto de la ventana del modelo ocupa la conversación (se mide con lo que Hermes tiene guardado; el `usage` de un turno no sirve porque suma todas sus llamadas). Hermes la resume solo cerca del límite. **Resumir y seguir** (en el cajón, o tocando dos veces la línea) abre una conversación nueva con un resumen de la actual como contexto.

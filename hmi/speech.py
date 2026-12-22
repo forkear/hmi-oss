@@ -19,10 +19,12 @@ _WHISPER_HALLUCINATIONS = {
     "subtitulos realizados por la comunidad de amara.org", "subtítulos realizados por la comunidad de amara.org",
     "subtitulado por la comunidad de amara.org", "suscribete", "suscríbete", "musica", "música",
     "aplausos", "risas", "silencio",
+    "thanks for watching", "thank you for watching", "please subscribe", "subtitles by the amara.org community", "music", "applause",
 }
 
 
-_SHORT_OK = {"si", "sí", "no", "ok", "dale", "hola", "bien", "ya", "eso", "obvio", "claro", "listo", "gracias"}
+_SHORT_OK = {"si", "sí", "no", "ok", "dale", "hola", "bien", "ya", "eso", "obvio", "claro", "listo", "gracias",
+             "yes", "yeah", "go", "hi", "hey", "sure", "sim", "oui", "ja", "da", "да", "نعم"}
 
 
 
@@ -36,7 +38,8 @@ def is_noise_transcript(text: str) -> bool:
     first, _, rest = norm.partition(" ")
     if first == "gracias" and rest and all(_like_name(w) for w in _words(rest)):
         return False                                      # "gracias, <nombre del agente>"
-    if len(re.sub(r"[^a-záéíóúñü]", "", norm)) <= 2:     # "y", "a", "eh", "mm"
+    letters = re.findall(r"[^\W\d_]", norm)
+    if len(letters) <= 2 and all(ord(c) < 0x250 for c in letters):     # "y", "a", "eh", "mm" (en chino o japonés 2 letras son una palabra)
         return True
     return norm in _WHISPER_HALLUCINATIONS or "amara.org" in norm
 
@@ -47,6 +50,7 @@ def is_noise_transcript(text: str) -> bool:
 _STOP_WORDS = {
     "espera", "esperame", "espere", "aguarda", "aguanta", "para", "pare", "parala", "basta", "listo",
     "stop", "silencio", "momento", "alto", "callate", "shh", "chito", "suficiente", "corta",
+    "wait", "enough", "quiet", "halt", "warte", "stopp", "attends", "arrete", "aspetta", "basta", "ferma", "chega", "pare", "стоп", "подожди",
 }
 
 _name_cache: tuple[float, str] = (0.0, "")
@@ -98,7 +102,7 @@ def _is_stop(word: str) -> bool:
 def _words(text: str) -> list[str]:
     norm = unicodedata.normalize("NFKD", text.lower())
     norm = "".join(c for c in norm if not unicodedata.combining(c))
-    return re.findall(r"[a-zñ]+", norm)
+    return re.findall(r"[^\W\d_]+", norm)
 
 
 def decide(text: str, spoken: str, during: bool) -> str:

@@ -1165,3 +1165,17 @@ i.is-mem { background: #a78bfa; }
 .tv-secret .tv-input { flex: 1; min-width: 0; }
 .tv-secret .tv-btn { flex: none; min-width: 78px; }
 div.tv-field { display: grid; gap: 6px; margin-bottom: 14px; }
+
+/* Voces */
+.tv-vox { display: flex; align-items: center; gap: 8px; min-height: 58px; padding: 6px 8px 6px 14px; border: 1px solid var(--stroke); border-radius: var(--r); background: var(--surface); }
+.tv-vox.is-on { border-color: var(--cyan); background: rgba(0, 240, 255, 0.09); flex-wrap: wrap; }
+.tv-vox__pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 6px 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; }
+.tv-vox .tv-row__title, .tv-vox .tv-row__meta { white-space: normal; }
+.tv-vox__dot { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--stroke-hi); }
+.tv-vox.is-on .tv-vox__dot { border: 5px solid var(--cyan); }
+.tv-vox .tv-btn { flex: none; }
+.tv-vox__play { width: 44px; padding: 0; display: grid; place-items: center; }
+.tv-vox__spk { order: 3; flex: 1 0 100%; margin: 0 6px 6px 0; }
+.tv-vox__use { flex: none; padding: 0 8px; font: 12px var(--mono); color: var(--muted); }
+.tv-vox__q { margin-bottom: 10px; }
+select.tv-input + .tv-vox__q { margin-top: 8px; }

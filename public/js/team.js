@@ -11,6 +11,7 @@ import { renderMarkdown, renderMarkdownDoc, headingSlug } from "./markdown.js";
 import { toolName } from "./monitor.js";
 import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
+import { installVoices } from "./voices.js";
 import { can, applyNeeds } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
 
@@ -98,6 +99,9 @@ const ROLE_HINT = {
 const OC_GROUPS = [["local", "Local (esta red)"], ["opencode", "Gratis de OpenCode"]];
 
 const ICON = {
+  wave: '<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/>',
+  server: '<rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/><path d="M7 7h.01M7 17h.01"/>',
+  download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
   link: '<path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
@@ -257,6 +261,7 @@ export class TeamView {
     this.tab = tab;
     this.stack = [];
     if (tab === "settings") { this.d.send({ type: "opencode" }); this.d.send({ type: "team_context" }); }
+    if (tab === "settings" && this.page === "voices") { this._voxAsked = true; this.d.send({ type: "voices" }); }
     this.render(true);
   }
 
@@ -500,7 +505,7 @@ export class TeamView {
       home: () => this.vHome(), projects: () => this.vProjects(), tasks: () => this.vTasks(), agents: () => this.vHome(),
       project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s),
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(),
-      powers: () => this.vPowers(s), doc: () => this.vDoc(s), account: () => this.vAccount(),
+      powers: () => this.vPowers(s), doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
     }[s.kind];
     const out = fn ? fn() : { title: "Equipo", body: [] };
@@ -1674,12 +1679,8 @@ export class TeamView {
     if (!p) return { title: "Agente", body: this.empty("Ese agente ya no está en el equipo.") };
     const mine = this.allTasks.filter((t) => t.assignee === p.id);
     const queued = mine.filter((t) => ["ready", "todo", "scheduled"].includes(t.status)).length;
-    const voices = this.data?.voices || [];
-    const sel = h("select.tv-input", { "aria-label": `Voz de ${display(p)}`, on: { change: (e) => this.d.send({ type: "agent_voice", agent: p.id, key: e.target.value }) } },
-      voices.map((v) => h("option", { value: v.key, selected: v.key === p.voice }, v.label)));
-    const listen = this.btn(h("span", { html: `${svg("play")} Escuchar` }), "tv-btn--sm", () => this.d.send({ type: "voice_demo", key: sel.value }));
-    const voice = !can("agent_voice") ? null : this.section("Voz", voices.length > 1 ? h("div.tv-row2", sel, listen) : h("div",
-      h("p.tv-hint", "Hay una sola voz instalada: todos suenan igual. Descargá otras en Menú → Voz, y elegí acá cuál usa cada uno.")));
+    const voice = !can("agent_voice") ? null : this.section("Voz", h("button.tv-row.tv-acct", { type: "button", on: { click: () => this.push({ kind: "voice", id: `agent:${p.id}` }) } },
+      h("span.tv-acct__i", { html: svg("wave") }), h("span.tv-row__main", h("span.tv-row__title", p.voice), h("span.tv-row__meta", "Tocá para escuchar otras y cambiarla")), h("span.tv-chev", { html: svg("chev") })));
     const top = [
       this.agentRow(p, queued, { still: true }),
       h("p.tv-lead.tv-agent__about", p.main ? "Coordina al equipo: reparte tareas, sigue el avance y te cuenta." : p.description || "Sin descripción."),
@@ -2467,6 +2468,7 @@ export class TeamView {
     if (page === "stats") return { title: "Estadísticas del equipo", body: [this.statsSection()].flat() };
     if (page === "users") return { title: "Cuentas y permisos", body: [this.usersSection()].flat(), action: this.helpBtn("guia", "6-cuentas-y-roles") };
     if (page === "help") return this.vHelp();
+    if (page === "voices") return this.vVoices();
     return { title: "Modelos", body: [body].flat(), action: this.helpBtn("equipo", "14-modelos-servidores-gratis-y-cuentas") };  // también "nodes"
   }
 
@@ -2797,4 +2799,5 @@ function size(n) {
 }
 
 installMeeting(TeamView, { h, svg, display, hue, mainName });
+installVoices(TeamView, { h, svg, display, mainName, field });
 installProjectAuto(TeamView, { h, svg, display, grow, mainName });

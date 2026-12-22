@@ -29,6 +29,7 @@ def _catalog(md5_onnx=None):
             "language": {"family": "es", "country_english": "Spain"},
             "files": {"es/es_ES/sharvard/medium/es_ES-sharvard-medium.onnx": {"size_bytes": 76_000_000}}},
         "en_US-amy-medium": {"name": "amy", "quality": "medium", "language": {"family": "en"}, "files": {}},
+        "ja_JP-kokoro-medium": {"name": "kokoro", "language": {"family": "ja"}, "files": {}},      # le falta una pieza: no se ofrece
         "../../etc-passwd-high": {"language": {"family": "es"}, "files": {}},
     }
 
@@ -68,7 +69,10 @@ def _install(key):
 async def test_catalog_filters_language_and_bad_keys(monkeypatch):
     _mock(monkeypatch, _catalog())
     cat = await voices.catalog()
-    assert set(cat) == {"es_AR-daniela-high", "es_ES-sharvard-medium"}
+    assert set(cat) == {"es_AR-daniela-high", "es_ES-sharvard-medium", "en_US-amy-medium"}      # todos los idiomas
+    monkeypatch.setattr(voices, "_langs", lambda: {"es"})                                         # HMI_VOICE_LANGS=es
+    voices._catalog = {}
+    assert set(await voices.catalog()) == {"es_AR-daniela-high", "es_ES-sharvard-medium"}
 
 
 @pytest.mark.asyncio

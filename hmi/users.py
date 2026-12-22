@@ -30,14 +30,14 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,30}$")
 VIEW = {
     "hello", "ping", "agents", "agent", "sessions", "open_session", "team", "team_watch", "team_queue",
     "team_project_detail", "team_task_detail", "team_context", "team_powers", "nodes", "opencode",
-    "voices", "voice_demo", "help", "settings", "system", "pulse_watch", "project_tree", "project_file", "project_diff",
+    "voices", "help", "settings", "system", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
     "meeting_get", "meeting_listen", "meeting_minutes", "meeting_replay", "users", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
 }
 DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
     "summarize_session", "clear_session", "delete_inactive", "task_draft", "team_task", "job",
-    "approve", "approved", "retry", "preview_start", "preview_stop", "opencode_test", "opencode_probe", "team_notify",
+    "voice_demo", "speech_lang", "approve", "approved", "retry", "preview_start", "preview_stop", "opencode_test", "opencode_probe", "team_notify",
     "speedtest",
 }
 LEAD = {
@@ -120,7 +120,8 @@ class UserStore:
             u = self._load().get(username)
         except UserError:
             return None
-        return {"username": username, "name": u.get("name") or username, "role": u.get("role", "observador")} if u else None
+        return {"username": username, "name": u.get("name") or username, "role": u.get("role", "observador"),
+                "lang": u.get("lang") or ""} if u else None
 
     def listing(self) -> list[dict]:
         return [{"username": k, "name": v.get("name") or k, "role": v.get("role"), "role_label": ROLES.get(v.get("role"), "?"),
@@ -162,6 +163,15 @@ class UserStore:
             raise UserError("no existe ese usuario")
         data[username].update(self._hash(password))
         self._save(data)
+
+    def set_lang(self, username: str, lang: str) -> None:
+        """En qué idioma habla ("" = el de la instalación, "auto" = detectarlo)."""
+        with self._lock:
+            data = self._load()
+            if username not in data:
+                raise UserError("no existe ese usuario")
+            data[username]["lang"] = lang
+            self._save(data)
 
     def set_role(self, *args, **kw) -> None:
         with self._lock:

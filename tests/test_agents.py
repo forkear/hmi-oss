@@ -50,6 +50,7 @@ class FakeState:
 
 def test_each_agent_has_its_voice(monkeypatch):
     st = FakeState({"agent": "default", "voice": {"key": "es_MX-claude-high", "speaker": None}})
+    st.shared = st.data                              # la voz es de todos (runtime.State.shared)
     monkeypatch.setattr(voices, "_state", lambda: st)
     monkeypatch.setattr(voices, "installed", lambda: {"es_MX-claude-high": 1, "es_ES-davefx-medium": 1})
     assert voices.current("dev")["key"] == "es_MX-claude-high"       # sin elegir: la de Aurora

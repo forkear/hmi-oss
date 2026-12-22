@@ -19,7 +19,7 @@ La HMI es un canal más de [Hermes Agent](https://github.com/NousResearch/hermes
 | **Tareas** | La cola del kanban con su estado, la conversación de cada tarea y su historial. |
 | **Estado** | Mapa 3D (Three.js) del agente principal, los subagentes, sus tareas y los servicios. Muestra quién trabaja, en qué tarea y con qué paso, hace cuánto se movió, y si quedó quieto, trabado o en bucle. Se puede navegar libremente o seguir automáticamente a los que trabajan. |
 | **Memoria** | Lo que recuerda el agente principal (cómo trabaja la empresa, decisiones, notas por persona), en una lista con búsqueda. Se puede olvidar un recuerdo, con papelera de 30 días. |
-| **Sistema / Voz** | Estado de Hermes y de los modelos, tareas programadas, prueba de velocidad, catálogo de voces de Piper. |
+| **Sistema / Voz** | Estado de Hermes y de los modelos, tareas programadas, prueba de velocidad. Voces de Piper en más de 50 idiomas, un servidor de voz propio o ElevenLabs, y una voz por agente. |
 
 ### Control del equipo
 
@@ -162,7 +162,7 @@ Todo se configura con variables de entorno `HMI_*` (ver `hmi/config.py`). Lo que
 | `HMI_HERMES_HOME` | El Hermes de la HMI (perfiles, kanban, memoria). Nunca es, por defecto, el `~/.hermes` personal de la máquina | `~/.local/share/hmi/hermes` |
 | `HMI_HERMES_BIN` | El ejecutable `hermes` a usar | el del `PATH` |
 | `HMI_STT_URL`, `HMI_STT_LANGUAGE` | Servicio de transcripción e idioma | — , `es` |
-| `HMI_PIPER_VOICE`, `HMI_VOICES`, `HMI_VOICE_LANGS` | Voz de Piper, carpeta de voces e idiomas del catálogo | `voices/` |
+| `HMI_PIPER_VOICE`, `HMI_VOICES`, `HMI_VOICE_LANGS` | Voz de Piper, carpeta de voces y, para recortar el catálogo, sus idiomas (`es,en`; vacío: todos) | `voices/` |
 | `HMI_VISION_URL` / `_MODEL` / `_KEY` | Modelo de visión | el de Hermes |
 | `HMI_EMBEDDINGS_URL` / `_MODEL` / `_KEY` | Embeddings para buscar en la memoria | los de Hermes |
 | `HMI_PREVIEW_PORTS` (stack) / `HMI_PREVIEW_PUBLIC` | Vistas previas entrando por IP: un puerto por vista previa abierta | `8450-8469` |

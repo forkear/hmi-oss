@@ -98,7 +98,7 @@ voices/                       voz Piper .onnx + .onnx.json
 | stt_language | `HMI_STT_LANGUAGE` | `es` |
 | piper_voice | `HMI_PIPER_VOICE` | `voices/<voz>.onnx` (voz por defecto) |
 | voices_dir | `HMI_VOICES` | `ROOT/voices` (voces descargadas) |
-| voice_langs | `HMI_VOICE_LANGS` | `es` (idiomas del catálogo, separados por coma) |
+| voice_langs | `HMI_VOICE_LANGS` | vacío: todos (o los idiomas del catálogo, separados por coma) |
 | screenshots_dir | `HMI_SCREENSHOTS` | `$HERMES_HOME/cache/screenshots` |
 | hermes_home | `HMI_HERMES_HOME` | `~/.local/share/hmi/hermes`; en el stack `$HMI_HOME/hermes` (nunca el `~/.hermes` del usuario) |
 | embeddings | `HMI_EMBEDDINGS_URL/_MODEL/_KEY`, si no `plugins.lancedb.embedding` de `$HERMES_HOME/config.yaml` (la clave sale de la variable `api_key_env`) | dict `{url, model, key}`; por defecto `http://127.0.0.1:8300/v1` |
@@ -283,7 +283,7 @@ En orden: quitar bloques ```` ``` ```` (también sin cerrar) → `[t](url)`→`t
 
 ### STT
 - Cliente `httpx.AsyncClient(timeout=Timeout(15, connect=3))` (si el remoto se cuelga, pasar rápido al local).
-- Remoto: `POST stt_url` multipart `file=("voz.<ext>", bytes, mime)`, `model=whisper-1`, `language=es` → `json.text`. `ext` por mime: webm, ogg, m4a (audio/mp4), mp3, wav.
+- Remoto: `POST stt_url` multipart `file=("voz.<ext>", bytes, mime)`, `model=whisper-1`, `language` = el de la persona (o ninguno, para detectarlo) → `json.text`. `ext` por mime: webm, ogg, m4a (audio/mp4), mp3, wav.
 - Local (respaldo ante **cualquier** excepción del remoto): `whisper.load_model("base")` perezoso, archivo temporal, `model.transcribe(path, language, fp16=False)`, con lock y en thread. Requiere `ffmpeg`.
 - `local_available`: `importlib.util.find_spec("whisper")` y `shutil.which("ffmpeg")`.
 - `remote_ok()`: cualquier respuesta HTTP a un GET (timeout 3) = vivo.
@@ -291,13 +291,13 @@ En orden: quitar bloques ```` ``` ```` (también sin cerrar) → `[t](url)`→`t
 ### Varias voces
 - `TTS.use(path, speaker)` cambia la voz actual; `synth(text, path=None, speaker=None)` usa la actual o una puntual (para demos). Hasta `KEEP = 2` voces cargadas (LRU, ~100 MB c/u). Hablante con `SynthesisConfig(speaker_id=…)` (piper-tts ≥ 1.4).
 - `hmi/voices.py`:
-  - Catálogo: `https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/voices.json` (cache 6 h), filtrado por `language.family ∈ HMI_VOICE_LANGS` y clave válida `^[a-z]{2,3}_[A-Z]{2}-\w+-(x_low|low|medium|high)$`.
+  - Catálogo: `https://huggingface.co/rhasspy/piper-voices/resolve/main/voices.json` (cache 6 h), recortado por `HMI_VOICE_LANGS` si está puesto y clave válida `^[a-z]{2,3}_[A-Z]{2}-\w+-(x_low|low|medium|high)$`.
   - Instaladas: `voices_dir/*.onnx` con su `.onnx.json`, más la voz por defecto si está en otra carpeta.
   - Actual: `state.voice = {key, speaker}` si sigue instalada; si no, la de `HMI_PIPER_VOICE`. Se aplica al arrancar.
   - Muestra de una voz no instalada: `<carpeta de la voz>/samples/speaker_<n>.mp3` (≤ 3 MB).
   - Descarga: solo los archivos `<key>.onnx` y `<key>.onnx.json` del catálogo, a `*.part`, verificando el `md5_digest` de cada uno; recién entonces `replace`. Progreso por porcentaje entero. Si falla, no queda nada.
   - Borrar: solo dentro de `voices_dir` y nunca la voz en uso.
-  - `DEMO_TEXT = "Hola, así sueno con esta voz. Si te gusta, me quedo con ella."`. Nombres de hablantes `M/F` → hombre/mujer; países traducidos (México, España, Argentina…); calidad x_low/low/medium/high → muy baja/baja/media/alta.
+  - `DEMO`: la frase de muestra en cada idioma. Nombres de hablantes `M/F` → hombre/mujer; países traducidos (México, España, Argentina…); calidad x_low/low/medium/high → muy baja/baja/media/alta.
 
 ---
 
@@ -552,8 +552,10 @@ Mensajes **cliente → servidor**:
 | `speedtest` | `target` main/vision | `speedtest {...}` |
 | `job` | `id`, `action` | `job_done {id, action, ok}` y `system` 1,5 s después |
 | `voices` | — | `voices {current:{key,speaker}, installed:[…], available:[…], downloading, error}` |
-| `voice_demo` | `key`, `speaker?` | `voice_demo {key, speaker, mime, data}`: instalada → WAV de Piper con `DEMO_TEXT`; si no → muestra oficial mp3 |
-| `voice_select` | `key`, `speaker?` | guarda en state.json, `tts.use()`, `broadcast voice_current {current}` y manda la demo |
+| `voice_demo` | `key`, `speaker?` | `voice_demo {key, speaker, mime, data}`: instalada → WAV de Piper con la frase de `DEMO`; de un servicio → mp3; si no → muestra oficial mp3 |
+| `agent_voice` | `agent`, `key`, `speaker?` | voz de un agente, de Piper o `srv:…`; se guarda para todos y manda la demo |
+| `speech_lang` | `lang` | idioma en que habla esa persona (`""`, `auto` o un código) |
+| `voice_service_add` / `_refresh` / `_set` / `_remove` | datos del servicio | servicios de voz (`voice_services.py`), solo el Dueño |
 | `voice_download` | `key` | `voice_progress {key, pct}` … `{done}` o `{error}`, luego `voices` |
 | `voice_delete` | `key` | borra de `voices_dir` (nunca la voz en uso), luego `voices` |
 | `restart_gateway` | — | rechaza si hay turno; `gateway {state: restarting}` → systemctl → espera hasta 40 s a `/health` → `gateway {state: up|down}` (o `failed {message}`) → `system` |

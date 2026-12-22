@@ -158,7 +158,7 @@ async def apply_agent(name: str) -> None:
         hermes.use_agent(name, agents.url_for(name), key)
     else:
         hermes.use_agent(name)
-    v = voices.current(name)
+    v = voices.backup(name)                   # la de Piper queda lista (si habla con un servicio, es su respaldo)
     path = voices.installed().get(v["key"])
     if path:
         tts.use(path, v["speaker"])

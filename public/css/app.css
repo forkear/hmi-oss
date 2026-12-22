@@ -792,7 +792,6 @@ body.is-locked .app { --stage-h: 58dvh; }
 .sys-row .sys-btn { flex: none; min-height: 36px; padding: 0 10px; font-size: 13px; }
 .sys-row.is-current .sys-row__name { color: var(--cyan); }
 .sys-row.is-current .sys-row__name::before { content: "● "; color: var(--ok); }
-.sys-row .vox-play { min-width: 40px; }
 .sys-row .sys-btn.is-confirm { background: var(--mag-deep); color: #fff; }
 .sys-config { max-height: 50dvh; overflow: auto; margin: 10px 0 0; padding: 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, 0.35); font: 11.5px/1.45 var(--mono); white-space: pre; color: var(--text); }
 .msg__stats { margin-left: 8px; letter-spacing: 0.04em; color: var(--faint); }
@@ -1356,7 +1355,7 @@ html[data-immersive], html[data-editing], body.is-locked { --nav-h: 0px; --nav-l
 }
 /* La barra ya deja el margen del indicador de inicio: adentro de las secciones no hace falta. */
 @media (max-width: 899px) {
-  html:not([data-immersive]):not([data-editing]) body:not(.is-locked) :is(.app, .tv, .memview, .pulse, .page, #sys, #vox) { --safe-bottom: 0px; }
+  html:not([data-immersive]):not([data-editing]) body:not(.is-locked) :is(.app, .tv, .memview, .pulse, .page, #sys) { --safe-bottom: 0px; }
 }
 
 .app { left: var(--nav-l); bottom: var(--nav-h); }
@@ -1425,14 +1424,14 @@ html[data-section="chat"] .nav__live { display: none !important; }
 html[data-section]:not([data-section="chat"]) .app { visibility: hidden; }
 .tv--embedded .tv-tabs { display: none !important; }
 .tv--embedded { animation: none; }
-#sysBackdrop, #voxBackdrop { display: none !important; }
-#sysClose, #voxClose, #memClose { display: none; }
-html[data-sub="sys"] #sys, html[data-sub="vox"] #vox {
+#sysBackdrop { display: none !important; }
+#sysClose, #memClose { display: none; }
+html[data-sub="sys"] #sys {
   left: var(--nav-l); right: 0; top: 0; bottom: var(--nav-h); width: auto; height: auto; max-height: none;
   border: 0; box-shadow: none; animation: fade 0.15s; z-index: 28;
 }
-html[data-sub="sys"] #sys > *, html[data-sub="vox"] #vox > * { max-width: 760px; margin-left: auto; margin-right: auto; }
-#sys .sheet__head, #vox .sheet__head { grid-template-columns: 44px 1fr 44px; }
+html[data-sub="sys"] #sys > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+#sys .sheet__head { grid-template-columns: 44px 1fr 44px; }
 
 /* ---------- Más ---------- */
 .page {
@@ -1573,11 +1572,11 @@ html[data-sub="sys"] #sys > *, html[data-sub="vox"] #vox > * { max-width: 760px;
 .app[data-stage="mini"][data-talk] .stage__mini-act { display: none; }
 
 /* Sistema y Voz como pantallas de Más: misma cabecera que el resto (flecha + título centrado) */
-html[data-sub="sys"] #sys .sheet__head, html[data-sub="vox"] #vox .sheet__head {
+html[data-sub="sys"] #sys .sheet__head {
   position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: calc(var(--safe-top) + 4px) 8px 6px; background: var(--bg-2);
 }
 html[data-sub] .sheet__back { border-color: transparent; clip-path: none; }
-html[data-sub] :is(#sysTitle, #voxTitle) { font: 600 16px/1.25 var(--font); letter-spacing: 0; text-transform: none; color: #fff; }
+html[data-sub] #sysTitle { font: 600 16px/1.25 var(--font); letter-spacing: 0; text-transform: none; color: #fff; }
 .page__head { padding: calc(var(--safe-top) + 12px) 18px 10px; text-align: center; }
 .page__title { font-size: 16px; }
 #hudNew.is-armed { color: var(--yel); border-color: rgba(252, 238, 10, 0.5); background: rgba(252, 238, 10, 0.08); }
@@ -1612,15 +1611,15 @@ body.is-locked .ctl { display: none; }
    Título en la fuente normal, blanco, 16 px; subtítulo en monoespaciada chica y apagada; fondo sólido
    y una línea abajo. Va al final para ganarle a las reglas viejas de cada pantalla. */
 :root { --head-pad: calc(var(--safe-top) + 6px) 8px 6px; --head-min: calc(var(--safe-top) + 56px); }
-.hud, .tv-head, .page__head, html[data-sub] :is(#sys, #vox) .sheet__head, .memview__head, .drawer__head, .pv-head {
+.hud, .tv-head, .page__head, html[data-sub] #sys .sheet__head, .memview__head, .drawer__head, .pv-head {
   display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center; column-gap: 6px;
   min-height: var(--head-min); padding: var(--head-pad); margin: 0;
   background: var(--bg); border-bottom: 1px solid var(--line); text-align: center;
 }
 .hud::after { display: none; }
 :is(.hud, .page__head, .drawer__head, .pv-head) > :is(h1, h2, .hud__id, .pv-head__mid) { grid-column: 2; min-width: 0; }
-html[data-sub] :is(#sys, #vox) .sheet__head > * { grid-row: 1; }
-.conv-title, .tv-head__title, .page__title, html[data-sub] :is(#sysTitle, #voxTitle), .memview__title h2, .drawer__title, .pv-head__title {
+html[data-sub] #sys .sheet__head > * { grid-row: 1; }
+.conv-title, .tv-head__title, .page__title, html[data-sub] #sysTitle, .memview__title h2, .drawer__title, .pv-head__title {
   margin: 0; font: 600 16px/1.25 var(--font); letter-spacing: 0; text-transform: none; text-shadow: none;
   color: #fff; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -1645,7 +1644,7 @@ html[data-sub] :is(#sys, #vox) .sheet__head > * { grid-row: 1; }
 .memview__head { position: absolute; }
 .memview__head .memview__statsrow { justify-content: center; }
 @media (min-width: 900px) {
-  .hud, .tv-head, .page__head, html[data-sub] :is(#sys, #vox) .sheet__head, .memview__head, .pv-head { padding-left: 16px; padding-right: 16px; }
+  .hud, .tv-head, .page__head, html[data-sub] #sys .sheet__head, .memview__head, .pv-head { padding-left: 16px; padding-right: 16px; }
   .nav__logo { font: 700 15px/1 var(--mono); letter-spacing: 0.2em; color: var(--cyan); text-shadow: 0 0 10px rgba(0, 240, 255, 0.45); padding-left: 0.2em; }
 }
 
@@ -1857,10 +1856,10 @@ body[data-role="observador"] #composer { display: none; }
 .memlist__item.is-sel { background: color-mix(in srgb, var(--node) 12%, var(--bg-2)); }
 .memlist__empty { color: var(--muted); text-align: center; margin-top: 30px; }
 
-/* Sistema y Voz (Más): la cabecera llega a los bordes, igual que en las demás pantallas; mismo fondo y mismos botones */
-html[data-sub="sys"] #sys, html[data-sub="vox"] #vox { background: var(--bg); }
-html[data-sub="sys"] #sys .sheet__head, html[data-sub="vox"] #vox .sheet__head { max-width: none; margin: 0 -16px 10px; }
-html[data-sub] :is(#sys, #vox) .sys-btn { clip-path: none; border-radius: 8px; }
+/* Sistema (Más): la cabecera llega a los bordes, igual que en las demás pantallas; mismo fondo y mismos botones */
+html[data-sub="sys"] #sys { background: var(--bg); }
+html[data-sub="sys"] #sys .sheet__head { max-width: none; margin: 0 -16px 10px; }
+html[data-sub] #sys .sys-btn { clip-path: none; border-radius: 8px; }
 /* Memoria en lista: el buscador no se pega a la cabecera */
 .memview--list .memview__head { background: var(--bg); }
 .memview--list .memview__search { margin-top: 12px; }

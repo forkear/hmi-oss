@@ -34,9 +34,9 @@ from .forget import ForgetError
 from .memory import MemoryUnavailable, start_context
 from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
-                      passwords, sessions, state, stt, tts, users, vision, watch_health)
+                      passwords, sessions, state, stt, tts, users, vision, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, flows, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, system, team, team_actions, team_requests, voices
+from . import agents, flows, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, system, team, team_actions, team_requests, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .turn import parse_image, shot_id, start_turn
@@ -404,7 +404,7 @@ async def ws_endpoint(ws: WebSocket):
                                    "hermes": await hermes.health(),
                                    "context": state.data.get("context", 0),
                                    "context_info": context_info(),
-                                   "voice": tts.available,
+                                   "voice": voices.available(),
                                    "session": await current_session(),
                                    "agent": agent_info(),
                                    "main_name": identity.main_name(),
@@ -457,7 +457,7 @@ async def ws_endpoint(ws: WebSocket):
                                          "choice": choice, "ok": ok, "error": reason or None})
             elif kind == "speak":
                 text = str(msg.get("text") or "")[: settings.max_text_chars]
-                audio = await tts.synth(text)
+                audio = await voices.say(text)
                 await client.send({"type": "speech", "id": msg.get("id"),
                                    "data": base64.b64encode(audio).decode() if audio else None})
             elif kind == "new_session":
@@ -596,7 +596,7 @@ async def ws_endpoint(ws: WebSocket):
                           "project_tree", "project_file", "project_diff"):
                 asyncio.create_task(project_view(client, kind, msg))
             elif kind == "agent_voice":
-                await set_agent_voice(client, str(msg.get("agent") or "")[:40], str(msg.get("key") or ""))
+                await set_agent_voice(client, str(msg.get("agent") or "")[:40], str(msg.get("key") or "")[:200], msg.get("speaker"))
             elif kind == "opencode":
                 asyncio.create_task(send_opencode(client, refresh=bool(msg.get("refresh"))))
             elif kind == "opencode_model":
@@ -615,9 +615,11 @@ async def ws_endpoint(ws: WebSocket):
                 await client.send({"type": "help", "docs": await asyncio.to_thread(help_docs.docs, client.role),
                                    "manual": help_docs.manual() is not None})
             elif kind == "voice_demo":
-                asyncio.create_task(voice_demo(client, str(msg.get("key") or ""), msg.get("speaker")))
-            elif kind == "voice_select":
-                await select_voice(client, str(msg.get("key") or ""), msg.get("speaker"))
+                asyncio.create_task(voice_demo(client, str(msg.get("key") or "")[:200], msg.get("speaker")))
+            elif kind.startswith("voice_service_"):
+                asyncio.create_task(voice_service(client, kind, msg))
+            elif kind == "speech_lang":
+                await speech_lang(client, str(msg.get("lang") or "")[:6])
             elif kind == "voice_download":
                 asyncio.create_task(download_voice(client, str(msg.get("key") or "")))
             elif kind == "voice_delete":
@@ -1622,7 +1624,10 @@ async def opencode_test(client: Client, model: str) -> None:
 
 
 async def send_voices(client: Client) -> None:
-    await client.send({"type": "voices", **await voices.listing()})
+    me = who()
+    await client.send({"type": "voices", **await voices.listing(), "lang": me.get("lang") or "", "default_lang": settings.stt_language,
+                       "langs": voices.LANGS, "agents": {a: {**voices.current(a), "label": voices.label(**voices.current(a))}
+                                                         for a in await asyncio.to_thread(agents.names)}})
 
 
 async def _speaker(key: str, speaker) -> int | None:
@@ -1634,38 +1639,70 @@ async def _speaker(key: str, speaker) -> int | None:
 
 
 async def voice_demo(client: Client, key: str, speaker=None) -> None:
-    """Cómo suena una voz: la instalada se sintetiza con Piper; la otra, muestra oficial."""
-    if not voices.valid_key(key):
+    """Cómo suena una voz: la instalada o de un servicio, diciendo una frase; la del catálogo, su muestra oficial."""
+    remote = voice_services.find(key)
+    if not remote and not voices.valid_key(key):
         return
-    spk = await _speaker(key, speaker)
-    path = voices.installed().get(key)
+    spk = None if remote else await _speaker(key, speaker)
+    path = None if remote else voices.installed().get(key)
     try:
-        if path:
-            audio = await tts.synth(voices.DEMO_TEXT, path, spk)
+        if remote:                             # gasta del servicio: solo quien puede elegir voces
+            if not users_allowed(client.role, "agent_voice", ""):
+                raise voices.VoiceError("tu rol no puede probar voces de un servicio")
+            lang = next((x for x in (remote[2].get("info") or "").replace(",", " ").split() if x in voices.DEMO), "") \
+                or (who().get("lang") or settings.stt_language)
+            audio, mime = await voice_services.speak(key, voices.DEMO.get(lang, voices.DEMO["es"])), "audio/mpeg"
+        elif path and key.split("_")[0] in voices.DEMO:
+            audio = await tts.synth(voices.DEMO[key.split("_")[0]], path, spk)
             if not audio:
                 raise voices.VoiceError("Piper no pudo generar la muestra")
             mime = "audio/wav"
         else:
             audio, mime = await voices.sample(key, spk), "audio/mpeg"
-    except (voices.VoiceError, httpx.HTTPError) as e:
+    except (voices.VoiceError, voice_services.ServiceError, httpx.HTTPError) as e:
         await client.send({"type": "voice_demo", "key": key, "speaker": spk, "error": str(e)})
         return
     await client.send({"type": "voice_demo", "key": key, "speaker": spk, "mime": mime,
                        "data": base64.b64encode(audio).decode()})
 
 
-async def select_voice(client: Client, key: str, speaker=None) -> None:
-    path = voices.installed().get(key) if voices.valid_key(key) else None
-    if not path:
-        await client.send({"type": "error", "message": "Esa voz no está instalada."})
+async def voice_service(client: Client, kind: str, msg: dict) -> None:
+    """Servicios de voz (Más → Voz): sumar, releer sus voces, tope del mes y quitar. Solo el Dueño."""
+    s = lambda k, n=200: str(msg.get(k) or "")[:n]           # noqa: E731
+    try:
+        if kind == "voice_service_add":
+            r = await voice_services.add(s("kind", 20), s("url", 300), s("key", 500), s("name", 60), s("model", 120), s("voices", 6000), msg.get("cap"))
+            note = f"{r['name']} listo: {r['voices']} {'voz' if r['voices'] == 1 else 'voces'}. Elegí cuál usa cada agente."
+        elif kind == "voice_service_refresh":
+            n = await voice_services.refresh(s("id", 10))
+            note = f"Responde bien: {n} {'voz' if n == 1 else 'voces'}."
+        elif kind == "voice_service_set":
+            await asyncio.to_thread(voice_services.configure, s("id", 10), msg.get("cap"), s("model", 60) or None)
+            note = "Guardado."
+        else:
+            note = f"{await asyncio.to_thread(voice_services.remove, s('id', 10))} quitado. Quienes lo usaban vuelven a su voz de Piper."
+    except voice_services.ServiceError as e:
+        await client.send({"type": "voice_service", "ok": False, "message": str(e)})
         return
-    spk = await _speaker(key, speaker)
-    agent = state.data.get("agent") or "default"
-    voices.save(agent, key, spk)
-    tts.use(path, spk)
-    log.info("voz de Piper elegida para %s: %s%s", agent, key, f" (hablante {spk})" if spk is not None else "")
-    await hub.broadcast({"type": "voice_current", "current": voices.current()})
-    asyncio.create_task(voice_demo(client, key, spk))
+    except OSError as e:
+        log.exception("servicio de voz")
+        await client.send({"type": "voice_service", "ok": False, "message": f"no pude guardarlo ({type(e).__name__})"})
+        return
+    await client.send({"type": "voice_service", "ok": True, "message": note})
+    await send_voices(client)
+    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+
+
+async def speech_lang(client: Client, lang: str) -> None:
+    """En qué idioma habla esta persona: así la escucha Whisper."""
+    if lang not in ("", "auto") and lang not in voices.LANGS:
+        return
+    try:
+        await asyncio.to_thread(users.set_lang, client.user, lang)
+    except UserError as e:
+        await client.send({"type": "error", "message": f"No pude guardarlo: {e}."})
+        return
+    await send_voices(client)
 
 
 async def project_view(client: Client, kind: str, msg: dict) -> None:
@@ -1703,19 +1740,23 @@ async def project_view(client: Client, kind: str, msg: dict) -> None:
     await client.send(out)
 
 
-async def set_agent_voice(client: Client, agent: str, key: str) -> None:
-    """Voz de un agente desde su ficha en el Equipo (sin tener que estar hablando con él)."""
+async def set_agent_voice(client: Client, agent: str, key: str, speaker=None) -> None:
+    """Voz de un agente, de Piper o de un servicio (sin tener que estar hablando con él)."""
+    remote = voice_services.find(key)
     path = voices.installed().get(key) if voices.valid_key(key) else None
-    if not path or not await asyncio.to_thread(agents.exists, agent):
+    if not (path or remote) or not await asyncio.to_thread(agents.exists, agent):
         await client.send({"type": "error", "message": "No pude cambiar esa voz."})
         return
-    voices.save(agent, key, None)
+    spk = None if remote else await _speaker(key, speaker)
+    voices.save(agent, key, spk)
     if agent == hermes.agent:
-        tts.use(path, None)
+        if path:
+            tts.use(path, spk)
         await hub.broadcast({"type": "voice_current", "current": voices.current()})
-    log.info("voz de %s: %s", agent, key)
+    log.info("voz de %s: %s%s", agent, voices.label(key, spk), f" (hablante {spk})" if spk is not None else "")
+    await send_voices(client)
     await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
-    asyncio.create_task(voice_demo(client, key, None))
+    asyncio.create_task(voice_demo(client, key, spk))
 
 
 async def download_voice(client: Client, key: str) -> None:
@@ -1723,6 +1764,9 @@ async def download_voice(client: Client, key: str) -> None:
         await client.send({"type": "voice_progress", "key": key, "pct": pct})
     try:
         await voices.download(key, progress)
+        if not await tts.synth(voices.DEMO.get(key.split("_")[0]) or "1 2 3", voices.installed()[key]):
+            voices.remove(key)                 # algunos idiomas piden piezas que esta versión de Piper no trae
+            raise voices.VoiceError("se bajó, pero a la versión de Piper de la app le faltan piezas para ese idioma")
     except (voices.VoiceError, httpx.HTTPError, OSError) as e:
         log.warning("descarga de la voz %s: %s", key, e)
         await client.send({"type": "voice_progress", "key": key, "error": str(e)})

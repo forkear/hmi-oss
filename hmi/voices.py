@@ -1,9 +1,11 @@
-"""Voces de Piper: las instaladas, el catálogo oficial para descargar más, muestras y cambio de voz.
+"""Voces: qué voz usa cada agente, las de Piper (instaladas y catálogo) y cómo se dice una frase.
 
-Las voces viven en `settings.voices_dir` (archivo .onnx + .onnx.json). El catálogo es el
-`voices.json` oficial de Piper (rhasspy/piper-voices en Hugging Face), filtrado por idioma
-(HMI_VOICE_LANGS, por defecto "es"). La voz elegida se guarda en state.json y vale para todos
-los dispositivos.
+Las de Piper viven en `settings.voices_dir` (archivo .onnx + .onnx.json). El catálogo es el `voices.json` oficial
+(rhasspy/piper-voices en Hugging Face), en todos sus idiomas; HMI_VOICE_LANGS lo puede recortar ("es,en").
+Las de un servicio (servidor propio, ElevenLabs) están en voice_services.py y se nombran `srv:…`.
+La voz elegida se guarda en state.json y vale para todos los dispositivos.
+
+`say()` es la única puerta para hablar: si la voz es de un servicio y falla, la frase la dice Piper.
 """
 
 from __future__ import annotations
@@ -17,17 +19,41 @@ from pathlib import Path
 
 import httpx
 
+from . import voice_services
 from .config import settings
 
 log = logging.getLogger("hmi.voices")
 
-REPO = "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/"
-DEMO_TEXT = "Hola, así sueno con esta voz. Si te gusta, me quedo con ella."
+REPO = "https://huggingface.co/rhasspy/piper-voices/resolve/main/"
+DEMO = {"es": "Hola, así sueno con esta voz. Si te gusta, me quedo con ella.",
+        "en": "Hi, this is how I sound with this voice. If you like it, I'll keep it.",
+        "pt": "Olá, é assim que eu soo com esta voz. Se você gostar, fico com ela.",
+        "fr": "Bonjour, voici ma voix. Si elle vous plaît, je la garde.",
+        "it": "Ciao, questa è la mia voce. Se ti piace, la tengo.",
+        "de": "Hallo, so klinge ich mit dieser Stimme. Wenn sie dir gefällt, behalte ich sie.",
+        "ca": "Hola, així sono amb aquesta veu. Si t'agrada, me la quedo.",
+        "nl": "Hallo, zo klink ik met deze stem. Als je hem mooi vindt, houd ik hem.",
+        "pl": "Cześć, tak brzmię z tym głosem. Jeśli ci się podoba, zostanę przy nim.",
+        "ru": "Привет, вот так я звучу с этим голосом.", "uk": "Привіт, ось так я звучу з цим голосом."}
+LANGS = {"es": "Español", "en": "Inglés", "pt": "Portugués", "fr": "Francés", "it": "Italiano", "de": "Alemán", "ca": "Catalán",
+         "eu": "Euskera", "nl": "Neerlandés", "pl": "Polaco", "ru": "Ruso", "uk": "Ucraniano", "zh": "Chino", "ja": "Japonés",
+         "ko": "Coreano", "ar": "Árabe", "hi": "Hindi", "he": "Hebreo", "tr": "Turco", "el": "Griego", "sv": "Sueco", "no": "Noruego",
+         "da": "Danés", "fi": "Finés", "cs": "Checo", "sk": "Eslovaco", "sl": "Esloveno", "ro": "Rumano", "hu": "Húngaro",
+         "bg": "Búlgaro", "sr": "Serbio", "hr": "Croata", "vi": "Vietnamita", "th": "Tailandés", "id": "Indonesio", "fa": "Persa",
+         "is": "Islandés", "ka": "Georgiano", "kk": "Kazajo", "lv": "Letón", "lt": "Lituano", "et": "Estonio", "cy": "Galés",
+         "lb": "Luxemburgués", "sw": "Suajili", "ne": "Nepalí", "ur": "Urdu", "bn": "Bengalí", "ta": "Tamil", "te": "Telugu",
+         "ml": "Malabar", "mr": "Maratí", "gu": "Guyaratí", "kn": "Canarés", "af": "Afrikáans", "sq": "Albanés", "hy": "Armenio"}
 QUALITY = {"x_low": "muy baja", "low": "baja", "medium": "media", "high": "alta"}
 SPEAKER_NAMES = {"M": "hombre", "F": "mujer"}
 COUNTRY = {"Mexico": "México", "Spain": "España", "Argentina": "Argentina", "United States": "Estados Unidos",
-           "United Kingdom": "Reino Unido", "Brazil": "Brasil", "Portugal": "Portugal"}
+           "United Kingdom": "Reino Unido", "Brazil": "Brasil", "Portugal": "Portugal", "Great Britain": "Reino Unido", "France": "Francia", "Germany": "Alemania",
+           "Italy": "Italia", "Netherlands": "Países Bajos", "Russia": "Rusia", "Ukraine": "Ucrania", "Poland": "Polonia", "Belgium": "Bélgica"}
+PLACE = {"es_AR": "Argentina", "es_MX": "México", "es_ES": "España", "en_US": "Estados Unidos", "en_GB": "Reino Unido",
+         "pt_BR": "Brasil", "pt_PT": "Portugal"}                       # sin catálogo (sin internet)
 _KEY = re.compile(r"[a-z]{2,3}_[A-Z]{2}-[\w]+-(?:x_low|low|medium|high)")
+
+# Voces que piden una pieza de Python aparte para leer su idioma: sin ella se bajan y no hablan. No se ofrecen.
+NEEDS = {"ja_": "pyopenjtalk", "th_": "tltk", "zh_CN-chaowen": "unicode_rbnf", "zh_CN-xiao_ya": "unicode_rbnf"}
 
 _catalog: dict = {}
 _catalog_at = 0.0
@@ -40,6 +66,12 @@ class VoiceError(Exception):
 
 def valid_key(key: str) -> bool:
     return bool(isinstance(key, str) and _KEY.fullmatch(key))
+
+
+def usable(key: str) -> bool:
+    import importlib.util
+    need = next((mod for start, mod in NEEDS.items() if key.startswith(start)), None)
+    return need is None or importlib.util.find_spec(need) is not None
 
 
 def _langs() -> set[str]:
@@ -55,9 +87,9 @@ async def catalog() -> dict:
         r = await c.get(REPO + "voices.json")
         r.raise_for_status()
         data = r.json()
-    langs = _langs()
+    langs = _langs()                       # vacío: todos
     _catalog = {k: v for k, v in data.items()
-                if valid_key(k) and (v.get("language") or {}).get("family") in langs}
+                if valid_key(k) and usable(k) and (not langs or (v.get("language") or {}).get("family") in langs)}
     _catalog_at = time.monotonic()
     return _catalog
 
@@ -78,31 +110,88 @@ def installed() -> dict[str, Path]:
 def current(agent: str | None = None) -> dict:
     """Voz elegida para un agente (por defecto, el actual): {"key", "speaker"}. El agente principal usa "voice";
     cada subagente, "agent_voices"[nombre]. Si la guardada ya no está, la voz por defecto."""
-    data = _state().data
-    agent = agent or data.get("agent") or "default"
+    data = _state().shared
+    agent = agent or _state().data.get("agent") or "default"
     saved = (data.get("voice") if agent == "default" else (data.get("agent_voices") or {}).get(agent)) or {}
-    if saved.get("key") in installed():
+    if saved.get("key") in installed() or voice_services.find(saved.get("key") or ""):
         return {"key": saved["key"], "speaker": saved.get("speaker")}
+    if (saved.get("backup") or {}).get("key") in installed():       # el servicio se quitó: su voz de Piper de antes
+        return {"key": saved["backup"]["key"], "speaker": saved["backup"].get("speaker")}
     if agent != "default":                     # un subagente sin voz elegida suena como el agente principal
         return current("default")
     return {"key": settings.piper_voice.stem, "speaker": None}
 
 
+def backup(agent: str | None = None) -> dict:
+    """La voz de Piper de un agente que habla con un servicio: la última que tuvo, o la de siempre."""
+    v = current(agent)
+    if v["key"] in installed():
+        return v
+    data = _state().shared
+    agent = agent or _state().data.get("agent") or "default"
+    for a in dict.fromkeys((agent, "default")):
+        saved = (data.get("voice") if a == "default" else (data.get("agent_voices") or {}).get(a)) or {}
+        for x in (saved, saved.get("backup") or {}):
+            if x.get("key") in installed():
+                return {"key": x["key"], "speaker": x.get("speaker")}
+    return {"key": settings.piper_voice.stem, "speaker": None}
+
+
 def save(agent: str, key: str, speaker) -> None:
     st = _state()
+    voice = {"key": key, "speaker": speaker}
+    if key.startswith("srv:"):
+        voice["backup"] = backup(agent)
     if agent == "default":
-        st.update(voice={"key": key, "speaker": speaker})
+        st.update(voice=voice)
     else:
-        av = dict(st.data.get("agent_voices") or {})
-        av[agent] = {"key": key, "speaker": speaker}
+        av = dict(st.shared.get("agent_voices") or {})
+        av[agent] = voice
         st.update(agent_voices=av)
 
 
+def available() -> bool:
+    """¿Hay con qué hablar?"""
+    return settings.piper_voice.exists() or bool(installed()) or current()["key"].startswith("srv:")
+
+
+_notified: dict[str, float] = {}
+
+
+async def _fallback_notice(name: str, why: str) -> None:
+    """Avisa que se pasó a Piper, sin repetirlo en cada frase."""
+    if time.time() - _notified.get(name, 0) < 600:
+        return
+    _notified[name] = time.time()
+    from .runtime import hub
+    await hub.broadcast({"type": "error", "message": f"{name} {why}. Por ahora hablo con la voz de Piper."})
+
+
+async def say(text: str, agent: str | None = None) -> bytes | None:
+    """Una frase con la voz de un agente (por defecto, el actual). Audio (wav de Piper o mp3 de un servicio) o None."""
+    from .runtime import tts
+    from .voice import speakable
+    v = current(agent)
+    f = voice_services.find(v["key"])
+    if f:
+        clean = speakable(text)
+        if not clean:
+            return None
+        try:
+            return await voice_services.speak(v["key"], clean)
+        except voice_services.ServiceError as e:
+            await _fallback_notice(f[1]["name"], str(e))
+            v = backup(agent)
+    path = installed().get(v["key"])
+    return await tts.synth(text, path, v.get("speaker")) if path else None
+
+
 def in_use() -> set[str]:
-    data = _state().data
+    data = _state().shared
     keys = {current("default")["key"]}
-    keys |= {v.get("key") for v in (data.get("agent_voices") or {}).values() if isinstance(v, dict)}
-    return keys
+    saved = [data.get("voice") or {}, *(data.get("agent_voices") or {}).values()]
+    keys |= {x.get("key") for v in saved if isinstance(v, dict) for x in (v, v.get("backup") or {})}
+    return keys - {None}
 
 
 def _state():
@@ -122,7 +211,9 @@ def _describe(key: str, entry: dict | None) -> dict:
     name = (entry or {}).get("name") or key.split("-")[1]
     quality = (entry or {}).get("quality") or key.rsplit("-", 1)[-1]
     onnx = next((f for f in ((entry or {}).get("files") or {}) if f.endswith(".onnx")), None)
+    family = lang.get("family") or key.split("_")[0]
     return {"key": key, "name": name.replace("_", " ").capitalize(),
+            "lang": family, "lang_name": LANGS.get(family) or lang.get("name_english") or family,
             "country": COUNTRY.get(lang.get("country_english"), lang.get("country_english")) or key.split("-")[0],
             "quality": QUALITY.get(quality, quality),
             "speakers": _speakers(entry),
@@ -140,6 +231,7 @@ async def listing() -> dict:
     return {"current": current(),
             "installed": [_describe(k, cat.get(k)) for k in have],
             "available": [_describe(k, v) for k, v in sorted(cat.items()) if k not in have],
+            "services": voice_services.public(), "in_use": sorted(in_use()),
             "downloading": sorted(_downloading),
             "error": error}
 
@@ -154,6 +246,16 @@ def speaker_ok(key: str, speaker) -> int | None:
     except (TypeError, ValueError):
         return None
     return speaker if speaker in ids else None
+
+
+def label(key: str, speaker=None) -> str:
+    """"Daniela · Argentina" o "Rachel · ElevenLabs"."""
+    if key.startswith("srv:"):
+        return voice_services.label(key) or "voz que ya no está"
+    d = _describe(key, _catalog.get(key))
+    who = next((s["name"] for s in d["speakers"] if s["id"] == speaker), "")
+    country = d["country"] if "_" not in d["country"] else PLACE.get(d["country"], d["country"].split("_")[1])
+    return f"{d['name']}{f' ({who})' if who else ''} · {country}"
 
 
 async def sample(key: str, speaker: int | None) -> bytes:

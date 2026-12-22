@@ -19,7 +19,7 @@ from .media import strip_media
 from .memory import recalled_ids
 from .monitor import describe, find_call
 from .mood import TagParser
-from .runtime import Client, Turn, context_info, hermes, hub, media, state, tts, vision
+from .runtime import Client, Turn, context_info, hermes, hub, media, state, vision
 from .team_requests import news_context, take_news
 from .vision import VisionError, image_mime, photo_message
 from .voice import SentenceSplitter
@@ -71,6 +71,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
     """prefix: contexto oculto que va antes del mensaje (al retomar una charla de otro canal)."""
     said = user_text                         # lo que escribió la persona, para sus notas (people.learn)
     from . import mcp_server
+    from . import voices
     from .runtime import who as _who
     mcp_server.set_speaker(_who()["username"])          # las herramientas MCP del agente principal usan su rol
     parser = TagParser()
@@ -79,7 +80,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
     cues: list[dict] = []
     # El dispositivo que habló recibe los gestos dentro del audio de cada frase,
     # para que el agente principal salte justo cuando lo dice. Los demás, en el momento.
-    voiced = turn.origin.tts and tts.available
+    voiced = turn.origin.tts and voices.available()
     usage = None
     error = None
 
@@ -90,7 +91,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             text = _MARK.sub("", sentence).strip()
             if turn.origin not in hub.clients:
                 continue
-            audio = await tts.synth(text) if text and turn.origin.tts else None
+            audio = await voices.say(text) if text and turn.origin.tts else None
             if audio or sentence_cues:
                 await turn.origin.send({"type": "audio", "turn": turn.id, "seq": seq, "text": text,
                                         "cues": sentence_cues,

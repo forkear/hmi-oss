@@ -107,6 +107,12 @@ class STT:
         except httpx.HTTPError:
             return False
 
+    def _lang(self) -> str | None:
+        """El idioma en que habla la persona de este pedido (lo elige en Voz). None: que lo detecte Whisper."""
+        from .runtime import who
+        lang = who().get("lang") or self.language
+        return None if lang == "auto" else lang
+
     async def transcribe(self, audio: bytes, mime: str) -> str:
         # Intentar servidor remoto primero (si hay uno configurado); si falla, usar Whisper local.
         if self.url:
@@ -122,7 +128,7 @@ class STT:
         r = await self.client.post(
             self.url,
             files={"file": (f"voz.{ext}", audio, mime.split(";")[0] or "application/octet-stream")},
-            data={"model": "whisper-1", "language": self.language},
+            data={"model": "whisper-1", **({"language": lang} if (lang := self._lang()) else {})},
         )
         r.raise_for_status()
         return (r.json().get("text") or "").strip()
@@ -139,7 +145,7 @@ class STT:
                 log.info("Whisper local cargado (base)")
         return self._local_model
 
-    def _transcribe_local_sync(self, audio: bytes, mime: str) -> str:
+    def _transcribe_local_sync(self, audio: bytes, mime: str, language: str | None = None) -> str:
         model = self._load_local_model()
         ext = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a",
                "audio/mpeg": "mp3", "audio/wav": "wav"}.get(mime.split(";")[0], "webm")
@@ -153,9 +159,9 @@ class STT:
                 import numpy as np
                 raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", path, "-f", "f32le", "-ac", "1",
                                       "-ar", "16000", "-"], capture_output=True, timeout=120, check=True).stdout
-                segments, _ = model.transcribe(np.frombuffer(raw, np.float32), language=self.language, vad_filter=True)
+                segments, _ = model.transcribe(np.frombuffer(raw, np.float32), language=language, vad_filter=True)
                 return " ".join(seg.text.strip() for seg in segments).strip()
-            result = model.transcribe(path, language=self.language, fp16=False)
+            result = model.transcribe(path, language=language, fp16=False)
             return (result.get("text") or "").strip()
         finally:
             import os
@@ -163,7 +169,7 @@ class STT:
 
     async def _transcribe_local(self, audio: bytes, mime: str) -> str:
         async with self._local_lock:
-            return await asyncio.to_thread(self._transcribe_local_sync, audio, mime)
+            return await asyncio.to_thread(self._transcribe_local_sync, audio, mime, self._lang())
 
     async def close(self) -> None:
         await self.client.aclose()
