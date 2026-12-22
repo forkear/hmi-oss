@@ -575,6 +575,12 @@ async def set_agent_opencode(name: str, model: str) -> dict:
         from .team import opencode_models
         if model not in await opencode_models():
             raise TeamError("ese modelo no está en la lista de OpenCode")
+    _write_agent_model(name, model)
+    log.info("equipo: %s programa con %s", name, model or "el modelo predeterminado de OpenCode")
+    return {"name": name, "model": model}
+
+
+def _write_agent_model(name: str, model: str) -> None:
     path = profile_dir(name) / "SOUL.md"
     soul = _OC_BLOCK.sub("\n", path.read_text()).rstrip() + "\n"
     if model:
@@ -582,8 +588,42 @@ async def set_agent_opencode(name: str, model: str) -> dict:
                  f"Cuando programes con OpenCode usá siempre `-m {model}` (lo eligió el usuario para vos), "
                  "salvo que la tarea pida otro modelo.\n<!-- /hmi:opencode -->\n")
     path.write_text(soul)
-    log.info("equipo: %s programa con %s", name, model or "el modelo predeterminado de OpenCode")
-    return {"name": name, "model": model}
+
+
+def migrate_crew_models() -> list[str]:
+    """Una vez: los agentes de OpenCode que programaban con el modelo de su «Dónde piensa» (el servidor anotado de
+    la época de Hermes) pasan a tenerlo como «Programa con». Desde ahí, ese campo viejo ya no decide nada."""
+    from . import crew
+    from .nodes import profile_node, norm_url, NodeError
+    from .team import opencode_config
+    flag = crew.root() / ".programa-con"
+    if flag.exists() or not crew.root().is_dir():
+        return []
+    cfg = opencode_config()
+    default = cfg.get("model") or ""
+    moved = []
+    for name in sorted(crew.names()):
+        if agent_opencode(name):
+            continue
+        try:
+            node = profile_node(name)
+            url, model = norm_url(node["url"]), node["model"]
+        except (NodeError, Exception):  # noqa: BLE001
+            continue
+        for p in cfg.get("providers") or []:
+            try:
+                same = norm_url(p.get("url") or "") == url
+            except NodeError:
+                same = False
+            want = f"{p['id']}/{model}"
+            if same and want in [m["id"] for m in p["models"]] and want != default:
+                _write_agent_model(name, want)
+                moved.append(name)
+                break
+    flag.write_text("1\n")
+    if moved:
+        log.info("equipo: «Programa con» tomado de su servidor anterior: %s", ", ".join(moved))
+    return moved
 
 
 # ---------------------------------------------------------------- tareas

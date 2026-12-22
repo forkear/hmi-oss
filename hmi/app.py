@@ -67,6 +67,10 @@ async def lifespan(_app: FastAPI):
                 log.info("notas por persona: el USER.md compartido pasó a %s", moved)
         except Exception:  # noqa: BLE001
             log.exception("no pude actualizar skills e instrucciones del agente principal")
+    try:                                      # «Programa con» único (una vez, desde el «Dónde piensa» viejo)
+        await asyncio.to_thread(team_actions.migrate_crew_models)
+    except Exception:  # noqa: BLE001
+        log.exception("no pude pasar los modelos de los agentes a «Programa con»")
     if settings.stack:                        # en el stack, todo subagente trabaja aislado (también los importados)
         for name in sorted(team_actions.hermes_profiles()):
             try:
@@ -951,13 +955,15 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
             await asyncio.to_thread(nodes.declare, url, num("context"), num("sessions"))
             note = "Guardado."
         elif kind == "node_remove":
+            await asyncio.to_thread(team.remove_servers_at, url)       # también de OpenCode (salvo el predeterminado)
             await asyncio.to_thread(nodes.remove, url)
-            note = "Quitado de la lista (si lo usa Hermes u OpenCode, sigue apareciendo)."
+            note = f"Quitado. Si lo usa {identity.main_name()}, sigue apareciendo."
         elif kind == "node_assign":
             note = await asyncio.to_thread(nodes.assign, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         elif kind == "node_eyes":
             note = await asyncio.to_thread(nodes.assign_eyes, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind != "nodes")
+        synced = await asyncio.to_thread(team.sync_servers, items)      # una sola lista: también para programar
         restart = False
         if kind != "nodes":
             _, restart = await asyncio.to_thread(nodes.apply_capacity)
@@ -966,7 +972,9 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
                            "restart": restart})
         if kind in ("node_assign", "node_eyes"):
             await send_team(client)
-    except (nodes.NodeError, ValueError, TypeError) as e:
+        if synced or kind == "node_remove":
+            await send_opencode(client, refresh=True)
+    except (nodes.NodeError, team.OpenCodeError, ValueError, TypeError) as e:
         await client.send({"type": "nodes", "error": str(e)})
 
 
@@ -1471,6 +1479,11 @@ async def run_flow(t: dict, mode: str) -> None:
 
 
 async def send_opencode(client: Client, refresh: bool = False) -> None:
+    from . import nodes
+    try:                                       # los servidores de la lista, también para programar
+        await asyncio.to_thread(lambda: team.sync_servers(nodes.listing()))
+    except Exception:  # noqa: BLE001
+        log.exception("no pude sincronizar los servidores con OpenCode")
     cfg = await asyncio.to_thread(team.opencode_config)
     cfg["models"] = await team.opencode_models(refresh) if cfg.get("available") else []
     await client.send({"type": "opencode", **cfg})

@@ -23,7 +23,7 @@ falta para instalarlo en otra máquina.
 11. [Qué hace falta para instalarlo](#11-qué-hace-falta-para-instalarlo)
 12. [Dónde queda cada cosa](#12-dónde-queda-cada-cosa)
 13. [Reuniones: equilibrio de las propuestas](#13-reuniones-equilibrio-de-las-propuestas)
-14. [Servidores de modelos (nodos)](#14-servidores-de-modelos-nodos)
+14. [Modelos: servidores, gratis y cuentas](#14-modelos-servidores-gratis-y-cuentas)
 15. [El guardián de Docker](#15-el-guardián-de-docker)
 16. [El revisor visual: piensa con un modelo, mira con otro](#16-el-revisor-visual-piensa-con-un-modelo-mira-con-otro)
 17. [La reunión en la pantalla y los proyectos terminados](#17-la-reunión-en-la-pantalla-y-los-proyectos-terminados)
@@ -305,7 +305,7 @@ Lo que pone cada uno:
 | Qué | Para qué | Cómo |
 |---|---|---|
 | **Servidor de modelos** con contexto por sesión de 64K o más | subagentes y OpenCode | el tuyo (llama.cpp, Ollama, LM Studio, MLX, la nube); con 2 sesiones o más, la charla no espera detrás de una tarea |
-| **Más servidores** (opcional) | varios agentes a la vez | Más → Equipo → Servidores de modelos, y en la ficha de cada agente, "Dónde piensa" |
+| **Más servidores** (opcional) | varios agentes a la vez | Más → Modelos, y en la ficha de cada agente, "Programa con" |
 
 El tablero se configura solo: `kanban.max_in_progress` según las sesiones de los servidores (sección 14) y
 `kanban.auto_decompose: false` (si no, Hermes divide solo las tareas que se traban, sin las reglas del equipo).
@@ -350,11 +350,25 @@ confirmar". En un proyecto de prueba, de 26 tareas solo un tercio fue producto. 
 - **Parecidas**: si una propuesta se parece a otra de la misma reunión o a una tarea del proyecto de los últimos 30
   días, queda marcada "parecida" con cuál. Al votar, una parecida vale 1 o 2.
 
-## 14. Servidores de modelos (nodos)
+## 14. Modelos: servidores, gratis y cuentas
 
-La HMI no depende de un programa ni de un hardware en particular: cada máquina que corre modelos es un **nodo**
-(Más → Equipo → *Servidores de modelos*, o `equipo nodos` por chat). Aparecen solos los que usan Hermes (agente
-principal y subagentes) y OpenCode; se pueden sumar otros de la red o de la nube.
+Todo está en una sola pantalla, **Más → Modelos**, con tres orígenes:
+
+- **Tus servidores**: las máquinas de tu red que corren modelos (cada una es un **nodo**; también `equipo nodos`
+  por chat). Se cargan **una sola vez** y sirven para todo: el modelo del agente principal, para programar (la HMI
+  las anota sola en OpenCode, con todos sus modelos de charla; los de embeddings no) y, si tienen un modelo que ve
+  imágenes, para mirar. Quitar un servidor lo saca también de OpenCode (salvo que tenga el modelo predeterminado).
+- **Gratis de OpenCode**: andan sin configurar nada; corren en internet.
+- **Tus cuentas**: OpenRouter, DeepSeek, Anthropic, OpenAI, etc. Se pega la clave una vez (queda en el `auth.json`
+  de OpenCode del equipo) y aparecen todos sus modelos.
+
+En la ficha de cada agente de OpenCode hay dos campos: **Programa con** (cualquier modelo de los tres orígenes) y
+**Mira con** (el modelo de visión que usa la herramienta `mirar`). Lo que se ve en la ficha es lo que se usa: el
+servidor en el que trabaja un agente sale de su "Programa con", y si es un modelo de internet no ocupa lugar en
+ningún servidor de la casa (no espera turno). Los agentes de antes que programaban con el servidor de su "Dónde
+piensa" pasaron solos, una vez, a tenerlo como "Programa con".
+
+Aparecen solos los servidores que usa Hermes (agente principal) y OpenCode; se pueden sumar otros de la red.
 
 Lo que la HMI necesita saber de un nodo (contexto por sesión, cuántas sesiones atiende, si sabe contar tokens) no está
 en la API compatible con OpenAI, así que cada tipo de servidor tiene su **adaptador** (`hmi/nodes.py`):
@@ -377,9 +391,10 @@ en la API compatible con OpenAI, así que cada tipo de servidor tiene su **adapt
 
 ### Quién trabaja dónde, y cuántos a la vez
 
-- **Cada subagente elige su servidor y modelo** en su ficha (Ajustes → *Dónde piensa*), o por chat con
-  `equipo nodos --asignar AGENTE --servidor URL [--modelo M]`. Vale desde su próxima tarea, y se le aplica la
-  memoria de trabajo elegida para ese servidor + modelo.
+- **Cada subagente elige su modelo** en su ficha (Ajustes → *Programa con*); el servidor es el de ese modelo.
+  Vale desde su próxima tarea. (Los que todavía usan Hermes eligen servidor y modelo en *Dónde piensa*, o con
+  `equipo nodos --asignar AGENTE --servidor URL [--modelo M]`.) Los de modelos de internet trabajan sin esperar
+  turno de ningún servidor.
 - **Cuántos trabajan a la vez** sale solo de las sesiones de los servidores que usan: en cada servidor, tantos
   como sesiones tenga, **menos una en el servidor del agente principal**, para que la charla con las personas
   no espere detrás de una tarea. Con una sola GPU de 2 sesiones: 1 subagente a la vez; con una segunda GPU y un
@@ -391,7 +406,7 @@ en la API compatible con OpenAI, así que cada tipo de servidor tiene su **adapt
   (1 sesión). Si el programador piensa en la primera y el de seguridad en la segunda, trabajan los dos a la vez
   (2). Si los dos piensan en la primera, se turnan (1). Un servidor de **visión** no suma: los agentes solo lo
   usan para mirar imágenes, no para pensar.
-- **Dónde se ve**: la portada del Equipo dice "hasta N a la vez", y Servidores de modelos muestra el detalle
+- **Dónde se ve**: la portada del Equipo dice "hasta N a la vez", y Más → Modelos muestra el detalle
   por servidor, con los pasos para sumar más.
 - **Límite conocido**: Hermes cuenta el total, no cada servidor. Si dos agentes comparten un servidor de una
   sesión y el total es mayor que 1 por otro servidor, pueden arrancar juntos: el servidor los atiende de a uno y

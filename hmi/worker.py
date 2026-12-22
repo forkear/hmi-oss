@@ -182,7 +182,8 @@ def running_by_node() -> dict[str, int]:
     out: dict[str, int] = {}
     for r in rows:
         try:
-            url = norm_url(agent_node(r["assignee"] or "")["url"])
+            url = agent_node(r["assignee"] or "")["url"]
+            url = norm_url(url) if url else ""
         except (NodeError, Exception):  # noqa: BLE001
             continue
         out[url] = out.get(url, 0) + 1
@@ -210,10 +211,11 @@ def pick(ready: list[dict]) -> list[dict]:
         if a in busy_agents or t["id"] in jobs:
             continue
         try:
-            url = norm_url(agent_node(a)["url"])
+            url = agent_node(a)["url"]
+            url = norm_url(url) if url else ""
         except (NodeError, Exception):  # noqa: BLE001
             continue
-        if busy.get(url, 0) >= slots.get(url, 1):
+        if url and busy.get(url, 0) >= slots.get(url, 1):        # url "": modelo de internet, sin cupo de servidor
             continue
         busy[url] = busy.get(url, 0) + 1
         busy_agents.add(a)
@@ -263,28 +265,15 @@ def build_prompt(task: dict, card: dict) -> str:
 
 
 def model_for(agent: str, body: str = "") -> str:
-    """El modelo de OpenCode: el elegido para la tarea; si no, el elegido para el agente; si no, el de su servidor
-    (Dónde piensa) si OpenCode lo conoce; si no, el predeterminado del equipo."""
-    from .nodes import agent_node, norm_url
+    """El modelo de OpenCode: el elegido para la tarea; si no, el del agente («Programa con»); si no, el
+    predeterminado del equipo."""
     from .team import opencode_config
     from .team_actions import TASK_MODEL, agent_opencode
     m = re.search(re.escape(TASK_MODEL) + r"\s*([\w./:-]+/[\w./:-]+)", body or "")
     chosen = m[1] if m else agent_opencode(agent)
     if chosen:
         return chosen
-    cfg = opencode_config()
-    try:
-        node = agent_node(agent)
-        url, model = norm_url(node["url"]), node["model"]
-    except Exception:  # noqa: BLE001
-        url = model = ""
-    for p in cfg.get("providers") or []:
-        if url and model and norm_url(p.get("url") or "") == url:
-            ids = [m["id"] for m in p["models"]]
-            want = f"{p['id']}/{model}"
-            if want in ids:
-                return want
-    return cfg.get("model") or ""
+    return opencode_config().get("model") or ""
 
 
 # ---------------------------------------------------------------- correr y verificar

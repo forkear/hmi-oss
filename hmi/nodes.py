@@ -245,9 +245,9 @@ def _discovered() -> list[Node]:
     """Los servidores que ya usan Hermes (principal y subagentes) y OpenCode."""
     import yaml
     out: list[Node] = []
-    from . import crew
+    # los de OpenCode no: su servidor sale de su modelo para programar (que ya está entre los de OpenCode)
     homes = ([settings.hermes_home] + sorted((settings.hermes_home / "profiles").glob("*"))
-             if (settings.hermes_home / "profiles").is_dir() else [settings.hermes_home]) + [crew.dir_of(n) for n in sorted(crew.names())]
+             if (settings.hermes_home / "profiles").is_dir() else [settings.hermes_home])
     for home in homes:
         try:
             m = (yaml.safe_load((home / "config.yaml").read_text()) or {}).get("model") or {}
@@ -259,8 +259,8 @@ def _discovered() -> list[Node]:
             except NodeError:
                 pass
     try:
-        from .team import opencode_config
-        for pid, prov in ((opencode_config().get("provider") or {}).items()):
+        from .team import opencode_path
+        for pid, prov in ((json.loads(opencode_path().read_text()).get("provider") or {}).items()):
             url = str(((prov or {}).get("options") or {}).get("baseURL") or "")
             if url.startswith("http"):
                 try:
@@ -417,11 +417,28 @@ def _profile_cfg(agent: str) -> tuple[Path, dict]:
         raise NodeError(f"no pude leer la configuración de {agent}: {e}") from None
 
 
-def agent_node(agent: str) -> dict:
-    """{"url", "model"} con que trabaja un subagente."""
+def profile_node(agent: str) -> dict:
+    """{"url", "model"} anotados en su config.yaml (el modelo de Hermes; en los de OpenCode, el de antes)."""
     _, cfg = _profile_cfg(agent)
     m = cfg.get("model") or {}
     return {"url": str(m.get("base_url") or ""), "model": str(m.get("default") or "")}
+
+
+def agent_node(agent: str) -> dict:
+    """{"url", "model"} con que trabaja un subagente. Los de OpenCode: el servidor de su modelo para programar;
+    url "" si ese modelo está en internet (gratis de OpenCode o una cuenta): no ocupa lugar en ningún servidor."""
+    from . import crew
+    if not crew.is_crew(agent):
+        return profile_node(agent)
+    _profile_cfg(agent)                                   # que exista
+    from .team import provider_urls
+    from .worker import model_for
+    mid = model_for(agent)
+    pid, _, model = mid.partition("/")
+    url = provider_urls().get(pid, "")
+    if not url:
+        return {"url": "", "model": mid}
+    return {"url": norm_url(url), "model": model}
 
 
 def assign(agent: str, url: str, model: str = "") -> str:
@@ -516,13 +533,22 @@ def capacity() -> dict:
     except (OSError, yaml.YAMLError, NodeError):
         pass
     agents: dict[str, list[str]] = {}
+    cloud: list[str] = []
     for a in sorted(existing_profiles()):
         try:
-            url = norm_url(agent_node(a)["url"])
+            url = agent_node(a)["url"]
+            if not url:
+                cloud.append(a)
+                continue
+            url = norm_url(url)
         except NodeError:
             continue
         agents.setdefault(url, []).append(a)
     by_node, total, notes = [], 0, []
+    if cloud:                                 # modelos de internet: no esperan lugar en un servidor de la casa
+        total += len(cloud)
+        by_node.append({"url": "", "name": "Internet", "sessions": None, "reserved": 0, "agents": cloud,
+                        "usable": len(cloud)})
     for url, names in agents.items():
         n = find(url)
         name = n.name if n else url
@@ -541,7 +567,7 @@ def capacity() -> dict:
                         "usable": usable})
         if n.sessions is None:
             notes.append(f"{name} no informa cuántas sesiones atiende: cuento 1 (declaralo si son más).")
-    return {"total": max(total, 1) if agents else 0, "by_node": by_node, "notes": notes}
+    return {"total": max(total, 1) if agents or cloud else 0, "by_node": by_node, "notes": notes}
 
 
 def apply_capacity() -> tuple[int, bool]:

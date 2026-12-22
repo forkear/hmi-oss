@@ -363,7 +363,7 @@ async def a_mirar(a: dict, key: dict) -> str:
         eyes = {"url": "", "model": ""}
     node = next((n for n, m in found if eyes.get("url") and nodes.norm_url(n.url) == nodes.norm_url(eyes["url"])), None)
     if node is None and not found:
-        raise ToolError("no hay ningún servidor con un modelo que vea imágenes (sumalo en Servidores de modelos)")
+        raise ToolError("no hay ningún servidor con un modelo que vea imágenes (sumalo en Más → Modelos)")
     node, model = (node, eyes["model"]) if node else found[0]
     v = Vision(node.url, model, node.key or "")
     try:

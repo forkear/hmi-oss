@@ -137,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     n = copy(items)
     profile_configs(dst, {w.split(" ", 1)[1] for w, _, _ in items if w.startswith("subagente ")})
     print(f"\nListo: {n} cosa(s) copiadas. Los subagentes nuevos se aíslan solos al arrancar la HMI; revisá su "
-          "servidor de modelos en su ficha (Ajustes → Dónde piensa).")
+          "modelo en su ficha (Ajustes → Programa con).")
     return 0
 
 

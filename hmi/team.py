@@ -279,6 +279,14 @@ def team(home: Path | None = None) -> dict:
         p["last"] = {"title": last["title"], "at": last["completed"]} if last else None
         p["voice"] = voices.current(p["id"])["key"]
         p["opencode"] = agent_opencode(p["id"]) if not p["main"] else ""
+        if p.get("engine") == "opencode":          # lo que se muestra es con lo que programa de verdad
+            from .worker import model_for
+            try:
+                p["programs"] = model_for(p["id"])
+            except Exception:  # noqa: BLE001
+                p["programs"] = ""
+            if p["programs"]:
+                p["model"] = re.sub(r"-0000\d-of-0000\d\.gguf$|\.gguf$", "", p["programs"].split("/", 1)[-1])
         p["class"] = role_of(p)
         p["waiting"] = sum(t["status"] in ("blocked", "review", "triage") and not t.get("prep") for t in mine)  # espera una decisión tuya
     from .team_actions import ROLES, trash_listing
@@ -604,6 +612,105 @@ async def add_server(name: str, url: str, key: str = "", models: list[str] | Non
     _models_cache = (0.0, [])
     log.info("OpenCode: servidor %s (%s) agregado con %d modelos (copia %s)", pid, probe["url"], len(chosen), backup)
     return {"id": pid, "models": [f"{pid}/{m}" for m in chosen]}
+
+
+_NOT_CHAT = re.compile(r"embed|rerank|whisper|tts|bge-|e5-", re.I)     # modelos que no conversan: no programan
+
+
+def _model_ok(m: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-z0-9._:@+-]{1,120}", m or "")) and not _NOT_CHAT.search(m)
+
+
+def sync_servers(found) -> int:
+    """Una sola lista de servidores: cada servidor que responde (nodes.listing) también queda para OpenCode, con
+    todos sus modelos. Suma lo que falta; no borra nada (un modelo que ya no está lo puede estar usando un agente).
+    Devuelve cuántos servidores cambió."""
+    from .nodes import norm_url, NodeError
+    path = opencode_path()
+    try:
+        raw = path.read_text()
+        cfg = json.loads(raw)
+    except (OSError, ValueError):
+        return 0
+    providers = cfg.setdefault("provider", {})
+    by_url = {}
+    for pid, p in providers.items():
+        try:
+            by_url[norm_url(str(((p or {}).get("options") or {}).get("baseURL") or ""))] = pid
+        except NodeError:
+            pass
+    changed = 0
+    for n in found:
+        # llama.cpp informa la ruta del archivo: OpenCode lo pide por el nombre (el servidor atiende cualquiera)
+        models = [m for m in dict.fromkeys(str(x).rsplit("/", 1)[-1] for x in (n.models or [])) if _model_ok(m)]
+        if not n.ok or not models:
+            continue
+        pid = by_url.get(n.url)
+        if pid is None:
+            pid = _provider_id(n.name or "servidor")
+            if pid in ("opencode", "local") or pid in providers:
+                pid = f"{pid}-{len(providers) + 1}"
+            providers[pid] = {"npm": "@ai-sdk/openai-compatible", "name": n.name or pid,
+                              "options": {"baseURL": n.url, **({"apiKey": n.key} if n.key else {})}, "models": {}}
+            by_url[n.url] = pid
+        have = providers[pid].setdefault("models", {})
+        new = [m for m in models if m not in have]
+        junk = [m for m in have if _NOT_CHAT.search(m)]
+        rename = n.source == "manual" and n.name and providers[pid].get("name") != n.name   # un solo nombre por máquina
+        if new or junk or rename:
+            for m in new:
+                have[m] = {"name": m}
+            for m in junk:
+                del have[m]
+            if rename:
+                providers[pid]["name"] = n.name
+            changed += 1
+    if changed:
+        backup = _write_opencode(cfg, raw)
+        global _models_cache
+        _models_cache = (0.0, [])
+        log.info("OpenCode: %d servidor(es) sincronizados con la lista de servidores (copia %s)", changed, backup)
+    return changed
+
+
+def remove_servers_at(url: str) -> int:
+    """Saca de OpenCode los proveedores con esa dirección (al quitar un servidor de la lista)."""
+    from .nodes import norm_url, NodeError
+    url = norm_url(url)
+    try:
+        raw = opencode_path().read_text()
+        cfg = json.loads(raw)
+    except (OSError, ValueError):
+        return 0
+    providers = cfg.get("provider") or {}
+    gone = []
+    for pid, p in list(providers.items()):
+        try:
+            same = norm_url(str(((p or {}).get("options") or {}).get("baseURL") or "")) == url
+        except NodeError:
+            same = False
+        if same:
+            if str(cfg.get("model") or "").startswith(f"{pid}/"):
+                raise OpenCodeError("tiene el modelo predeterminado para programar: elegí otro antes de quitarlo")
+            gone.append(pid)
+    for pid in gone:
+        del providers[pid]
+    if gone:
+        _write_opencode(cfg, raw)
+        global _models_cache
+        _models_cache = (0.0, [])
+    return len(gone)
+
+
+def provider_urls() -> dict[str, str]:
+    """{proveedor de OpenCode: dirección} de los servidores de la red (los de internet no tienen)."""
+    try:
+        cfg = json.loads(opencode_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return {pid: str(((p or {}).get("options") or {}).get("baseURL") or "")
+            for pid, p in (cfg.get("provider") or {}).items()
+            if isinstance(p, dict) and str(((p.get("options") or {}).get("baseURL") or "")).startswith("http")}
 
 
 def remove_server(pid: str) -> None:

@@ -116,7 +116,9 @@ def test_discovers_hermes_and_opencode_servers(monkeypatch, tmp_path):
     import dataclasses
     monkeypatch.setattr(N, "settings", dataclasses.replace(N.settings, hermes_home=home))
     from hmi import team
-    monkeypatch.setattr(team, "opencode_config", lambda: {"provider": {"mac": {"name": "MacBook", "options": {"baseURL": "http://mac:1234/v1"}}}})
+    oc = tmp_path / "opencode.json"          # el archivo de verdad (antes se leía mal: nunca encontraba ninguno)
+    oc.write_text('{"provider": {"mac": {"name": "MacBook", "options": {"baseURL": "http://mac:1234/v1"}}}}')
+    monkeypatch.setattr(team, "opencode_path", lambda: oc)
     found = {(n.url, n.source) for n in N._discovered()}
     assert found == {("http://gpu1:8080/v1", "hermes"), ("http://gpu2:8080/v1", "hermes"), ("http://mac:1234/v1", "opencode")}
 

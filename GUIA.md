@@ -99,7 +99,7 @@ curl http://192.168.1.20:8080/v1/models -H "Authorization: Bearer TU_CLAVE"
 - **En una Mac**: ningún motor de contenedores usa la GPU de Apple, así que el modelo corre directo en la Mac y la
   HMI se conecta a él.
 - **Contexto y sesiones**: la HMI los lee del servidor cuando los informa (llama.cpp, Ollama, LM Studio); si no,
-  los anotás en Más → Equipo → Servidores de modelos. Ahí también sumás más servidores.
+  los anotás en Más → Modelos. Ahí también sumás más servidores.
 
 ---
 

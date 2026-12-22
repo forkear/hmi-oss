@@ -2001,7 +2001,7 @@ const teamView = new TeamView($("teamApp"), {
   },
 });
 // Ajustes del equipo, una pantalla por tema (Más → Equipo)
-for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamNodes", "nodes"], ["openTeamSettings", "models"], ["openAccounts", "users"]]) {
+for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"]]) {
   $(id).addEventListener("click", () => setSection("more", `team-settings:${page}`));
 }
 $("openAvatarBtn").addEventListener("click", () => { setSection("chat"); if (el.app.dataset.stage === "mini") setStage("normal", true); openMenu(true); });
@@ -2197,7 +2197,6 @@ handlers.nodes = (m) => teamView.setNodes(m);
 handlers.users = (m) => teamView.setUsers(m);
 handlers.opencode_saved = (m) => { toast(`OpenCode ahora usa ${m.model}.`); send({ type: "opencode" }); };
 handlers.opencode_test = (m) => teamView.ocTested(m);
-handlers.opencode_probe = (m) => teamView.onProbe(m);
 
 /** Una fila por voz (y por hablante, en las voces que traen hombre y mujer). */
 function voxRows(list, installed) {

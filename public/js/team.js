@@ -348,7 +348,6 @@ export class TeamView {
   }
   setTask(id, t) { if (t) this.tasks.set(id, t); if (t && this.optim.get(id)?.ok) this.optim.delete(id); if (this.screen.kind === "task" && this.screen.id === id) this._soft(); }
   setProject(slug, p) { if (p) this.projects.set(slug, p); if (this.screen.kind === "project" && this.screen.id === slug) this._soft(); }
-  onProbe(m) { this.probe = m; this.probing = false; this._soft(); }
 
   /** Respuestas de vista previa y visor de código. */
   onProjectMsg(m) {
@@ -1560,7 +1559,9 @@ export class TeamView {
     } else if (tab === "powers") {
       content = this.powersBody(p);
     } else {
-      content = [this.agentEngine(p), this.agentServer(p), p.engine === "opencode" ? null : this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
+      content = p.engine === "opencode"
+        ? [this.agentEngine(p), this.agentModel(p), this.agentEyes(p), voice, this.dangerZone(p)]   // Programa con · Mira con
+        : [this.agentEngine(p), this.agentServer(p), this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
     }
     return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
   }
@@ -1714,7 +1715,7 @@ export class TeamView {
     }
     const host = (u) => (u || "").replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
     const short = (m) => m.split("/").pop().replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
-    const SOURCE = { hermes: "lo usa Hermes", opencode: "lo usa OpenCode", manual: "agregado acá" };
+    const SOURCE = { hermes: `lo usa ${mainName()}`, opencode: "para programar", manual: "agregado acá" };
     const card = (n) => {
       const editing = this.nodeEdit === n.url;
       const fact = (label, value, note) => h("div.tv-node__fact", h("small", label), h("b", value), note ? h("em", note) : null);
@@ -1740,14 +1741,15 @@ export class TeamView {
           fact("Contexto por sesión", ctx, declared.context && n.context === declared.context ? "declarado" : null),
           fact("Sesiones", ses, declared.sessions && n.sessions === declared.sessions ? "declarado" : null),
           fact("Contar tokens", n.tokenize ? "exacto" : "estimado")) : null,
-        n.ok && n.models.length ? h("p.tv-node__models", n.models.slice(0, 6).map(short).join(" · ") + (n.models.length > 6 ? ` · y ${n.models.length - 6} más` : "")) : null,
+        n.ok && n.models.length ? h("p.tv-node__models", n.models.slice(0, 6).map((x) => short(x) + ((n.vision || []).includes(x) ? " (ve imágenes)" : "")).join(" · ")
+          + (n.models.length > 6 ? ` · y ${n.models.length - 6} más` : "")) : null,
         h("p.tv-hint.tv-node__src", SOURCE[n.source] || n.source),
         edit,
         editing ? null : h("div.tv-actions",
           // solo hace falta si el servidor no informa algo (o si ya se declaró y se quiere cambiar)
           n.ok && (!n.context || !n.sessions || declared.context || declared.sessions)
             ? this.btn("Declarar contexto y sesiones", "tv-btn--sm", () => { this.nodeEdit = n.url; this.render(); }) : null,
-          n.source === "manual" ? this.btn("Quitar", "tv-btn--sm tv-btn--danger", (e) => {
+          n.source !== "hermes" ? this.btn("Quitar", "tv-btn--sm tv-btn--danger", (e) => {
             const b = e.currentTarget;
             if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = "¿Quitar? Tocá de nuevo"; return; }
             this.d.send({ type: "node_remove", url: n.url });
@@ -1773,8 +1775,9 @@ export class TeamView {
     })() : this.btn(h("span", { html: `${svg("plus")} Agregar servidor` }), "tv-btn--add tv-btn--wide", () => { this.nodeForm = {}; this.render(); });
     const ok = this.nodes.filter((n) => n.ok), sessions = ok.reduce((t, n) => t + (n.sessions || 0), 0);
     return [
-      h("p.tv-hint", "Las máquinas que corren los modelos (llama.cpp, Ollama, LM Studio, MLX o cualquier API compatible con OpenAI). "
-        + "Aparecen solas las que usan Hermes y OpenCode; se pueden sumar otras de la red o de la nube."),
+      h("p.tv-hint", "Las máquinas de tu red que corren modelos (llama.cpp, Ollama, LM Studio, MLX o cualquier API compatible con OpenAI). "
+        + `Cada una se carga una sola vez: sirve para ${mainName()}, para programar (se elige en la ficha de cada agente, «Programa con») `
+        + "y, si tiene un modelo que ve imágenes, para mirar («Mira con»)."),
       this.nodes.length ? h("div.tv-nodes__sum", `${ok.length} de ${this.nodes.length} ${this.nodes.length === 1 ? "responde" : "responden"}`
         + (sessions ? ` · ${sessions} ${sessions === 1 ? "sesión" : "sesiones"} en total` : "")) : null,
       this.capacityCard(),
@@ -2055,7 +2058,10 @@ export class TeamView {
   }
 
   agentEyes(p) {
-    if (!this.nodes) return null;                       // lo pide agentServer
+    if (!this.nodes) {
+      if (!this._nodesAsked && can("nodes")) { this._nodesAsked = true; this.d.send({ type: "nodes" }); }
+      return null;
+    }
     const short = (m) => (m || "").split("/").pop().replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
     const cur = p.eyes || {}, key = `agenteyes:${p.id}`;
     const seeing = this.nodes.filter((n) => n.ok).flatMap((n) => (n.vision || []).map((m) => ({ v: `${n.url}|${m}`, label: `${n.name} · ${short(m)}` })));
@@ -2067,10 +2073,10 @@ export class TeamView {
     const sel = h("select.tv-input", { "aria-label": `Con qué mira ${display(p)}`,
       on: { change: (e) => { this.drafts.set(key, e.target.value); this.render(); } } },
       opts.map((o) => h("option", { value: o.v, selected: o.v === chosen }, o.label)));
-    return this.section("Con qué mira",
+    return this.section("Mira con",
       h("p.tv-hint", seeing.length
-        ? "El modelo de visión al que le pasa las imágenes (capturas, fotos). Piensa con su modelo de siempre y mira con este, aunque tenga poco contexto."
-        : "Ningún servidor tiene un modelo que vea imágenes. Sumá uno en Servidores de modelos."),
+        ? "El modelo de visión al que le pasa las imágenes (capturas, fotos) con la herramienta «mirar». Programa con su modelo y mira con este, aunque tenga poco contexto."
+        : "Ningún servidor tiene un modelo que vea imágenes. Sumá uno en Más → Modelos."),
       sel,
       chosen !== now ? h("div.tv-actions",
         this.btn("Guardar", "tv-btn--primary", () => {
@@ -2082,15 +2088,16 @@ export class TeamView {
   }
 
   agentModel(p) {
-    if (!this.oc) return this.section("Modelo para programar (OpenCode)", h("p.tv-hint", "Consultando OpenCode…"));
+    if (!this.oc) return this.section(p.engine === "opencode" ? "Programa con" : "Modelo para programar (OpenCode)", h("p.tv-hint", "Consultando OpenCode…"));
     const key = `agentmodel:${p.id}`;
     const chosen = this.drafts.has(key) ? this.drafts.get(key) : p.opencode;
     const sel = this.modelSelect(chosen, { withDefault: true, label: `Modelo de OpenCode de ${display(p)}` });
     sel.addEventListener("change", (e) => { this.drafts.set(key, e.target.value); this.render(); });
     const changed = (chosen || "") !== (p.opencode || "");
     const effective = chosen || this.oc.model;
-    return this.section("Modelo para programar (OpenCode)",
-      h("p.tv-hint", p.opencode ? `Ahora programa con ${p.opencode}.` : `Ahora usa el predeterminado (${this.oc.model || "sin definir"}).`),
+    return this.section(p.engine === "opencode" ? "Programa con" : "Modelo para programar (OpenCode)",
+      h("p.tv-hint", (p.opencode ? `Ahora programa con ${p.opencode}.` : `Ahora usa el predeterminado (${this.oc.model || "sin definir"}).`)
+        + (p.engine === "opencode" ? " De tus servidores, gratis de OpenCode o de tus cuentas (Más → Modelos)." : "")),
       sel,
       h("div.tv-actions",
         this.btn(this.ocTesting === effective ? "Probando…" : "Probar", "", () => this.test(effective), { disabled: !!this.ocTesting }),
@@ -2230,18 +2237,6 @@ export class TeamView {
     else if (m.error) body = this.empty(m.error);
     else {
       const def = this.modelSelect(m.model);
-      const servers = (m.providers || []).map((p) => h("div.tv-card.tv-server",
-        h("div.tv-server__head", h("b", p.name), h("small.tv-mono", p.url.replace(/^https?:\/\//, ""))),
-        h("p.tv-hint", `${p.models.length} ${p.models.length === 1 ? "modelo" : "modelos"}: ${p.models.map((x) => x.id.slice(p.id.length + 1)).join(", ")}`),
-        h("div.tv-actions",
-          this.btn("Probar conexión", "tv-btn--sm", () => this.d.send({ type: "opencode_probe", url: p.url }), { needs: "opencode_probe" }),
-          p.id !== "local" ? this.btn("Quitar", "tv-btn--sm tv-btn--danger", (e) => {
-            const b = e.currentTarget;
-            if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = "¿Quitar? Tocá de nuevo"; return; }
-            this.d.send({ type: "opencode_server_remove", id: p.id });
-          }) : null),
-        this.probe && this.probe.url === p.url ? h(`p.tv-result${this.probe.ok ? ".is-ok" : ".is-bad"}`,
-          this.probe.ok ? `✓ Responde (${String(this.probe.took).replace(".", ",")} s): ${this.probe.models.join(", ")}` : `✗ ${this.probe.error}`) : null));
       body = [
         this.section("Modelo predeterminado para programar",
           h("p.tv-hint", "Lo usa cada agente que no tenga uno propio (se elige en su ficha), salvo que la tarea pida otro."),
@@ -2250,13 +2245,12 @@ export class TeamView {
             this.btn("Usar este", "tv-btn--primary", () => this.d.send({ type: "opencode_model", model: def.value })),
             this.btn(this.ocTesting === def.value ? "Probando…" : "Probar", "", () => this.test(def.value), { disabled: !!this.ocTesting })),
           this.testResult(def.value)),
-        this.section("Servidores de modelos",
-          h("p.tv-hint", "Máquinas con un modelo (llama.cpp, Ollama, LM Studio…) que OpenCode puede usar. Sumá otra de la red y elegí en la ficha de cada agente con cuál trabaja."),
-          h("div.tv-list", servers),
-          this.btn(h("span", { html: `${svg("plus")} Agregar servidor de la red` }), "tv-btn--add tv-btn--wide", () => { this.probe = null; this.form("server"); })),
+        this.section("Tus servidores", ...this.nodesSection()),
         this.freeSection(m),
         this.accountsSection(m),
-        this.btn("Actualizar la lista de modelos", "tv-btn--sm", () => this.d.send({ type: "opencode", refresh: true })),
+        this.btn("Actualizar la lista de modelos", "tv-btn--sm", () => {
+          this.nodesBusy = true; this.d.send({ type: "nodes", refresh: true }); this.d.send({ type: "opencode", refresh: true }); this.render();
+        }),
       ];
     }
     const mode = this.data?.notify || "principal";
@@ -2278,10 +2272,7 @@ export class TeamView {
     if (page === "memory") return { title: "Memoria de trabajo", body: [this.memorySection()].flat() };
     if (page === "stats") return { title: "Estadísticas del equipo", body: [this.statsSection()].flat() };
     if (page === "users") return { title: "Cuentas y permisos", body: [this.usersSection()].flat() };
-    if (page === "nodes") return { title: "Servidores de modelos", body: [this.nodesSection()].flat(),
-      action: h("button.tv-icon", { type: "button", "aria-label": "Volver a consultar los servidores",
-        on: { click: () => { this.nodesBusy = true; this.d.send({ type: "nodes", refresh: true }); this.render(); } } }, "↻") };
-    return { title: "Modelos para programar", body: [body].flat() };
+    return { title: "Modelos", body: [body].flat() };     // también "nodes" (antes, Servidores de modelos)
   }
 
   // ------------------------------------------------------------ formularios
@@ -2329,41 +2320,6 @@ export class TeamView {
           this.busy = true; this.render();
           this.d.send({ type: "team_project", name: st.name, description: st.description, kind: kindOf(st),
             fuera: st.fuera || "", terminado: st.terminado || "", members: st.members || [] });
-        }, { disabled: this.busy }),
-      };
-    }
-    if (s.form === "server") {
-      const pr = this.probe && this.probe.url && (st.url || "").replace(/\/+$/, "") && this.probe.url.startsWith((st.url || "").replace(/\/+$/, "").replace(/\/v1$/, "")) ? this.probe : null;
-      const picked = st.models || (pr?.ok ? pr.models : []);
-      return {
-        title: "Agregar servidor",
-        body: [
-          field("Nombre", h("input.tv-input", { value: st.name, maxLength: 60, placeholder: "ej. PC del taller", autocomplete: "off", on: { input: bind("name") } })),
-          field("Dirección", h("input.tv-input", { value: st.url, maxLength: 200, placeholder: "http://192.168.1.30:8080/v1", inputmode: "url", autocapitalize: "none", autocomplete: "off",
-            on: { input: (e) => { st.url = e.target.value; st.models = null; } } }),
-          "La de su API compatible con OpenAI. llama.cpp: puerto 8080 · Ollama: 11434 · LM Studio: 1234."),
-          h("details.tv-more", h("summary", "Clave (si el servidor la pide)"),
-            h("input.tv-input", { value: st.key || "", maxLength: 200, type: "password", autocomplete: "off", on: { input: bind("key") } })),
-          this.btn(this.probing ? "Probando…" : "Probar y detectar modelos", "tv-btn--wide", () => {
-            if (!(st.url || "").trim()) return this.d.toast("Poné la dirección del servidor.");
-            this.probing = true; st.models = null; this.render();
-            this.d.send({ type: "opencode_probe", url: st.url, key: st.key || "" });
-          }, { disabled: this.probing }),
-          pr ? (pr.ok
-            ? field(`Responde en ${String(pr.took).replace(".", ",")} s. Modelos para OpenCode:`, h("div.tv-pick.tv-pick--col", pr.models.map((mod) =>
-              h("button.tv-option", { type: "button", "aria-pressed": String(picked.includes(mod)), on: { click: () => {
-                const cur = new Set(st.models || pr.models);
-                cur.has(mod) ? cur.delete(mod) : cur.add(mod);
-                st.models = [...cur]; this.render();
-              } } }, h("b", mod)))))
-            : h("p.tv-result.is-bad", `✗ ${pr.error}`)) : h("p.tv-hint", "Primero probalo: así sabemos que responde y qué modelos tiene."),
-        ],
-        bar: this.btn(this.busy ? "Agregando…" : h("span", { html: `${svg("plus")} Agregar servidor` }), "tv-btn--add tv-btn--wide", () => {
-          if ((st.name || "").trim().length < 2) return this.d.toast("Poné un nombre.");
-          if (!pr?.ok) return this.d.toast("Probá el servidor antes de agregarlo.");
-          if (!picked.length) return this.d.toast("Elegí al menos un modelo.");
-          this.busy = true; this.render();
-          this.d.send({ type: "opencode_server_add", name: st.name, url: pr.url, key: st.key || "", models: picked });
         }, { disabled: this.busy }),
       };
     }
