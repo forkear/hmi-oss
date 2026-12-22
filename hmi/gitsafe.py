@@ -48,10 +48,29 @@ def _stamp(p: Path):
         return None
 
 
+def _worktree_of(base: Path, git: Path) -> Path | None:
+    """El proyecto de una copia de tarea (<proyectos>/.ramas/<slug>--<tarea>, ver worker.open_branch). Su .git es un
+    archivo, y el contenedor de la tarea lo puede reescribir: solo vale si apunta exactamente adonde lo puso git."""
+    if base.parent.name != ".ramas" or "--" not in base.name or git.is_symlink() or not git.is_file():
+        return None
+    main = base.parent.parent / base.name.rsplit("--", 1)[0]
+    target = main / ".git" / "worktrees" / base.name
+    try:
+        text = git.read_text()[:4096].strip()
+    except (OSError, ValueError):
+        return None
+    if text != f"gitdir: {target}" and text != f"gitdir: {target.resolve()}":
+        return None
+    return main if target.is_dir() and not (target / "config.worktree").exists() else None
+
+
 def check(path: str | Path) -> None:
     """Error si el repo tiene algo que haría ejecutar código a git en esta máquina."""
     base = Path(path)
     git = base / ".git"
+    main = _worktree_of(base, git)
+    if main:                                  # la copia de una tarea en paralelo: vale la configuración del proyecto
+        return check(main)
     if git.is_symlink() or (git.exists() and not git.is_dir()):
         raise UnsafeRepo(f"{base.name}: .git no es una carpeta normal (¿la cambió el proyecto?); revisalo antes de seguir")
     cfg = git / "config"
