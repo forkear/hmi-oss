@@ -1146,3 +1146,21 @@ i.is-mem { background: #a78bfa; }
 .mt-voice .tv-btn { align-self: flex-start; }
 .tv-engcard { display: flex; flex-direction: column; gap: 6px; border-color: rgba(252, 238, 10, 0.4); }
 .tv-engcard .tv-btn { align-self: flex-start; }
+
+/* Ayuda (Más → Ayuda): las guías del proyecto */
+.tv-help-q { font: 700 17px/1 var(--mono); color: var(--cyan); }
+.tv-help-link { font-size: 13.5px; text-decoration: underline; text-underline-offset: 3px; }
+.tv-help__search { margin-bottom: 12px; }
+.tv-help__doc, .tv-help__hit { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 12px 14px; text-align: left; color: var(--text); }
+.tv-help__doc b { font: 600 16px/1.3 var(--font); color: var(--cyan); }
+.tv-help__doc .tv-hint { margin: 0; }
+.tv-help__hit span { font-size: 14px; line-height: 1.45; color: var(--text); }
+.tv-help__where { font: 600 11.5px/1.3 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.tv-help__toc { margin: 0 0 14px; border: 1px solid var(--line-2); background: var(--panel-2); padding: 8px 12px; }
+.tv-help__toc summary { cursor: pointer; font: 600 13px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--cyan); }
+.tv-help__toclist { margin: 8px 0 2px; padding-left: 22px; display: grid; gap: 6px; }
+.tv-help__toclist .tv-link { font-size: 14.5px; }
+.tv-help__body h2, .tv-help__body h3 { scroll-margin-top: 12px; }
+.tv-help__body .md-doclink { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
+.tv-help__body table { display: block; overflow-x: auto; }
+.tv-help__body .is-found { outline: 1px solid var(--yel, #fcee0a); outline-offset: 4px; transition: outline-color 1s; }

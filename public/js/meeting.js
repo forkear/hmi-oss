@@ -698,7 +698,8 @@ export function installProjectAuto(TeamView, k) {
     const hist = (cur.history || []).length ? h("ul.am-hist", cur.history.map((x) => h(`li.is-${x.kind}`, h("time", shortDay(x.ts)), " ", x.text))) : null;
     return this.section("Reuniones automáticas",
       h("p.tv-hint", "El equipo se reúne solo, sin voz ni pantalla. Queda la minuta, y las mejores propuestas se convierten en tareas. "
-        + "Si una reunión no propone nada nuevo, el proyecto queda terminado y no hay más reuniones."),
+        + "Si una reunión no propone nada nuevo, el proyecto queda terminado y no hay más reuniones. ",
+        this.helpLink("guia", "", "Reuniones automáticas", "¿Cómo funcionan?")),
       toggle, needs,
       !tl.open ? this.btn(h("span", { html: `${svg("chat")} Contáselo a ${k.mainName()}` }), "am-tellbtn", () => { setT({ open: true }); this.render(); }) : tell,
       h("p.am-state" + (cur.enabled && cur.state === "resting" ? ".is-rest" : cur.enabled ? ".is-on" : ""), state),

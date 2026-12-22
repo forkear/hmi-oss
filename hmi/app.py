@@ -229,6 +229,19 @@ async def media_file(token: str, name: str, request: Request):
         "Cache-Control": "private, max-age=3600"})
 
 
+@app.get("/api/manual.pdf")
+async def manual_pdf(request: Request):
+    """El manual ilustrado (Más → Ayuda), con sesión iniciada."""
+    if not sessions.valid(request.cookies.get(COOKIE_NAME)):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    from . import help as help_docs
+    path = help_docs.manual()
+    if path is None:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return FileResponse(path, media_type="application/pdf", filename="HMI-manual.pdf",
+                        headers={"Cache-Control": "private, max-age=3600"})
+
+
 @app.get("/ca.crt")
 async def ca_certificate():
     """Certificado público de la CA de la casa, para instalarlo en cada dispositivo."""
@@ -595,6 +608,10 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(opencode_servers(client, kind, msg))
             elif kind == "voices":
                 asyncio.create_task(send_voices(client))
+            elif kind == "help":                 # Más → Ayuda: las guías del proyecto que puede leer su rol
+                from . import help as help_docs
+                await client.send({"type": "help", "docs": await asyncio.to_thread(help_docs.docs, client.role),
+                                   "manual": help_docs.manual() is not None})
             elif kind == "voice_demo":
                 asyncio.create_task(voice_demo(client, str(msg.get("key") or ""), msg.get("speaker")))
             elif kind == "voice_select":

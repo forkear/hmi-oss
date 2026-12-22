@@ -51,7 +51,8 @@ COPY hermes ./hermes
 COPY scripts ./scripts
 COPY sandbox ./sandbox
 COPY deploy ./deploy
-COPY server.py LICENSE THIRD-PARTY-LICENSES.md README.md ./
+COPY server.py LICENSE THIRD-PARTY-LICENSES.md README.md GUIA.md EQUIPO.md TECNICO.md HOJA-DE-RUTA.md ./
+COPY docs/manual/HMI-documento-tecnico.pdf ./docs/manual/
 RUN chmod -R a+rX /opt/hmi && ln -sf /opt/hmi/scripts/equipo /usr/local/bin/equipo
 
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HMI_STACK=1 \

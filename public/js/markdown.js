@@ -8,7 +8,15 @@ let galleryApi = null;
 // Modo documento (visor de archivos .md): títulos por nivel, citas, separadores y casillas;
 // sin galería automática, sin imágenes remotas ni iframes (el archivo puede venir de cualquiera).
 let docMode = false;
+// Ayuda (guías del proyecto): títulos con ancla y enlaces entre guías ([texto](GUIA.md#seccion) o (#seccion)).
+let docLinks = false;
 export function setGallery(api) { galleryApi = api; }
+
+/** Ancla de un título, como la arma GitHub: minúsculas, sin signos, espacios → guiones. */
+export function headingSlug(text) {
+  return text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").toLowerCase().trim()
+    .replace(/[^\p{L}\p{N} _-]/gu, "").replace(/ /g, "-");
+}
 
 function galleryChip(type, src, title) {
   const id = `g${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
@@ -59,6 +67,8 @@ function inline(text) {
     codes.push(c);
     return `\u0000${codes.length - 1}\u0000`;
   });
+  if (docLinks) s = s.replace(/\[([^\]\n]+)\]\(((?:[\w.-]+\.md)?)(?:#([^\s)]*))?\)/g, (all, label, file, anchor) =>
+    file || anchor ? `<a href="#" class="md-doclink" data-doc="${file}" data-anchor="${anchor || ""}">${label}</a>` : all);
   if (docMode) {
     s = s
       .replace(/!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, alt, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">🖼 ${alt || "imagen"}</a>`)
@@ -103,14 +113,16 @@ function embeds(text) {
 }
 
 /** Un archivo Markdown completo, para leer (ver docMode). */
-export function renderMarkdownDoc(src) {
+export function renderMarkdownDoc(src, { links = false } = {}) {
   docMode = true;
-  try { return renderMarkdown(src); } finally { docMode = false; }
+  docLinks = links;
+  try { return renderMarkdown(src); } finally { docMode = false; docLinks = false; }
 }
 
 export function renderMarkdown(src) {
   const out = [];
-  const parts = src.split(/```/);
+  // en un documento, un bloque de código empieza solo al principio de una línea (``` en medio del texto es texto)
+  const parts = docMode ? src.split(/(?:^|\n)[ \t]*```/) : src.split(/```/);
   parts.forEach((part, i) => {
     if (i % 2 === 1) {
       const nl = part.indexOf("\n");
@@ -156,7 +168,12 @@ export function renderMarkdown(src) {
         flushQuote();
         if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flushPara(); flushList(); out.push("<hr>"); continue; }
         const hd = line.match(/^\s*(#{1,6})\s+(.*?)\s*#*\s*$/);
-        if (hd) { flushPara(); flushList(); const n = Math.min(hd[1].length, 4); out.push(`<h${n}>${inline(hd[2])}</h${n}>`); continue; }
+        if (hd) {
+          flushPara(); flushList();
+          const n = Math.min(hd[1].length, 4);
+          out.push(`<h${n}${docLinks ? ` id="h-${esc(headingSlug(hd[2]))}"` : ""}>${inline(hd[2])}</h${n}>`);
+          continue;
+        }
       }
       // Tabla: | a | b | seguida de |---|---|
       if (/^\s*\|.*\|\s*$/.test(line) && /^\s*\|?\s*:?-{2,}/.test(lines[li + 1] || "")) {

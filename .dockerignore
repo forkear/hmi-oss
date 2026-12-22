@@ -6,5 +6,6 @@ certs/*.crt
 voices
 **/__pycache__
 .pytest_cache
-docs/manual
+docs/manual/*
+!docs/manual/HMI-documento-tecnico.pdf
 deploy/.env

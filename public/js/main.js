@@ -2001,7 +2001,7 @@ const teamView = new TeamView($("teamApp"), {
   },
 });
 // Ajustes del equipo, una pantalla por tema (Más → Equipo)
-for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"]]) {
+for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"], ["openHelp", "help"]]) {
   $(id).addEventListener("click", () => setSection("more", `team-settings:${page}`));
 }
 $("openAvatarBtn").addEventListener("click", () => { setSection("chat"); if (el.app.dataset.stage === "mini") setStage("normal", true); openMenu(true); });
@@ -2270,6 +2270,7 @@ function renderVoices() {
   }
 }
 
+handlers.help = (m) => teamView.setHelp(m);
 handlers.voices = (m) => {
   state.voices = m;
   for (const k of Object.keys(voxProgress)) if (!m.downloading.includes(k)) delete voxProgress[k];

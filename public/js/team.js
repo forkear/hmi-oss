@@ -7,7 +7,7 @@
    la pantalla visible, y nunca mientras se está escribiendo.
    ============================================================ */
 
-import { renderMarkdown, renderMarkdownDoc } from "./markdown.js";
+import { renderMarkdown, renderMarkdownDoc, headingSlug } from "./markdown.js";
 import { toolName } from "./monitor.js";
 import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
@@ -491,7 +491,7 @@ export class TeamView {
       home: () => this.vHome(), projects: () => this.vProjects(), tasks: () => this.vTasks(), agents: () => this.vHome(),
       project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s),
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(),
-      powers: () => this.vPowers(s),
+      powers: () => this.vPowers(s), doc: () => this.vDoc(s),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
     }[s.kind];
     const out = fn ? fn() : { title: "Equipo", body: [] };
@@ -2269,10 +2269,118 @@ export class TeamView {
         : "Este navegador no recibe avisos. En iPhone o iPad, instalá la app en la pantalla de inicio (Safari → Compartir → Agregar a inicio) y abrila desde ahí."),
       ps.supported ? this.btn(ps.on ? "Apagar los avisos acá" : "Activar los avisos acá", ps.on ? "" : "tv-btn--primary", () => this.d.pushToggle()) : null);
     if (page === "notify") return { title: "Avisos de tareas", body: [notify, device] };
-    if (page === "memory") return { title: "Memoria de trabajo", body: [this.memorySection()].flat() };
+    if (page === "memory") return { title: "Memoria de trabajo", body: [this.memorySection()].flat(), action: this.helpBtn("equipo", "6-memoria-de-trabajo-contexto") };
     if (page === "stats") return { title: "Estadísticas del equipo", body: [this.statsSection()].flat() };
-    if (page === "users") return { title: "Cuentas y permisos", body: [this.usersSection()].flat() };
-    return { title: "Modelos", body: [body].flat() };     // también "nodes" (antes, Servidores de modelos)
+    if (page === "users") return { title: "Cuentas y permisos", body: [this.usersSection()].flat(), action: this.helpBtn("guia", "6-cuentas-y-roles") };
+    if (page === "help") return this.vHelp();
+    return { title: "Modelos", body: [body].flat(), action: this.helpBtn("equipo", "14-modelos-servidores-gratis-y-cuentas") };  // también "nodes"
+  }
+
+  // ------------------------------------------------------------ Ayuda (Más → Ayuda): las guías del proyecto
+  setHelp(m) { this.help = m; this._helpHtml = new Map(); if (["settings", "doc"].includes(this.screen.kind)) this._soft(); }
+
+  _askHelp() {
+    if (!this.help && !this._helpAsked) { this._helpAsked = true; this.d.send({ type: "help" }); }
+  }
+
+  /** Botón «?» de la cabecera: abre la guía justo en la parte que explica esa pantalla. */
+  helpBtn(doc, anchor = "", find = "") {
+    return h("button.tv-icon.tv-help-q", { type: "button", "aria-label": "Ayuda sobre esta pantalla",
+      on: { click: () => { this._askHelp(); this.push({ kind: "doc", id: doc, anchor, find }); } } }, "?");
+  }
+
+  helpLink(doc, anchor, find, label) {
+    return h("button.tv-link.tv-help-link", { type: "button",
+      on: { click: () => { this._askHelp(); this.push({ kind: "doc", id: doc, anchor, find }); } } }, label);
+  }
+
+  /** Lo que se busca, sin mayúsculas ni tildes. */
+  _fold(t) { return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
+
+  _helpSearch(q) {
+    const want = this._fold(q.trim());
+    const out = [];
+    for (const d of this.help?.docs || []) {
+      let head = { text: d.title, slug: "" };
+      for (const line of d.text.split("\n")) {
+        const hd = line.match(/^\s*#{1,6}\s+(.*?)\s*#*\s*$/);
+        if (hd) head = { text: hd[1].replace(/[`*_]/g, ""), slug: headingSlug(hd[1]) };
+        if (!this._fold(line).includes(want)) continue;
+        const clean = line.replace(/^[\s#>*|-]+/, "").replace(/[`*_]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+        const at = this._fold(clean).indexOf(want);
+        const from = Math.max(0, at - 50);
+        out.push({ doc: d, head, snippet: (from ? "…" : "") + clean.slice(from, at + want.length + 90) + (clean.length > at + want.length + 90 ? "…" : "") });
+        if (out.length >= 40) return out;
+      }
+    }
+    return out;
+  }
+
+  vHelp() {
+    this._askHelp();
+    if (!this.help) return { title: "Ayuda", body: [this.empty("Cargando las guías…")] };
+    const q = this.helpQ || "";
+    const input = h("input.tv-input.tv-help__search", { type: "search", value: q, placeholder: "Buscar en la ayuda (ej. reasignar, firewall, modelos)",
+      "aria-label": "Buscar en la ayuda", on: { input: (e) => {
+        this.helpQ = e.target.value;
+        clearTimeout(this._helpT);
+        this._helpT = setTimeout(() => { this.render(); const el = this.body.querySelector(".tv-help__search"); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 250);
+      } } });
+    let list;
+    if (q.trim().length >= 3) {
+      const hits = this._helpSearch(q);
+      list = hits.length ? h("div.tv-list", hits.map((r) => h("button.tv-card.tv-help__hit", { type: "button",
+        on: { click: () => this.push({ kind: "doc", id: r.doc.id, anchor: r.head.slug, find: q.trim() }) } },
+        h("small.tv-help__where", `${r.doc.title} · ${r.head.text}`), h("span", r.snippet))))
+        : this.empty("No encontré nada con eso. Probá con otra palabra.");
+    } else {
+      list = h("div.tv-list", this.help.docs.map((d) => h("button.tv-card.tv-help__doc", { type: "button",
+        on: { click: () => this.push({ kind: "doc", id: d.id }) } }, h("b", d.title), h("span.tv-hint", d.description))));
+    }
+    return { title: "Ayuda", body: [
+      h("p.tv-hint", "Las guías del proyecto, las mismas que vienen con el código: siempre al día con esta versión."),
+      input, list,
+      this.help.manual && q.trim().length < 3 ? this.section("Manual ilustrado",
+        h("p.tv-hint", "Todo el proyecto explicado con diagramas, en PDF."),
+        h("a.tv-btn.tv-btn--wide", { href: "/api/manual.pdf", target: "_blank", rel: "noopener" }, "Abrir el manual (PDF)")) : null,
+    ] };
+  }
+
+  vDoc(s) {
+    this._askHelp();
+    const d = (this.help?.docs || []).find((x) => x.id === s.id);
+    if (!this.help) return { title: "Ayuda", body: [this.empty("Cargando…")] };
+    if (!d) return { title: "Ayuda", body: [this.empty("Esa guía no está disponible para tu cuenta.")] };
+    let html = this._helpHtml.get(d.id);
+    if (!html) { html = renderMarkdownDoc(d.text, { links: true }); this._helpHtml.set(d.id, html); }
+    const content = h("div.tv-md.tv-md--doc.tv-help__body", { html });
+    const go = (anchor) => (this.body.querySelector(".tv-help__body") || content).querySelector(`[id="h-${CSS.escape(anchor)}"]`)?.scrollIntoView({ block: "start" });
+    content.addEventListener("click", (e) => {
+      const a = e.target.closest(".md-doclink");
+      if (!a) return;
+      e.preventDefault();
+      const file = a.dataset.doc, anchor = a.dataset.anchor;
+      const target = file ? (this.help.docs.find((x) => x.file === file) || null) : d;
+      if (!target) return this.d.toast(file === "TECNICO.md" ? "Esa guía es solo para el Dueño." : "Esa parte no está en la ayuda.");
+      if (target.id === d.id) { if (anchor) go(anchor); return; }
+      this.push({ kind: "doc", id: target.id, anchor });
+    });
+    const heads = [...d.text.matchAll(/^##\s+(.*?)\s*$/gm)].map((m) => m[1]).filter((t) => !/^índice$/i.test(t.trim()));
+    const toc = heads.length > 2 ? h("details.tv-fold.tv-help__toc", h("summary", `Índice · ${heads.length}`),
+      h("ol.tv-help__toclist", heads.map((t) => h("li", h("button.tv-link", { type: "button", on: { click: (e) => {
+        e.currentTarget.closest("details").open = false; go(headingSlug(t)); } } }, t.replace(/^\d+\.\s*/, "").replace(/[`*_]/g, "")))))) : null;
+    if (!s.placed && (s.anchor || s.find)) {             // al abrir: a la sección pedida (o a la primera vez que aparece lo buscado)
+      s.placed = true;
+      setTimeout(() => {                               // en lo que está en pantalla (un redibujo reemplaza el contenido)
+        const now = this.body.querySelector(".tv-help__body") || content;
+        const sec = s.anchor && now.querySelector(`[id="h-${CSS.escape(s.anchor)}"]`);
+        const hit = s.find && [...now.querySelectorAll("h1,h2,h3,h4,p,li,td")].filter((x) => this._fold(x.textContent).includes(this._fold(s.find)));
+        // lo buscado dentro de su sección (si no, la primera vez que aparece); si no, el título de la sección
+        const el = (hit?.length && (sec ? hit.find((x) => sec.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING) : hit[0])) || sec || hit?.[0];
+        if (el) { el.scrollIntoView({ block: "start" }); if (s.find) { el.classList.add("is-found"); setTimeout(() => el.classList.remove("is-found"), 2500); } }
+      }, 30);
+    }
+    return { title: d.title, sub: d.file, body: [toc, content], keep: false };
   }
 
   // ------------------------------------------------------------ formularios
