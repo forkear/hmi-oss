@@ -408,6 +408,7 @@ export class TeamView {
     }
     this.busy = false;
     this.engineBusy = false;
+    if (m.action === "opencode_account_add") this.accBusy = false;
     if (m.ok) {
       const s = this.screen;
       if (s.kind === "form") {
@@ -2146,7 +2147,7 @@ export class TeamView {
   /** <select> con los modelos de OpenCode agrupados por servidor (con "predeterminado" opcional). */
   modelSelect(value, { withDefault = false, label = "Modelo de OpenCode" } = {}) {
     const m = this.oc || {};
-    const names = new Map((m.providers || []).map((p) => [p.id, p.name]));
+    const names = new Map([...(m.providers || []), ...(m.accounts || [])].map((p) => [p.id, p.name]));
     const groups = new Map();
     for (const id of m.models || []) { const g = id.split("/")[0]; if (!groups.has(g)) groups.set(g, []); groups.get(g).push(id); }
     const order = [...OC_GROUPS.map(([k]) => k), ...[...groups.keys()].filter((k) => !OC_GROUPS.some(([g]) => g === k))];
@@ -2170,6 +2171,54 @@ export class TeamView {
     this.ocResult = null;
     this.d.send({ type: "opencode_test", model });
     this.render();
+  }
+
+  /** Modelos gratis de OpenCode: andan sin configurar nada. */
+  freeSection(m) {
+    const free = (m.models || []).filter((id) => id.startsWith("opencode/"));
+    return this.section("Gratis de OpenCode",
+      h("p.tv-hint", free.length
+        ? `${free.length} ${free.length === 1 ? "modelo" : "modelos"} sin cuenta ni configuración: ${free.map((id) => id.slice(9)).join(", ")}. `
+          + "Corren en internet: el código de la tarea pasa por los servidores de OpenCode. Cambian seguido."
+        : "No aparecen modelos gratis: OpenCode necesita salir a internet para verlos."));
+  }
+
+  /** Cuentas en proveedores de internet: se pega la clave una vez; aparecen todos sus modelos. */
+  accountsSection(m) {
+    const have = new Set((m.accounts || []).map((a) => a.id));
+    const count = (pid) => (m.models || []).filter((id) => id.startsWith(`${pid}/`)).length;
+    const cards = (m.accounts || []).map((a) => h("div.tv-card.tv-server",
+      h("div.tv-server__head", h("b", a.name), h("small", `${count(a.id)} modelos`)),
+      h("div.tv-actions", this.btn("Quitar", "tv-btn--sm tv-btn--danger", (e) => {
+        const b = e.currentTarget;
+        if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm"); b.textContent = "¿Quitar? Tocá de nuevo"; return; }
+        b.disabled = true;
+        this.d.send({ type: "opencode_account_remove", provider: a.id });
+      }, { needs: "opencode_account_remove" }))));
+    const left = (m.catalog || []).filter((c) => !have.has(c.id));
+    const st = this.accDraft || (this.accDraft = { provider: left[0]?.id || "" });
+    if (!left.some((c) => c.id === st.provider)) st.provider = left[0]?.id || "";
+    const hint = h("p.tv-hint", (left.find((c) => c.id === st.provider) || {}).hint || "");
+    const prov = h("select.tv-input", { "aria-label": "Proveedor", on: { change: (e) => { st.provider = e.target.value; hint.textContent = (left.find((c) => c.id === st.provider) || {}).hint || ""; } } },
+      left.map((c) => h("option", { value: c.id, selected: c.id === st.provider }, c.name)));
+    const key = h("input.tv-input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Pegá la clave (API key)", maxLength: 400 });
+    const add = left.length ? h("div.tv-card",
+      h("p.tv-label", "Agregar una cuenta"), prov, hint, key,
+      h("div.tv-actions", this.btn(this.accBusy ? "Guardando…" : "Guardar", "tv-btn--primary", () => {
+        const k = key.value.trim();
+        if (!st.provider) return;
+        if (k.length < 8) { this.d.toast("Pegá la clave completa."); key.focus(); return; }
+        this.accBusy = true;
+        this.d.send({ type: "opencode_account_add", provider: st.provider, key: k });
+        key.value = "";
+        this.render();
+      }, { disabled: !!this.accBusy, needs: "opencode_account_add" }))) : null;
+    return this.section("Tus cuentas",
+      h("p.tv-hint", "Proveedores de internet donde tenés cuenta (OpenRouter, DeepSeek, Anthropic, OpenAI…). Pegás la clave una vez y "
+        + "aparecen todos sus modelos para elegir. La clave queda guardada en el servidor y no se vuelve a mostrar; "
+        + "OpenCode la usa adentro del entorno aislado de las tareas."),
+      cards.length ? h("div.tv-list", cards) : null,
+      add);
   }
 
   // ------------------------------------------------------------ Ajustes (OpenCode)
@@ -2204,8 +2253,10 @@ export class TeamView {
         this.section("Servidores de modelos",
           h("p.tv-hint", "Máquinas con un modelo (llama.cpp, Ollama, LM Studio…) que OpenCode puede usar. Sumá otra de la red y elegí en la ficha de cada agente con cuál trabaja."),
           h("div.tv-list", servers),
-          this.btn(h("span", { html: `${svg("plus")} Agregar servidor de la red` }), "tv-btn--add tv-btn--wide", () => { this.probe = null; this.form("server"); }),
-          this.btn("Actualizar la lista de modelos", "tv-btn--sm", () => this.d.send({ type: "opencode", refresh: true }))),
+          this.btn(h("span", { html: `${svg("plus")} Agregar servidor de la red` }), "tv-btn--add tv-btn--wide", () => { this.probe = null; this.form("server"); })),
+        this.freeSection(m),
+        this.accountsSection(m),
+        this.btn("Actualizar la lista de modelos", "tv-btn--sm", () => this.d.send({ type: "opencode", refresh: true })),
       ];
     }
     const mode = this.data?.notify || "principal";

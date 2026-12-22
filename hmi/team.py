@@ -397,7 +397,9 @@ def opencode_config() -> dict:
                           "models": [{"id": f"{pid}/{mid}", "name": (m or {}).get("name") or mid,
                                       "context": ((m or {}).get("limit") or {}).get("context")}
                                      for mid, m in (p.get("models") or {}).items()]})
-    return {"available": opencode_available(), "model": cfg.get("model") or "", "providers": providers}
+    return {"available": opencode_available(), "model": cfg.get("model") or "", "providers": providers,
+            "accounts": accounts(),
+            "catalog": [{"id": k, "name": v[0], "hint": v[1]} for k, v in ACCOUNT_PROVIDERS.items()]}
 
 
 _models_cache: tuple[float, list[str]] = (0.0, [])
@@ -435,6 +437,87 @@ def _write_opencode(cfg: dict, raw: str) -> str:
     for old in sorted(path.parent.glob(f"{path.name}.bak-*"))[:-10]:      # se guardan las últimas 10
         old.unlink(missing_ok=True)
     return backup.name
+
+
+# ---------------------------------------------------------------- cuentas (proveedores en internet)
+# OpenCode trae el catálogo de modelos de cada proveedor: con la clave guardada en su auth.json, aparecen todos.
+ACCOUNT_PROVIDERS = {
+    "openrouter": ("OpenRouter", "openrouter.ai/keys · cientos de modelos con una sola clave"),
+    "deepseek": ("DeepSeek", "platform.deepseek.com"),
+    "anthropic": ("Anthropic (Claude)", "console.anthropic.com"),
+    "openai": ("OpenAI", "platform.openai.com"),
+    "google": ("Google (Gemini)", "aistudio.google.com"),
+    "groq": ("Groq", "console.groq.com"),
+    "mistral": ("Mistral", "console.mistral.ai"),
+    "xai": ("xAI (Grok)", "console.x.ai"),
+    "opencode": ("OpenCode Zen", "opencode.ai/zen · los modelos pagos de OpenCode (los gratis no la necesitan)"),
+}
+
+
+def opencode_auth_path() -> Path:
+    """auth.json de OpenCode que usan los agentes: el del entorno aislado si lo hay, si no el de la máquina."""
+    from . import sandbox
+    if sandbox.enabled():
+        return sandbox.opencode_data_dir() / "auth.json"
+    return Path.home() / ".local" / "share" / "opencode" / "auth.json"
+
+
+def _auth() -> dict:
+    try:
+        data = json.loads(opencode_auth_path().read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def accounts() -> list[dict]:
+    """Las cuentas guardadas (nunca la clave)."""
+    return [{"id": pid, "name": ACCOUNT_PROVIDERS.get(pid, (pid,))[0]} for pid in sorted(_auth())]
+
+
+def _write_auth(data: dict) -> None:
+    path = opencode_auth_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, indent=2)
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+async def add_account(pid: str, key: str) -> int:
+    """Guarda la clave de un proveedor y devuelve cuántos modelos suyos ve OpenCode ahora."""
+    global _models_cache
+    pid = (pid or "").strip()
+    key = (key or "").strip()
+    if pid not in ACCOUNT_PROVIDERS:
+        raise OpenCodeError("proveedor desconocido")
+    if not (8 <= len(key) <= 400) or any(c.isspace() for c in key):
+        raise OpenCodeError("esa clave no parece válida: pegala completa, sin espacios")
+    data = _auth()
+    data[pid] = {"type": "api", "key": key}
+    await asyncio.to_thread(_write_auth, data)
+    _models_cache = (0.0, [])
+    log.info("OpenCode: cuenta de %s guardada", pid)
+    return sum(m.startswith(f"{pid}/") for m in await opencode_models(True))
+
+
+async def remove_account(pid: str) -> None:
+    global _models_cache
+    data = _auth()
+    if pid not in data:
+        raise OpenCodeError("esa cuenta no está guardada")
+    try:
+        default = json.loads(opencode_path().read_text()).get("model") or ""
+    except (OSError, ValueError):
+        default = ""
+    if pid != "opencode" and default.startswith(f"{pid}/"):
+        raise OpenCodeError("su modelo es el predeterminado: elegí otro antes de quitarla")
+    del data[pid]
+    await asyncio.to_thread(_write_auth, data)
+    _models_cache = (0.0, [])
+    log.info("OpenCode: cuenta de %s quitada", pid)
 
 
 async def set_opencode_model(model: str) -> str:
