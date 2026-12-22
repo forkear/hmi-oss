@@ -31,3 +31,21 @@ limpiar_imagenes() {
   done
   echo "$n"
 }
+
+# Colores solo en una terminal (y nunca con NO_COLOR), para que la salida se pueda guardar o filtrar.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then C=$'\033[96m'; M=$'\033[95m'; G=$'\033[93m'; D=$'\033[2m'; B=$'\033[1m'; O=$'\033[0m'
+else C= M= G= D= B= O=; fi
+
+# El cartel. La carita cuenta cómo está todo: bien | mal | dormida
+cartel() {
+  local ojos="◉   ◉" boca="╰───╯"
+  case "${1:-bien}" in mal) ojos="×   ×"; boca="╭───╮" ;; dormida) ojos="─   ─"; boca=" ─── " ;; esac
+  printf '\n'
+  printf '  %s██╗  ██╗███╗   ███╗██╗%s        %s╷%s\n' "$C" "$O" "$G" "$O"
+  printf '  %s██║  ██║████╗ ████║██║%s   %s╭────┴────╮%s\n' "$C" "$O" "$M" "$O"
+  printf '  %s███████║██╔████╔██║██║%s   %s│  %s%s%s  │%s\n' "$C" "$O" "$M" "$G" "$ojos" "$M" "$O"
+  printf '  %s██╔══██║██║╚██╔╝██║██║%s   %s│  %s%s%s  │%s\n' "$C" "$O" "$M" "$G" "$boca" "$M" "$O"
+  printf '  %s██║  ██║██║ ╚═╝ ██║██║%s   %s╰──┬───┬──╯%s\n' "$C" "$O" "$M" "$O"
+  printf '  %s╚═╝  ╚═╝╚═╝     ╚═╝╚═╝%s   %s═══╧═══╧═══%s\n' "$C" "$O" "$M" "$O"
+  printf '  %s%s%s\n' "$D" "${2:-}" "$O"
+}

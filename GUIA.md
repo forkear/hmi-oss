@@ -389,13 +389,16 @@ En el teléfono el menú es una hoja a **media altura** que empieza justo debajo
 ## 13. Operación diaria
 
 ```bash
+./hmictl                 # todos los comandos y cómo está la HMI
 ./hmictl estado          # qué está corriendo
+./hmictl arrancar        # y ./hmictl parar
 ./hmictl doctor          # revisa todo (Hermes, modelos, guardián, aislamiento, certificado)
 ./hmictl logs hmi        # mensajes de un servicio: hmi, hermes, equipo, guard, proxy, postgres
 ./hmictl reiniciar       # todo; o un servicio: ./hmictl reiniciar hermes
 ./hmictl actualizar      # trae la versión nueva de la HMI y reinstala (tus datos en ~/hmi quedan)
 ./hmictl versiones       # qué versiones de OpenCode y Hermes hay puestas, y cuáles se publicaron
 ./hmictl limpiar         # borra las imágenes viejas de la HMI (con --cache, también la caché de Docker)
+./hmictl importar-desde ~/codigos   # la carpeta de donde se importan proyectos (la app la ve solo de lectura)
 ```
 
 - **Reiniciar corta las respuestas en curso** y, si es Hermes, las tareas que estén trabajando: hacelo con el

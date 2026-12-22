@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Manejo diario de la HMI instalada con ./instalar
+#   ./hmictl                               todos los comandos
 #   ./hmictl estado | arrancar | parar | reiniciar [servicio] | logs [servicio] | doctor
 #   ./hmictl actualizar                    trae la HMI nueva y reinstala (tus datos quedan)
 #   ./hmictl actualizar hermes [vX.Y.Z]    prueba la última versión de Hermes y, si anda, la deja puesta
@@ -9,11 +10,61 @@
 #   ./hmictl importar-desde ~/codigos     la carpeta de donde se importan proyectos (la app la ve solo de lectura)
 set -euo pipefail
 cd "$(dirname "$0")"
-[ -f deploy/.env ] || { echo "Todavía no está instalada: corré ./instalar" >&2; exit 1; }
-DC=(docker compose -f deploy/compose.yaml --env-file deploy/.env)
 . deploy/lib.sh
-case "${1:-estado}" in
-  estado)     "${DC[@]}" ps ;;
+VERSION="$(cat VERSION 2>/dev/null || echo dev)"
+[ -f deploy/.env ] || { cartel dormida "HMI $VERSION · todavía no está instalada: corré ./instalar"; exit 1; }
+DC=(docker compose -f deploy/compose.yaml --env-file deploy/.env)
+
+# Una línea por servicio: nombre|estado|desde cuándo
+servicios() { "${DC[@]}" ps -a --format '{{.Service}}|{{.State}}|{{.Status}}' 2>/dev/null; }
+para_que() {
+  case "$1" in
+    hmi) echo "la aplicación" ;; hermes) echo "el agente principal" ;; equipo) echo "los pedidos de los agentes" ;;
+    guard) echo "guardián de Docker" ;; proxy) echo "salida a internet de los agentes" ;; postgres) echo "base de datos de los proyectos" ;;
+  esac
+}
+# Deja en CARA y RESUMEN cómo está todo
+mirar() {
+  local bien total
+  LISTA="$(servicios || true)"
+  total="$(printf '%s' "$LISTA" | grep -c . || true)"; bien="$(printf '%s\n' "$LISTA" | grep -c '|running|' || true)"
+  if [ "$bien" = 0 ]; then CARA=dormida; RESUMEN="está parada (./hmictl arrancar)"
+  elif [ "$bien" = "$total" ]; then CARA=bien; RESUMEN="todo en marcha"
+  else CARA=mal; RESUMEN="$bien de $total servicios en marcha (./hmictl estado)"; fi
+}
+ayuda() {
+  mirar; cartel "$CARA" "HMI $VERSION · $RESUMEN"
+  grupo() { printf '\n%s// %s%s%s\n' "$M" "$C$B" "$1" "$O"; }
+  cmd() { printf '   %s%-22s%s %s\n' "$C" "$1" "$O" "$2"; }
+  grupo "Todos los días"
+  cmd "estado" "qué está corriendo"
+  cmd "doctor" "revisa todo y dice cómo arreglarlo"
+  cmd "logs [servicio]" "los mensajes, en vivo"
+  cmd "arrancar | parar" "prende o apaga la HMI"
+  cmd "reiniciar [servicio]" "todo, o uno solo"
+  grupo "Versiones"
+  cmd "versiones" "qué hay puesto y qué salió"
+  cmd "actualizar" "la HMI (tus datos quedan)"
+  cmd "actualizar hermes" "prueba la nueva y la pone"
+  cmd "volver hermes" "la anterior, con sus datos de entonces"
+  grupo "Mantenimiento"
+  cmd "limpiar [--cache]" "borra imágenes viejas"
+  cmd "importar-desde DIR" "carpeta con tus proyectos"
+  printf '\n   %sEjemplo: ./hmictl doctor%s\n\n' "$D" "$O"
+}
+estado() {
+  mirar; cartel "$CARA" "HMI $VERSION · $RESUMEN"; printf '\n'
+  printf '%s\n' "$LISTA" | while IFS='|' read -r nombre est desde; do
+    [ -n "$nombre" ] || continue
+    if [ "$est" = running ]; then printf '   %s✓%s %-9s %s%s%s\n' "$C" "$O" "$nombre" "$D" "$(para_que "$nombre")" "$O"
+    else printf '   %s✗%s %-9s %s %s(%s)%s\n' "$M" "$O" "$nombre" "$(para_que "$nombre")" "$D" "$desde" "$O"; fi
+  done
+  printf '\n'
+}
+
+case "${1:-ayuda}" in
+  ayuda|-h|--help|help) ayuda ;;
+  estado)     estado ;;
   arrancar)   "${DC[@]}" up -d ;;
   parar)      "${DC[@]}" stop ;;
   reiniciar)  "${DC[@]}" restart ${2:-} ;;
@@ -51,5 +102,5 @@ case "${1:-estado}" in
       echo "La caché de construcción de Docker también ocupa lugar: ./hmictl limpiar --cache"
     fi
     echo "Espacio liberado: $(( ($(df -Pk . | awk 'NR==2{print $4}') - ANTES) / 1024 )) MB" ;;
-  *) sed -n 2,9p "$0"; exit 2 ;;
+  *) printf '%s✗%s no conozco «%s». Los comandos: ./hmictl ayuda\n' "$M" "$O" "$1" >&2; exit 2 ;;
 esac

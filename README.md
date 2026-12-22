@@ -105,6 +105,7 @@ Se puede correr de nuevo cuando quieras: no borra nada.
 **El día a día:**
 
 ```bash
+./hmictl               # todos los comandos y cómo está la HMI
 ./hmictl estado        # qué está corriendo
 ./hmictl doctor        # revisa todo y dice cómo arreglar lo que falle
 ./hmictl logs hermes   # mensajes de un servicio (hmi, hermes, equipo, guard, proxy, postgres)

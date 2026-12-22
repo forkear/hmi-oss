@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-if [ -t 1 ]; then C=$'\033[96m'; M=$'\033[95m'; G=$'\033[93m'; D=$'\033[2m'; B=$'\033[1m'; O=$'\033[0m'; else C= M= G= D= B= O=; fi
+. deploy/lib.sh          # colores y cartel
 paso() { printf '\n%s// %s%s%s\n' "$M" "$C$B" "$1" "$O"; }
 ok()   { printf '   %s✓%s %s\n' "$C" "$O" "$1"; }
 aviso(){ printf '   %s!%s %s\n' "$G" "$O" "$1"; }
@@ -45,8 +45,7 @@ correr() {
   "$@"
 }
 
-printf '%s\n  ╔════════════════════════════════════════════╗\n  ║%s   HMI %s· instalador %s(%s)%s                 ║\n  ╚════════════════════════════════════════════╝%s\n' \
-  "$C" "$M$B" "$O$D" "$O$D" "$VERSION" "$C" "$O"
+cartel bien "Instalador · versión $VERSION"
 
 # ---------------------------------------------------------------- 1. sistema y Docker
 paso "Sistema"
@@ -117,7 +116,6 @@ if [ "$OS" = Darwin ] && case "$HMI_HOME" in "$HOME"/*) false ;; *) true ;; esac
 fi
 
 paso "Imágenes (la primera vez tarda unos minutos)"
-. deploy/lib.sh
 export HMI_HOME
 deploy/construir.sh todo | while read -r l; do ok "$l"; done
 
