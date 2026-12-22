@@ -1032,6 +1032,50 @@ async def delete_tasks(ids: list[str] | None = None) -> str:
     return msg
 
 
+REASSIGNABLE = ("todo", "ready", "scheduled", "blocked", "triage")
+
+
+async def reassign_task(task_id: str, agent: str, note: str = "") -> str:
+    """Le pasa una tarea a otro agente. Solo si no está trabajando (pausada, frenada, bloqueada o en cola):
+    conserva la carpeta, lo hecho y los comentarios; el agente nuevo programa con SU modelo."""
+    if not TASK_ID.match(task_id or ""):
+        raise TeamError("tarea inválida")
+    from .team import task_detail
+    t = await asyncio.to_thread(task_detail, task_id)
+    if not t:
+        raise TeamError("no encontré esa tarea")
+    try:
+        agent = check_name(agent)
+    except TeamError:
+        agent = ""
+    names = sorted(existing_profiles())
+    if agent not in names:
+        raise TeamError(f"«{agent or '?'}» no es un agente del equipo (agentes: {', '.join(names) or 'ninguno'})")
+    old = t.get("assignee") or ""
+    if agent == old:
+        return f"Ya era de {agent}."
+    st = t.get("status")
+    if st in ("running", "claimed"):
+        raise TeamError("está trabajando: frenala o pausala primero y después reasignala")
+    if st not in REASSIGNABLE:
+        raise TeamError("ya terminó: solo se reasignan tareas en cola, pausadas, frenadas o bloqueadas")
+    from . import crew
+    if old and crew.is_crew(old) != crew.is_crew(agent):
+        raise TeamError(f"{old} y {agent} trabajan con motores distintos (OpenCode directo / Hermes): "
+                        "reasigná entre agentes del mismo tipo")
+    project = t.get("project")
+    if project:
+        from . import members
+        if not members.is_member(project, agent):
+            raise TeamError(f"{agent} no está en el equipo de «{project}»: sumalo desde la ficha del proyecto primero")
+    await run_hermes("kanban", "assign", task_id, agent)
+    note = (note or "").strip()[:1000]
+    await run_hermes("kanban", "comment", "--author", "usuario", task_id,
+                     f"Reasignada de {old or 'nadie'} a {agent}." + (f" {note}" if note else ""))
+    log.info("equipo: tarea %s reasignada de %s a %s", task_id, old, agent)
+    return f"Ahora la tarea es de {agent}."
+
+
 async def task_action(task_id: str, action: str, text: str = "") -> str:
     """Acciones sobre una tarea del tablero. Devuelve un mensaje para mostrar."""
     if not TASK_ID.match(task_id or ""):
@@ -1080,6 +1124,9 @@ async def task_action(task_id: str, action: str, text: str = "") -> str:
                 return "Ya estaba desbloqueada: está en la cola."
             raise e
         return "Tarea desbloqueada: vuelve a la cola."
+    if action == "reassign":                # text: "AGENTE" o "AGENTE: nota"
+        agent, _, note = text.partition(":")
+        return await reassign_task(task_id, agent.strip(), note)
     if action == "archive":
         await run_hermes("kanban", "archive", task_id)
         return "Tarea archivada."

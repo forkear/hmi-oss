@@ -448,6 +448,12 @@ def cmd_desbloquear(a) -> str:
     return asyncio.run(task_action(a.id, "unblock", " ".join(a.nota or [])))
 
 
+def cmd_reasignar(a) -> str:
+    _main_only("reasignar tareas")
+    from .team_actions import reassign_task
+    return asyncio.run(reassign_task(a.id, a.agente, " ".join(a.nota or [])))
+
+
 def cmd_flujo(a) -> str:
     from . import flows
     try:
@@ -815,6 +821,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("id")
     p.add_argument("--nota", nargs="*", help="qué cambiar o tener en cuenta al reintentar (queda como comentario)")
     p.set_defaults(fn=cmd_desbloquear)
+    p = sub.add_parser("reasignar", help="(agente principal) pasarle una tarea a otro agente (no si está trabajando)")
+    p.add_argument("id")
+    p.add_argument("agente")
+    p.add_argument("--nota", nargs="*", help="por qué se reasigna (queda como comentario)")
+    p.set_defaults(fn=cmd_reasignar)
     p = sub.add_parser("flujo", help="flujo automático de un proyecto: revisar, corregir y reintentar solo")
     p.add_argument("slug")
     p.add_argument("--revisor", help="agente que revisa cada tarea terminada")

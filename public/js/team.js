@@ -21,6 +21,7 @@ const STATUS = {
 };
 const ACTIVE = new Set(["running", "claimed", "ready", "todo", "triage", "scheduled", "review", "blocked"]);
 const WORKING = new Set(["running", "claimed"]);
+const REASSIGNABLE = new Set(["todo", "ready", "scheduled", "blocked", "triage"]);
 /** Esperan una decisión tuya. "triage" = Hermes la apartó porque se bloqueó dos veces por lo mismo. */
 const NEEDS_YOU = new Set(["review", "blocked", "triage"]);
 /** Espera una decisión tuya (las que OpenCode está revisando antes de arrancar, no: se liberan solas). */
@@ -262,6 +263,7 @@ export class TeamView {
   push(screen) {
     this._saveScroll();
     this.delConfirm = null;
+    this.reassign = null;
     this.stack.push(screen);
     if (screen.kind === "task") this.d.send({ type: "team_task_detail", id: screen.id });
     if (screen.kind === "project") this.d.send({ type: "team_project_detail", slug: screen.id });
@@ -274,6 +276,7 @@ export class TeamView {
 
   back() {
     this.delConfirm = null;
+    this.reassign = null;
     if (!this.stack.length) return this.d.embedded ? this.d.onRootBack?.() : this.close();
     if (this.screen.kind === "preview") this._frame = null;
     this.stack.pop();
@@ -412,6 +415,7 @@ export class TeamView {
         this.stack.pop();
       }
       if (s.kind === "task" && m.action === "team_task") this.drafts.delete(`task:${s.id}`);
+      if (s.kind === "task" && m.action === "team_task" && this.reassign === s.id) this.d.send({ type: "team_task_detail", id: s.id });
       if (s.kind === "task" && m.action === "team_task" && this.deleting === s.id) {
         this.tasks.delete(s.id);
         if (this.data) this.data.tasks = this.allTasks.filter((t) => t.id !== s.id);
@@ -427,6 +431,7 @@ export class TeamView {
     if (m.action === "team_project_action") this.prjBusy = null;
     this.deleting = null;
     this.delConfirm = null;
+    this.reassign = null;
     this.qDelete = false;
     this.render();
   }
@@ -442,6 +447,13 @@ export class TeamView {
     return list.map((t) => { const o = this.optim.get(t.id); return o?.patch ? { ...t, ...o.patch } : t; });
   }
   person(id) { return this.people.find((p) => p.id === id); }
+  /** A quiénes se le puede pasar una tarea: subagentes con el mismo motor y, si es de un proyecto, de su equipo. */
+  reassignTargets(t) {
+    const cur = this.person(t.assignee);
+    const inPrj = t.project ? new Set(this.crew(t.project)) : null;
+    return this.subagents.filter((a) => a.id !== t.assignee && (!cur || !cur.engine || !a.engine || a.engine === cur.engine)
+      && (!inPrj || inPrj.has(a.id)));
+  }
   /** Quiénes trabajan en el proyecto (ids), según lo último que se sabe. */
   crew(slug) {
     const p = this.projects.get(slug) || (this.data?.projects || []).find((x) => x.slug === slug);
@@ -1331,6 +1343,10 @@ export class TeamView {
     if (WORKING.has(t.status)) btns.push(this.stopBtn(t.id, () => ta.value.trim()));
     if (t.status === "done" && p && !p.main) btns.push(act("Pedir cambios", "followup", "tv-btn--warn", "Contá qué hay que cambiar."));
     btns.push(act("Comentar", "comment", "", "Escribí el comentario."));
+    // reasignar: solo si no está trabajando (en cola, pausada, frenada o bloqueada) y hay a quién
+    const targets = this.reassignTargets(t);
+    if (REASSIGNABLE.has(t.status) && !t.prep && targets.length) btns.push(this.btn("⇄ Reasignar", "", () => { this.reassign = t.id; this.render(); },
+      { disabled: this.busy, needs: "team_task:reassign" }));
     if (!WORKING.has(t.status)) btns.push(this.btn("Eliminar", "tv-btn--danger", () => { this.delConfirm = t.id; this.render(); }, { disabled: this.busy, needs: "team_task:delete" }));
     // dependencias: de cuáles depende y cuáles la esperan
     const open = (x) => !["done", "archived"].includes(x.status);
@@ -1356,6 +1372,18 @@ export class TeamView {
           this.d.send({ type: "team_task", id: t.id, action: "delete", text: "" });
         }, { disabled: this.busy }),
         this.btn("Cancelar", "", () => { this.delConfirm = null; this.render(); }, { disabled: this.busy }))) : null;
+    // reasignar: elegir a quién (reemplaza la barra de acciones)
+    const pickAgent = this.reassign === t.id ? h("div.tv-compose",
+      h("p.tv-hint", `¿A quién se la pasás? Conserva lo hecho y los comentarios; el agente nuevo trabaja con su modelo.`
+        + (t.project ? " Solo aparecen los que están en el equipo del proyecto." : "")),
+      h("div.tv-crew", targets.map((a) => h("button.tv-fchip", { type: "button", disabled: this.busy, on: { click: (e) => {
+        if (this.busy) return;
+        this.busy = true;
+        e.currentTarget.disabled = true;
+        const note = ta.value.trim();
+        this.d.send({ type: "team_task", id: t.id, action: "reassign", text: `${a.id}${note ? `: ${note}` : ""}` });
+      } } }, this.avatar(a, "sm"), display(a)))),
+      h("div.tv-actions", this.btn("Cancelar", "", () => { this.reassign = null; this.render(); }, { disabled: this.busy }))) : null;
     return {
       title: "Tarea", sub: t.id,
       body: [
@@ -1379,7 +1407,7 @@ export class TeamView {
         (t.runs || []).length > 1 ? this.section("Ejecuciones", h("ol.tv-runs", t.runs.map((r) =>
           h("li", h("b", `#${r.id}`), ` ${r.outcome || r.status}`, r.started && r.ended ? ` · ${dur(r.ended - r.started)}` : "", r.started ? ` · ${ago(r.started)}` : "")))) : null,
       ],
-      bar: confirmDel || (can("team_task", "comment") ? h("div.tv-compose", ta, h("div.tv-actions", btns.filter(Boolean))) : null),
+      bar: confirmDel || pickAgent || (can("team_task", "comment") ? h("div.tv-compose", ta, h("div.tv-actions", btns.filter(Boolean))) : null),
     };
   }
 
