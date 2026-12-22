@@ -255,7 +255,7 @@ export function installMeeting(TeamView, k) {
     if (!live && !pending && props.length && !mt.autoTab) { mt.autoTab = true; mt.tab = "props"; }
     const tab = mt.tab;
     const seg = h("div.tv-seg.mt-tabs", { role: "tablist" }, [["room", "Sala"], ["log", "Transcripción"], ["props", `Propuestas${props.length ? ` · ${props.length}` : ""}`]]
-      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { mt.tab = id; this.render(true); } } }, label)));
+      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { mt.tab = id; this.renderTab(); } } }, label)));
 
     let content;
     if (tab === "room") content = this._mtGrid(d, phase, live || pending);

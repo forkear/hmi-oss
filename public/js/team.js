@@ -529,8 +529,8 @@ export class TeamView {
     this.root.dataset.full = out.full === true ? "frame" : out.full || "";
     this.root.querySelectorAll("textarea").forEach((t) => t.value && grow(t));
     // el filtro elegido siempre a la vista (las filas de chips se desplazan de costado)
-    this.body.querySelectorAll(".tv-filter").forEach((row) => {
-      const on = row.querySelector('[aria-pressed="true"]');
+    this.body.querySelectorAll(".tv-filter, .tv-seg").forEach((row) => {
+      const on = row.querySelector('[aria-pressed="true"], [aria-selected="true"]');
       if (on && (on.offsetLeft + on.offsetWidth > row.scrollLeft + row.clientWidth || on.offsetLeft < row.scrollLeft)) row.scrollLeft = on.offsetLeft - 16;
     });
     const liveStick = (s.kind === "live" && this._liveStick) || (s.kind === "meeting" && this._mtStick && this.meetingActive() && this._mt.tab === "log");
@@ -544,7 +544,8 @@ export class TeamView {
   }
 
   /** Cambió la pestaña de adentro de la pantalla: la barra de pestañas queda donde estaba, sin saltar arriba. */
-  renderTab() {
+  renderTab(bar = ".tv-seg") {
+    this._tabBar = bar;
     this._tabKey = this._key();
     this._tabMoved = true;
     this.render();
@@ -556,9 +557,12 @@ export class TeamView {
     b.querySelector(".tv-hold")?.remove();
     if (this._tabMoved) {                    // con la barra pegada arriba, lo nuevo se ve desde su comienzo
       this._tabMoved = false;
-      const bar = b.querySelector(".tv-seg");
+      const bar = b.querySelector(this._tabBar);
       b.scrollTop = 0;
-      if (bar) y = Math.min(y, Math.max(0, Math.ceil(bar.getBoundingClientRect().top - b.getBoundingClientRect().top)));
+      if (bar) {
+        const stuck = (parseFloat(getComputedStyle(bar).top) || 0) + parseFloat(getComputedStyle(b).paddingTop);     // a qué altura se pega
+        y = Math.min(y, Math.max(0, Math.ceil(bar.getBoundingClientRect().top - b.getBoundingClientRect().top - stuck)));
+      }
     }
     // se mide dónde termina lo escrito: si no llena la pantalla, scrollHeight no lo dice
     const hold = h("div.tv-hold", { "aria-hidden": "true" });
@@ -787,7 +791,7 @@ export class TeamView {
     const show = this.projArchived ? archived : all.filter((p) => !p.archived);
     const seg = h("div.tv-seg", { role: "tablist" }, [[false, `Activos ${all.length - archived.length}`], [true, `Archivados${archived.length ? ` ${archived.length}` : ""}`]]
       .map(([val, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(!!this.projArchived === val),
-        on: { click: () => { this.projArchived = val; this.render(true); } } }, label)));
+        on: { click: () => { this.projArchived = val; this.renderTab(); } } }, label)));
     const row = (p) => {
       const st = this.projectStats(p.slug);
       const meta = [st.active ? `${st.active} ${st.active === 1 ? "activa" : "activas"}` : null, `${st.done} ${st.done === 1 ? "hecha" : "hechas"}`, ago(p.updated)]
@@ -865,7 +869,7 @@ export class TeamView {
     const ask = (msg) => { imp.loading = true; this.d.send(msg); this.render(); };
     const folder = imp.mode === "folder";
     const seg = can("import_folder") ? h("div.tv-seg", { role: "tablist" }, [["folder", "Carpeta de esta máquina"], ["clone", "Repositorio Git"]].map(([id, label]) =>
-      h("button", { type: "button", role: "tab", "aria-selected": String(imp.mode === id), disabled: !!imp.busy, on: { click: () => { imp.mode = id; redraw(); } } }, label))) : null;
+      h("button", { type: "button", role: "tab", "aria-selected": String(imp.mode === id), disabled: !!imp.busy, on: { click: () => { imp.mode = id; this.drafts.set("form:import", st); this.renderTab(); } } }, label))) : null;
     const out = [seg];
     let ready = false;
     if (folder) {
@@ -1377,7 +1381,7 @@ export class TeamView {
       const lines = f.text.split("\n");
       body = [
         isMd ? h("div.tv-seg", { role: "tablist" }, [[false, "Vista"], [true, "Texto"]].map(([val, label]) =>
-          h("button", { type: "button", role: "tab", "aria-selected": String(raw === val), on: { click: () => { this.mdRaw = val; this.render(); } } }, label))) : null,
+          h("button", { type: "button", role: "tab", "aria-selected": String(raw === val), on: { click: () => { this.mdRaw = val; this.renderTab(); } } }, label))) : null,
         raw ? h("pre.tv-code", h("code", lines.map((ln, i) => h("span.tv-ln", h("i", String(i + 1)), ln + "\n"))))
           : h("div.tv-md.tv-md--doc", { html: renderMarkdownDoc(f.text) }),
         f.truncated ? h("p.tv-hint", "Archivo largo: se muestra el principio.") : null];
@@ -2205,7 +2209,7 @@ export class TeamView {
 
     const nT = d.tools.filter((t) => u.on("tool", t.id, t.on)).length, nS = d.skills.filter((x) => u.on("skill", x.name, x.on)).length;
     const seg = h("div.tv-seg.tv-seg--sub", { role: "tablist", "aria-label": "Herramientas o skills" }, [["tools", `Herramientas ${nT}/${d.tools.length}`], ["skills", `Skills ${nS}/${d.skills.length}`]]
-      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(ui.tab === id), on: { click: () => setUi("tab", id) } }, label)));
+      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(ui.tab === id), on: { click: () => { ui.tab = id; ui.confirm = null; this.renderTab(".tv-seg--sub"); } } }, label)));
 
     let list;
     if (ui.tab === "tools") {
