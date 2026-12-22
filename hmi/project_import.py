@@ -281,6 +281,9 @@ def detect(base: Path) -> tuple[str, dict | None]:
                                    "command": f".venv/bin/python -m uvicorn {mod}:{m[1]} --host 127.0.0.1 --port $PORT",
                                    "ready_timeout": 180}
             if re.search(r"\bFlask\(", text):
+                if d != base:                        # la app se arma en un paquete: se entra por la raíz si hay por dónde
+                    mod = next((n[:-3] for n in ("app.py", "wsgi.py", "main.py", "run.py")
+                                if re.search(r"^(?:app|application)\s*=", _read(base, base / n), re.M)), mod)
                 return "flask", {"setup": _setup(base, base, projects.KINDS["flask"]["requirements"]),
                                  "command": f".venv/bin/python -m flask --app {mod} run --host 127.0.0.1 --port $PORT",
                                  "ready_timeout": 180}
@@ -290,6 +293,23 @@ def detect(base: Path) -> tuple[str, dict | None]:
         if (base / d / "index.html").is_file():
             return "static", {"static": d} if d else {}
     return "", None
+
+
+_ROOT_APP = re.compile(r"^(?:app|application)\s*(?::[^=\n]+)?=|\b(?:Flask|FastAPI)\(", re.M)
+
+
+def detect_server(base: Path) -> tuple[str, dict]:
+    """La app con servidor que hay en la carpeta, o ("", {}). Con un index.html en la raíz pide una seña más (que esté
+    en la raíz o entre las dependencias): una herramienta suelta en una subcarpeta no convierte una web en un servidor."""
+    kind, cfg = detect(base)
+    if kind not in ("django", "flask", "fastapi"):
+        return "", {}
+    if (base / "index.html").is_file() and not (base / "manage.py").is_file():
+        deps = "\n".join(_read(base, base / n) for n in ("requirements.txt", "pyproject.toml")).lower()
+        if not re.search(rf"\b{kind}\b", deps) and not any(_ROOT_APP.search(_read(base, base / n))
+                                                           for n in ("app.py", "main.py", "api.py", "server.py", "wsgi.py")):
+            return "", {}
+    return kind, cfg or {}
 
 
 def env_names(base: Path) -> list[str]:

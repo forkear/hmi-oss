@@ -120,17 +120,37 @@ def guess_kind(text: str) -> str:
     return "static"
 
 
-def detect_kind(base: Path) -> str | None:
-    """El tipo que muestran los archivos de un proyecto (para los que se crearon con otro tipo)."""
-    if (base / "manage.py").is_file():
-        return "django"
-    for name, kind, mark in (("main.py", "fastapi", "FastAPI("), ("app.py", "flask", "Flask(")):
-        try:
-            if mark in (base / name).read_text(errors="replace"):
-                return kind
-        except OSError:
-            pass
-    return None
+# Lo que se les dice a los agentes cuando un proyecto que empezó como web estática pasa a tener servidor
+GROWN_RULES = """- Empezó como web estática y ahora es una app {tech} con servidor: seguí la estructura que ya tiene.
+- Entorno: `.venv` en la raíz y TODAS las dependencias en requirements.txt.
+- Los datos (bases SQLite, archivos subidos) nunca van a git: tienen que estar en .gitignore.
+- La vista previa del HMI prepara el entorno, instala las dependencias y arranca el servidor (escucha en 127.0.0.1 y en el
+  puerto de `$PORT`). Ya no muestra el index.html de la raíz: lo que se ve es lo que responde la app."""
+
+
+def update_kind(slug: str) -> str | None:
+    """Si un proyecto que se creó como web estática ya tiene servidor, corrige su tipo y la sección «Tipo» de su AGENTS.md
+    (solo si está como la escribió la HMI). Devuelve el tipo nuevo o None."""
+    from .project_import import detect_server
+    path = path_of(slug)
+    if _cfg(path, "kind") != "static" or meta(path) != path:
+        return None
+    kind, _ = detect_server(path)
+    if not kind:
+        return None
+    old = KINDS["static"]
+    try:
+        text = (path / AGENTS).read_text()
+        section = f"## Tipo: {old['label']}\n{old['rules']}"
+        if section in text:
+            tech = {"django": "Django", "flask": "Flask", "fastapi": "FastAPI"}[kind]
+            (path / AGENTS).write_text(text.replace(section, f"## Tipo: {tech}\n{GROWN_RULES.format(tech=tech)}"))
+    except OSError as e:
+        log.warning("equipo: no pude actualizar el tipo de %s: %s", slug, e)
+        return None
+    _set_cfg(path, "kind", kind)
+    log.info("equipo: %s dejó de ser una web estática: ahora es %s", slug, kind)
+    return kind
 
 
 class ProjectError(Exception):
@@ -437,6 +457,8 @@ def commit_task(task: dict) -> str | None:
     if not slug:
         return None
     path = path_of(slug)
+    if task.get("status") == "done":
+        update_kind(slug)
     if not _git(path, "status", "--porcelain", check=False).strip():
         return None
     state = {"done": "hecha", "review": "a revisar", "blocked": "bloqueada"}.get(task.get("status"), task.get("status"))

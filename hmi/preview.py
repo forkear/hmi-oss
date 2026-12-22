@@ -5,7 +5,7 @@ proceso de la HMI). El nombre dice qué proyecto mostrar:
 
   - estático (index.html en la raíz, o la carpeta "static" de hmi-preview.json): se sirven los archivos;
     también una versión anterior (un commit), extraída con `git archive` a data/preview-cache/.
-  - con servidor (hmi-preview.json con "command"): la HMI lo arranca bajo pedido en un puerto interno
+  - con servidor (hmi-preview.json con "command" o, sin ese archivo, una app Flask, Django o FastAPI): la HMI lo arranca bajo pedido en un puerto interno
     (127.0.0.1, rango preview_ports) con PORT/HOST en el entorno, lo publica acá y lo apaga tras 30 min
     sin uso. Sus logs quedan en data/preview-logs/<proyecto>.log. En el comando, $PORT o {port} se reemplazan
     por el puerto. Con "setup" (un comando de shell) se prepara antes de arrancar: entorno, dependencias,
@@ -215,32 +215,26 @@ def _who(conn) -> tuple[str | None, str, int]:
 
 # ---------------------------------------------------------------- qué tipo de proyecto es
 
-def config(slug: str) -> dict:
-    """hmi-preview.json; sin él y sin index.html, lo que dicen los archivos (una app Flask, Django o FastAPI
-    hecha en un proyecto que se creó con otro tipo también se puede ver)."""
+def config(slug: str, base: Path | None = None) -> dict:
+    """Cómo se ve el proyecto: lo que diga hmi-preview.json o, sin él, lo que digan los archivos de ahora. Un proyecto
+    cambia: si empezó como web estática y le sumaron un Flask, se levanta el servidor aunque el index.html de antes
+    siga ahí. `base`: la copia de una tarea en curso (rama aparte), que puede ir más adelante que el proyecto."""
     try:
-        base = projects.path_of(slug)
+        home = projects.path_of(slug)
     except projects.ProjectError:
         return {}
-    own = projects.meta(base)
-    for f in ([own / "preview.json"] if own != base else []) + [base / CONFIG]:      # importado: .hmi/preview.json
+    base = base or home
+    own = projects.meta(home)
+    for f in ([own / "preview.json"] if own != home else []) + [base / CONFIG]:      # importado: .hmi/preview.json
         try:
             cfg = json.loads(f.read_text())
-            return cfg if isinstance(cfg, dict) else {}
         except (OSError, ValueError):
             continue
-    if (base / "index.html").is_file():
-        return {}
-    kind = projects.detect_kind(base)
-    if not kind:
-        return {}
-    k = projects.KINDS[kind]
-    reqs = " ".join(shlex.quote(r) for r in k["requirements"].split())
-    setup = (f"{projects.VENV} && if [ -f requirements.txt ]; then {projects.PIP}; "
-             f"else .venv/bin/pip install -q --disable-pip-version-check {reqs}; fi")
-    if kind == "django":
-        setup += " && .venv/bin/python manage.py migrate --noinput"
-    return {**k["preview"], "setup": setup, "detected": kind}
+        if cfg and isinstance(cfg, dict):
+            return cfg
+    from .project_import import detect_server
+    kind, cfg = detect_server(base)
+    return {**cfg, "detected": kind} if kind else {}
 
 
 def static_root(base: Path, cfg: dict) -> Path | None:

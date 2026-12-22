@@ -1069,8 +1069,10 @@ oficial, fijado por commit + la HMI) para cuatro servicios, más el proxy y Post
   `Domain`) y nunca le llega la de la HMI. La HMI, a su vez, rechaza POST y WebSocket con otro `Origin` (el puerto
   cuenta), así que el código de un proyecto no puede actuar sobre ella.
 - **Tipo de proyecto**: si no se elige, sale del objetivo (`projects.guess_kind`: "Flask", "Django", "FastAPI").
-  Un proyecto sin `hmi-preview.json` ni `index.html` igual se ve si sus archivos lo dicen
-  (`projects.detect_kind`: `manage.py`, `Flask(` en `app.py`, `FastAPI(` en `main.py`); la preparación instala
+  Sin `hmi-preview.json`, la vista previa sale de los archivos de ahora (`project_import.detect_server`), no del tipo con
+  que se creó: una web estática a la que le sumaron un Flask levanta el servidor aunque el `index.html` de antes siga en
+  la raíz. Al cerrar la tarea, `projects.update_kind` corrige el tipo y la sección «Tipo» del `AGENTS.md` (si nadie la
+  cambió). Con `index.html` en la raíz se pide que la app esté en la raíz o entre las dependencias. La preparación instala
   `requirements.txt` o, si falta, el framework. Flask arranca con `flask --app app run --port $PORT`, así anda aunque
   `app.py` no lea `PORT`.
 - `hmi/stack_init.py` prepara `HMI_HOME` (Hermes: modelo, API en `0.0.0.0:8642` con clave al azar,

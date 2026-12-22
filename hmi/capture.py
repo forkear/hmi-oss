@@ -107,7 +107,7 @@ def smoke(base: Path, slug: str = "") -> dict:
     """Prueba de humo de la app de un proyecto: arranca, carga en el navegador sin errores de JavaScript y muestra
     algo. {"ok", "problems": [...], "shots": [...]}. Sin nada que mostrar (ni web ni servidor): ok sin pruebas."""
     base = base.resolve()
-    cfg = preview.config(slug or base.name)          # slug: la copia de una tarea (rama aparte) usa la config del proyecto
+    cfg = preview.config(slug or base.name, base)    # la copia de una tarea (rama aparte): sus archivos, la config del proyecto
     if not cfg.get("command") and not preview.static_root(base, cfg):
         return {"ok": True, "problems": [], "shots": [], "skipped": True}
     out = base / OUT
