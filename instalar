@@ -213,5 +213,5 @@ if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
   printf '\n   %s%s%s\n\n' "$C$B" "$(L "Listo. Abrí la HMI en el dominio que configuraste en nginx (https://…)." "Done. Open HMI at the domain you set up in nginx (https://…).")" "$O"
 else
   printf '\n   %s%s%s %shttps://%s:%s%s\n' "$C$B" "$(L "Listo. Abrí" "Done. Open")" "$O" "$B" "${FIRST_IP:-localhost}" "$PORT" "$O"
-  printf '   %s%s: https://%s:%s/ca%s\n\n' "$D" "$(L "Para que el navegador confíe, instalá el certificado" "To make the browser trust it, install the certificate")" "${FIRST_IP:-localhost}" "$PORT" "$O"
+  printf '   %s%s: https://%s:%s/ca.html%s\n\n' "$D" "$(L "Para que el navegador confíe, instalá el certificado" "To make the browser trust it, install the certificate")" "${FIRST_IP:-localhost}" "$PORT" "$O"
 fi

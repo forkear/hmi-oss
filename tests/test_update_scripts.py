@@ -75,10 +75,15 @@ def test_backup_and_restore_bring_everything_back(hmi):
     assert "game.js" in names and "grande" not in names
     assert b.name in hmi.run("./hmictl", "respaldos")
     (hmi.home / "data/users.json").write_text("roto")
+    (hmi.home / "actualizador").mkdir()
+    with open(hmi.repo / "deploy/.env", "a") as f:
+        f.write("HMI_COMMIT=nuevo\n")
     shutil.rmtree(hmi.home / "equipo")
     hmi.run("./hmictl", "restaurar", b.name)
     assert (hmi.home / "data/users.json").read_text() == "original"
     assert (hmi.home / "equipo/proyectos/kaka/game.js").exists() and (hmi.home / ".cache/grande").exists()
+    assert (hmi.home / "actualizador").is_dir() and hmi.home.stat().st_mode & 0o077 == 0
+    assert "HMI_COMMIT=nuevo" in (hmi.repo / "deploy/.env").read_text()
     assert "CREATE DATABASE kaka" in Path(f"{hmi.log}.sql").read_text()
     old = next(p for p in hmi.home.parent.iterdir() if p.name.startswith("hmi-antes-"))
     assert (old / "data/users.json").read_text() == "roto"                                  # lo de ahora no se pierde

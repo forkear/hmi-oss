@@ -69,7 +69,7 @@ listar() {
 }
 
 restaurar() {
-  local nombre="${1:-}" d nueva vieja de imagen r
+  local nombre="${1:-}" d nueva vieja de imagen puesta r
   [[ "$nombre" =~ ^hmi-[0-9]{8}-[0-9]{6}(-auto)?$ ]] && [ -f "$RESP/$nombre/datos.tar.gz" ] || { echo "$(L "Uso: ./hmictl restaurar NOMBRE. Los que hay:" "Usage: ./hmictl restaurar NAME. Available:")" >&2; listar >&2; exit 2; }
   d="$RESP/$nombre"; de="$(sed -n 's/^carpeta=//p' "$d/info")"
   [ "$de" = "$CASA" ] || falla "$(L "ese respaldo es de $de y la HMI está en $CASA: instalala en esa misma carpeta (./instalar --carpeta $de)" "that backup is from $de and HMI is in $CASA: install it in that same folder (./instalar --carpeta $de)")"
@@ -80,16 +80,19 @@ restaurar() {
   fi
   # primero se abre todo en una carpeta aparte: si algo falla, no se tocó nada
   nueva="$(dirname "$CASA")/.$(basename "$CASA").restaurando"; vieja="$CASA-antes-$(date +%Y%m%d-%H%M%S)"
-  rm -rf "$nueva"; mkdir -m 755 "$nueva"
+  rm -rf "$nueva"; mkdir -m 700 "$nueva"
   paso "$(L "Abro el respaldo" "Opening the backup")"
   tar -xzf "$d/datos.tar.gz" -C "$nueva" && [ -d "$nueva/data" ] && [ -d "$nueva/hermes" ] || { rm -rf "$nueva"; falla "$(L "el respaldo está incompleto: no toqué nada" "the backup is incomplete: nothing was touched")"; }
   paso "$(L "Cambio los datos" "Switching the data")"
   "${DC[@]}" stop hmi equipo hermes >/dev/null 2>&1 || true
   mv "$CASA" "$vieja"; mv "$nueva" "$CASA"
-  for r in .cache sandbox/cache; do [ ! -d "$vieja/$r" ] || [ -e "$CASA/$r" ] || { mkdir -p "$(dirname "$CASA/$r")"; mv "$vieja/$r" "$CASA/$r"; }; done
+  chmod 700 "$CASA"                       # el respaldo trae los permisos de entonces
+  for r in .cache sandbox/cache actualizador; do [ ! -d "$vieja/$r" ] || [ -e "$CASA/$r" ] || { mkdir -p "$(dirname "$CASA/$r")"; mv "$vieja/$r" "$CASA/$r"; }; done
   mkdir -p "$CASA/importar"
   imagen="${HMI_VOLVER_IMAGEN:-$(env_de HMI_IMAGE)}"
+  puesta="$([ -n "${HMI_VOLVER_IMAGEN:-}" ] || env_de HMI_COMMIT)"      # se cambian los datos, no el programa
   cp "$d/env" deploy/.env; chmod 600 deploy/.env; poner_env HMI_IMAGE "$imagen"
+  [ -z "$puesta" ] || poner_env HMI_COMMIT "$puesta"
   # la carpeta es otra (la de antes cambió de nombre): los contenedores tienen que volver a montarla
   "${DC[@]}" up -d --force-recreate postgres >/dev/null 2>&1 || true
   if postgres_listo; then gunzip -c "$d/postgres.sql.gz" | docker exec -i hmi-postgres psql -q -U postgres -d postgres >/dev/null 2>&1 || true

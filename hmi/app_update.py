@@ -88,6 +88,7 @@ def ask(word: str) -> None:
         raise UpdateError(T("ya se está actualizando"))
     d = folder()
     tmp = d / f".pedido.{os.getpid()}"
+    d.mkdir(exist_ok=True)
     tmp.write_text(word + "\n")
     tmp.replace(d / "pedido")
     log.info("actualizador: pedido «%s»", word)
