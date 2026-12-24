@@ -1161,6 +1161,7 @@ const handlers = {
   },
   sessions(m) {
     state.sessions = m.items || [];
+    state.sessionsLoaded = true;
     renderSessions();
   },
   preview(m) {
@@ -2422,7 +2423,7 @@ el.ctxLine.addEventListener("click", () => {
 
 state.session = null;
 state.sessions = [];
-state.tab = "own";
+state.sessionsLoaded = false;
 state.preview = null;
 state.drawerOpen = false;
 
@@ -2457,17 +2458,17 @@ function openDrawer(open) {
 
 function renderSessions() {
   const q = el.convSearch.value.trim().toLowerCase();
-  const items = state.sessions.filter((x) => (state.tab === "own" ? x.own : !x.own))
+  const items = state.sessions.filter((x) => x.own)      // las de otros canales de Hermes no se muestran
     .filter((x) => !q || `${x.title} ${x.preview}`.toLowerCase().includes(q));
   el.convList.replaceChildren();
-  if (!state.sessions.length) {
+  if (!state.sessionsLoaded) {
     el.convList.innerHTML = '<p class="drawer__empty">Cargando…</p>';
     return;
   }
   if (!items.length) {
     const e = document.createElement("p");
     e.className = "drawer__empty";
-    e.textContent = q ? T("No hay conversaciones con eso.") : state.tab === "own" ? T("Todavía no hay conversaciones.") : T("No hay charlas de otros canales.");
+    e.textContent = q ? T("No hay conversaciones con eso.") : T("Todavía no hay conversaciones.");
     el.convList.appendChild(e);
     return;
   }
@@ -2476,16 +2477,14 @@ function renderSessions() {
   if (!q && idle) el.convList.appendChild(clearIdleButton(idle));
 }
 
-/** "Borrar las N que no están en uso": en la HMI todas menos la actual; en Telegram y otros,
- *  todas menos la charla activa de cada canal. Pide confirmar con un segundo toque. */
+/** "Borrar las N que no están en uso": todas menos la actual. Pide confirmar con un segundo toque. */
 function clearIdleButton(n) {
   const b = document.createElement("button");
   b.type = "button";
   b.className = "drawer__clear";
-  const own = state.tab === "own";
   const label = T`Borrar ${n === 1 ? T("la que no está") : T`las ${n} que no están`} en uso`;
   b.textContent = label;
-  b.title = own ? T("Todas menos la conversación actual") : T("Todas menos la charla activa de cada canal");
+  b.title = T("Todas menos la conversación actual");
   let armed = 0;
   b.addEventListener("click", () => {
     if (state.busy) return toast(T("Esperá a que termine de responder."));
@@ -2498,7 +2497,7 @@ function clearIdleButton(n) {
     }
     b.disabled = true;
     b.textContent = T("Borrando…");
-    send({ type: "delete_inactive", scope: own ? "own" : "other" });
+    send({ type: "delete_inactive", scope: "own" });
   });
   return b;
 }
@@ -2523,17 +2522,6 @@ function sessionRow(x) {
     now.className = "conv__badge conv__badge--now";
     now.textContent = T("Actual");
     meta.appendChild(now);
-  } else if (!x.own) {
-    const b = document.createElement("span");
-    b.className = "conv__badge";
-    b.textContent = x.label;
-    meta.appendChild(b);
-    if (x.active) {
-      const a = document.createElement("span");
-      a.className = "conv__badge conv__badge--now";
-      a.textContent = T("En uso");
-      meta.appendChild(a);
-    }
   }
   meta.append(T`${relDate(x.last_active)} · ${x.count} mensajes`);
   const prev = document.createElement("span");
@@ -2566,19 +2554,11 @@ function sessionRow(x) {
     actions.appendChild(b);
     return b;
   };
-  if (x.own) {
-    btn(T("Renombrar"), () => renameRow(row, x));
-  } else {
-    btn(T("Ver"), () => { send({ type: "open_session", id: x.id }); openDrawer(false); });
-    btn(T("Retomar acá"), () => { send({ type: "resume_session", id: x.id }); openDrawer(false); });
-  }
-  const confirmText = x.active
-    ? T`¿Seguro? Es la charla activa de ${x.label}: ahí empieza de cero`
-    : T("¿Seguro? Tocá de nuevo");
+  btn(T("Renombrar"), () => renameRow(row, x));
   const del = btn(T("Borrar"), () => {
     if (!del.classList.contains("is-confirm")) {
       del.classList.add("is-confirm");
-      del.textContent = confirmText;
+      del.textContent = T("¿Seguro? Tocá de nuevo");
       setTimeout(() => { del.classList.remove("is-confirm"); del.textContent = T("Borrar"); }, 4000);
       return;
     }
@@ -2676,11 +2656,6 @@ $("hudNew").addEventListener("click", () => {
   send({ type: "new_session" });
 });
 el.convSearch.addEventListener("input", renderSessions);
-el.convDrawer.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => {
-  state.tab = b.dataset.tab;
-  el.convDrawer.querySelectorAll("[data-tab]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-  renderSessions();
-}));
 
 let confirmClear = 0;
 el.summarize.addEventListener("click", () => {

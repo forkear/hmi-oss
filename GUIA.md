@@ -14,7 +14,7 @@ Una app web (PWA) para hablar con un agente de IA y su equipo de subagentes, **e
 4. [Los modelos (tu parte)](#4-los-modelos-tu-parte)
 5. [Instalación](#5-instalación)
 6. [Cuentas y roles](#6-cuentas-y-roles)
-7. [HTTPS y certificados](#7-https-y-certificados)
+7. [Cómo entrar: direcciones, HTTPS y certificados](#7-cómo-entrar-direcciones-https-y-certificados)
 8. [El equipo de agentes, aislado](#8-el-equipo-de-agentes-aislado)
 9. [Paso final: instalarla en el celular](#9-paso-final-instalarla-en-el-celular)
 10. [Cómo funciona por dentro](#10-cómo-funciona-por-dentro)
@@ -175,7 +175,33 @@ demás. Es aparte del idioma en que hablás por micrófono (**Más → Voz**). L
 estas guías están en los dos idiomas. El agente principal le contesta a cada uno en el suyo; las reuniones, las tareas y los
 informes, que son de todos, salen en el idioma de la instalación. Lo que ya estaba escrito no se traduce.
 
-## 7. HTTPS y certificados
+## 7. Cómo entrar: direcciones, HTTPS y certificados
+
+**No hace falta un dominio, ni DNS, ni nginx.** Recién instalada, se entra por la IP de la máquina:
+
+| | Por IP (de fábrica) | Con dominio propio (opcional) |
+|---|---|---|
+| La app | `https://IP:8443` | `https://hmi.casa.lan` |
+| La vista previa de un proyecto | `https://IP:8450` a `8469` (un puerto por cada una abierta) | `https://hp-<proyecto>.casa.lan` |
+| Certificado | lo crea el instalador; se instala una vez por dispositivo | el tuyo, que cubra `*.casa.lan` |
+| DNS | nada | un comodín `*.casa.lan` que apunte a la máquina |
+
+Si la máquina tiene firewall, abrí el 8443 y del 8450 al 8469 para tu red.
+
+**La IP tiene que ser fija** (una reserva en el DHCP del router alcanza): el certificado vale para las IPs y nombres que
+elegiste al instalar. Si cambia, rehacelo con los nuevos; los dispositivos que ya tienen la CA no necesitan nada:
+
+```bash
+docker exec hmi-app python -c 'import os, pathlib; from hmi.stack_init import certs; certs(pathlib.Path(os.environ["HMI_HOME"]), ["192.168.1.50", "hmi.local"])'
+./hmictl reiniciar hmi
+```
+
+**En una máquina virtual**, la red tiene que ser en **puente** (bridge / adaptador puente), para que tenga una IP de tu red. Con
+NAT, que es lo que viene en VirtualBox y en KVM (libvirt), el teléfono no llega.
+
+**Desde afuera de tu casa**, con una VPN a tu red (WireGuard, Tailscale u otra). No publiques la HMI en internet.
+
+### HTTPS y certificados
 
 El navegador solo deja usar el micrófono y la cámara sobre HTTPS de confianza. El instalador crea una **autoridad
 certificante propia**, limitada a nombres y redes locales (aunque se filtrara su clave, no sirve para hacerse pasar
@@ -194,6 +220,16 @@ sudo deploy/instalar-nginx.sh --dominio hmi.casa.lan \
      --vistas casa.lan --prefijo hp-        # vistas previas: https://hp-<proyecto>.casa.lan
 ./hmictl arrancar
 ```
+
+El **DNS comodín** se pone en lo que resuelva los nombres de tu red, con la IP de la máquina:
+
+| | |
+|---|---|
+| MikroTik (RouterOS 7) | `/ip dns static add name=casa.lan match-subdomain=yes type=A address=192.168.1.50` |
+| dnsmasq | `address=/casa.lan/192.168.1.50` |
+| Otros (Pi-hole, AdGuard Home, Unbound…) | un registro o reescritura para `*.casa.lan` |
+
+Muchos routers hogareños no permiten comodines. Si el tuyo no puede, quedate con la IP: funciona todo igual.
 
 El script arma la configuración (`/etc/nginx/sites-available/hmi.conf`), la prueba con `nginx -t` antes de aplicarla
 (si falla, no toca nada), redirige http → https y deja en `deploy/.env` `HMI_BIND=127.0.0.1`, `HMI_TLS=0`,
@@ -320,9 +356,9 @@ El idioma de los menús se elige aparte (ver [El idioma de cada persona](#el-idi
 
 ### Conversaciones
 La línea fina sobre el campo de texto muestra cuánto de la ventana del modelo ocupa la conversación (se mide con lo que Hermes tiene guardado; el `usage` de un turno no sirve porque suma todas sus llamadas). Hermes la resume solo cerca del límite. **Resumir y seguir** (en el cajón, o tocando dos veces la línea) abre una conversación nueva con un resumen de la actual como contexto.
-- Cajón lateral con dos pestañas: **las de la app** y **Telegram y otros canales**.
-- Buscar, renombrar, borrar, y en las de Telegram: **ver** (solo lectura) o **retomar acá** (abre una nueva con un resumen de los últimos mensajes como contexto oculto).
-- **"Borrar las N que no están en uso"**: limpia todas menos la actual (en la app) o menos la charla activa de cada canal (Telegram). Lo decide el servidor, no la lista del cliente, y pide un segundo toque para confirmar.
+- Cajón lateral con las conversaciones que tuviste en la app.
+- Buscar, renombrar y borrar.
+- **"Borrar las N que no están en uso"**: limpia todas menos la actual. Lo decide el servidor, no la lista del cliente, y pide un segundo toque para confirmar.
 - Hermes pone título solo a cada conversación después del primer intercambio.
 
 ### Terminal (monitor de herramientas)
@@ -449,7 +485,7 @@ qué hay puesto, si salió algo nuevo y qué trae.
 | Síntoma | Causa | Solución |
 |---|---|---|
 | El micrófono o la cámara no piden permiso | No es HTTPS de confianza | Instalar la CA y, en iPhone, activarla en "Ajustes de confianza de certificados" |
-| iPhone: el certificado no se acepta | Validez > 825 días o falta `serverAuth`/SAN | Volver a correr `./instalar` (regenera el del servidor con la misma CA) |
+| iPhone: el certificado no se acepta | Validez > 825 días o falta `serverAuth`/SAN | Rehacer el del servidor (sección 7) |
 | iPhone: franja vacía abajo en la app instalada | `visualViewport.height` viene más chico que la pantalla en modo app | Sin teclado, `.app` con `position: fixed; top: 0; bottom: 0`. Medir con `visualViewport` solo cuando el teclado está abierto |
 | iPhone: con el teclado abierto se esconde el campo de texto | iOS no achica la página con el teclado | Ajustar la altura de la app a `visualViewport.height` + `offsetTop` mientras hay un campo enfocado, y `scrollTo(0,0)` al cerrar |
 | iPhone: no suena la voz | El AudioContext se creó antes de un toque | Crearlo en el primer `pointerdown`; `navigator.audioSession.type = "playback"` |

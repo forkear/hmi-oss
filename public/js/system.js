@@ -218,7 +218,7 @@ export class SystemView {
         if (this.d.busy()) return this.d.toast(T`Esperá a que ${name} termine de responder.`);
         this.confirm("restart");
       }, "warn", this.restarting),
-      this.ask === "restart" ? h("div.sy-below", this.asking("restart", T`${name} y Telegram se cortan unos segundos. Las tareas que estén usando Hermes se interrumpen.`, T("Reiniciar"),
+      this.ask === "restart" ? h("div.sy-below", this.asking("restart", T`${name} se corta unos segundos. Las tareas que estén usando Hermes se interrumpen.`, T("Reiniciar"),
         () => this.d.send({ type: "restart_gateway" }), "warn")) : null));
     if (can("system_config")) rows.push(this.fold("config", "file", T("Configuración de Hermes"), T("Solo lectura, con las claves ocultas"), null, () => {
       if (this.config == null) { this.config = ""; this.d.send({ type: "system_config" }); }

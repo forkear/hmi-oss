@@ -14,7 +14,7 @@ A web app (PWA) to talk to an AI agent and its team of subagents, **on your own 
 4. [The models (your part)](#4-the-models-your-part)
 5. [Installation](#5-installation)
 6. [Accounts and roles](#6-accounts-and-roles)
-7. [HTTPS and certificates](#7-https-and-certificates)
+7. [How to get in: addresses, HTTPS and certificates](#7-how-to-get-in-addresses-https-and-certificates)
 8. [The team of agents, isolated](#8-the-team-of-agents-isolated)
 9. [Last step: installing it on your phone](#9-last-step-installing-it-on-your-phone)
 10. [How it works inside](#10-how-it-works-inside)
@@ -173,7 +173,33 @@ doesn't change anyone else's. It's separate from the language you speak into the
 its notices and these guides are in both languages. The main agent replies in each person's language; meetings, tasks and reports,
 which everyone shares, come out in the language of the installation. What was already written isn't translated.
 
-## 7. HTTPS and certificates
+## 7. How to get in: addresses, HTTPS and certificates
+
+**You don't need a domain, DNS or nginx.** Once installed, you get in through the machine's IP:
+
+| | By IP (default) | With your own domain (optional) |
+|---|---|---|
+| The app | `https://IP:8443` | `https://hmi.home.lan` |
+| A project's preview | `https://IP:8450` to `8469` (one port for each open one) | `https://hp-<project>.home.lan` |
+| Certificate | created by the installer; installed once per device | yours, covering `*.home.lan` |
+| DNS | nothing | a wildcard `*.home.lan` pointing to the machine |
+
+If the machine has a firewall, open 8443 and 8450 to 8469 to your network.
+
+**The IP has to be fixed** (a reservation in the router's DHCP is enough): the certificate is valid for the IPs and names you chose
+when installing. If it changes, make it again with the new ones; devices that already have the CA need nothing:
+
+```bash
+docker exec hmi-app python -c 'import os, pathlib; from hmi.stack_init import certs; certs(pathlib.Path(os.environ["HMI_HOME"]), ["192.168.1.50", "hmi.local"])'
+./hmictl reiniciar hmi
+```
+
+**In a virtual machine**, the network has to be **bridged**, so it gets an IP from your network. With NAT, the default in VirtualBox
+and KVM (libvirt), the phone can't reach it.
+
+**From outside your home**, with a VPN to your network (WireGuard, Tailscale or another). Don't publish HMI on the internet.
+
+### HTTPS and certificates
 
 The browser only allows the microphone and the camera over trusted HTTPS. The installer creates a **certificate authority of its
 own**, limited to local names and networks (even if its key leaked, it couldn't be used to impersonate other sites), and the
@@ -191,6 +217,16 @@ sudo deploy/instalar-nginx.sh --dominio hmi.home.lan \
      --vistas home.lan --prefijo hp-        # previews: https://hp-<project>.home.lan
 ./hmictl arrancar
 ```
+
+The **wildcard DNS** goes in whatever resolves names on your network, with the machine's IP:
+
+| | |
+|---|---|
+| MikroTik (RouterOS 7) | `/ip dns static add name=home.lan match-subdomain=yes type=A address=192.168.1.50` |
+| dnsmasq | `address=/home.lan/192.168.1.50` |
+| Others (Pi-hole, AdGuard Home, Unbound…) | a record or rewrite for `*.home.lan` |
+
+Many home routers don't allow wildcards. If yours can't, stay with the IP: everything works the same.
 
 The script writes the configuration (`/etc/nginx/sites-available/hmi.conf`), tests it with `nginx -t` before applying it (if it
 fails, nothing is touched), redirects http → https and sets `HMI_BIND=127.0.0.1`, `HMI_TLS=0`, `HMI_BEHIND_PROXY=1`,
@@ -316,9 +352,9 @@ The language of the menus is chosen separately (see [Each person's language](#ea
 
 ### Conversations
 The thin line above the text field shows how much of the model's window the conversation takes up (measured with what Hermes has stored; a turn's `usage` is no good because it adds up all its calls). Hermes only summarizes it near the limit. **Summarize and continue** (in the drawer, or tapping the line twice) opens a new conversation with a summary of the current one as context.
-- A side drawer with two tabs: **the app's** and **Telegram and other channels**.
-- Search, rename, delete, and for Telegram's: **view** (read only) or **resume here** (opens a new one with a summary of the latest messages as hidden context).
-- **"Delete the N that aren't in use"**: clears all but the current one (in the app) or all but each channel's active chat (Telegram). The server decides, not the client's list, and it asks for a second tap to confirm.
+- A side drawer with the conversations you had in the app.
+- Search, rename and delete.
+- **"Delete the N that aren't in use"**: clears all but the current one. The server decides, not the client's list, and it asks for a second tap to confirm.
 - Hermes gives each conversation a title by itself after the first exchange.
 
 ### Terminal (tool monitor)
@@ -447,7 +483,7 @@ installed, whether something new is out and what it brings.
 | Symptom | Cause | Solution |
 |---|---|---|
 | The microphone or camera don't ask for permission | It isn't trusted HTTPS | Install the CA and, on iPhone, turn it on under "Certificate Trust Settings" |
-| iPhone: the certificate isn't accepted | Validity > 825 days, or `serverAuth`/SAN missing | Run `./instalar` again (it regenerates the server's with the same CA) |
+| iPhone: the certificate isn't accepted | Validity > 825 days, or `serverAuth`/SAN missing | Make the server's again (section 7) |
 | iPhone: an empty strip at the bottom in the installed app | `visualViewport.height` is smaller than the screen in app mode | Without the keyboard, `.app` with `position: fixed; top: 0; bottom: 0`. Measure with `visualViewport` only when the keyboard is open |
 | iPhone: the text field hides when the keyboard is open | iOS doesn't shrink the page with the keyboard | Set the app's height to `visualViewport.height` + `offsetTop` while a field is focused, and `scrollTo(0,0)` when it closes |
 | iPhone: no sound | The AudioContext was created before a tap | Create it on the first `pointerdown`; `navigator.audioSession.type = "playback"` |

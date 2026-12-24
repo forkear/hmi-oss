@@ -5,6 +5,8 @@
 # Después: ./hmictl arrancar (toma de deploy/.env HMI_BIND=127.0.0.1, HMI_TLS=0, HMI_BEHIND_PROXY=1 y las vistas previas).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+export HMI_LANG="${HMI_LANG:-$(sed -n 's/^HMI_LANG=//p' "$HERE/.env" 2>/dev/null | tail -1 || true)}"
+. "$HERE/lib.sh"         # L: los mensajes en el idioma de la instalación
 DOMINIO="" CERT="" KEY="" VISTAS="" PREFIJO="p-"
 while [ $# -gt 0 ]; do
   case "$1" in
