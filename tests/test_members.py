@@ -41,7 +41,6 @@ def test_tasks_only_for_the_crew(world, monkeypatch):
     monkeypatch.setattr(projects, "exists", lambda slug: True)
     monkeypatch.setattr(projects, "path_of", lambda slug: world / slug)
     monkeypatch.setattr(projects, "task_preamble", lambda slug: "")
-    monkeypatch.setattr(TA, "opencode_rule", lambda *a: "")
     ran = []
 
     async def hermes(*args, **k):

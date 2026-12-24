@@ -195,7 +195,6 @@ button.tv-card:active, .tv-row:active { background: #16203a; }
 .tv-seg { display: flex; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); margin-left: -12px; margin-right: -12px; padding: 0 8px; }
 /* al bajar, las pestañas quedan pegadas arriba (--tv-pad: el aire de arriba de .tv-body) */
 .tv-body > .tv-seg { position: sticky; top: calc(-1 * var(--tv-pad)); z-index: 3; background: var(--bg); }
-.tv-body > .tv-seg--agent ~ .tv-seg--sub { top: calc(43px - var(--tv-pad)); z-index: 2; }      /* pestañas dentro de otra: debajo */
 .tv-seg::-webkit-scrollbar { display: none; }
 .tv-seg button { flex: none; min-height: 42px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: 500 14.5px var(--font); white-space: nowrap; }
 .tv-seg button[aria-selected="true"] { color: var(--cyan); border-bottom-color: var(--cyan); }
@@ -952,27 +951,8 @@ button.ag:hover { border-color: var(--stroke-hi); background: var(--surface-hi);
 .tv-mem__val b { font-size: 17px; color: var(--cyan); }
 .tv-mem__scale { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
 .tv-range { width: 100%; min-height: 36px; accent-color: var(--cyan); }
-.tv-mem__bar { position: relative; display: flex; height: 12px; margin: 6px 0 10px; border: 1px solid var(--line); background: var(--panel-2); }
-.tv-mem__seg { display: block; height: 100%; }
-.tv-mem__seg.is-tools { background: #4d8dff; }
-.tv-mem__seg.is-skills { background: #a78bfa; }
-.tv-mem__seg.is-base { background: #8796b0; }
-.tv-mem__mark { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--gold); }
-.tv-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 3px; font-size: 11px; font-style: normal; font-weight: 600; vertical-align: 1px; }
-.tv-badge.is-private { background: rgba(255, 42, 109, .16); color: #ff7aa2; }
-.tv-badge.is-conflict { background: rgba(227, 190, 106, .16); color: var(--gold); }
-.tv-badge.is-class { background: rgba(0, 240, 255, .12); color: var(--cyan); }
 
 /* Poderes: tarjeta en la ficha y pantalla propia */
-.tv-powcard { display: flex; flex-direction: column; gap: 8px; width: 100%; text-align: left; color: var(--text); }
-.tv-powcard__top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; }
-.tv-powcard__go .tv-i, .tv-powcard__go svg { width: 18px; height: 18px; stroke: var(--cyan); fill: none; stroke-width: 2; }
-.tv-powcard small { font-size: 13px; color: var(--muted); line-height: 1.4; }
-.tv-powcard .tv-mem__bar { margin: 0; }
-.tv-powhead { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
-.tv-powhead__big { margin: 0; font-size: 15px; }
-.tv-powhead__big b { font-size: 24px; color: var(--cyan); }
-.tv-powhead .tv-hint { margin: 0; }
 .tv-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
 .tv-legend__i { display: inline-flex; align-items: center; gap: 5px; }
 .tv-legend__i i { width: 10px; height: 10px; display: inline-block; }
@@ -980,35 +960,14 @@ button.ag:hover { border-color: var(--stroke-hi); background: var(--surface-hi);
 .tv-legend__i i.is-skills { background: #a78bfa; }
 .tv-legend__i i.is-base { background: #8796b0; }
 .tv-legend__i i.is-mark { width: 3px; height: 12px; background: var(--gold); }
-.tv-pw { border: 1px solid var(--line); background: var(--panel-2); }
-.tv-pw__row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
-.tv-pw__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.tv-pw__main b { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
-.tv-pw__main small { font-size: 13px; color: var(--muted); line-height: 1.35; }
-.tv-pw__main small.tv-pw__tok { color: #8fb3ff; font-size: 12.5px; }
-.tv-pw__lock { flex: none; font-size: 12.5px; color: var(--muted); }
 /* interruptor: pista con perilla, área de toque de 44 px */
-.tv-sw { flex: none; position: relative; width: 52px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
-.tv-sw i { position: absolute; left: 2px; right: 2px; top: 9px; height: 26px; border-radius: 13px; background: #2a3550; border: 1px solid var(--line-2); transition: background .15s; }
-.tv-sw i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #c9d6ee; transition: transform .15s; }
-.tv-sw[aria-checked="true"] i { background: rgba(0, 240, 255, .35); border-color: var(--cyan); }
-.tv-sw[aria-checked="true"] i::after { transform: translateX(22px); background: var(--cyan); }
-.tv-sw:disabled { cursor: default; opacity: .55; }
-.tv-sw.is-busy { opacity: 1; }
-.tv-sw.is-busy i::after { animation: tv-sw-busy .8s ease-in-out infinite alternate; }
-@keyframes tv-sw-busy { to { opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { .tv-sw i, .tv-sw i::after { transition: none; } .tv-sw.is-busy i::after { animation: none; } }
-.tv-confirm { margin: 0 12px 12px; padding: 10px 12px; border-left: 3px solid var(--gold); background: rgba(227, 190, 106, .08); }
-.tv-confirm p { margin: 0 0 8px; font-size: 13.5px; line-height: 1.4; }
 .tv-mem__stat .tv-row__meta { white-space: normal; overflow: visible; text-overflow: clip; }
 
 /* Ficha del agente: encabezado estilo juego, pestañas y bloques */
 .tv-agent__about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0 0 10px; }
 .tv-seg--agent { margin: 12px -12px 4px; }
-.tv-seg--sub { margin-top: 4px; }
 .tv-hold { flex: none; }
 .tv-stats--4 { grid-template-columns: repeat(4, 1fr); }
-.tv-pw__foot { margin-top: 12px; }
 
 /* Memoria de trabajo y estadísticas del equipo */
 .tv-nowcard { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 12px; border-left: 3px solid var(--cyan); }
@@ -1126,8 +1085,6 @@ i.is-mem { background: #a78bfa; }
   color: var(--bg, #05070d); background: var(--cyan); clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px); }
 .mt-voice { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 12px; }
 .mt-voice .tv-btn { align-self: flex-start; }
-.tv-engcard { display: flex; flex-direction: column; gap: 6px; border-color: rgba(252, 238, 10, 0.4); }
-.tv-engcard .tv-btn { align-self: flex-start; }
 
 /* Ayuda (Más → Ayuda): las guías del proyecto */
 .tv-help-q { font: 700 17px/1 var(--mono); color: var(--cyan); }

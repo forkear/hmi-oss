@@ -21,6 +21,7 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from .config import settings
@@ -488,7 +489,6 @@ BY_NAME = {t.name: t for t in TOOLS}
 # Con la clave de su tarea (la crea el trabajador al arrancarla y la borra al terminar): solo sobre su carpeta.
 
 async def a_captura(a: dict, key: dict) -> str:
-    from pathlib import Path
     from . import capture, projects
     work = Path(key.get("workspace") or "")
     slug = key.get("slug") or work.name
@@ -502,7 +502,6 @@ async def a_captura(a: dict, key: dict) -> str:
 
 
 async def a_mirar(a: dict, key: dict) -> str:
-    from pathlib import Path
     from . import nodes, projects
     from .vision import Vision, VisionError
     path = Path(_s(a.get("imagen"), 500))
@@ -534,7 +533,24 @@ async def a_mirar(a: dict, key: dict) -> str:
 
 
 async def a_base(a: dict, key: dict) -> str:
-    return await _text(["base-de-datos", "--tarea", key.get("task") or ""])
+    """Postgres para el proyecto de su tarea: base y usuario propios; DATABASE_URL queda en su .env."""
+    from . import projects, sandbox
+    slug = key.get("slug") or ""
+    if not slug:
+        raise ToolError("la base de datos es por proyecto: esta tarea no trabaja en la carpeta de un proyecto")
+    try:
+        url = await asyncio.to_thread(sandbox.ensure_database, slug)
+    except sandbox.SandboxError as e:
+        raise ToolError(str(e)) from None
+    # con otra tarea en el mismo proyecto se trabaja en una copia: que la tengan las dos
+    for folder in {projects.path_of(slug), Path(key.get("workspace") or projects.path_of(slug))}:
+        await asyncio.to_thread(sandbox.write_env_var, folder, "DATABASE_URL", url)
+    return ("Listo: el proyecto tiene su base PostgreSQL propia (nadie más puede entrar).\n"
+            "- La dirección está en .env como DATABASE_URL (el .env no va a git). Leela de la variable de entorno "
+            "DATABASE_URL, con un valor por defecto para SQLite si no está.\n"
+            "- El servidor se llama «postgres» (puerto 5432) y solo existe dentro del entorno del equipo: la vista "
+            "previa también la recibe.\n"
+            "- Para Django: dj-database-url; para SQLAlchemy: la URL tal cual (cambiá postgres:// por postgresql+psycopg://).")
 
 
 AGENT_TOOLS = [

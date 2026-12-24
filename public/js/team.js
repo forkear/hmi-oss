@@ -20,7 +20,7 @@ import { voiceStatus } from "./voicefx.js";
 const STATUS = {
   running: [T("Trabajando"), "run"], claimed: [T("Arrancando"), "run"], ready: [T("En cola"), "wait"], todo: [T("En cola"), "wait"],
   triage: [T("Por definir"), "bad"], scheduled: [T("Programada"), "wait"], review: [T("A revisar"), "review"],
-  blocked: [T("Bloqueada"), "bad"], paused: [T("Pausada"), "muted"], prep: [T("Preparando"), "run"], done: [T("Hecha"), "ok"], archived: [T("Archivada"), "muted"], failed: [T("Falló"), "bad"],
+  blocked: [T("Bloqueada"), "bad"], paused: [T("Pausada"), "muted"], done: [T("Hecha"), "ok"], archived: [T("Archivada"), "muted"], failed: [T("Falló"), "bad"],
 };
 const ACTIVE = new Set(["running", "claimed", "ready", "todo", "triage", "scheduled", "review", "blocked"]);
 const WORKING = new Set(["running", "claimed"]);
@@ -28,7 +28,7 @@ const REASSIGNABLE = new Set(["todo", "ready", "scheduled", "blocked", "triage"]
 /** Esperan una decisión tuya. "triage" = Hermes la apartó porque se bloqueó dos veces por lo mismo. */
 const NEEDS_YOU = new Set(["review", "blocked", "triage"]);
 /** Espera una decisión tuya (las que OpenCode está revisando antes de arrancar, no: se liberan solas). */
-const needsYou = (t) => NEEDS_YOU.has(t.status) && !t.prep;
+const needsYou = (t) => NEEDS_YOU.has(t.status);
 /** Qué pastilla lleva una tarea. */
 // Tipo de proyecto: el elegido o, si no se tocó, el que nombra el objetivo ("una app en Flask…").
 const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "django"
@@ -37,7 +37,7 @@ const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.des
   : /\b(cad|stl|openscad|dxf|impresi[oó]n 3d|impresora 3d|imprimir en 3d|piezas? 3d|3d print\w*)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "cad"
   : /^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "docs" : "static");
 const fileUrl = (slug, path) => `/api/project/${encodeURIComponent(slug)}/file?path=${encodeURIComponent(path)}`;
-const pillOf = (t) => (t.paused ? "paused" : t.prep ? "prep" : t.status);
+const pillOf = (t) => (t.paused ? "paused" : t.status);
 /** Cómo se nombra el rol con que se dio de alta a cada agente. */
 const AGENT_ROLE = { lead: T("Líder"), dev: T("Desarrollo"), security: T("Seguridad"), research: T("Investigación"), writer: T("Redacción"), vision: T("Visión"), custom: T("Especial") };
 /** Agrupa las tareas en flujos: cada una que espera a otra de la lista va debajo de ella (si espera a varias, debajo
@@ -190,13 +190,12 @@ const creator = (c) => ({ hmi: T("vos"), user: T("vos"), usuario: T("vos"), defa
 const display = (p) => p.main ? (p.name || mainName()) : p.id[0].toUpperCase() + p.id.slice(1);
 
 export class TeamView {
-  /** deps: { send, toast, onTalk(agentId), onClose() } */
+  /** deps: { send, toast, onClose() } */
   constructor(root, deps) {
     this.root = root;
     this.d = deps;
     this.data = null;
     this.oc = null;
-    this.powers = new Map();         // agente → {data, error, asked}: poderes (skills y herramientas), bajo pedido
     this.ctx = null;                 // memoria de trabajo por modelo + estadísticas (Ajustes del equipo)
     this.ctxDraft = new Map();       // slider movido y todavía sin soltar
     this.requests = [];
@@ -353,19 +352,6 @@ export class TeamView {
     }
     if (this.screen.kind === "settings" || this.screen.kind === "agent") this._soft();
   }
-  setPowers(m) {
-    const st = this.powers.get(m.agent) || {};
-    if (m.error) { st.error = m.error; st.pending = null; this.d.toast?.(T`No se pudo: ${m.error}`); }
-    else {
-      // la primera respuesta llega sin medir las herramientas: no pisar una medición que ya teníamos
-      const measured = m.powers.start.tools != null || !st.data;
-      if (measured) st.data = m.powers;
-      st.error = null; st.pending = null;
-      if (m.message) this.d.toast?.(m.message);
-    }
-    this.powers.set(m.agent, st);
-    if (["agent", "powers"].includes(this.screen.kind) && this.screen.id === m.agent) this._soft();
-  }
   setTask(id, t) { if (t) this.tasks.set(id, t); if (t && this.optim.get(id)?.ok) this.optim.delete(id); if (this.screen.kind === "task" && this.screen.id === id) this._soft(); }
   setProject(slug, p) { if (p) this.projects.set(slug, p); if (this.screen.kind === "project" && this.screen.id === slug) this._soft(); }
 
@@ -426,7 +412,7 @@ export class TeamView {
       return false;
     }
     this.busy = false;
-    this.engineBusy = false;
+    this.roleBusy = false;
     this.roleAsk = null;
     if (m.action === "opencode_account_add") this.accBusy = false;
     if (m.ok) {
@@ -468,11 +454,10 @@ export class TeamView {
     return list.map((t) => { const o = this.optim.get(t.id); return o?.patch ? { ...t, ...o.patch } : t; });
   }
   person(id) { return this.people.find((p) => p.id === id); }
-  /** A quiénes se le puede pasar una tarea: subagentes con el mismo motor y, si es de un proyecto, de su equipo. */
+  /** A quiénes se le puede pasar una tarea: los demás agentes y, si es de un proyecto, los de su equipo. */
   reassignTargets(t) {
-    const cur = this.person(t.assignee);
     const inPrj = t.project ? new Set(this.crew(t.project)) : null;
-    return this.subagents.filter((a) => a.id !== t.assignee && (!cur || !cur.engine || !a.engine || a.engine === cur.engine)
+    return this.subagents.filter((a) => a.id !== t.assignee
       && (!inPrj || inPrj.has(a.id)));
   }
   /** Quiénes trabajan en el proyecto (ids), según lo último que se sabe. */
@@ -513,7 +498,7 @@ export class TeamView {
       home: () => this.vHome(), projects: () => this.vProjects(), tasks: () => this.vTasks(), agents: () => this.vHome(),
       project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s),
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(),
-      powers: () => this.vPowers(s), doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s),
+      doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
     }[s.kind];
     const out = fn ? fn() : { title: T("Equipo"), body: [] };
@@ -712,16 +697,6 @@ export class TeamView {
       body: [
         att.length ? this.section(T`Para aprobar · ${att.length}`, h("div.tv-list", att)) : null,
         this.subagents.length && can("meeting_start") ? this.meetingCard() : null,
-        (() => {      // los que siguen con Hermes + OpenCode: ofrecer pasarlos todos de una
-          const old = this.subagents.filter((p) => p.engine !== "opencode");
-          if (!old.length || !can("team_engine")) return null;
-          return h("div.tv-card.tv-engcard",
-            h("p", h("b", T`${old.length} ${old.length === 1 ? T("agente sigue") : T("agentes siguen")} con Hermes + OpenCode`), ` (${old.map(display).join(", ")}).`),
-            h("p.tv-hint", T("Con OpenCode directo programan ellos mismos y la HMI verifica cada tarea con pruebas: más rápido y se traban menos. Nombre, rol, voz y tareas no cambian; se puede volver atrás en la ficha de cada uno.")),
-            this.btn(this.engineBusy ? T("Pasando…") : T("Pasar todos a OpenCode directo"), "tv-btn--sm tv-btn--primary", () => {
-              this.engineBusy = true; this.d.send({ type: "team_engine", agent: "*", engine: "opencode" }); this.render();
-            }, { disabled: !!this.engineBusy }));
-        })(),
         h("div.tv-list", this.people.map((p) => this.agentRow(p, queued(p.id)))),
         trash.length ? this.section(T("Papelera del equipo"), h("div.tv-list", trash.map((it) => h("div.tv-row.tv-row--static",
           h("span.tv-row__main", h("span.tv-row__title", it.name), h("span.tv-row__meta", T`dado de baja ${ago(it.ts)}${it.workspace ? T(" · con su carpeta") : ""}`)),
@@ -1600,14 +1575,14 @@ export class TeamView {
     if (t.status === "review") btns.push(act(T("Aprobar"), "approve", "tv-btn--primary"), act(T("Pedir cambios"), "changes", "tv-btn--warn", T("Contá qué hay que cambiar.")));
     if (t.paused) btns.push(act(T("▶ Reanudar"), "resume", "tv-btn--primary"));
     else if (["todo", "ready", "blocked"].includes(t.status)) btns.push(act(T("❚❚ Pausar"), "pause", ""));
-    if (t.status === "blocked" && !t.prep) btns.push(act(T("Desbloquear"), "unblock", "tv-btn--primary"));
-    if (t.status === "triage" && !t.prep) btns.push(act(T("Volver a la cola"), "unblock", "tv-btn--primary"));
+    if (t.status === "blocked") btns.push(act(T("Desbloquear"), "unblock", "tv-btn--primary"));
+    if (t.status === "triage") btns.push(act(T("Volver a la cola"), "unblock", "tv-btn--primary"));
     if (WORKING.has(t.status)) btns.push(this.stopBtn(t.id, () => ta.value.trim()));
     if (t.status === "done" && p && !p.main) btns.push(act(T("Pedir cambios"), "followup", "tv-btn--warn", T("Contá qué hay que cambiar.")));
     btns.push(act(T("Comentar"), "comment", "", T("Escribí el comentario.")));
     // reasignar: solo si no está trabajando (en cola, pausada, frenada o bloqueada) y hay a quién
     const targets = this.reassignTargets(t);
-    if (REASSIGNABLE.has(t.status) && !t.prep && targets.length) btns.push(this.btn(T("⇄ Reasignar"), "", () => { this.reassign = t.id; this.render(); },
+    if (REASSIGNABLE.has(t.status) && targets.length) btns.push(this.btn(T("⇄ Reasignar"), "", () => { this.reassign = t.id; this.render(); },
       { disabled: this.busy, needs: "team_task:reassign" }));
     if (!WORKING.has(t.status)) btns.push(this.btn(T("Eliminar"), "tv-btn--danger", () => { this.delConfirm = t.id; this.render(); }, { disabled: this.busy, needs: "team_task:delete" }));
     // dependencias: de cuáles depende y cuáles la esperan
@@ -1650,9 +1625,6 @@ export class TeamView {
       title: T("Tarea"), sub: t.id,
       body: [
         h("div.tv-taskhead", this.pill(pillOf(t)), h("h1.tv-h1", t.title)),
-        t.prep ? h("p.tv-hint", t.prep === "running"
-          ? T`OpenCode está revisando el código para esta tarea (puede tardar varios minutos). Cuando termine, el informe queda en los comentarios y ${display(this.person(t.assignee) || { id: t.assignee || T("el agente") })} arranca con eso.`
-          : T("Antes de que arranque, OpenCode va a revisar el código y dejarle el informe. Empieza cuando nadie esté trabajando.")) : null,
         t.paused ? h("p.tv-hint", T("Pausada: no se ejecuta hasta que la reanudes. Al reanudarla vuelve a la cola.")) : null,
         t.status === "triage" ? h("p.tv-hint", T("Se trabó dos veces por lo mismo, así que quedó apartada y nadie la va a tomar sola ")
           + T("(ni las tareas que dependen de ella). Mirá el problema y tocá «Volver a la cola»; si querés, escribí antes qué tiene que hacer distinto.")) : null,
@@ -1691,7 +1663,7 @@ export class TeamView {
     const f = this.liveFeed;
     if (!f || f.task !== m.task) return;
     if (m.reset) { f.items = []; f.index = new Map(); }
-    Object.assign(f, { found: m.found, finished: m.finished, status: m.status, agent: m.agent, title: m.title, has_session: m.has_session, loop: m.loop || null });
+    Object.assign(f, { found: m.found, finished: m.finished, status: m.status, agent: m.agent, title: m.title, has_session: m.has_session });
     const put = (it, oc) => {
       const old = f.index.get(it.id);
       if (it.kind === "result") {                     // resultado de una llamada: se suma a esa llamada
@@ -1764,9 +1736,6 @@ export class TeamView {
         h("div.tv-live__bar", h(`span.tv-live__dot${live ? ".is-on" : ""}`),
           h("span", live ? T`${display({ id: f.agent || t.assignee || "?" })} está trabajando · se actualiza solo` : f ? T`Terminó (${STATUS[f.status]?.[0] || f.status})` : ""),
           rows.length ? h("small", T`${f.items.filter((x) => x.kind !== "say").length} pasos`) : null),
-        f?.loop ? h("div.tv-block.tv-block--bad", (f.loop.period > 1 ? T`Parece trabado: repite en círculo la misma secuencia, ${f.loop.times} vueltas (${f.loop.args}). `
-          : T`Parece trabado: repitió ${f.loop.times} veces lo mismo (${f.loop.tool}: ${f.loop.args}). `)
-          + T("Podés detenerlo con el botón de abajo.")) : null,
         note,
         rows.length ? h("div.tv-live", rows) : null,
       ],
@@ -1785,19 +1754,17 @@ export class TeamView {
       this.agentRow(p, queued, { still: true }),
       h("p.tv-lead.tv-agent__about", p.main ? T("Coordina al equipo: reparte tareas, sigue el avance y te cuenta.") : p.description || T("Sin descripción.")),
       h("div.tv-actions.tv-actions--wide",
-        p.engine === "opencode" ? null : this.btn(h("span", { html: T`${svg("chat")} Hablar` }), "tv-btn--primary", () => { this.close(); this.d.onTalk(p.id); }),
         p.main ? null : this.btn(h("span", { html: T`${svg("plus")} Asignar tarea` }), "tv-btn--add", () => this.form("task", { agent: p.id }), { needs: "team_assign" })),
     ];
     if (p.main) return { title: display(p), sub: T("Agente principal"), body: [...top, voice, this.section(T("Consumo"), ...this.usageBoard({ agent: "default" }))] };
 
     this.agentTab ??= new Map();
     let tab = this.agentTab.get(p.id) || "summary";
-    if ((tab === "powers" || tab === "settings") && !can("team_power_set")) tab = "summary";
-    if (tab === "powers" && p.engine === "opencode") tab = "summary";
+    if (tab === "settings" && !can("team_role")) tab = "summary";
     const open = mine.filter((t) => ACTIVE.has(t.status)), done = mine.filter((t) => !ACTIVE.has(t.status));
     const tabs = h("div.tv-seg.tv-seg--agent", { role: "tablist", "aria-label": T`Secciones de ${display(p)}` },
-      [["summary", T("Resumen")], ["tasks", T`Tareas${open.length ? ` ${open.length}` : ""}`], ["usage", T("Consumo")], ["powers", T("Poderes")], ["settings", T("Ajustes")]]
-        .filter(([id]) => ["summary", "tasks", "usage"].includes(id) || (can("team_power_set") && !(id === "powers" && p.engine === "opencode")))
+      [["summary", T("Resumen")], ["tasks", T`Tareas${open.length ? ` ${open.length}` : ""}`], ["usage", T("Consumo")], ["settings", T("Ajustes")]]
+        .filter(([id]) => ["summary", "tasks", "usage"].includes(id) || can("team_role"))
         .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id),
           on: { click: () => { this.agentTab.set(p.id, id); this.renderTab(); } } }, label)));
     let content;
@@ -1807,7 +1774,6 @@ export class TeamView {
       content = [
         now ? this.section(T("Ahora"), this.taskRow(now, { showAgent: false })) : null,
         needs.length ? this.section(T`Esperan tu decisión · ${needs.length}`, h("div.tv-list", needs.map((t) => this.taskRow(t, { showAgent: false })))) : null,
-        can("team_power_set") && p.engine !== "opencode" ? this.powersSection(p) : null,
       ];
       if (!content.some(Boolean)) content = [this.empty(T("Está libre y no hay nada esperando tu decisión."))];
     } else if (tab === "tasks") {
@@ -1817,12 +1783,8 @@ export class TeamView {
       ] : [this.empty(T("Todavía no tiene tareas."))];
     } else if (tab === "usage") {
       content = this.usageBoard({ agent: p.id });
-    } else if (tab === "powers") {
-      content = this.powersBody(p);
     } else {
-      content = p.engine === "opencode"
-        ? [this.agentRole(p), this.agentEngine(p), this.agentModel(p), this.agentEffort(p), this.agentEyes(p), voice, this.dangerZone(p)]   // Programa con · Mira con
-        : [this.agentEngine(p), this.agentServer(p), this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
+      content = [this.agentRole(p), this.agentModel(p), this.agentEffort(p), this.agentEyes(p), voice, this.dangerZone(p)];   // Programa con · Mira con
     }
     return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
   }
@@ -1834,33 +1796,31 @@ export class TeamView {
       if (!this._ctxAsked) { this._ctxAsked = true; this.d.send({ type: "team_context" }); }
       return [h("p.tv-hint", T("Consultando…"))];
     }
-    const row = (kind, r, title, who) => {
-      const key = `${kind}:${r.key}`;
-      const base = r.value || (kind === "agents" ? r.server : r.original) || r.max;
+    const row = (r, title, who) => {
+      const key = `opencode:${r.key}`;
+      const base = r.value || r.original || r.max;
       const v = this.ctxDraft.has(key) ? this.ctxDraft.get(key) : base;
-      const compactOf = (x) => (kind === "agents" ? Math.round(x * c.compact_ratio) : Math.max(0, x - Math.min(r.output || 32000, Math.max(4096, Math.floor(x / 4)))));
+      const compactOf = (x) => Math.max(0, x - Math.min(r.output || 32000, Math.max(4096, Math.floor(x / 4))));
       const label = (x, model) => [h("b", kib(x)), T` · resume la charla a los ~${kib(compactOf(x))}`, model ? T(" (la del modelo)") : ""];
       const out = h("p.tv-mem__val", { "aria-live": "polite" }, ...label(v, !r.value && !this.ctxDraft.has(key)));
       const range = h("input.tv-range", { type: "range", min: c.min, max: r.max, step: c.step, value: v, "aria-label": T`Memoria de ${title}`,
         on: {
           // mientras se arrastra solo cambia el texto (redibujar cortaría el arrastre)
           input: (e) => { this.ctxDraft.set(key, Number(e.target.value)); out.replaceChildren(...label(Number(e.target.value), false)); },
-          change: (e) => this.d.send({ type: "team_context_set", kind, model: r.key, value: Number(e.target.value) }),
+          change: (e) => this.d.send({ type: "team_context_set", model: r.key, value: Number(e.target.value) }),
         } });
       return h("div.tv-card.tv-mem",
         h("div.tv-server__head", h("b", title), h("small", who)),
         range, out,
         h("div.tv-mem__scale", h("span", kib(c.min)), r.server ? h("span", T`el servidor: ${kib(r.server)} por sesión`) : h("span"), h("span", kib(r.max))),
-        r.value ? this.btn(T("Volver a la del modelo"), "tv-btn--sm", () => this.d.send({ type: "team_context_set", kind, model: r.key, value: null })) : null);
+        r.value ? this.btn(T("Volver a la del modelo"), "tv-btn--sm", () => this.d.send({ type: "team_context_set", model: r.key, value: null })) : null);
     };
     const short = (m) => m.replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
     const cur = (c.stats || []).find((g) => g.current);
     return [
       h("p.tv-hint", T("Cuánta conversación aguanta cada uno antes de resumirla. Con un modelo local chico, más no es mejor: ")
         + T("pasados los 50 a 90 mil tokens empieza a repetirse. Vale desde la próxima tarea.")),
-      ...(c.agents || []).map((r) => row("agents", r, T`Subagentes · ${short(r.model)}`,
-        T`${r.agents.join(", ")} · en ${(r.base_url || "").replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "")}`)),
-      ...(c.opencode || []).map((r) => row("opencode", r, T`OpenCode · ${r.name}`, T("programar y revisar"))),
+      ...(c.opencode || []).map((r) => row(r, T`OpenCode · ${r.name}`, T("programar y revisar"))),
       cur ? h("div.tv-card.tv-nowcard",
         h("p.tv-nowcard__title", T("Así está ahora")),
         h("p", T`Subagentes ${T(cur.label.agents)} · OpenCode ${T(cur.label.opencode)}`),
@@ -2186,178 +2146,6 @@ export class TeamView {
     ];
   }
 
-  // ------------------------------------------------------------ Poderes: skills y herramientas de cada agente
-  /** Pide los poderes del agente (una vez por visita) y devuelve el estado guardado. */
-  _powers(id) {
-    const st = this.powers.get(id) || {};
-    if (!st.asked) { st.asked = true; this.powers.set(id, st); this.d.send({ type: "team_powers", agent: id }); }
-    return st;
-  }
-
-  /** Lo que ocupa al arrancar, con los cambios que se están guardando ya aplicados. */
-  _powerUse(st) {
-    const d = st.data;
-    const now = (kind, id, on) => (st.pending?.kind === kind && st.pending.id === id ? st.pending.on : on);
-    let tools = d.start.tools;
-    if (tools != null) for (const t of d.tools) if (t.tokens && now("tool", t.id, t.on) !== t.on) tools += now("tool", t.id, t.on) ? t.tokens : -t.tokens;
-    const skills = d.skills.reduce((n, x) => n + (now("skill", x.name, x.on) ? x.tokens : 0), 0);
-    const base = d.start.personal + d.start.hermes;
-    const total = (tools || 0) + skills + base;
-    const win = d.window, compact = win ? Math.round(win * 0.75) : null;
-    return { tools, skills, base, total, win, compact, free: compact ? Math.max(0, compact - total) : null,
-      on: (kind, id, on) => now(kind, id, on) };
-  }
-
-  /** Barra de memoria: qué ocupa al arrancar y dónde resume. */
-  _powerMeter(u, withLegend = false) {
-    if (!u.win) return null;
-    const seg = (n, cls) => (n ? h(`i.tv-mem__seg.${cls}`, { style: `width:${Math.max(0.6, (n / u.win) * 100)}%` }) : null);
-    const bar = h("div.tv-mem__bar", { role: "img", "aria-label": T`Al arrancar ocupa ${kib(u.total)} de ${kib(u.win)}; resume a los ${kib(u.compact)}` },
-      seg(u.tools, "is-tools"), seg(u.skills, "is-skills"), seg(u.base, "is-base"),
-      u.compact ? h("b.tv-mem__mark", { style: `left:${(u.compact / u.win) * 100}%` }) : null);
-    if (!withLegend) return bar;
-    const item = (cls, label, n) => h("span.tv-legend__i", h(`i.${cls}`), `${label} ${kib(n)}`);
-    return h("div", bar, h("div.tv-legend",
-      item("is-tools", T("Herramientas"), u.tools), item("is-skills", "Skills", u.skills), item("is-base", T("Instrucciones"), u.base),
-      h("span.tv-legend__i", h("i.is-mark"), T`Resume a los ${kib(u.compact)}`)));
-  }
-
-  /** En la ficha del agente: una tarjeta que lleva a la pantalla de poderes. */
-  powersSection(p) {
-    const st = this._powers(p.id);
-    if (!st.data) return this.section(T("Poderes"), h("p.tv-hint", st.error || T("Consultando…")));
-    const u = this._powerUse(st), d = st.data;
-    const nT = d.tools.filter((t) => u.on("tool", t.id, t.on)).length, nS = d.skills.filter((x) => u.on("skill", x.name, x.on)).length;
-    return this.section(T("Poderes"), h("button.tv-card.tv-powcard", { type: "button", on: { click: () => { this.agentTab.set(p.id, "powers"); this.render(true); } } },
-      h("span.tv-powcard__top", h("b", T`${nT} herramientas · ${nS} skills`), h("span.tv-powcard__go", { html: svg("chevron") })),
-      this._powerMeter(u),
-      h("small", u.win ? T`Al arrancar ocupa ~${kib(u.total)} de ${kib(u.win)}. Le quedan ~${kib(u.free)} para trabajar antes de resumir.`
-        : T`Al arrancar ocupa ~${kib(u.total)}.`)));
-  }
-
-  /** Pantalla de poderes (la misma que la pestaña "Poderes" de la ficha). */
-  vPowers(s) {
-    const p = this.person(s.id);
-    if (!p) return { title: T("Poderes"), body: this.empty(T("Ese agente ya no está en el equipo.")) };
-    const st = this._powers(p.id);
-    return { title: T`Poderes de ${display(p)}`, sub: st.pending ? T("Guardando…") : T("Los cambios valen desde su próxima tarea"), body: this.powersBody(p) };
-  }
-
-  /** Herramientas / Skills con interruptores, y lo que ocupa al arrancar. */
-  powersBody(p) {
-    const st = this._powers(p.id);
-    if (!st.data) return [this.empty(st.error || T("Consultando…"))];
-    const d = st.data, u = this._powerUse(st);
-    this.powUi ??= new Map();
-    const ui = this.powUi.get(p.id) || { tab: "tools", filter: "on" };
-    this.powUi.set(p.id, ui);
-    const setUi = (k, v) => { ui[k] = v; ui.confirm = null; this.render(true); };
-    const send = (kind, id, on) => {
-      ui.confirm = null;
-      st.pending = { kind, id, on };
-      this.d.send({ type: "team_power_set", agent: p.id, kind, item: id, on });
-      this.render();
-    };
-    // interruptor: si cambiarlo merece una advertencia, primero aparece la advertencia debajo de la fila
-    const sw = (kind, id, on, label, warn) => h(`button.tv-sw${st.pending?.kind === kind && st.pending.id === id ? ".is-busy" : ""}`, {
-      type: "button", role: "switch", "aria-checked": String(on), "aria-label": label, disabled: !!st.pending,
-      on: { click: () => { if (warn) { ui.confirm = { kind, id }; this.render(); } else send(kind, id, !on); } },
-    }, h("i"));
-    const confirmBox = (kind, id, on, text, yes) => (ui.confirm?.kind === kind && ui.confirm.id === id
-      ? h("div.tv-confirm", h("p", text), h("div.tv-actions",
-        this.btn(yes, on ? "tv-btn--warn" : "tv-btn--primary", () => send(kind, id, !on)),
-        this.btn(T("Cancelar"), "", () => { ui.confirm = null; this.render(); }))) : null);
-
-    const head = h("div.tv-card.tv-powhead",
-      h("p.tv-powhead__big", u.win ? [h("b", `~${kib(u.free)}`), T(" libres para trabajar")] : [h("b", `~${kib(u.total)}`), T(" al arrancar")]),
-      h("p.tv-hint", u.win ? T`Al arrancar una tarea ocupa ~${kib(u.total)} de ${kib(u.win)}, y resume la charla al llegar a ${kib(u.compact)}. `
-        + T("Lo que apagues deja más lugar.") : ""),
-      this._powerMeter(u, true));
-
-    const nT = d.tools.filter((t) => u.on("tool", t.id, t.on)).length, nS = d.skills.filter((x) => u.on("skill", x.name, x.on)).length;
-    const seg = h("div.tv-seg.tv-seg--sub", { role: "tablist", "aria-label": T("Herramientas o skills") }, [["tools", `Herramientas ${nT}/${d.tools.length}`], ["skills", `Skills ${nS}/${d.skills.length}`]]
-      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(ui.tab === id), on: { click: () => { ui.tab = id; ui.confirm = null; this.renderTab(".tv-seg--sub"); } } }, label)));
-
-    let list;
-    if (ui.tab === "tools") {
-      const req = d.tools.filter((t) => t.required);
-      const opt = d.tools.filter((t) => !t.required).sort((a, b) => (b.tokens || 0) - (a.tokens || 0));
-      const row = (t) => {
-        const on = u.on("tool", t.id, t.on);
-        return h("div.tv-pw", h("div.tv-pw__row",
-          h("span.tv-pw__main", h("b", t.label), h("small", t.lose),
-            t.tokens ? h("small.tv-pw__tok", on ? T`Apagarla libera ${kib(t.tokens)} tokens` : T`Prenderla ocupa ${kib(t.tokens)} tokens`) : null),
-          t.required ? h("span.tv-pw__lock", T("Siempre")) : sw("tool", t.id, on, `${t.label}: ${on ? T("prendida") : T("apagada")}`, false)));
-      };
-      list = [
-        h("h4.tv-sublabel", T("Opcionales · de mayor a menor peso")), h("div.tv-list", opt.map(row)),
-        h("h4.tv-sublabel", T("Imprescindibles")), h("p.tv-hint", T("Sin estas no puede trabajar una tarea.")), h("div.tv-list", req.map(row)),
-      ];
-    } else {
-      const filters = [["on", T("Prendidas")], ["off", T("Apagadas")], ["class", T("De su clase")], ["private", T("Privadas")], ["all", T("Todas")]];
-      const test = { on: (x) => u.on("skill", x.name, x.on), off: (x) => !u.on("skill", x.name, x.on), class: (x) => x.class,
-        private: (x) => x.private || x.conflict, all: () => true }[ui.filter] || (() => true);
-      const chips = h("div.tv-filter", filters.map(([id, label]) => h("button.tv-fchip", { type: "button", "aria-pressed": String(ui.filter === id),
-        on: { click: () => setUi("filter", id) } }, label, h("b", String(d.skills.filter({ on: (x) => u.on("skill", x.name, x.on),
-        off: (x) => !u.on("skill", x.name, x.on), class: (x) => x.class, private: (x) => x.private || x.conflict, all: () => true }[id]).length)))));
-      const shown = d.skills.filter(test);
-      const cats = new Map();
-      for (const x of shown) { if (!cats.has(x.category)) cats.set(x.category, []); cats.get(x.category).push(x); }
-      const row = (x) => {
-        const on = u.on("skill", x.name, x.on);
-        const warnOn = !on && (x.private || x.conflict), warnOff = on && x.class;
-        const text = x.private ? T`Es privada: ${display(p)} va a poder ver y usar «${x.name}» (cuentas, datos o proyectos que no son del equipo).`
-          : x.conflict ? T`Choca con las reglas del equipo: puede llevar a ${display(p)} a saltearse «equipo programar» o a tocar la configuración.`
-          : T`Es de su clase: le sirve para su trabajo de todos los días. ¿Apagarla igual?`;
-        return h("div.tv-pw", h("div.tv-pw__row",
-          h("span.tv-pw__main",
-            h("b", x.name, x.private ? h("em.tv-badge.is-private", "privada") : null, x.conflict ? h("em.tv-badge.is-conflict", T("choca con las reglas")) : null,
-              x.class ? h("em.tv-badge.is-class", T("de su clase")) : null),
-            h("small", x.description)),
-          sw("skill", x.name, on, `${x.name}: ${on ? T("prendida") : T("apagada")}`, warnOn || warnOff)),
-        confirmBox("skill", x.name, on, text, on ? T("Apagar igual") : T("Prender igual")));
-      };
-      list = [
-        h("p.tv-hint", T("De cada skill entra una sola línea al arrancar (~30 tokens; la lee entera si la usa). Apagarlas libera poco, ")
-          + T("pero el agente se distrae menos y no ve lo que no le corresponde.")),
-        chips,
-        shown.length ? [...cats].map(([cat, xs]) => [h("h4.tv-sublabel", cat.replace(/-/g, " ")), h("div.tv-list", xs.map(row))])
-          : h("p.tv-hint", T("No hay skills en este filtro.")),
-      ];
-    }
-    return [head, seg, ...[list].flat(Infinity),
-      h("p.tv-hint.tv-pw__foot", st.pending ? T("Guardando…") : T("Los cambios valen desde su próxima tarea."))];
-  }
-
-  // En qué servidor de modelos piensa este subagente (nodes.assign)
-  agentServer(p) {
-    if (!this.nodes) {
-      if (!this._nodesAsked) { this._nodesAsked = true; this.d.send({ type: "nodes" }); }
-      return this.section(T("Dónde piensa"), h("p.tv-hint", T("Consultando los servidores…")));
-    }
-    const short = (m) => (m || "").split("/").pop().replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
-    const cur = p.node || {}, key = `agentnode:${p.id}`;
-    const opts = this.nodes.filter((n) => n.ok).flatMap((n) => n.models.map((m) => ({ v: `${n.url}|${m}`, label: `${n.name} · ${short(m)}` })));
-    const now = `${cur.url}|${cur.model}`;
-    if (!opts.some((o) => o.v === now)) opts.unshift({ v: now, label: T`${(cur.url || "?").replace(/^https?:\/\//, "")} · ${short(cur.model)} (no responde)` });
-    const chosen = this.drafts.get(key) ?? now;
-    const sel = h("select.tv-input", { "aria-label": T`Servidor de ${display(p)}`,
-      on: { change: (e) => { this.drafts.set(key, e.target.value); this.render(); } } },
-      opts.map((o) => h("option", { value: o.v, selected: o.v === chosen }, o.label)));
-    const cap = this.nodesCap;
-    return this.section(T("Dónde piensa"),
-      h("p.tv-hint", T("El servidor de modelos y el modelo con que trabaja. Con varios servidores, cada uno puede trabajar en uno distinto y al mismo tiempo.")),
-      sel,
-      chosen !== now ? h("div.tv-actions",
-        this.btn(T("Guardar"), "tv-btn--primary", () => {
-          const [url, ...rest] = chosen.split("|");
-          this.d.send({ type: "node_assign", agent: p.id, url, model: rest.join("|") });
-          this.drafts.delete(key);
-        }),
-        this.btn(T("Cancelar"), "", () => { this.drafts.delete(key); this.render(); })) : null,
-      cap ? h("p.tv-hint", T`Trabajan a la vez: ${cap.total} ${cap.total === 1 ? T("subagente") : T("subagentes")}.`) : null);
-  }
-
   agentEyes(p) {
     if (!this.nodes) {
       if (!this._nodesAsked && can("nodes")) { this._nodesAsked = true; this.d.send({ type: "nodes" }); }
@@ -2389,16 +2177,16 @@ export class TeamView {
   }
 
   agentModel(p) {
-    if (!this.oc) return this.section(p.engine === "opencode" ? T("Programa con") : T("Modelo para programar (OpenCode)"), h("p.tv-hint", T("Consultando OpenCode…")));
+    if (!this.oc) return this.section(T("Programa con"), h("p.tv-hint", T("Consultando OpenCode…")));
     const key = `agentmodel:${p.id}`;
     const chosen = this.drafts.has(key) ? this.drafts.get(key) : p.opencode;
     const sel = this.modelSelect(chosen, { withDefault: true, label: T`Modelo de OpenCode de ${display(p)}` });
     sel.addEventListener("change", (e) => { this.drafts.set(key, e.target.value); this.render(); });
     const changed = (chosen || "") !== (p.opencode || "");
     const effective = chosen || this.oc.model;
-    return this.section(p.engine === "opencode" ? T("Programa con") : T("Modelo para programar (OpenCode)"),
+    return this.section(T("Programa con"),
       h("p.tv-hint", (p.opencode ? T`Ahora programa con ${p.opencode}.` : T`Ahora usa el predeterminado (${this.oc.model || T("sin definir")}).`)
-        + (p.engine === "opencode" ? T(" De tus servidores, gratis de OpenCode o de tus cuentas (Más → Modelos).") : "")),
+        + T(" De tus servidores, gratis de OpenCode o de tus cuentas (Más → Modelos).")),
       sel,
       h("div.tv-actions",
         this.btn(this.ocTesting === effective ? T("Probando…") : T("Probar"), "", () => this.test(effective), { disabled: !!this.ocTesting }),
@@ -2406,7 +2194,6 @@ export class TeamView {
       this.testResult(effective));
   }
 
-  /** Con qué trabaja: OpenCode directo (la HMI corre y verifica sus tareas) o un Hermes que maneja a OpenCode. */
   /** Cambiarle el rol: con qué instrucciones trabaja y si puede modificar archivos. */
   agentRole(p) {
     const roles = this.data?.roles || [];
@@ -2415,7 +2202,7 @@ export class TeamView {
     const waiting = this.allTasks.filter((t) => t.assignee === p.id && ["todo", "ready", "scheduled", "blocked", "triage"].includes(t.status)).length;
     const pick = (role) => { this.roleAsk = role ? { id: p.id, role } : null; this.render(); };
     return this.section(T("Rol"),
-      h("div.tv-filter.tv-roles", roles.map((r) => h("button.tv-fchip", { type: "button", "aria-pressed": String((ask?.id || p.class) === r.id), disabled: !!p.current || !!this.engineBusy,
+      h("div.tv-filter.tv-roles", roles.map((r) => h("button.tv-fchip", { type: "button", "aria-pressed": String((ask?.id || p.class) === r.id), disabled: !!p.current || !!this.roleBusy,
         on: { click: () => pick(r.id === p.class ? null : r.id) } }, AGENT_ROLE[r.id] || r.label))),
       p.current ? h("p.tv-hint", T("Está trabajando: se puede cambiar cuando termine.")) : null,
       ask ? h("div.tv-card",
@@ -2424,21 +2211,8 @@ export class TeamView {
           " ", T("Conserva su nombre, voz, modelo, proyectos e historial.")),
         p.own_soul ? h("p.tv-hint", T("Tiene instrucciones propias o de una versión anterior: se reemplazan por las del rol nuevo (queda una copia).")) : null,
         waiting ? h("p.tv-hint", T`Tiene ${waiting} tareas pendientes de su rol actual: si no van con el nuevo, pasáselas a otro.`) : null,
-        h("div.tv-actions", this.btn(T("Cambiar el rol"), "tv-btn--primary", () => { this.engineBusy = true; this.d.send({ type: "team_role", agent: p.id, role: ask.id }); this.render(); }, { disabled: !!this.engineBusy }),
+        h("div.tv-actions", this.btn(T("Cambiar el rol"), "tv-btn--primary", () => { this.roleBusy = true; this.d.send({ type: "team_role", agent: p.id, role: ask.id }); this.render(); }, { disabled: !!this.roleBusy }),
           this.btn(T("Cancelar"), "", () => pick(null)))) : null);
-  }
-
-  agentEngine(p) {
-    if (!can("team_engine")) return null;
-    const direct = p.engine === "opencode";
-    const opts = [["opencode", T("OpenCode directo"), T("Programa él mismo; la HMI verifica cada tarea con pruebas (compila, tests, la app carga sin errores). Más rápido y se traba menos.")],
-      ["hermes", T("Hermes + OpenCode"), T("Un Hermes coordina y le pide el código a OpenCode (como antes).")]];
-    return this.section(T("Motor"),
-      h("div.tv-pick.tv-pick--col", opts.map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String((direct ? "opencode" : "hermes") === id),
-        disabled: !!this.engineBusy || !!p.current,
-        on: { click: () => { if ((direct ? "opencode" : "hermes") === id) return; this.engineBusy = true; this.d.send({ type: "team_engine", agent: p.id, engine: id }); this.render(); } } },
-      h("b", label), h("small", desc)))),
-      p.current ? h("p.tv-hint", T("Está trabajando: se puede cambiar cuando termine.")) : null);
   }
 
   dangerZone(p) {
@@ -2576,7 +2350,7 @@ export class TeamView {
       ];
     }
     const mode = this.data?.notify || "principal";
-    const opts = [["principal", T`${mainName()} me lo cuenta`, T("En el chat, con voz si la tenés activada. Si está ocupada o hablás con otro agente, espera.")],
+    const opts = [["principal", T`${mainName()} me lo cuenta`, T("En el chat, con voz si la tenés activada. Si está ocupada, espera.")],
       ["toast", T("Solo un aviso"), T`Un cartelito arriba; ${mainName()} se entera en tu próximo mensaje.`],
       ["off", T("Nada"), T("Sin avisos. Lo ves en el Equipo cuando entres.")]];
     const notify = this.section(T("Cuando una tarea termina o se traba"),
@@ -2767,7 +2541,7 @@ export class TeamView {
         title: T("Nuevo subagente"),
         body: [
           field(T("Nombre"), h("input.tv-input", { value: st.name, maxLength: 24, placeholder: T("ej. lucia"), autocomplete: "off", autocapitalize: "none", on: { input: bind("name") } }),
-            T("Minúsculas, sin acentos ni espacios. Así se llama su perfil en Hermes.")),
+            T("Minúsculas, sin acentos ni espacios.")),
           field(T("Rol"), h("div.tv-pick.tv-pick--col", roles.map((r) => h("button.tv-option", { type: "button", "aria-pressed": String(r.id === st.role),
             on: { click: () => { st.role = r.id; st.description = r.description; st.soul = ""; this.render(); } } },
           h("b", r.label), r.description ? h("small", r.description) : null)))),
@@ -2780,7 +2554,7 @@ export class TeamView {
           const name = (st.name || "").trim().toLowerCase();
           if (!/^[a-z][a-z0-9-]{1,23}$/.test(name)) return this.d.toast(T("Nombre: minúsculas, números y guiones; empieza con letra (2 a 24)."));
           this.busy = true; this.render();
-          this.d.send({ type: "team_create", name, role: st.role, description: st.description ?? role.description, soul: (st.soul || role.soul || "").replaceAll("{name}", name) });
+          this.d.send({ type: "team_create", name, role: st.role, description: st.description ?? role.description, soul: (st.soul || "").replaceAll("{name}", name) });
         }, { disabled: this.busy }),
       };
     }

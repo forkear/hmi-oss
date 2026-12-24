@@ -9,17 +9,10 @@
     equipo proyecto-nuevo NOMBRE --descripcion D --equipo a,b [--tipo static|django|flask|fastapi]
     equipo proyecto-equipo SLUG [--sumar a,b] [--quitar c]
                               quiénes trabajan en el proyecto (solo ellos reciben sus tareas y van a sus reuniones)
-    equipo memoria [--subagentes 64K] [--opencode 64K] [--modelo M]
+    equipo memoria [--opencode 64K] [--modelo M]
                               memoria de trabajo (contexto) y cómo anduvieron las tareas con cada valor
-    equipo nodos [--declarar URL --contexto 64K --sesiones 2] [--asignar AGENTE --servidor URL [--modelo M]]
+    equipo nodos [--declarar URL --contexto 64K --sesiones 2] [--ojos AGENTE --servidor URL [--modelo M]]
                               servidores de modelos: si responden, contexto por sesión, sesiones y quién trabaja dónde
-    equipo poderes AGENTE [--prender a,b] [--apagar c]
-                              skills y herramientas de un subagente
-    equipo programar "INSTRUCCIONES" [--tarea ID] [--nueva]
-                              (para los subagentes) programa con OpenCode en la tarea actual, verifica y dice el siguiente paso
-    equipo revisar "QUÉ REVISAR" [--tarea ID] [--nueva]
-                              (para los subagentes) revisión/auditoría con OpenCode de solo lectura: devuelve un informe
-    equipo base-de-datos      (para los subagentes) PostgreSQL propio para el proyecto de la tarea (DATABASE_URL en .env)
     equipo detener ID [--motivo M]  frenar a un agente: bloquea la tarea y termina su proceso
     equipo flujo SLUG [--revisor AGENTE] [--corregir] [--reintentar] [--vueltas N] [--apagar]
                               flujo automático del proyecto (sin opciones: muestra el actual)
@@ -42,7 +35,6 @@ import asyncio
 import re
 import sys
 import time
-from pathlib import Path
 
 from . import identity, projects, team, team_requests
 from .team_actions import ROLES, TeamError, assign_task
@@ -228,28 +220,22 @@ def _k(n) -> str:
 
 
 def cmd_memoria(a) -> str:
-    """Memoria de trabajo (contexto) de subagentes y OpenCode, y cómo anduvieron las tareas con cada valor."""
+    """Memoria de trabajo (contexto) de OpenCode, y cómo anduvieron las tareas con cada valor."""
     from . import context_limits as C
     from . import context_stats
-    changes = [("agents", a.subagentes), ("opencode", a.opencode)]
     msgs = []
-    for kind, val in changes:
-        if val is None:
-            continue
+    if a.opencode is not None:
         _main_only("la memoria de trabajo")
-        v = None if str(val).lower() in ("modelo", "0", "") else int(float(str(val).lower().rstrip("k")) * 1024) \
-            if str(val).lower().endswith("k") else int(val)
-        rows = C.agent_models() if kind == "agents" else C.opencode_models()
+        val = str(a.opencode).lower()
+        v = None if val in ("modelo", "0", "") else int(float(val.rstrip("k")) * 1024) if val.endswith("k") else int(val)
+        rows = C.opencode_models()
         if not rows:
             raise TeamError("no hay modelos para ajustar")
-        target = rows[0]["key"]
-        if a.modelo:                       # por nombre de modelo o por nodo::modelo
-            hit = next((r for r in rows if a.modelo in (r["key"], r["model"]) or a.modelo in r["key"]), None)
-            if not hit:
-                raise TeamError(f"no encontré «{a.modelo}» entre: " + ", ".join(r["key"] for r in rows))
-            target = hit["key"]
+        hit = next((r for r in rows if not a.modelo or a.modelo in r["key"]), None)
+        if not hit:
+            raise TeamError(f"no encontré «{a.modelo}» entre: " + ", ".join(r["key"] for r in rows))
         try:
-            msgs.append(C.set_limit(kind, target, v))
+            msgs.append(C.set_limit(hit["key"], v))
         except C.ContextError as e:
             raise TeamError(str(e)) from None
     if getattr(a, "servidor", None):
@@ -258,9 +244,6 @@ def cmd_memoria(a) -> str:
         msgs.append(f"Anotado: «{a.servidor}». Las tareas que vengan forman un grupo nuevo en las estadísticas.")
     info = C.info()
     lines = msgs + ["Memoria de trabajo (cuánta charla aguanta antes de resumirla):"]
-    for r in info["agents"]:
-        lines.append(f"- Subagentes con {r['model']} ({', '.join(r['agents'])}): {_k(r['value'] or r['server'])}"
-                     f"{'' if r['value'] else ' (la del servidor)'}, resumen a los ~{_k(r['compact_at'])}.")
     for r in info["opencode"]:
         lines.append(f"- OpenCode {r['model']}: {_k(r['value'] or r['original'])}"
                      f"{'' if r['value'] else ' (la del modelo)'}, resume a los ~{_k(r['compact_at'])}.")
@@ -270,7 +253,7 @@ def cmd_memoria(a) -> str:
         for g in stats[:4]:
             lb = g["label"]
             pct = f"{round(100 * g['ok'] / g['runs'])} %" if g["runs"] else "–"
-            lines.append(f"- {'AHORA: ' if g['current'] else ''}subagentes {lb['agents']}, OpenCode {lb['opencode']}, servidor "
+            lines.append(f"- {'AHORA: ' if g['current'] else ''}OpenCode {lb['opencode']}, servidor "
                          f"{lb['server']}: {g['runs']} ejecuciones, {pct} bien, {g['loops']} en bucle, "
                          f"{g['minutes'] if g['minutes'] is not None else '–'} min de promedio.")
     return "\n".join(lines)
@@ -330,14 +313,6 @@ def cmd_nodos(a) -> str:
     """Servidores de modelos: cuáles hay, si responden, contexto y sesiones; declarar lo que no informan."""
     from . import nodes as N
     try:
-        if a.asignar:
-            _main_only("los servidores de modelos")
-            if not a.servidor:
-                raise TeamError("falta --servidor URL")
-            msg = N.assign(a.asignar, a.servidor, a.modelo or "")
-            value, changed = N.apply_capacity()
-            return msg + (f" Ahora trabajan {value} a la vez: se aplica cuando el usuario reinicie Hermes desde la app."
-                          if changed else "")
         if a.ojos:
             _main_only("los servidores de modelos")
             return N.assign_eyes(a.ojos, "" if (a.servidor or "") in ("", "ninguno") else a.servidor, a.modelo or "")
@@ -370,28 +345,6 @@ def cmd_nodos(a) -> str:
     return "\n".join(lines)
 
 
-def cmd_poderes(a) -> str:
-    """Skills y herramientas de un subagente: listar, prender o apagar."""
-    from . import powers as P
-    try:
-        for item, on in [(x, True) for x in _names(a.prender)] + [(x, False) for x in _names(a.apagar)]:
-            _main_only("los poderes de un agente")
-            kind = "tool" if item in P.TOOLSETS else "skill"
-            print(P.set_power(a.agente, kind, item, on))
-        v = P.view(a.agente, measure=False)
-    except P.PowersError as e:
-        raise TeamError(str(e)) from None
-    on_t = [t["id"] for t in v["tools"] if t["on"]]
-    off_t = [t["id"] for t in v["tools"] if not t["on"]]
-    on_s = [s["name"] for s in v["skills"] if s["on"]]
-    off_s = [s["name"] for s in v["skills"] if not s["on"]]
-    return (f"Poderes de {v['agent']} ({v['role']}):\n- Herramientas prendidas: {', '.join(on_t) or 'ninguna'}"
-            + (f"\n- Herramientas apagadas: {', '.join(off_t)}" if off_t else "")
-            + f"\n- Skills prendidas ({len(on_s)}): {', '.join(on_s) or 'ninguna'}"
-            + (f"\n- Skills apagadas ({len(off_s)}): {', '.join(off_s)}" if off_s else "")
-            + "\nLas privadas (cuentas, proyectos propios, la red de la casa) se prenden solo si el usuario lo pide.")
-
-
 def _subagent_ids() -> set[str]:
     from .team_actions import existing_profiles
     return existing_profiles()
@@ -421,70 +374,6 @@ def cmd_proyecto_nuevo(a) -> str:
     project_memory.project_created(r["name"], r["slug"], a.descripcion or "")   # que el agente principal lo recuerde
     return (f"Proyecto «{r['name']}» creado: slug {r['slug']}, carpeta {r['path']} (git, AGENTS.md y NOTAS.md). "
             f"Equipo: {', '.join(crew) or 'nadie'}. Asignale tareas con --proyecto {r['slug']}.")
-
-
-def _gateway_task(asked: str | None) -> str | None:
-    """Pedido desde un contenedor (servicio del equipo): solo la tarea que ese agente tiene corriendo."""
-    if not os.environ.get("EQUIPO_CALLER"):
-        return asked
-    mine = os.environ.get("HERMES_KANBAN_TASK") or ""
-    if asked and asked != mine:
-        raise TeamError(f"solo podés trabajar en tu tarea actual ({mine or 'ninguna'}), no en {asked}")
-    return mine
-
-
-def cmd_programar(a) -> str:
-    from .opencode_bridge import BridgeError, program
-    a.tarea = _gateway_task(a.tarea)
-    try:
-        return program(" ".join(a.instrucciones), task_id=a.tarea, new=a.nueva)
-    except BridgeError as e:
-        raise TeamError(str(e)) from None
-
-
-def cmd_revisar(a) -> str:
-    from .opencode_bridge import BridgeError, review
-    a.tarea = _gateway_task(a.tarea)
-    try:
-        return review(" ".join(a.pedido), task_id=a.tarea, new=a.nueva)
-    except BridgeError as e:
-        raise TeamError(str(e)) from None
-
-
-def cmd_base_de_datos(a) -> str:
-    """Postgres para el proyecto de la tarea actual: base y usuario propios; DATABASE_URL queda en su .env."""
-    from . import sandbox
-    from .opencode_bridge import BridgeError, resolve_task
-    try:
-        task = resolve_task(_gateway_task(a.tarea), os.environ.get("EQUIPO_CWD") or os.getcwd())
-    except BridgeError as e:
-        raise TeamError(str(e)) from None
-    work = Path(task["workspace"])
-    if work.parent != projects.root():
-        raise TeamError("la base de datos es por proyecto: esta tarea no trabaja en la carpeta de un proyecto")
-    try:
-        url = sandbox.ensure_database(work.name)
-    except sandbox.SandboxError as e:
-        raise TeamError(str(e)) from None
-    sandbox.write_env_var(work, "DATABASE_URL", url)
-    return ("Listo: el proyecto tiene su base PostgreSQL propia (nadie más puede entrar).\n"
-            "- La dirección está en .env como DATABASE_URL (el .env no va a git). Leela de la variable de entorno "
-            "DATABASE_URL, con un valor por defecto para SQLite si no está.\n"
-            "- El servidor se llama «postgres» (puerto 5432) y solo existe dentro del entorno del equipo: la vista "
-            "previa también la recibe.\n"
-            "- Para Django: dj-database-url; para SQLAlchemy: la URL tal cual (cambiá postgres:// por postgresql+psycopg://).")
-
-
-def cmd_captura(a) -> str:
-    """Capturas de la app del proyecto de la tarea actual (teléfono y escritorio), para mirarlas con vision_analyze."""
-    from . import capture
-    from .opencode_bridge import BridgeError, resolve_task
-    try:
-        task = resolve_task(_gateway_task(a.tarea), os.environ.get("EQUIPO_CWD") or os.getcwd())
-        paths = capture.capture(Path(task["workspace"]), a.ruta or "/", full=a.completa)
-    except (BridgeError, capture.CaptureError) as e:
-        raise TeamError(str(e)) from None
-    return capture.report(paths, a.ruta or "/")
 
 
 def cmd_detener(a) -> str:
@@ -581,20 +470,6 @@ def cmd_persona(a) -> str:
     if not items:
         return f"De {a.usuario} no hay notas todavía."
     return f"Lo que sabés de {a.usuario}:\n" + "\n".join(f"{i}. {n['text']}" for i, n in enumerate(items, 1))
-
-
-def cmd_motor(a) -> str:
-    """Con qué trabaja un subagente (o todos): OpenCode directo o Hermes + OpenCode."""
-    from . import crew
-    from .team_actions import existing_profiles, set_engine, set_engine_all
-    engine = "opencode" if a.opencode else "hermes" if a.hermes else ""
-    if not engine:
-        names = sorted(existing_profiles())
-        return "Motores:\n" + "\n".join(f"- {n}: {'OpenCode directo' if crew.is_crew(n) else 'Hermes + OpenCode'}" for n in names)
-    _main_only("el motor de los agentes")
-    if a.agente == "todos":
-        return asyncio.run(set_engine_all(engine))
-    return asyncio.run(set_engine(a.agente, engine))
 
 
 def _main_only(what: str) -> None:
@@ -777,7 +652,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="equipo", description="El equipo del agente principal (subagentes de Hermes).")
+    ap = argparse.ArgumentParser(prog="equipo", description="El equipo del agente principal.")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("lista", help="quiénes son y qué hace cada uno").set_defaults(fn=cmd_lista)
     p = sub.add_parser("parte", help="en qué anda cada uno")
@@ -814,8 +689,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--sumar", help="subagentes a sumar, separados por coma")
     p.add_argument("--quitar", help="subagentes a sacar, separados por coma (lo que tenían empezado lo terminan)")
     p.set_defaults(fn=cmd_proyecto_equipo)
-    p = sub.add_parser("memoria", help="memoria de trabajo (contexto) de subagentes y OpenCode, con estadísticas")
-    p.add_argument("--subagentes", help="nuevo valor para los subagentes (p. ej. 64K, o 'modelo' para volver al del servidor)")
+    p = sub.add_parser("memoria", help="memoria de trabajo (contexto) de OpenCode, con estadísticas")
     p.add_argument("--opencode", help="nuevo valor para OpenCode (p. ej. 64K, o 'modelo')")
     p.add_argument("--modelo", help="a qué modelo se aplica (si hay más de uno)")
     p.add_argument("--servidor", help="anotar un cambio en el servidor de modelos (las estadísticas empiezan un grupo nuevo)")
@@ -833,45 +707,15 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--declarar", help="dirección del servidor al que declararle datos que no informa (solo si el usuario lo pide)")
     p.add_argument("--contexto", help="contexto por sesión, p. ej. 64K")
     p.add_argument("--sesiones", help="cuántas sesiones atiende a la vez")
-    p.add_argument("--asignar", help="subagente a pasar a otro servidor (solo si el usuario lo pide)")
-    p.add_argument("--servidor", help="dirección del servidor para --asignar")
+    p.add_argument("--servidor", help="dirección del servidor para --ojos")
     p.add_argument("--modelo", help="modelo del servidor (si no, el primero que tenga)")
     p.add_argument("--ojos", help="subagente al que cambiarle el modelo con que mira imágenes (--servidor ninguno: los saca)")
     p.set_defaults(fn=cmd_nodos)
-    p = sub.add_parser("poderes", help="skills y herramientas de un subagente; --prender/--apagar solo si el usuario lo pide")
-    p.add_argument("agente")
-    p.add_argument("--prender", help="skills o herramientas a prender, separadas por coma")
-    p.add_argument("--apagar", help="skills o herramientas a apagar, separadas por coma")
-    p.set_defaults(fn=cmd_poderes)
-    p = sub.add_parser("programar", help="(subagentes) programar con OpenCode en la tarea actual y verificar")
-    p.add_argument("instrucciones", nargs="+", help="qué tiene que hacer OpenCode: archivos, comportamiento, cómo se prueba")
-    p.add_argument("--tarea", help="id de la tarea (si no, la del trabajador actual)")
-    p.add_argument("--nueva", action="store_true", help="empezar una sesión nueva de OpenCode (sin el contexto anterior)")
-    p.set_defaults(fn=cmd_programar)
-    p = sub.add_parser("revisar", help="(subagentes) revisar o auditar código con OpenCode, sin cambiar nada")
-    p.add_argument("pedido", nargs="+", help="qué revisar (archivos o partes) y qué buscar")
-    p.add_argument("--tarea", help="id de la tarea (si no, la del trabajador actual)")
-    p.add_argument("--nueva", action="store_true", help="empezar una revisión nueva (sin el contexto anterior)")
-    p.set_defaults(fn=cmd_revisar)
-    p = sub.add_parser("base-de-datos", help="(subagentes) base PostgreSQL propia para el proyecto de la tarea actual")
-    p.add_argument("--tarea", help="id de la tarea (si no, la del trabajador actual)")
-    p.set_defaults(fn=cmd_base_de_datos)
-    p = sub.add_parser("captura", help="(subagentes) capturas de la app del proyecto en teléfono y escritorio, para mirarlas")
-    p.add_argument("--ruta", help="página a capturar (por defecto /)")
-    p.add_argument("--completa", action="store_true", help="en teléfono, la página larga y no solo lo que entra en pantalla")
-    p.add_argument("--tarea", help="id de la tarea (si no, la del trabajador actual)")
-    p.set_defaults(fn=cmd_captura)
     p = sub.add_parser("persona", help="(agente principal) lo que sabés de una persona: ver, --anotar o --olvidar N")
     p.add_argument("usuario", help="su usuario de la HMI (el que aparece entre paréntesis en «Habla …»)")
     p.add_argument("--anotar", help="algo nuevo de esa persona: gustos, cómo quiere que le hables, su rol")
     p.add_argument("--olvidar", type=int, metavar="N", help="borrar la nota N")
     p.set_defaults(fn=cmd_persona)
-    p = sub.add_parser("motor", help="con qué trabaja un subagente: OpenCode directo (recomendado) o Hermes + OpenCode")
-    p.add_argument("agente", nargs="?", default="", help="nombre, o «todos»; sin nada muestra el de cada uno")
-    g = p.add_mutually_exclusive_group()
-    g.add_argument("--opencode", action="store_true", help="pasar a OpenCode directo")
-    g.add_argument("--hermes", action="store_true", help="volver a Hermes + OpenCode")
-    p.set_defaults(fn=cmd_motor)
     p = sub.add_parser("detener", help="frenar a un agente: bloquea la tarea y termina su proceso")
     p.add_argument("id")
     p.add_argument("--motivo", help="por qué se detiene (queda en la tarea)")

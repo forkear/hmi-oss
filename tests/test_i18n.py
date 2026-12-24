@@ -72,10 +72,10 @@ def test_la_traduccion_no_pide_datos_que_no_hay(lang):
 
 @pytest.mark.parametrize("lang", OTHERS)
 def test_las_etiquetas_que_manda_el_servidor_estan_traducidas(lang):
-    from hmi import effort, help as guides, powers, pulse, team, team_actions, usage, users, voices
+    from hmi import effort, help as guides, pulse, team, team_actions, usage, users, voices
     labels = [*users.ROLES.values(), *effort.LABELS.values(), *usage.KINDS.values(), *voices.LANGS.values(), *voices.QUALITY.values(),
               *voices.SPEAKER_NAMES.values(), *(x for g in guides.DOCS for x in g[1:3]),
-              *(x for t in powers.TOOLSETS.values() for x in t), *pulse.EVENT_KINDS.values(),
+              *pulse.EVENT_KINDS.values(),
               *(r[k] for r in team_actions.ROLES.values() for k in ("label", "description") if r[k]),
               *(h for _, h in team.ACCOUNT_PROVIDERS.values() if " " in h)]
     d = js_dict(lang)
@@ -116,13 +116,12 @@ def test_los_agentes_escriben_en_el_idioma_de_la_instalacion(monkeypatch):
 
 
 def test_las_reglas_entienden_los_dos_idiomas(monkeypatch):
-    from hmi import flows, mood, people, proposals, team_actions as TA
+    from hmi import flows, mood, people, proposals
     from hmi.meeting import only_agrees
-    monkeypatch.setattr(TA, "agent_role", lambda a: "")
     for t in ("Revisar el login", "Review the login", "Audit dependencies", "Analyze the database queries"):
-        assert proposals.is_review(t) and TA.is_analysis("dev", t), t
+        assert proposals.is_review(t), t
     for t in ("Add a price filter", "Review page for products", "Create the inventory list", "Inventory screen"):
-        assert not proposals.is_review(t) and not TA.is_analysis("dev", t), t
+        assert not proposals.is_review(t), t
     assert proposals.classify("Encrypt the session secrets") == "security"
     assert proposals.classify("Increase test coverage") == "quality"
     assert proposals.classify("Add a dark mode") == "feature"

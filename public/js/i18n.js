@@ -33,8 +33,8 @@ export function translatePage(root = document.documentElement) {
 
 // Etiquetas fijas que manda el servidor en castellano (roles, idiomas y calidades de las voces, niveles de «Cuánto
 // piensa», títulos de la ayuda…). Se traducen al llegar, solo en estos mensajes y campos: lo demás son datos.
-const LABELED = new Set(["users", "role", "voices", "opencode", "usage", "help", "agent_effort", "agents", "agent", "team", "team_powers", "pulse", "system"]);
-const MORE = { help: ["title", "description"], team_powers: ["lose"], pulse: ["detail"], team: ["description"] };   // además de FIELDS
+const LABELED = new Set(["users", "role", "voices", "opencode", "usage", "help", "agent_effort", "team", "pulse", "system"]);
+const MORE = { help: ["title", "description"], pulse: ["detail"], team: ["description"] };   // además de FIELDS
 const FIELDS = new Set(["role_label", "lang_name", "country", "quality", "same", "hint", "label"]);
 const label = (s) => dict[s] ?? s.split(" · ").map((x) => dict[x] ?? x).join(" · ");
 

@@ -36,7 +36,9 @@ def _home(tmp_path):
     return home
 
 
-def test_team_reads_profiles_and_tasks(tmp_path):
+def test_team_reads_profiles_and_tasks(tmp_path, monkeypatch):
+    monkeypatch.setattr("hmi.crew.root", lambda: tmp_path / "hermes" / "profiles")
+    monkeypatch.setattr("hmi.worker.model_for", lambda name, body="": "local/otro-modelo.gguf")
     t = team.team(_home(tmp_path))
     assert [p["id"] for p in t["profiles"]] == ["default", "dev"]
     main, dev = t["profiles"]

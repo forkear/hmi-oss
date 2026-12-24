@@ -1,11 +1,14 @@
 """Acciones del panel Equipo: qué comandos de Hermes se ejecutan, en qué orden y con qué resguardos."""
 
 import asyncio
+import dataclasses
 import json
+import time
 from pathlib import Path
 
 import pytest
 
+from hmi import crew
 from hmi import team_actions as A
 from hmi.team_actions import TeamError
 
@@ -15,31 +18,28 @@ def env(tmp_path, monkeypatch):
     home = tmp_path / "home"
     hermes = home / ".hermes"
     (hermes / "profiles").mkdir(parents=True)
+    (hermes / "config.yaml").write_text("model: {provider: custom, base_url: http://gpu/v1, default: qwen}\n")
+    (tmp_path / "data").mkdir()
+    s = dataclasses.replace(A.settings, data_dir=tmp_path / "data", hermes_home=hermes)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
-    monkeypatch.setattr(A, "profile_dir", lambda name: hermes / "profiles" / name)
-    monkeypatch.setattr(A, "existing_profiles", lambda: {p.name for p in (hermes / "profiles").iterdir()})
+    monkeypatch.setattr(A, "settings", s)
+    monkeypatch.setattr(crew, "settings", s)
     monkeypatch.setattr(A, "trash_dir", lambda: tmp_path / "trash")
     calls = []
 
     async def fake(*args, timeout=120):
         calls.append(list(args))
-        if args[:2] == ("profile", "create"):        # como --clone: trae la memoria de Aurora
-            p = hermes / "profiles" / args[2]
-            (p / "memories").mkdir(parents=True)
-            (p / "memories" / "MEMORY.md").write_text("Wallet EVM de Aurora: 0xABCD...")
-            (p / "lancedb").mkdir()
-            (p / "profile.yaml").write_text("description: x\n")
-        if args[:2] == ("profile", "export"):
-            Path(args[args.index("-o") + 1]).write_bytes(b"tar")
-        if args[:2] == ("profile", "delete"):
-            import shutil
-            shutil.rmtree(hermes / "profiles" / args[-1])
+        if args[:2] == ("profile", "import"):            # una copia de cuando era un perfil de Hermes
+            p = hermes / "profiles" / args[-1]
+            p.mkdir()
+            (p / "config.yaml").write_text("model: {default: m}\n")
+            (p / "SOUL.md").write_text("Recibís tareas por el kanban de Hermes.")
         if args[:2] == ("kanban", "create"):
             return 'Creada\n{"id": "t_abc123", "status": "ready"}'
         return "ok"
 
     monkeypatch.setattr(A, "run_hermes", fake)
-    return {"home": home, "hermes": hermes, "calls": calls, "trash": tmp_path / "trash"}
+    return {"home": home, "calls": calls, "trash": tmp_path / "trash"}
 
 
 def run(c):
@@ -56,24 +56,8 @@ def test_names_are_normalized():
     assert A.check_name(" Dev2 ") == "dev2"
 
 
-def test_create_agent_replaces_cloned_memory(env):
-    r = run(A.create_agent("investigador", "research", engine="hermes"))
-    p = env["hermes"] / "profiles" / "investigador"
-    assert r["name"] == "investigador"
-    assert ["profile", "create", "investigador", "--clone", "--no-alias"] in env["calls"]
-    assert env["calls"][-2][:3] == ["profile", "describe", "investigador"]
-    assert env["calls"][-1] == ["-p", "investigador", "config", "set", "terminal.timeout", "1500"]
-    assert "0xABCD" not in (p / "memories" / "MEMORY.md").read_text()          # sin la memoria de Aurora
-    assert not (p / "lancedb").exists()
-    soul = (p / "SOUL.md").read_text()
-    assert "investigador" in soul and "{name}" not in soul and "MEDIA:" in soul
-    assert (env["home"] / "equipo" / "investigador").is_dir()
-    with pytest.raises(TeamError, match="ya existe"):
-        run(A.create_agent("investigador", "research", engine="hermes"))
-
-
-def test_delete_exports_before_deleting(env):
-    run(A.create_agent("dev2", "dev", engine="hermes"))
+def test_delete_keeps_a_copy(env):
+    run(A.create_agent("dev2", "dev"))
     work = env["home"] / "equipo" / "dev2"
     (work / "algo.txt").write_text("x")
     env["calls"].clear()
@@ -81,33 +65,38 @@ def test_delete_exports_before_deleting(env):
         run(A.delete_agent("dev2", True, running=True))
     assert env["calls"] == []                                                   # no tocó nada
     r = run(A.delete_agent("dev2", True, running=False))
-    kinds = [c[:2] for c in env["calls"]]
-    assert kinds == [["profile", "export"], ["profile", "delete"]]              # primero la copia
-    assert not (env["hermes"] / "profiles" / "dev2").exists() and not work.exists()
+    assert "dev2" not in crew.names() and not work.exists()
     listing = A.trash_listing()
     assert listing[0]["name"] == "dev2" and listing[0]["workspace"]
     assert (env["trash"] / listing[0]["workspace"] / "algo.txt").exists()       # la carpeta no se borró
     env["calls"].clear()
     run(A.restore_agent(r["trash"]))
-    assert env["calls"][0][:2] == ["profile", "import"] and (work / "algo.txt").exists()
+    assert "dev2" in crew.names() and "Dev2" in (crew.dir_of("dev2") / "SOUL.md").read_text() and (work / "algo.txt").exists()
     assert A.trash_listing() == []
     assert list(env["trash"].glob("*.tar.gz")) == []                           # restaurado: sin copia vieja
 
 
+def test_restoring_an_old_hermes_agent_adopts_it(env):
+    env["trash"].mkdir()
+    (env["trash"] / "vieja.tar.gz").write_bytes(b"tar")
+    A._save_trash([{"id": "vieja-1", "name": "vieja", "ts": time.time(), "files": ["vieja.tar.gz"], "archive": "vieja.tar.gz"}])
+    run(A.restore_agent("vieja-1"))
+    assert "vieja" in crew.names() and "kanban de Hermes" not in (crew.dir_of("vieja") / "SOUL.md").read_text()
+
+
 def test_delete_permanent_leaves_nothing(env):
-    run(A.create_agent("dev3", "dev", engine="hermes"))
+    run(A.create_agent("dev3", "dev"))
     work = env["home"] / "equipo" / "dev3"
     (work / "algo.txt").write_text("x")
     env["calls"].clear()
     run(A.delete_agent("dev3", True, running=False, permanent=True))
-    assert [c[:2] for c in env["calls"]] == [["profile", "delete"]]             # sin exportar copia
-    assert not (env["hermes"] / "profiles" / "dev3").exists() and not work.exists()
+    assert "dev3" not in crew.names() and not work.exists()
     assert A.trash_listing() == []
     assert not env["trash"].exists() or [f.name for f in env["trash"].iterdir()] == ["index.json"]
 
 
 def test_purge_trash_removes_copy_and_folder(env):
-    run(A.create_agent("dev4", "dev", engine="hermes"))
+    run(A.create_agent("dev4", "dev"))
     r = run(A.delete_agent("dev4", True, running=False))
     assert len(list(env["trash"].iterdir())) == 3                              # index + copia + carpeta
     A.purge_trash(r["trash"])
@@ -125,7 +114,7 @@ def test_delete_refuses_unknown_or_main(env):
 
 
 def test_assign_task(env, monkeypatch):
-    run(A.create_agent("dev2", "dev", engine="hermes"))
+    run(A.create_agent("dev2", "dev"))
     env["calls"].clear()
 
     async def models(refresh=False):
@@ -139,7 +128,7 @@ def test_assign_task(env, monkeypatch):
     ws = args[args.index("--workspace") + 1]
     assert ws.startswith("dir:") and "/equipo/dev2/ordenar-fotos-por-fecha-" in ws and Path(ws[4:]).is_dir()
     body = args[args.index("--body") + 1]
-    assert "Modelo de OpenCode elegido para esta tarea: opencode/glm-free" in body and "programar" in body
+    assert "Modelo de OpenCode elegido para esta tarea: opencode/glm-free" in body and "equipo programar" not in body
     assert args[args.index("--max-retries") + 1] == "2"
     with pytest.raises(TeamError, match="modelo"):
         run(A.assign_task("dev2", "Otra", "algo", "inventado/x"))
@@ -171,31 +160,7 @@ def test_slug():
     assert json.dumps(A.ROLES["dev"]["label"])
 
 
-def test_stop_kills_only_kanban_workers(tmp_path):
-    import subprocess
-    import sys
-    import time as _t
-    # un "agente" falso con un hijo (como OpenCode)
-    code = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); time.sleep(60)"
-    worker = subprocess.Popen([sys.executable, "-c", code, "kanban_worker_client"])
-    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    _t.sleep(0.8)
-    kids = subprocess.run(["ps", "-o", "pid=", "--ppid", str(worker.pid)], capture_output=True, text=True).stdout.split()
-    assert kids
-    try:
-        assert A._kill_worker(other.pid) is False and other.poll() is None      # no es un agente: no se toca
-        assert A._kill_worker(worker.pid) is True
-        worker.wait(5)
-        _t.sleep(0.3)
-        assert all(not Path(f"/proc/{k}").exists() or "zombie" in Path(f"/proc/{k}/status").read_text().lower() for k in kids)
-        assert A._kill_worker(None) is False
-    finally:
-        other.kill()
-        worker.kill()
-
-
 def test_stop_task_blocks_first(env, monkeypatch):
-    monkeypatch.setattr(A, "_worker_pid", lambda task_id: None)
     msg = run(A.stop_task("t_abc123", "pará"))
     assert env["calls"][-1] == ["kanban", "block", "t_abc123", "pará", "--kind", "needs_input"]
     assert msg.startswith("Tarea detenida")
@@ -223,31 +188,6 @@ def test_unblock_releases_triage(env, monkeypatch):
     monkeypatch.setattr(A, "_RELEASE", "print('no')")
     with pytest.raises(A.TeamError):
         run(A.task_action("t_abc123", "unblock"))
-
-
-def test_analysis_tasks_get_review_rule_first(env, monkeypatch):
-    monkeypatch.setattr(A, "agent_role", lambda name: {"sec": "security"}.get(name, ""))
-    assert A.is_analysis("dev", "Revisar código nuevo")
-    assert A.is_analysis("dev", "Auditar SSRF del scraper")
-    assert A.is_analysis("sec", "Seguridad del login")
-    assert not A.is_analysis("sec", "Aplicar correcciones críticas de la auditoría")
-    assert not A.is_analysis("dev", "Agregar modo oscuro")
-    rules = A.task_rules("sec", "Auditar SSRF", Path("/w"))
-    assert rules.index(A.ANALYSIS_MARK) < rules.index("equipo programar")
-    assert A.ANALYSIS_MARK not in A.task_rules("dev", "Agregar modo oscuro", Path("/w"))
-
-
-def test_ensure_rules_backfills_old_tasks(env, monkeypatch):
-    monkeypatch.setattr(A, "agent_role", lambda name: "")
-    task = {"title": "Auditar SSRF", "body": "Pedido viejo sin reglas", "assignee": "darkbit",
-            "workspace_kind": "dir", "workspace_path": "/w/p"}
-    monkeypatch.setattr(A, "_raw_task", lambda task_id: task)
-    assert run(A.ensure_rules("t_abc123"))
-    edit = next(c for c in env["calls"] if c[:2] == ["kanban", "edit"])
-    body = edit[edit.index("--body") + 1]
-    assert body.startswith("Pedido viejo sin reglas") and A.ANALYSIS_MARK in body and "equipo programar" in body
-    task["body"] = body                                     # ya las tiene: no la vuelve a tocar
-    assert not run(A.ensure_rules("t_abc123"))
 
 
 def test_hermes_is_always_the_hmi_one(monkeypatch):

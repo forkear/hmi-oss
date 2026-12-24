@@ -34,7 +34,6 @@ LISTEN = os.environ.get("HMI_GUARD_SOCKET", "/run/hmi-docker/docker.sock")
 HOME = os.environ.get("HMI_HOME", "").rstrip("/")
 IMAGES = tuple(i for i in os.environ.get("HMI_GUARD_IMAGES", "hmi-sandbox:").split(",") if i)
 NETWORKS = set(os.environ.get("HMI_GUARD_NETWORKS", "hmi-sandbox,none").split(","))
-VOLUMES = set(os.environ.get("HMI_GUARD_VOLUMES", "hmi-run").split(","))
 SANDBOX_LABEL = ("hmi-sandbox", "1")
 STACK_LABEL = ("hmi.stack", "1")          # los servicios del stack: se pueden reiniciar
 EXEC_LABEL = ("hmi.exec", "1")            # la base de datos: se puede ejecutar psql adentro
@@ -149,8 +148,6 @@ def check_bind(bind: str) -> None:
         raise Denied(f"montaje inválido: {bind}")
     src, opts = parts[0], (parts[2] if len(parts) > 2 else "")
     if not src.startswith("/"):
-        if src in VOLUMES:
-            return
         raise Denied(f"volumen no permitido: {src}")
     if not HOME or not _under(src, HOME):
         raise Denied(f"solo se pueden montar carpetas de la HMI: {src}")
@@ -409,9 +406,6 @@ async def main() -> None:
     uid, gid = int(os.environ.get("HMI_UID", "0")), int(os.environ.get("HMI_GID", "0"))
     os.chmod(LISTEN, 0o660)
     os.chown(LISTEN, uid, gid)
-    # el volumen del socket del equipo (hmi-run) nace de root: que sea del usuario de la HMI
-    if os.path.isdir("/run/hmi"):
-        os.chown("/run/hmi", uid, gid)
     log.info("guardián de Docker escuchando en %s (imágenes: %s; redes: %s)", LISTEN, ", ".join(IMAGES), ", ".join(NETWORKS))
     async with server:
         await server.serve_forever()

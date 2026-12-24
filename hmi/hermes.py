@@ -53,22 +53,6 @@ CHANNEL_PROMPT = (
 )
 
 
-# Para un subagente del equipo (perfil de Hermes) que habla directo con el usuario desde la HMI.
-SUBAGENT_PROMPT = (
-    "Este mensaje llega por la HMI: el usuario te habla directo a vos (no es una tarea del kanban). "
-    "Tu respuesta se muestra en pantalla y se lee en voz alta con Piper: respondé en castellano, natural y "
-    "breve, como cara a cara, sin markdown, listas ni emojis salvo que haga falta (código, datos). "
-    "Respondé directamente: no escribas tu razonamiento ni notas para vos.\n"
-    "Empezá la respuesta con una etiqueta de ánimo entre corchetes (no se muestra ni se lee): [neutral] "
-    "[alegria] [sorpresa] [tristeza] [cansancio] [enojo]. Opcional: [asentir] o [negar].\n"
-    "Lo que hacés con tus herramientas se ve solo en el monitor de la pantalla: no leas comandos ni salidas "
-    "largas, resumí lo importante.\n"
-    "Si el usuario te pide trabajo sobre un proyecto del equipo, trabajá en su carpeta "
-    "(~/equipo/proyectos/<proyecto>/): leé AGENTS.md y NOTAS.md, trabajá sobre los archivos existentes, "
-    "actualizá NOTAS.md al terminar y no modifiques AGENTS.md."
-)
-
-
 # Nota que Hermes agrega al texto del usuario cuando el mensaje traía una imagen.
 _IMAGE_NOTE = re.compile(r"\n*\[Image attached at: [^\]\n]*\](?:\n\[screenshot\])?")
 
@@ -87,48 +71,23 @@ class Event:
 
 
 class Hermes:
-    """Cliente de la API de Hermes. Habla con el agente elegido (`use_agent`): el agente principal en la raíz o un
-    subagente en /p/<nombre>/. Todo lo demás (sesiones, turnos, aprobaciones) va al agente actual."""
+    """Cliente de la API de Hermes, donde vive el agente principal: sesiones, turnos y aprobaciones."""
 
     def __init__(self, base_url: str, api_key: str):
         self.base_url = base_url
-        self.agent = "default"
-        self._clients: dict[str, httpx.AsyncClient] = {"default": self._make(base_url, api_key)}
-
-    @staticmethod
-    def _make(base_url: str, api_key: str) -> httpx.AsyncClient:
-        return httpx.AsyncClient(
+        self.client = httpx.AsyncClient(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"},
             # Hermes manda keepalive cada 10 s; un turno con herramientas puede ser largo.
             timeout=httpx.Timeout(connect=10, read=120, write=30, pool=10),
         )
 
-    @property
-    def client(self) -> httpx.AsyncClient:
-        return self._clients.get(self.agent) or self._clients["default"]
-
-    @client.setter
-    def client(self, value: httpx.AsyncClient) -> None:      # tests: inyectar un transporte falso
-        self._clients[self.agent] = value
-
-    def use_agent(self, name: str, base_url: str = "", api_key: str = "") -> None:
-        """Desde ahora todo va a ese agente. Los subagentes necesitan su URL y su clave."""
-        if name != "default":
-            old = self._clients.get(name)
-            if old is None or str(old.base_url).rstrip("/") != base_url.rstrip("/") \
-                    or old.headers.get("Authorization") != f"Bearer {api_key}":
-                self._clients[name] = self._make(base_url, api_key)
-        self.agent = name
-
     async def close(self) -> None:
-        for c in self._clients.values():
-            await c.aclose()
+        await self.client.aclose()
 
     async def health(self) -> bool:
-        """El gateway (siempre el principal: los subagentes viven en el mismo proceso)."""
         try:
-            r = await self._clients["default"].get("/health", timeout=3)
+            r = await self.client.get("/health", timeout=3)
             return r.status_code == 200
         except httpx.HTTPError:
             return False
@@ -164,7 +123,7 @@ class Hermes:
             "stream": True,
             "messages": [
                 {"role": "system", "content": i18n.prompt(
-                    identity.prompt_note() + CHANNEL_PROMPT if self.agent == "default" else SUBAGENT_PROMPT, i18n.current())},
+                    identity.prompt_note() + CHANNEL_PROMPT, i18n.current())},
                 {"role": "user", "content": content},
             ],
         }

@@ -30,11 +30,6 @@ def test_notice_waits_until_aurora_is_free(monkeypatch):
     assert sent == [] and len(A._notices) == 1
 
     monkeypatch.setattr(A.hub, "turn", None)
-    monkeypatch.setattr(A.hermes, "agent", "dev")          # hablás con un subagente: espera
-    run(A.deliver_notices())
-    assert sent == []
-
-    monkeypatch.setattr(A.hermes, "agent", "default")
     run(A.deliver_notices())
     assert len(sent) == 1 and sent[0][0] is c and sent[0][2] == "notice"
     assert sent[0][1].startswith("[Aviso del equipo]\ndev terminó") and "No crees tareas" in sent[0][1]

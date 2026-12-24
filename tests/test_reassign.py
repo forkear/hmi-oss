@@ -1,10 +1,10 @@
-"""Reasignar una tarea a otro agente: solo si no está trabajando, mismo motor, y del equipo del proyecto."""
+"""Reasignar una tarea a otro agente: solo si no está trabajando, y del equipo del proyecto."""
 
 import asyncio
 
 import pytest
 
-from hmi import crew, members, team, team_actions as A
+from hmi import members, team, team_actions as A
 
 
 @pytest.fixture
@@ -16,8 +16,7 @@ def board(monkeypatch):
         return ""
     monkeypatch.setattr(A, "run_hermes", fake)
     monkeypatch.setattr(team, "task_detail", lambda tid, *a, **k: dict(state["task"]) if tid == "t_abc123" else None)
-    monkeypatch.setattr(A, "existing_profiles", lambda: {"default", "dev", "maria", "viejo"})
-    monkeypatch.setattr(crew, "is_crew", lambda n: n != "viejo")
+    monkeypatch.setattr(A, "existing_profiles", lambda: {"default", "dev", "maria"})
     monkeypatch.setattr(members, "is_member", lambda slug, n: n in ("dev", "maria"))
     return state
 
@@ -55,11 +54,6 @@ def test_unknown_agent_and_same_agent(board):
         run(A.reassign_task("t_abc123", "nadie"))
     assert run(A.reassign_task("t_abc123", "dev")) == "Ya era de dev."
     assert board["calls"] == []
-
-
-def test_engines_must_match(board):
-    with pytest.raises(A.TeamError, match="motores distintos"):
-        run(A.reassign_task("t_abc123", "viejo"))
 
 
 def test_project_task_needs_a_member(board, monkeypatch):

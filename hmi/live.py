@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import sqlite3
 from pathlib import Path
 
@@ -130,7 +129,10 @@ def find_session(profile: str, task_id: str, since: float | None, home: Path) ->
 
 
 def _state_db(profile: str, home: Path) -> Path:
-    return home / "state.db" if profile in ("", "default", None) else home / "profiles" / profile / "state.db"
+    if profile in ("", "default", None):
+        return home / "state.db"
+    old = home / "profiles-archivados" / profile / "state.db"       # tareas de cuando era un perfil de Hermes
+    return old if old.is_file() else home / "profiles" / profile / "state.db"
 
 
 def hermes_steps(profile: str, session: str, after: int, home: Path | None = None, workspace: str | None = None) -> tuple[list[dict], int]:
@@ -225,8 +227,7 @@ def poll(task_id: str, cursor: dict) -> dict:
     steps, cursor["msg"] = hermes_steps(info["profile"], info["session"], cursor.get("msg", 0), workspace=info["workspace"])
     oc, cursor["oc"] = opencode_steps(info["workspace"], info["started"], cursor.get("oc", 0))
     finished = info["status"] not in ("running", "claimed")
-    loop = None if finished else loop_info(task_id)
-    return {"found": True, "items": steps, "oc": oc, "finished": finished, "status": info["status"], "loop": loop,
+    return {"found": True, "items": steps, "oc": oc, "finished": finished, "status": info["status"],
             "agent": info["profile"], "title": info["title"], "has_session": bool(info["session"])}
 
 
@@ -240,128 +241,3 @@ def opencode_used(task_id: str) -> bool | None:
     parts, _ = opencode_steps(info["workspace"], info["started"], 0)
     return bool(parts)
 
-
-LOOP = 5            # la misma llamada (herramienta + argumentos) tantas veces seguidas = parece trabado
-CYCLE_WARN = 3      # la misma secuencia de 2 a 6 llamadas repetida tantas vueltas = parece trabado
-CYCLE_MAX = 6       # largo máximo de la secuencia que se busca
-DONE_MARK = "SIGUIENTE PASO: el trabajo está hecho"     # lo que responde `equipo programar` cuando OpenCode terminó bien
-
-
-def _same_call(a, b) -> bool:
-    """Misma herramienta y argumentos casi iguales (cambian números, horas…)."""
-    import difflib
-    if a[0] != b[0]:
-        return False
-    return a[1] == b[1] or difflib.SequenceMatcher(None, a[1][:600], b[1][:600]).ratio() >= 0.9
-
-
-def find_loop(seq: list) -> tuple[int, int] | None:
-    """seq: llamadas de la más nueva a la más vieja, (herramienta, args, …). Devuelve (período, vueltas)
-    si el final de la sesión es la misma llamada repetida LOOP veces (período 1) o la misma secuencia de
-    2..CYCLE_MAX llamadas repetida CYCLE_WARN vueltas o más (A B C A B C …, que no tiene dos iguales seguidas)."""
-    best = None
-    for p in range(1, CYCLE_MAX + 1):
-        run = 0                                   # cuántas llamadas seguidas repiten la de p lugares atrás
-        while p + run < len(seq) and _same_call(seq[run], seq[run + p]):
-            run += 1
-        laps = (run + p) // p
-        if p > 1 and len({x[1] for x in seq[:p]}) < 2:
-            continue                              # "A A" no es un ciclo de 2: ya lo mide el período 1
-        need = LOOP if p == 1 else CYCLE_WARN
-        if laps >= need and (best is None or laps * p > best[1] * best[0]):
-            best = (p, laps)
-    return best
-
-
-# Relecturas: el bucle largo de las tareas de análisis. El agente lee 15-20 archivos o fragmentos, la charla se llena,
-# se resume, se olvida de lo leído y vuelve a leer lo mismo. Cada vuelta es larga y no es idéntica (cambia el orden,
-# alguna lectura nueva), así que find_loop (ciclos de hasta CYCLE_MAX) no la ve. Se cuenta cuántas lecturas
-# distintas se repiten en lo último que hizo.
-REREAD_DISTINCT = 6     # lecturas distintas repetidas para que cuente
-REREAD_WARN = 2         # …cada una al menos tantas veces: aviso
-REREAD_STOP = 3         # …tantas veces: se detiene
-_READ_CMD = re.compile(r"^\s*(?:cd [^&;]+(?:&&|;)\s*)?(?:sed -n|cat|head|tail|grep|rg|wc|ls|nl|awk)\b")
-
-
-def _is_read(name: str, raw) -> bool:
-    if name in ("read_file", "search_files"):
-        return True
-    if name != "terminal":
-        return False
-    try:
-        cmd = str((json.loads(raw) if isinstance(raw, str) else raw or {}).get("command") or "")
-    except (ValueError, AttributeError):
-        return False
-    return bool(_READ_CMD.match(cmd)) and ">" not in cmd.replace("2>&1", "").replace("2>/dev/null", "")
-
-
-def find_reread(seq: list, window: int = 80) -> tuple[int, int] | None:
-    """seq como en find_loop. Devuelve (lecturas distintas repetidas, vueltas) o None."""
-    from collections import Counter
-    c = Counter((x[0], x[1]) for x in seq[:window] if _is_read(x[0], x[2]))
-    reps = sorted((n for n in c.values() if n >= REREAD_WARN), reverse=True)
-    if len(reps) < REREAD_DISTINCT:
-        return None
-    return len(reps), reps[REREAD_DISTINCT - 1]
-
-
-def loop_info(task_id: str) -> dict | None:
-    """Si el agente repite lo mismo al final de su sesión (una llamada o una secuencia corta):
-    {"tool", "args", "times", "period", "done", "session"}. done = OpenCode ya había terminado el trabajo."""
-    info = run_info(task_id)
-    if not info or info["status"] not in ("running", "claimed") or not info["session"]:
-        return None
-    con = _ro(_state_db(info["profile"], settings.hermes_home))
-    if con is None:
-        return None
-    try:
-        rows = con.execute("SELECT tool_calls FROM messages WHERE session_id = ? AND role = 'assistant' AND tool_calls IS NOT NULL "
-                           "ORDER BY id DESC LIMIT 80", (info["session"],)).fetchall()
-        done = con.execute("SELECT 1 FROM messages WHERE session_id = ? AND role = 'tool' AND instr(content, ?) > 0 LIMIT 1",
-                           (info["session"], DONE_MARK)).fetchone() is not None
-    except sqlite3.Error:
-        return None
-    finally:
-        con.close()
-    seq = []
-    for r in rows:
-        try:
-            calls = json.loads(r["tool_calls"] or "[]") or []
-        except ValueError:
-            continue
-        for c in reversed(calls):                 # dentro de un turno también, de la más nueva a la más vieja
-            fn = (c.get("function") or {}) if isinstance(c, dict) else {}
-            seq.append((fn.get("name") or "?", str(fn.get("arguments") or "")[:600], fn.get("arguments")))
-    found = find_loop(seq[:60])
-    if not found:
-        rr = find_reread(seq)
-        if not rr:
-            return None
-        files = []
-        for name, _, raw in seq:
-            if _is_read(name, raw):
-                summary, _ = _args(raw)
-                short = _short(summary, info["workspace"])
-                if short not in files:
-                    files.append(short)
-        return {"tool": "lectura", "args": f"{rr[0]} lecturas repetidas", "times": rr[1], "period": rr[0], "reread": True,
-                "done": done, "session": info["session"], "files": [f[:120] for f in files[:15]]}
-    period, times = found
-    first = seq[0]
-    summary, _ = _args(first[2])
-    args = _short(summary, info["workspace"])
-    if period > 1:
-        tools = sorted({x[0] for x in seq[:period]})
-        args = f"ciclo de {period} pasos ({', '.join(tools)}), el último: {args}"
-    files = []                                    # lo que ya leyó (para la nota de rescate del reintento)
-    for name, _, raw in seq:
-        if name == "read_file":
-            try:
-                path = (json.loads(raw) if isinstance(raw, str) else raw or {}).get("path") or ""
-            except (ValueError, AttributeError):
-                path = ""
-            path = _short(path, info["workspace"]) if path else ""
-            if path and path not in files:
-                files.append(path)
-    return {"tool": first[0], "args": args, "times": times, "period": period, "done": done, "session": info["session"],
-            "files": files[:15]}

@@ -6,13 +6,11 @@ Para cada tarea en curso se cruza:
   - kanban.db → la ejecución actual (pid del trabajador, último latido de Hermes, cuándo empezó);
   - <perfil>/state.db → la sesión del agente (pasos, llamadas al modelo, última actividad, última herramienta);
   - opencode.db → si OpenCode está trabajando ahora en la carpeta de la tarea;
-  - live.loop_info → si repite lo mismo (posible bucle).
 
 Con eso cada tarea en curso tiene un "pulso":
   ok        hizo algo hace poco (o OpenCode está trabajando)
   quieto    no hace nada hace QUIET s: puede estar pensando una respuesta larga
   trabado   no hace nada hace STALL s, o su proceso ya no existe
-  bucle     repite la misma acción (live.LOOP veces o más)
 """
 
 from __future__ import annotations
@@ -129,8 +127,6 @@ def _opencode_active(workspace: str | None, window: float = 45) -> bool:
 
 
 def classify(now: float, run: dict) -> str:
-    if run.get("loop"):
-        return "bucle"
     if run.get("alive") is False:
         return "trabado"
     if run.get("opencode"):
@@ -202,10 +198,6 @@ def board(home: Path | None = None) -> dict:
             rd = {"started": run["started_at"], "heartbeat": run["last_heartbeat_at"] or r["last_heartbeat_at"],
                   "pid": pid, "alive": _alive(pid), "session": bool(info.get("session")),
                   "opencode": _opencode_active(ws), **stats}
-            loop = live.loop_info(r["id"]) if home == settings.hermes_home else None
-            if loop:
-                rd["loop"] = {"tool": loop["tool"], "args": _clip(loop["args"], 140), "times": loop["times"],
-                              "period": loop.get("period", 1), "done": loop.get("done", False)}
             rd["pulse"] = classify(now, rd)
             rd["idle"] = int(now - max([x for x in (rd.get("last_at"), rd.get("heartbeat"), rd.get("started")) if x] or [now]))
             t["run"] = rd
@@ -223,7 +215,7 @@ def board(home: Path | None = None) -> dict:
         p["blocked"] = sum(t["status"] == "blocked" for t in mine)
         p["review"] = sum(t["status"] == "review" for t in mine)
         if cur and cur.get("run"):
-            p["state"] = {"ok": "trabajando", "quieto": "quieto", "trabado": "trabado", "bucle": "bucle"}[cur["run"]["pulse"]]
+            p["state"] = {"ok": "trabajando", "quieto": "quieto", "trabado": "trabado"}[cur["run"]["pulse"]]
         elif cur:
             p["state"] = "arrancando"
         elif p["blocked"]:
@@ -245,8 +237,8 @@ def board(home: Path | None = None) -> dict:
 
 
 def alerts(data: dict) -> int:
-    """Cuántas cosas andan mal ahora: tareas trabadas o en bucle."""
-    return sum(1 for t in data.get("tasks", []) if (t.get("run") or {}).get("pulse") in ("trabado", "bucle"))
+    """Cuántas cosas andan mal ahora: tareas trabadas."""
+    return sum(1 for t in data.get("tasks", []) if (t.get("run") or {}).get("pulse") == "trabado")
 
 
 # ---------------------------------------------------------------- servicios (con caché: son llamadas de red)

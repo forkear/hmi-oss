@@ -555,9 +555,7 @@ export class PulseView {
         const r = t?.run;
         if (r) {
           // lo importante a la vista: qué tarea, qué paso y hace cuánto se movió
-          const lim = this.data?.limits || {};
-          s.textContent = r.loop ? (r.loop.period > 1 ? T`en círculo · ${r.loop.times}/${lim.cycle_stop ?? 5} vueltas` : T`en bucle · ${r.loop.times}/${lim.loop_stop ?? 8} repeticiones`)
-            : r.alive === false ? T("trabado · proceso caído")
+          s.textContent = r.alive === false ? T("trabado · proceso caído")
             : `${st[3]} · ${r.idle < 20 ? T("ahora") : T`hace ${ago(r.idle)}`}`;
           task.textContent = `▸ ${t.title}`;
           if (r.tool) step.textContent = `› ${verb(r.tool)}${r.tool_args ? ` ${r.tool_args}` : ""}`;
@@ -781,10 +779,6 @@ export class PulseView {
       const r = t.run;
       if (!r) return;
       row(T("Pulso"), T`${PULSE_TEXT[r.pulse] || r.pulse} · sin actividad hace ${ago(r.idle)}`, `is-${r.pulse}`);
-      const lim = this.data.limits || {};
-      if (r.loop?.period > 1) row(T("Repite"), T`en círculo, ${r.loop.times} vueltas (aviso a las ${lim.cycle_warn ?? 3}, se detiene a las ${lim.cycle_stop ?? 5}): ${r.loop.args}`, "is-bucle");
-      else if (r.loop) row(T("Repite"), T`${r.loop.times} veces (aviso a las ${lim.loop_warn ?? 5}, se detiene a las ${lim.loop_stop ?? 8}): ${r.loop.tool} · ${r.loop.args}`, "is-bucle");
-      if (r.loop?.done) row(T("Ojo"), T("OpenCode ya había terminado: si se detiene, vuelve a la cola para cerrarla"));
       if (r.tool) row(T("Último paso"), `${r.tool}${r.tool_args ? ` · ${r.tool_args}` : ""}`);
       if (r.activity) row(T("Hermes dice"), r.activity);
       if (r.tools != null) row(T("Pasos"), T`${plural(r.tools, T("herramienta"))} · ${plural(r.calls, T("llamada"))} al modelo`);
@@ -800,7 +794,6 @@ export class PulseView {
       tone = this.mainAct;
       const me = this.byAgent?.get("default");
       row(T("Ahora"), MAIN_LABELS[this.mainAct] || this.mainAct);
-      if (this.data.main?.talking_to && this.data.main.talking_to !== "default") row(T("En el chat"), T`estás hablando con ${this.data.main.talking_to}`);
       row(T("Modelo"), me?.model);
       const subs = (this.data.agents || []).filter((a) => !a.main);
       row(T("Equipo"), subs.map((a) => `${a.name} (${this._agentState(a)[3]})`).join(" · ") || T("sin subagentes"));
@@ -820,7 +813,7 @@ export class PulseView {
         act(T("Ver en vivo"), "pv-btn--main", () => this.d.openTask(t.id, true));
         this._stopBtn(act, t.id, title);
       }
-      act(T("Hablarle"), "", () => this.d.talkTo(a.id));
+      if (a.main) act(T("Hablarle"), "", () => this.d.talkTo(a.id));
     } else if (id.startsWith("task:")) {
       const t = this.byTask.get(id.slice(5)) || {};
       title = t.title || id.slice(5);

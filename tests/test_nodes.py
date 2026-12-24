@@ -47,7 +47,6 @@ def test_llamacpp(fake):
     n = N.probe(N.Node(id="a", url=N.norm_url("http://gpu:8080")))
     assert (n.ok, n.kind, n.context, n.sessions, n.busy, n.tokenize) == (True, "llamacpp", 81920, 2, 1, True)
     N.add("http://gpu:8080")
-    assert N.count_tokens("http://gpu:8080/v1", ["uno dos tres"]) == ([3], True)
 
 
 def test_ollama_reads_num_ctx(fake):
@@ -78,7 +77,6 @@ def test_mlx_and_generic_need_declared_values(fake):
     fake({"GET /v1/models": {"data": [{"id": "gpt", "owned_by": "openai"}]}})
     n = N.probe(N.Node(id="b", url=N.norm_url("https://api.example.com/v1")))
     assert (n.kind, n.context, n.ok) == ("openai", None, True)
-    assert N.count_tokens("", ["x" * 34]) == ([10], False)                  # sin tokenizador: estimado
 
 
 def test_down_node(fake):
@@ -142,8 +140,10 @@ def team(fake, monkeypatch, tmp_path):
     monkeypatch.setattr(N, "settings", dataclasses.replace(N.settings, hermes_home=home))
     monkeypatch.setattr(A, "profile_dir", lambda name: home / "profiles" / name)
     monkeypatch.setattr(A, "existing_profiles", lambda: {"dev", "maria"})
-    from hmi import context_limits
-    monkeypatch.setattr(context_limits, "apply_profile", lambda name: None)
+    where = {"dev": "gpu1/qwen", "maria": "gpu1/qwen"}          # «Programa con» de cada uno
+    monkeypatch.setattr("hmi.worker.model_for", lambda name, body="": where[name])
+    monkeypatch.setattr("hmi.team.provider_urls", lambda: {g: f"http://{g}:8080/v1" for g in ("gpu1", "gpu2")})
+    monkeypatch.setattr(N, "_test_where", where, raising=False)
 
     def slots(n):
         return [{"id": i, "is_processing": False} for i in range(n)]
@@ -170,27 +170,15 @@ def test_capacity_keeps_one_session_for_the_chat(team):
     assert cap["total"] == 1 and cap["by_node"][0]["reserved"] == 1
 
 
-def test_assign_spreads_agents_and_raises_capacity(team):
-    msg = N.assign("maria", "http://gpu2:8080", "otro")
-    assert "maria" in msg
-    cfg = yaml.safe_load((team / "profiles" / "maria" / "config.yaml").read_text())["model"]
-    assert cfg["base_url"] == "http://gpu2:8080/v1" and cfg["default"] == "otro"
-    assert "context_length" not in cfg                     # la memoria de trabajo del nodo nuevo, no la del viejo
+def test_agents_on_two_servers_raise_capacity(team):
+    N._test_where["maria"] = "gpu2/otro"
+    assert N.agent_node("maria") == {"url": "http://gpu2:8080/v1", "model": "otro"}
     assert N.agent_node("dev")["url"] == "http://gpu1:8080/v1"
     assert N.capacity()["total"] == 2                        # uno en cada servidor
     value, changed = N.apply_capacity()
     k = yaml.safe_load((team / "config.yaml").read_text())["kanban"]
     assert (value, changed) == (2, True) and k["max_in_progress"] == 2 and k["max_in_progress_per_profile"] == 1
     assert N.apply_capacity() == (2, False)                  # sin cambios, no pide reiniciar
-
-
-def test_assign_rejects_unknown_model_or_server(team):
-    with pytest.raises(N.NodeError):
-        N.assign("dev", "http://gpu2:8080", "no-existe")
-    with pytest.raises(N.NodeError):
-        N.assign("dev", "http://nadie:1", "qwen")
-    with pytest.raises(N.NodeError):
-        N.assign("fantasma", "http://gpu2:8080", "qwen")
 
 
 def test_vision_models_are_detected(fake):

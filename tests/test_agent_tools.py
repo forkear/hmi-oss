@@ -2,6 +2,7 @@
 
 import asyncio
 import dataclasses
+from pathlib import Path
 
 import pytest
 import yaml
@@ -143,3 +144,26 @@ def test_brief_says_when_there_are_no_agents(monkeypatch):
     run("agente_crear", nombre="pepe", rol="dev", descripcion="x")
     text = brief.build()
     assert "ninguno todavía" in text and "pepe" in text
+
+
+def test_tools_only_use_commands_that_exist():
+    """Las herramientas que por dentro corren un comando de `equipo`: que ninguna quede apuntando a uno que se sacó."""
+    import re
+    from hmi import mcp_server as M, team_cli
+    used = set(re.findall(r'(?:_cli\(|_text\(\[|argv = \[)"([a-z-]+)"', Path(M.__file__).read_text()))
+    known = set(re.findall(r'add_parser\("([a-z-]+)"', Path(team_cli.__file__).read_text()))
+    assert used and not used - known
+
+
+def test_database_tool_writes_the_address(tmp_path, monkeypatch):
+    from hmi import mcp_server as M, projects, sandbox
+    main, copy = tmp_path / "tienda", tmp_path / ".ramas" / "t_1"
+    main.mkdir()
+    copy.mkdir(parents=True)
+    monkeypatch.setattr(projects, "path_of", lambda slug: tmp_path / slug)
+    monkeypatch.setattr(sandbox, "ensure_database", lambda slug: f"postgres://{slug}@postgres/{slug}")
+    out = asyncio.run(M.a_base({}, {"slug": "tienda", "workspace": str(copy), "task": "t_1"}))
+    assert "DATABASE_URL" in out and "tienda@" not in out                      # la clave no va a la charla
+    assert all("DATABASE_URL=postgres://tienda" in (d / ".env").read_text() for d in (main, copy))
+    with pytest.raises(M.ToolError):
+        asyncio.run(M.a_base({}, {"slug": "", "workspace": str(copy)}))

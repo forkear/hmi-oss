@@ -1,8 +1,7 @@
-"""`python -m hmi.sandbox_setup [--aislar]`: lo que sandbox/setup.sh necesita de Python.
+"""`python -m hmi.sandbox_setup `: lo que sandbox/setup.sh necesita de Python.
 
   - MODEL_HOSTS: los servidores de modelos (host:puerto) de OpenCode y de los perfiles de Hermes que están en la red
     local: el proxy del entorno aislado los deja pasar (todo lo demás de la red local queda cortado).
-  - --aislar: pasa la terminal de cada subagente existente al entorno aislado (team_actions.isolate_profile).
 """
 
 from __future__ import annotations
@@ -54,11 +53,6 @@ def model_hosts() -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if "--aislar" in argv:
-        from .team_actions import hermes_profiles, isolate_profile
-        for name in hermes_profiles():
-            print(f"{name}: {'aislado' if isolate_profile(name) else 'ya estaba aislado'}")
-        return 0
     print(" ".join(model_hosts()))
     return 0
 

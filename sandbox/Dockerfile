@@ -10,7 +10,6 @@ LABEL hmi.image=1
 ARG HOST_HOME=/home/agente
 ARG HOST_UID=1000
 ARG HOST_GID=1000
-ARG HMI_DIR=/home/agente/codigos/hmi
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git curl ca-certificates build-essential sqlite3 postgresql-client \
@@ -46,10 +45,8 @@ RUN printf 'ignore-scripts=true\naudit=true\nfund=false\nupdate-notifier=false\n
  && git config --system init.defaultBranch main \
  && git config --system safe.directory '*'
 
-# `equipo` adentro del contenedor: habla con el servicio del equipo por un socket (no hay HMI acá adentro).
-COPY equipo-shim.py /usr/local/bin/equipo
 COPY forward.py /usr/local/bin/sandbox-forward
-RUN chmod 755 /usr/local/bin/equipo /usr/local/bin/sandbox-forward && mkdir -p "$HMI_DIR/scripts" && ln -s /usr/local/bin/equipo "$HMI_DIR/scripts/equipo"
+RUN chmod 755 /usr/local/bin/sandbox-forward
 
 ENV HOME=$HOST_HOME \
     HTTP_PROXY=http://proxy:3128 HTTPS_PROXY=http://proxy:3128 \

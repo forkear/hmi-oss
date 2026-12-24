@@ -40,7 +40,7 @@ def agent(tmp_path, monkeypatch):
     monkeypatch.setattr(A, "profile_dir", crew.dir_of)
     tasks = []
     monkeypatch.setattr(A, "_tasks_of", lambda name: tasks)
-    text = A.DIRECT_SOULS["dev"].replace("{name}", "Orion").replace("{lead}", "Aurora")
+    text = A.SOULS["dev"].replace("{name}", "Orion").replace("{lead}", "Aurora")
     crew.create("orion", "Programa", f"# SOUL.md — orion\n\n{text}", {"default": "qwen"})
     A.store_role("orion", "dev")
     return tasks

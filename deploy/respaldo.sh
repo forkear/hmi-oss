@@ -39,7 +39,7 @@ crear() {
   # pase lo que pase, vuelve a quedar como estaba
   seguir_andando() { rm -rf "$tmp"; [ -z "$estaba" ] || "${DC[@]}" up -d >/dev/null 2>&1 || true; }
   trap seguir_andando EXIT
-  "${DC[@]}" stop hmi equipo hermes >/dev/null 2>&1 || true
+  "${DC[@]}" stop hmi hermes >/dev/null 2>&1 || true
   paso "$(L "Guardo tus datos" "Saving your data")"
   postgres_listo || falla "$(L "la base de datos de los proyectos no responde: no hay respaldo" "the projects' database isn't responding: no backup was made")"
   docker exec hmi-postgres pg_dumpall -U postgres --clean --if-exists | gzip > "$tmp/postgres.sql.gz"
@@ -84,7 +84,7 @@ restaurar() {
   paso "$(L "Abro el respaldo" "Opening the backup")"
   tar -xzf "$d/datos.tar.gz" -C "$nueva" && [ -d "$nueva/data" ] && [ -d "$nueva/hermes" ] || { rm -rf "$nueva"; falla "$(L "el respaldo está incompleto: no toqué nada" "the backup is incomplete: nothing was touched")"; }
   paso "$(L "Cambio los datos" "Switching the data")"
-  "${DC[@]}" stop hmi equipo hermes >/dev/null 2>&1 || true
+  "${DC[@]}" stop hmi hermes >/dev/null 2>&1 || true
   mv "$CASA" "$vieja"; mv "$nueva" "$CASA"
   chmod 700 "$CASA"                       # el respaldo trae los permisos de entonces
   for r in .cache sandbox/cache actualizador; do [ ! -d "$vieja/$r" ] || [ -e "$CASA/$r" ] || { mkdir -p "$(dirname "$CASA/$r")"; mv "$vieja/$r" "$CASA/$r"; }; done

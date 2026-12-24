@@ -65,11 +65,9 @@ services:
       HMI_GID: ${HMI_GID}
       HMI_GUARD_IMAGES: "hmi-sandbox:"
       HMI_GUARD_NETWORKS: hmi-sandbox,none
-      HMI_GUARD_VOLUMES: hmi-run
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - guard:/run/hmi-docker
-      - run:/run/hmi                       # solo para dejarlo a nombre del usuario de la HMI
       - ${HMI_HOME}:${HMI_HOME}:ro        # para ver adónde llevan de verdad las carpetas que se piden montar
     network_mode: none
     labels: { hmi.stack: "1" }
@@ -103,18 +101,6 @@ services:
     networks: [interna, egress, sandbox]
     mem_limit: 3g
 
-  # `equipo` de los agentes: atiende el socket que ven los contenedores de trabajo (volumen hmi-run)
-  equipo:
-    <<: *common
-    container_name: hmi-equipo
-    command: ["equipo"]
-    volumes:
-      - ${HMI_HOME}:${HMI_HOME}
-      - guard:/run/hmi-docker
-      - run:/run/hmi
-    network_mode: none
-    mem_limit: 256m
-
   # Salida a internet de los contenedores de trabajo (solo HTTP/HTTPS y los servidores de modelos)
   proxy:
     build: ../sandbox/proxy
@@ -133,7 +119,7 @@ services:
     cap_add: [SETUID, SETGID]
     security_opt: [no-new-privileges]
 
-  # Una base Postgres para los proyectos que la pidan (`equipo base-de-datos`): cada uno con su base y su usuario
+  # Una base Postgres para los proyectos que la pidan: cada uno con su base y su usuario
   postgres:
     image: postgres:17-alpine
     container_name: hmi-postgres
@@ -161,5 +147,4 @@ networks:
 
 volumes:
   guard: { name: hmi-guard }
-  run: { name: hmi-run }
   pgdata: { name: hmi-pgdata }

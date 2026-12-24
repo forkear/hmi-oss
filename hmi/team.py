@@ -1,7 +1,7 @@
-"""Panel "Equipo": los subagentes del agente principal (perfiles de Hermes), sus tareas del kanban y OpenCode.
+"""Panel "Equipo": los subagentes del agente principal, sus tareas del kanban y OpenCode.
 
 Lectura
-  Perfiles: <HERMES_HOME> (el agente principal) y <HERMES_HOME>/profiles/<nombre>/ (profile.yaml con la
+  Perfiles: <HERMES_HOME> (el agente principal) y data/crew/<nombre>/ (profile.yaml con la
   descripción, config.yaml con el modelo). Tareas: <HERMES_HOME>/kanban.db en solo lectura (WAL de SQLite:
   leer no bloquea al despachador de Hermes).
 
@@ -62,11 +62,8 @@ def profiles(home: Path | None = None) -> list[dict]:
     """El agente principal y cada subagente, con descripción, modelo y personalidad (primer renglón)."""
     home = home or settings.hermes_home
     out = []
-    entries = [("default", home)] + sorted((p.name, p) for p in (home / "profiles").glob("*") if is_profile(p)) \
-        if (home / "profiles").is_dir() else [("default", home)]
-    if home == settings.hermes_home:                 # y los que trabajan con OpenCode directo (crew.py)
-        from . import crew
-        entries += sorted((n, crew.dir_of(n)) for n in crew.names() if n not in {e[0] for e in entries})
+    from . import crew
+    entries = [("default", home)] + sorted((n, crew.dir_of(n)) for n in crew.names())
     for name, path in entries:
         meta = _yaml(path / "profile.yaml")
         soul = ""
@@ -83,7 +80,6 @@ def profiles(home: Path | None = None) -> list[dict]:
                     "node": {"url": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("base_url") or ""),
                              "model": str(((cfg.get("model") or {}) if isinstance(cfg.get("model"), dict) else {}).get("default") or "")},
                     "eyes": _eyes(cfg),
-                    "engine": "opencode" if path.parent.name == "crew" else "hermes",
                     "soul": soul[:200]})
     return out
 
@@ -194,10 +190,6 @@ def tasks(home: Path | None = None, limit: int = 40) -> list[dict]:
                 "comments": [{"author": c["author"], "body": _clip(c["body"], 300), "at": c["created_at"]}
                              for c in comments]})
         out.sort(key=lambda t: (t["status"] not in ACTIVE[:2], 0))
-        from . import prereview                    # las de análisis que OpenCode está revisando antes de que arranquen
-        prep = prereview.active()
-        for t in out:
-            t["prep"] = prep.get(t["id"]) if t["status"] in ("blocked", "triage", "todo", "ready") else None
         return out
     except sqlite3.Error as e:
         log.warning("kanban: %s", e)
@@ -279,7 +271,7 @@ def team(home: Path | None = None) -> dict:
         p["last"] = {"title": last["title"], "at": last["completed"]} if last else None
         p["voice"] = voices.label(**voices.current(p["id"]))
         p["opencode"] = agent_opencode(p["id"]) if not p["main"] else ""
-        if p.get("engine") == "opencode":          # lo que se muestra es con lo que programa de verdad
+        if not p["main"]:                          # lo que se muestra es con lo que programa de verdad
             from .worker import model_for
             try:
                 p["programs"] = model_for(p["id"])
@@ -288,13 +280,13 @@ def team(home: Path | None = None) -> dict:
             if p["programs"]:
                 p["model"] = re.sub(r"-0000\d-of-0000\d\.gguf$|\.gguf$", "", p["programs"].split("/", 1)[-1])
         p["class"] = role_of(p)
-        if p.get("engine") == "opencode":
+        if not p["main"]:
             from .team_actions import custom_soul
             p["own_soul"] = custom_soul(p["id"], p["class"])
-        p["waiting"] = sum(t["status"] in ("blocked", "review", "triage") and not t.get("prep") for t in mine)  # espera una decisión tuya
-    from .team_actions import ROLES, trash_listing
+        p["waiting"] = sum(t["status"] in ("blocked", "review", "triage") for t in mine)  # espera una decisión tuya
+    from .team_actions import ROLES, SOULS, trash_listing
     return {"profiles": people, "tasks": items, "updated": int(time.time()),
-            "roles": [{"id": k, "label": v["label"], "description": v["description"], "soul": v["soul"]}
+            "roles": [{"id": k, "label": v["label"], "description": v["description"], "soul": SOULS[k]}
                       for k, v in ROLES.items()],
             "trash": trash_listing(), "projects": project_listing(),
             "notify": _notify_mode()}

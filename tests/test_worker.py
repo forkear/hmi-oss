@@ -17,18 +17,30 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_move_between_engines(home):
-    prof = home / "hermes" / "profiles" / "nova"
-    prof.mkdir()
-    (prof / "config.yaml").write_text("model: {base_url: http://x/v1, default: m}\n")
-    (prof / "SOUL.md").write_text("Sos Nova.")
-    (prof / "state.db").write_text("x")
-    crew.to_opencode("nova")
-    assert crew.is_crew("nova") and not prof.exists()
-    assert (crew.dir_of("nova") / "SOUL.md").read_text() == "Sos Nova."
-    assert not (crew.dir_of("nova") / "state.db").exists()           # lo de Hermes queda archivado
-    crew.to_hermes("nova")
-    assert prof.is_dir() and (prof / "state.db").exists() and not crew.is_crew("nova")
+def test_old_agents_are_adopted(home, monkeypatch):
+    """Los de cuando cada agente era un perfil de Hermes pasan solos al arrancar, sin perder nada."""
+    from hmi import team_actions as A
+    monkeypatch.setattr(A, "settings", crew.settings)
+    monkeypatch.setattr(A, "_lead_name", lambda: "Aurora")
+    old = ("Sos **nova**, desarrollador. Recibís tareas por el kanban de Hermes.\n- El código, con `equipo programar`.\n\n"
+           "<!-- hmi:opencode -->\n## Modelo para programar\nusá siempre `-m local/qwen` (…)\n<!-- /hmi:opencode -->\n")
+    for name, soul in (("nova", old), ("lola", "Sos Lola y hablás en verso. Buscás fuentes.")):
+        prof = home / "hermes" / "profiles" / name
+        prof.mkdir()
+        (prof / "config.yaml").write_text("model: {base_url: http://x/v1, default: m}\n")
+        (prof / "profile.yaml").write_text("description: Programa cosas\n" if name == "nova" else "description: Investiga\n")
+        (prof / "SOUL.md").write_text(soul)
+        (prof / "state.db").write_text("x")
+    assert A.adopt_old_agents() == ["lola", "nova"]
+    assert crew.names() == {"nova", "lola"} and A.hermes_profiles() == set()
+    assert (home / "hermes" / "profiles-archivados" / "nova" / "state.db").exists()      # lo de Hermes queda archivado
+    text = (crew.dir_of("nova") / "SOUL.md").read_text()
+    assert "equipo programar" not in text and "Programás vos" in text                    # las instrucciones de ahora…
+    assert A.agent_opencode("nova") == "local/qwen" and A.stored_role("nova") == "dev"      # …con su modelo y su rol
+    assert (crew.dir_of("nova") / "SOUL-anterior.md").read_text() == old
+    assert "en verso" in (crew.dir_of("lola") / "SOUL.md").read_text()                     # las propias no se tocan
+    assert A.stored_role("lola") == "research"
+    assert A.adopt_old_agents() == []                                                     # una sola vez
 
 
 def test_pick_respects_agent_and_server_slots(monkeypatch):
@@ -100,7 +112,7 @@ def test_create_direct_agent(home, monkeypatch):
     monkeypatch.setattr(A, "team_root", lambda: home / "equipo")
     monkeypatch.setattr(A, "store_role", lambda *a: None)
     r = asyncio.run(A.create_agent("orion", "dev"))
-    assert r["engine"] == "opencode" and crew.is_crew("orion")
+    assert r["role"] == "dev" and crew.is_crew("orion")
     soul = (crew.dir_of("orion") / "SOUL.md").read_text()
     assert "Orion" in soul and "equipo programar" not in soul
     assert "base_url: http://gpu/v1" in (crew.dir_of("orion") / "config.yaml").read_text()
@@ -123,49 +135,6 @@ def test_branch_merges_into_project(tmp_path, monkeypatch):
     (wt / "b.txt").write_text("dos\n")
     assert worker.close_branch(base, wt, {"id": "t_1", "title": "Agregar b"}, "nova", True) == ""
     assert (base / "b.txt").read_text() == "dos\n" and not wt.exists()
-
-
-def test_orphans_reclaims_only_runs_from_before_the_restart(monkeypatch, tmp_path):
-    import asyncio
-    import sqlite3
-    from hmi import team_actions
-    db = tmp_path / "kanban.db"
-    con = sqlite3.connect(db)
-    con.executescript("CREATE TABLE tasks (id TEXT, assignee TEXT, status TEXT);"
-                      "CREATE TABLE task_runs (id INTEGER PRIMARY KEY, task_id TEXT, started_at REAL);"
-                      "INSERT INTO tasks VALUES ('old','nova','running'),('new','nova','running'),('mine','orion','running');"
-                      "INSERT INTO task_runs (task_id, started_at) VALUES ('old',100),('new',100),('new',300),('mine',100);")
-    con.commit()
-    con.close()
-    monkeypatch.setattr(worker, "_kanban", lambda: (lambda c: (setattr(c, "row_factory", sqlite3.Row), c)[1])(sqlite3.connect(db)))
-    monkeypatch.setattr(worker, "hermes_started", lambda: 200.0)
-    monkeypatch.setattr(crew, "names", lambda: {"orion"})
-    done = []
-
-    async def fake(*args, **k):
-        done.append(args)
-        return ""
-
-    monkeypatch.setattr(team_actions, "run_hermes", fake)
-    asyncio.run(worker.orphans())
-    assert done == [("kanban", "reclaim", "old")]
-
-
-def test_engine_all(monkeypatch):
-    import asyncio
-    from hmi import team_actions as A
-    monkeypatch.setattr(A, "hermes_profiles", lambda: {"nova", "iris"})
-    calls = []
-
-    async def fake(name, engine):
-        if name == "iris":
-            raise A.TeamError("iris está trabajando")
-        calls.append((name, engine))
-        return "ok"
-
-    monkeypatch.setattr(A, "set_engine", fake)
-    out = asyncio.run(A.set_engine_all("opencode"))
-    assert calls == [("nova", "opencode")] and "nova" in out and "iris" in out
 
 
 @pytest.mark.asyncio

@@ -12,7 +12,6 @@ fi
 case "${1:-hmi}" in
   hmi)    exec python server.py ;;
   hermes) exec hermes gateway run ;;
-  equipo) exec python -m hmi.equipo_gateway ;;
   guard)  exec python -m hmi.docker_guard ;;
   setup)  exec python -m hmi.installer ;;
   doctor) exec python -m hmi.doctor ;;

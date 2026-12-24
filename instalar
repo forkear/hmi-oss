@@ -169,6 +169,8 @@ set_env MODEL_HOSTS "$MODEL_HOSTS"
 # ---------------------------------------------------------------- 4. arrancar
 paso "$(L "Arrancando" "Starting")"
 docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build >/dev/null
+# el servicio de los agentes de antes ya no existe
+if [ "$(docker inspect -f '{{index .Config.Labels "hmi.stack"}}' hmi-equipo 2>/dev/null)" = 1 ]; then docker rm -f hmi-equipo >/dev/null 2>&1 || true; docker volume rm hmi-run >/dev/null 2>&1 || true; fi
 ok "$(L "stack en marcha" "stack running")"
 SUBNET="$(sed -n 's/^HMI_SANDBOX_SUBNET=//p' deploy/.env)"; SUBNET="${SUBNET:-172.31.250.0/24}"
 if [ "$SUBNET" = 172.31.250.0/24 ]; then FW_UNIT=hmi-sandbox-firewall; else FW_UNIT="hmi-sandbox-firewall-$(printf '%s' "$SUBNET" | tr './' '--')"; fi

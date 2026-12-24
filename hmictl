@@ -22,7 +22,7 @@ DC=(docker compose -f deploy/compose.yaml --env-file deploy/.env)
 servicios() { "${DC[@]}" ps -a --format '{{.Service}}|{{.State}}|{{.Status}}'; }
 para_que() {
   case "$1" in
-    hmi) echo "$(L "la aplicación" "the application")" ;; hermes) echo "$(L "el agente principal" "the main agent")" ;; equipo) echo "$(L "los pedidos de los agentes" "the agents' requests")" ;;
+    hmi) echo "$(L "la aplicación" "the application")" ;; hermes) echo "$(L "el agente principal" "the main agent")" ;;
     guard) echo "$(L "guardián de Docker" "Docker guard")" ;; proxy) echo "$(L "salida a internet de los agentes" "the agents' internet access")" ;; postgres) echo "$(L "base de datos de los proyectos" "the projects' database")" ;;
   esac
 }

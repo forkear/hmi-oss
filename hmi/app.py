@@ -29,7 +29,7 @@ from .auth import COOKIE_NAME
 from .config import settings
 from .conversations import (HIDDEN_SOURCES, clear_current_session, conversation_history, current_session, delete_inactive, history_payload,
                             new_session_id, push_context, push_session_info, resume_context, session_list,
-                            session_summary, switch_session, agent_info, restore_agent, switch_agent)
+                            session_summary, switch_session, agent_info, restore_agent)
 from urllib.parse import quote
 
 from .forget import ForgetError
@@ -38,7 +38,7 @@ from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
                       passwords, sessions, state, stt, tts, users, vision, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
+from . import agents, app_update, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .turn import parse_image, shot_id, start_turn
@@ -69,16 +69,14 @@ async def lifespan(_app: FastAPI):
                 log.info("notas por persona: el USER.md compartido pasó a %s", moved)
         except Exception:  # noqa: BLE001
             log.exception("no pude actualizar skills e instrucciones del agente principal")
+    try:                                      # los agentes de cuando eran perfiles de Hermes (también los importados)
+        await asyncio.to_thread(team_actions.adopt_old_agents)
+    except Exception:  # noqa: BLE001
+        log.exception("no pude poner al día a los agentes de antes")
     try:                                      # «Programa con» único (una vez, desde el «Dónde piensa» viejo)
         await asyncio.to_thread(team_actions.migrate_crew_models)
     except Exception:  # noqa: BLE001
         log.exception("no pude pasar los modelos de los agentes a «Programa con»")
-    if settings.stack:                        # en el stack, todo subagente trabaja aislado (también los importados)
-        for name in sorted(team_actions.hermes_profiles()):
-            try:
-                await asyncio.to_thread(team_actions.isolate_profile, name)
-            except Exception:  # noqa: BLE001 — un perfil roto no frena el arranque
-                log.exception("no pude aislar a %s", name)
     old_merit = settings.data_dir / "merit.json"         # el mérito y los niveles ya no existen: queda archivado
     if old_merit.exists():
         try:
@@ -103,7 +101,7 @@ async def lifespan(_app: FastAPI):
     meeting_clock = asyncio.create_task(meeting_schedule.loop()) \
         if os.environ.get("HMI_MEETING_SCHEDULE", "1") != "0" else None
     preview.server.start()                    # https://p-<proyecto>.<dominio>, detrás de nginx
-    # HMI_WORKER=0: sin trabajador propio (las tareas de los agentes con OpenCode directo quedan en cola)
+    # HMI_WORKER=0: sin trabajador propio (las tareas quedan en cola)
     from . import worker
     work_loop = asyncio.create_task(worker.loop()) if os.environ.get("HMI_WORKER", "1") != "0" else None
     from . import usage
@@ -453,8 +451,7 @@ async def ws_endpoint(ws: WebSocket):
                                    "voice": voices.available(),
                                    "session": await current_session(),
                                    "agent": agent_info(),
-                                   "main_name": identity.main_name(),
-                                   "agents": await asyncio.to_thread(agents.listing, hermes.agent)})
+                                   "main_name": identity.main_name()})
                 if hub.turn is None:          # medida fresca (la guardada puede venir de antes de un reinicio)
                     asyncio.create_task(push_context(state.session_id))
                 if users_allowed(client.role, "app_update"):
@@ -469,20 +466,6 @@ async def ws_endpoint(ws: WebSocket):
                     state.update(team_notify=mode)
                     log.info("equipo: avisos → %s", mode)
                     await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
-            elif kind == "agents":
-                await client.send({"type": "agents", "current": agent_info(),
-                                   "agents": await asyncio.to_thread(agents.listing, hermes.agent)})
-            elif kind == "agent":
-                name = str(msg.get("id") or "")[:40]
-                if hub.turn is not None:
-                    await client.send({"type": "error", "message": T("Esperá a que termine la respuesta para cambiar de agente.")})
-                elif name == hermes.agent:
-                    pass
-                elif not await asyncio.to_thread(agents.exists, name):
-                    await client.send({"type": "error", "message": T("Ese agente ya no está en el equipo.")})
-                else:
-                    await switch_agent(name)
-                    await hub.broadcast({"type": "voice_current", "current": voices.current()})
             elif kind == "settings":
                 client.tts = bool(msg.get("tts"))
             elif kind == "chat":
@@ -626,7 +609,7 @@ async def ws_endpoint(ws: WebSocket):
             elif kind == "team":
                 asyncio.create_task(send_team(client))
             elif kind in ("team_create", "team_delete", "team_restore", "team_purge", "team_assign", "team_task", "team_queue", "team_request",
-                          "team_project", "team_project_action", "team_engine", "team_role"):
+                          "team_project", "team_project_action", "team_role"):
                 asyncio.create_task(team_do(client, kind, msg))
             elif kind.startswith("meeting_"):
                 asyncio.create_task(meeting_live.handle(client, kind, msg))
@@ -634,13 +617,13 @@ async def ws_endpoint(ws: WebSocket):
                 watch_pulse(client, bool(msg.get("on")))
             elif kind == "team_watch":
                 watch_task(client, str(msg.get("id") or "")[:60] if msg.get("on") else "")
-            elif kind in ("team_powers", "team_power_set", "team_context", "team_context_set"):
+            elif kind in ("team_context", "team_context_set"):
                 asyncio.create_task(team_tuning(client, kind, msg))
             elif kind == "usage":
                 asyncio.create_task(send_usage(client, msg))
             elif kind in ("agent_effort", "agent_effort_set"):
                 asyncio.create_task(agent_effort(client, kind, msg))
-            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_assign", "node_eyes"):
+            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_eyes"):
                 asyncio.create_task(nodes_action(client, kind, msg))
             elif kind == "team_task_detail":
                 tid = str(msg.get("id") or "")[:60]
@@ -693,7 +676,7 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(send_voices(client))
             elif kind == "restart_gateway":
                 if hub.turn:
-                    await client.send({"type": "error", "message": T("Esperá a que {0} termine de responder.", agents.label(hermes.agent))})
+                    await client.send({"type": "error", "message": T("Esperá a que {0} termine de responder.", agents.label(agents.MAIN))})
                     continue
                 asyncio.create_task(restart_gateway(client))
     except WebSocketDisconnect:
@@ -1085,8 +1068,6 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
             await asyncio.to_thread(team.remove_servers_at, url)       # también de OpenCode (salvo el predeterminado)
             await asyncio.to_thread(nodes.remove, url)
             note = T("Quitado. Si lo usa {0}, sigue apareciendo.", identity.main_name())
-        elif kind == "node_assign":
-            note = await asyncio.to_thread(nodes.assign, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         elif kind == "node_eyes":
             note = await asyncio.to_thread(nodes.assign_eyes, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind != "nodes")
@@ -1097,7 +1078,7 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
         cap = await asyncio.to_thread(nodes.capacity)
         await client.send({"type": "nodes", "nodes": [n.public() for n in items], "capacity": cap, "message": note,
                            "restart": restart})
-        if kind in ("node_assign", "node_eyes"):
+        if kind == "node_eyes":
             await send_team(client)
         if synced or kind == "node_remove":
             await send_opencode(client, refresh=True)
@@ -1134,37 +1115,22 @@ async def agent_effort(client: Client, kind: str, msg: dict) -> None:
 
 
 async def team_tuning(client: Client, kind: str, msg: dict) -> None:
-    """Poderes de cada agente (skills y herramientas) y memoria de trabajo (contexto) por modelo, con sus estadísticas."""
-    from . import context_limits, context_stats, powers
-    agent = str(msg.get("agent") or "")[:40]
+    """Memoria de trabajo (contexto) por modelo, con sus estadísticas."""
+    from . import context_limits, context_stats
     try:
-        if kind in ("team_powers", "team_power_set"):
-            note = ""
-            if kind == "team_power_set":
-                async with _team_lock:
-                    note = await asyncio.to_thread(powers.set_power, agent, str(msg.get("kind") or "")[:10],
-                                                   str(msg.get("item") or "")[:80], bool(msg.get("on")))
-            else:              # primero sin medir (al instante), después con lo que ocupa cada herramienta
-                await client.send({"type": "team_powers", "agent": agent,
-                                   "powers": await asyncio.to_thread(powers.view, agent, False)})
-            await client.send({"type": "team_powers", "agent": agent, "message": note,
-                               "powers": await asyncio.to_thread(powers.view, agent)})
-        else:
-            note = ""
-            if kind == "team_context_set":
-                async with _team_lock:
-                    note = await asyncio.to_thread(context_limits.set_limit, str(msg.get("kind") or "")[:10],
-                                                   str(msg.get("model") or "")[:200], msg.get("value"))
-            info = await asyncio.to_thread(context_limits.info)
-            stats = await asyncio.to_thread(context_stats.summary)
-            per_node = await asyncio.to_thread(context_stats.by_node)
-            await client.send({"type": "team_context", "message": note, **info, "stats": stats, "by_node": per_node})
-    except (powers.PowersError, context_limits.ContextError, team_actions.TeamError) as e:
-        await client.send({"type": "team_powers" if "power" in kind else "team_context", "agent": agent, "error": str(e)})
+        note = ""
+        if kind == "team_context_set":
+            async with _team_lock:
+                note = await asyncio.to_thread(context_limits.set_limit, str(msg.get("model") or "")[:200], msg.get("value"))
+        info = await asyncio.to_thread(context_limits.info)
+        stats = await asyncio.to_thread(context_stats.summary)
+        per_node = await asyncio.to_thread(context_stats.by_node)
+        await client.send({"type": "team_context", "message": note, **info, "stats": stats, "by_node": per_node})
+    except (context_limits.ContextError, team_actions.TeamError) as e:
+        await client.send({"type": "team_context", "error": str(e)})
     except (OSError, ValueError) as e:
         log.exception("equipo: %s falló", kind)
-        await client.send({"type": "team_powers" if "power" in kind else "team_context", "agent": agent,
-                           "error": T("falló ({0})", type(e).__name__)})
+        await client.send({"type": "team_context", "error": T("falló ({0})", type(e).__name__)})
 
 
 async def project_importing(client: Client, kind: str, msg: dict) -> None:
@@ -1226,8 +1192,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
     async with _team_lock:
         try:
             if kind == "team_create":
-                r = await team_actions.create_agent(s("name", 40), s("role", 20), s("description", 400), s("soul", 6000),
-                                                    s("engine", 12))
+                r = await team_actions.create_agent(s("name", 40), s("role", 20), s("description", 400), s("soul", 6000))
                 message = T("Listo: {0} se sumó al equipo.", r['name'])
             elif kind == "team_delete":
                 name = s("name", 40)
@@ -1245,9 +1210,6 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                 message = T("{0} volvió al equipo.", r['name'])
             elif kind == "team_role":
                 message = await team_actions.set_role(s("agent", 40), s("role", 20))
-            elif kind == "team_engine":
-                message = await (team_actions.set_engine_all(s("engine", 12)) if s("agent", 40) == "*"
-                                 else team_actions.set_engine(s("agent", 40), s("engine", 12)))
             elif kind == "team_request":
                 req = team_requests.get(s("id", 40)) or {}
                 busy = req.get("kind") == "baja" and any(
@@ -1258,9 +1220,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
             elif kind == "team_assign":
                 r = await team_actions.assign_task(s("agent", 40), s("title", 200), s("body", 6000),
                                                    s("model", 200), s("parent", 60), project=s("project", 60))
-                message = (T("Tarea asignada a {0}. Primero OpenCode revisa el código (unos minutos, cuando nadie "
-                             "esté trabajando) y después arranca.", r['agent']) if r.get("prereview")
-                           else T("Tarea asignada a {0}. Empieza en menos de un minuto.", r['agent']))
+                message = T("Tarea asignada a {0}. Empieza en menos de un minuto.", r['agent'])
                 # pasos que siguen cuando termina ("y después que lo revise…"): cada uno espera al anterior
                 then = [x for x in (msg.get("then") or []) if isinstance(x, dict)][:3]
                 prev, chain = r["id"], []
@@ -1311,10 +1271,6 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
             return
     await client.send({"type": "team_done", "action": kind, "id": done_id, "ok": True, "message": message})
     await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
-    # Si se dio de baja al agente con el que se estaba hablando, volver al agente principal.
-    if hermes.agent != agents.MAIN and not await asyncio.to_thread(agents.exists, hermes.agent) and hub.turn is None:
-        await switch_agent(agents.MAIN)
-        await hub.broadcast({"type": "voice_current", "current": voices.current()})
     if kind == "team_request":
         await hub.broadcast(await requests_payload())
 
@@ -1329,8 +1285,7 @@ async def watch_identity(every: float = 3) -> None:
             now = identity.main_name()
             if now != last:
                 last = now
-                await hub.broadcast({"type": "identity", "main_name": now, "agent": agent_info(),
-                                     "agents": await asyncio.to_thread(agents.listing, hermes.agent)})
+                await hub.broadcast({"type": "identity", "main_name": now, "agent": agent_info()})
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001
@@ -1352,7 +1307,7 @@ async def deliver_notices() -> None:
     Si estás hablando con un subagente o ella está respondiendo, espera; lo muy viejo se descarta."""
     global _notices
     _notices = [(ts, t) for ts, t in _notices if time.time() - ts < NOTICE_MAX_AGE]
-    if not _notices or hub.turn is not None or hermes.agent != "default" or not hub.clients:
+    if not _notices or hub.turn is not None or not hub.clients:
         return
     origin = hub.active if hub.active in hub.clients else next(iter(hub.clients))
     lines = "\n".join(t for _, t in _notices)
@@ -1400,8 +1355,6 @@ async def watch_team(every: float = 5) -> None:
             if summary != last_summary:
                 last_summary = summary
                 await hub.broadcast(summary)
-            await check_loops(tasks, notify_mode())
-            await prereview.tick(tasks, prereview_done)
             changes = await asyncio.to_thread(team_requests.task_changes, tasks)
             mode = notify_mode()
             for t in changes:
@@ -1478,9 +1431,8 @@ def watch_pulse(client: Client, on: bool) -> None:
 async def pulse_payload(force_services: bool = False) -> dict:
     data, svc = await asyncio.gather(asyncio.to_thread(pulse.board), pulse.services(force_services))
     return {"type": "pulse", **data, "services": svc,
-            "main": {"busy": hub.turn is not None and hermes.agent == agents.MAIN, "talking_to": hermes.agent},
-            "limits": {"quiet": pulse.QUIET, "stall": pulse.STALL, "loop_warn": live.LOOP, "loop_stop": LOOP_STOP,
-                       "cycle_warn": live.CYCLE_WARN, "cycle_stop": CYCLE_STOP}}
+            "main": {"busy": hub.turn is not None},
+            "limits": {"quiet": pulse.QUIET, "stall": pulse.STALL}}
 
 
 async def _pulse_loop(client: Client) -> None:
@@ -1520,122 +1472,6 @@ async def _watch_loop(client: Client, task_id: str) -> None:
     finally:
         if _watchers.get(client) is asyncio.current_task():
             _watchers.pop(client, None)
-
-
-LOOP_STOP = 8          # repeticiones casi iguales seguidas: a las 5 se avisa, a las 8 se detiene sola
-CYCLE_STOP = 5         # vueltas de la misma secuencia corta: a las 3 se avisa, a las 5 se detiene sola
-DONE_NOTE = ("El trabajo de esta tarea YA ESTÁ HECHO: OpenCode lo terminó y lo verificó en el intento anterior, pero el agente "
-             "se quedó repitiendo verificaciones. No vuelvas a programar ni a verificar: mirá `git status` una sola vez y "
-             "completá la tarea con kanban_complete, resumiendo qué cambió y cómo se prueba.")
-
-
-async def prereview_done(task_id: str, title: str, ok: bool, release: str) -> None:
-    """Aviso cuando termina la revisión previa de una tarea de análisis."""
-    text = (T("OpenCode terminó la revisión previa de «{0}» ({1}): el informe quedó en sus comentarios "
-              "y la tarea volvió a la cola.", title, task_id) if ok else
-            T("La revisión previa de «{0}» ({1}) no salió; la tarea volvió a la cola igual, con su regla.", title, task_id))
-    await asyncio.to_thread(team_requests.add_news, text)
-    await hub.broadcast({"type": "team_event", "text": text, "task": task_id, "status": "ready", "notify": notify_mode()})
-    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
-
-
-def rescue_note(loop: dict) -> str:
-    """Nota para el reintento de una tarea que se trabó (arranca con una sesión nueva y la lee en los comentarios)."""
-    eq = team_actions.equipo_cmd()
-    files = ", ".join(loop.get("files") or [])
-    return ("NOTA DE RESCATE (de la HMI): en el intento anterior te trabaste repitiendo "
-            f"«{loop.get('tool')}: {str(loop.get('args') or '')[:160]}» sin avanzar, y te detuve. Este intento arranca de cero:\n"
-            "- No repitas ese comando ni vuelvas a leer el proyecto archivo por archivo"
-            + (f" (ya leíste: {files[:400]})" if files else "") + ".\n"
-            f"- Si tenés que revisar o entender código: `{eq} revisar \"<qué revisar>\"` (OpenCode lo lee y te da un informe).\n"
-            f"- Si tenés que cambiar código: `{eq} programar \"<qué cambiar>\"`.\n"
-            "- Lo que vayas sabiendo anotalo en un comentario de la tarea (kanban_comment) antes de seguir: si te detienen, "
-            "el próximo intento lo ve.\n"
-            "- Si no podés avanzar, bloqueá con kanban_block haciendo UNA pregunta concreta (qué te falta), no sigas probando.")
-
-
-def _loops_path():
-    return settings.data_dir / "loops.json"
-
-
-async def check_loops(tasks: list[dict], mode: str) -> None:
-    """Agente trabado repitiendo lo mismo: avisa y, si sigue, detiene la tarea (no gasta GPU ni reintentos).
-    Se recuerda por sesión del agente, así no se repite el aviso después de reiniciar la HMI."""
-    try:
-        seen = json.loads(_loops_path().read_text())
-    except (OSError, ValueError):
-        seen = {}
-    changed = False
-    for t in tasks:
-        if t["status"] not in ("running", "claimed"):
-            continue
-        loop = await asyncio.to_thread(live.loop_info, t["id"])
-        if not loop:
-            continue
-        key = f"{t['id']}:{loop['session']}"
-        cycle = loop.get("period", 1) > 1
-        if loop.get("reread"):           # vuelve a leer lo mismo a mano (el bucle largo de las tareas de análisis)
-            what = (T("volvió a leer {0} veces los mismos {1} archivos o fragmentos, a mano, en vez de usar "
-                      "«equipo revisar»", loop['times'], loop['period']))
-            stop_at = live.REREAD_STOP
-        else:
-            what = (T("repitió {0} vueltas la misma secuencia ({1})", loop['times'], loop['args'][:90]) if cycle
-                    else T("repitió {0} veces lo mismo ({1}: {2})", loop['times'], loop['tool'], loop['args'][:80]))
-            stop_at = CYCLE_STOP if cycle else LOOP_STOP
-        if loop["times"] >= stop_at and seen.get(key) != "stopped":
-            seen[key] = "stopped"
-            changed = True
-            # Primer corte: se vuelve a encolar UNA vez, con sesión nueva y una nota (si OpenCode ya había terminado,
-            # la nota dice que solo falta cerrar; si no, qué no repetir y cómo seguir). Segundo corte: queda para el
-            # usuario (Hermes la pasa a "sin clasificar" y ya no se divide sola en subtareas).
-            retry = seen.get(f"requeued:{t['id']}") is None
-            try:
-                await team_actions.stop_task(t["id"], T("Detenida automáticamente: el agente {0} sin avanzar. "
-                                                        "Lo hecho hasta acá quedó guardado; desbloqueala para que siga.", what))
-                text = (T("Detuve a {0} en «{1}» ({2}): {3}. Ya la había reintentado una vez, así que quedó "
-                          "bloqueada: necesita que la mires (o que le aclares qué hacer).", t['assignee'], t['title'], t['id'], what))
-                # Si Hermes ya la había visto bloquearse por lo mismo, la pasa a "sin clasificar" y no se
-                # reencola: se le avisa al usuario en vez de decir que se reintenta.
-                parked = await asyncio.to_thread(team_actions.task_status, t["id"]) == "triage"
-                if parked:
-                    text = (T("Detuve a {0} en «{1}» ({2}): {3}. Ya se había trabado antes, así que quedó «por "
-                              "definir»: mirala y tocá «Volver a la cola» (o aclarale qué hacer).", t['assignee'], t['title'], t['id'], what))
-                elif retry:
-                    seen[f"requeued:{t['id']}"] = "1"
-                    if loop.get("done"):
-                        await team_actions.requeue_done(t["id"], DONE_NOTE)
-                        text = (T("Detuve a {0} en «{1}» ({2}): {3}. OpenCode ya había terminado, así que la volví a poner "
-                                  "en cola con la indicación de cerrarla.", t['assignee'], t['title'], t['id'], what))
-                    elif await asyncio.to_thread(prereview.needed, t["id"]):
-                        # tarea de análisis: antes del reintento, el análisis lo hace OpenCode (y después se libera sola)
-                        await team_actions.run_hermes("kanban", "comment", t["id"], rescue_note(loop), "--author", "hmi")
-                        await team_actions.try_ensure_rules(t["id"])
-                        prereview.enqueue(t["id"], "unblock")
-                        text = (T("Detuve a {0} en «{1}» ({2}): {3}. Antes de reintentarla, OpenCode hace el análisis y le "
-                                  "deja el informe; después vuelve sola a la cola.", t['assignee'], t['title'], t['id'], what))
-                    else:
-                        await team_actions.requeue_done(t["id"], rescue_note(loop),
-                                                        T("Reencolada por la HMI tras un bucle: reintento de cero con una nota."))
-                        text = (T("Detuve a {0} en «{1}» ({2}): {3}. La reintento una vez desde cero, con una nota de qué "
-                                  "no repetir.", t['assignee'], t['title'], t['id'], what))
-            except team_actions.TeamError as e:
-                text = T("{0} sigue trabado en «{1}» ({2}) y no pude detenerlo: {3}", t['assignee'], t['title'], t['id'], e)
-        elif key not in seen:
-            seen[key] = "warned"
-            changed = True
-            text = T("{0} parece trabado en «{1}» ({2}): {3}. Si sigue así, lo detengo.", t['assignee'], t['title'], t['id'], what)
-        else:
-            continue
-        log.info("equipo: %s", text)
-        await asyncio.to_thread(team_requests.add_news, text)
-        await hub.broadcast({"type": "team_event", "text": text, "task": t["id"], "status": t["status"],
-                             "project": t.get("project"), "notify": mode})
-        if mode == "principal":
-            _notices.append((time.time(), text))
-    if changed:
-        if len(seen) > 300:
-            seen = dict(list(seen.items())[-200:])
-        _loops_path().write_text(json.dumps(seen))
 
 
 async def run_flow(t: dict, mode: str) -> None:
@@ -1914,7 +1750,7 @@ async def set_agent_voice(client: Client, agent: str, key: str, speaker=None) ->
         return
     spk = None if remote else await _speaker(key, speaker)
     voices.save(agent, key, spk)
-    if agent == hermes.agent:
+    if agent == agents.MAIN:
         if path:
             tts.use(path, spk)
         await hub.broadcast({"type": "voice_current", "current": voices.current()})
@@ -1984,7 +1820,7 @@ async def summarize_and_continue(client: Client) -> None:
         items = await conversation_history(sid, limit=160)
         await hub.broadcast({"type": "summarizing", "on": True})
         try:
-            text = await summarize.summarize(items, agents.label(hermes.agent))
+            text = await summarize.summarize(items, agents.label(agents.MAIN))
         except summarize.LLMError as e:
             await client.send({"type": "error", "message": T("No pude resumir: {0}.", e)})
             return

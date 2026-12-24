@@ -150,51 +150,22 @@ async def delete_inactive(scope: str) -> tuple[int, int]:
 
 def agent_info() -> dict:
     from . import agents
-    name = state.data.get("agent") or agents.MAIN
-    return {"id": name, "name": agents.label(name), "main": name == agents.MAIN}
-
-
-async def apply_agent(name: str) -> None:
-    """Apunta el cliente de Hermes y la voz al agente (al arrancar y al cambiar)."""
-    from . import agents, voices
-    from .runtime import tts
-    if name != agents.MAIN:
-        key = await asyncio.to_thread(agents.key_for, name)
-        hermes.use_agent(name, agents.url_for(name), key)
-    else:
-        hermes.use_agent(name)
-    v = voices.backup(name)                   # la de Piper queda lista (si habla con un servicio, es su respaldo)
-    path = voices.installed().get(v["key"])
-    if path:
-        tts.use(path, v["speaker"])
-
-
-async def switch_agent(name: str) -> None:
-    """Pasar a hablar con otro agente: guarda la conversación del actual y retoma la última del nuevo."""
-    from . import agents
-    cur = state.data.get("agent") or agents.MAIN
-    sessions = dict(state.data.get("agent_sessions") or {})
-    sessions[cur] = state.session_id
-    await apply_agent(name)
-    sid = sessions.get(name) or new_session_id()
-    state.update(agent=name, agent_sessions=sessions)
-    history = await conversation_history(sid) if await hermes.get_session(sid) else []
-    log.info("agente: %s → %s (conversación %s)", cur, name, sid)
-    await switch_session(sid, history, agent=agent_info())
+    return {"id": agents.MAIN, "name": agents.label(agents.MAIN), "main": True}
 
 
 async def restore_agent() -> None:
-    """Al arrancar: volver al agente con el que se estaba hablando (o al agente principal si ya no existe)."""
-    from . import agents
+    """Al arrancar: la voz del agente principal lista, y su conversación (antes se podía charlar con un subagente)."""
+    from . import agents, voices
+    from .runtime import tts
     name = state.data.get("agent") or agents.MAIN
-    if name != agents.MAIN and not await asyncio.to_thread(agents.exists, name):
-        log.warning("agente %s ya no existe: vuelvo al agente principal", name)
-        sessions = dict(state.data.get("agent_sessions") or {})
-        sessions.pop(name, None)
-        state.update(agent=agents.MAIN, agent_sessions=sessions,
-                     session_id=sessions.get(agents.MAIN) or new_session_id())
-        name = agents.MAIN
-    await apply_agent(name)
+    if name != agents.MAIN:
+        log.info("con %s ya no se charla: vuelvo al agente principal", name)
+        sessions = state.data.get("agent_sessions") or {}
+        state.update(agent=agents.MAIN, session_id=sessions.get(agents.MAIN) or new_session_id())
+    v = voices.backup(agents.MAIN)            # la de Piper queda lista (si habla con un servicio, es su respaldo)
+    path = voices.installed().get(v["key"])
+    if path:
+        tts.use(path, v["speaker"])
 
 
 def new_session_id() -> str:

@@ -379,23 +379,6 @@ def context_for(url: str) -> int | None:
     return n.context if n and n.ok else (n.declared.get("context") if n else None)
 
 
-def count_tokens(url: str, texts: list[str]) -> tuple[list[int], bool]:
-    """Tokens de cada texto: exacto si el nodo sabe contarlos (llama.cpp), si no estimado. (lista, exacto)."""
-    n = find(url) if url else None
-    if n and n.ok and n.tokenize:
-        try:
-            out = []
-            with _client(n.key) as c:
-                for t in texts:
-                    r = c.post(f"{base_of(n.url)}/tokenize", json={"content": t})
-                    r.raise_for_status()
-                    out.append(len(r.json()["tokens"]))
-            return out, True
-        except (httpx.HTTPError, ValueError, KeyError):
-            pass
-    return [round(len(t) / CHARS_PER_TOKEN) for t in texts], False
-
-
 def key_for(url: str, model: str) -> str:
     """Clave de un modelo en un nodo: dos nodos con el mismo modelo no se pisan (memoria de trabajo, estadísticas)."""
     try:
@@ -419,18 +402,15 @@ def _profile_cfg(agent: str) -> tuple[Path, dict]:
 
 
 def profile_node(agent: str) -> dict:
-    """{"url", "model"} anotados en su config.yaml (el modelo de Hermes; en los de OpenCode, el de antes)."""
+    """{"url", "model"} anotados en su config.yaml (de la época de Hermes: ver team_actions.migrate_crew_models)."""
     _, cfg = _profile_cfg(agent)
     m = cfg.get("model") or {}
     return {"url": str(m.get("base_url") or ""), "model": str(m.get("default") or "")}
 
 
 def agent_node(agent: str) -> dict:
-    """{"url", "model"} con que trabaja un subagente. Los de OpenCode: el servidor de su modelo para programar;
+    """{"url", "model"} con que trabaja un subagente: el servidor de su modelo para programar;
     url "" si ese modelo está en internet (gratis de OpenCode o una cuenta): no ocupa lugar en ningún servidor."""
-    from . import crew
-    if not crew.is_crew(agent):
-        return profile_node(agent)
     _profile_cfg(agent)                                   # que exista
     from .team import provider_urls
     from .worker import model_for
@@ -440,36 +420,6 @@ def agent_node(agent: str) -> dict:
     if not url:
         return {"url": "", "model": mid}
     return {"url": norm_url(url), "model": model}
-
-
-def assign(agent: str, url: str, model: str = "") -> str:
-    """Pasa un subagente a trabajar en otro servidor (y modelo). Vale desde su próxima tarea."""
-    import yaml
-    url = norm_url(url)
-    node = find(url)
-    if node is None or not node.ok:
-        raise NodeError(T("ese servidor no está en la lista o no responde"))
-    model = model or (node.models[0] if node.models else "")
-    if model not in node.models:
-        raise NodeError(T("el servidor no tiene el modelo «{0}»", model))
-    path, cfg = _profile_cfg(agent)
-    m = dict(cfg.get("model") or {})
-    if m.get("base_url") == url and m.get("default") == model:
-        return T("{0} ya trabaja en {1} con {2}.", agent, node.name, short_model(model))
-    m.update({"base_url": url, "default": model, "provider": "custom"})
-    if node.key:
-        m["api_key"] = node.key
-    m.pop("context_length", None)         # la memoria de trabajo es por servidor + modelo: se aplica la del nuevo
-    m.pop("aliases", None)
-    cfg["model"] = m
-    tmp = path.with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
-    tmp.chmod(0o600)
-    tmp.replace(path)
-    from . import context_limits
-    context_limits.apply_profile(agent)
-    log.info("nodos: %s ahora trabaja en %s con %s", agent, url, model)
-    return T("{0} trabaja ahora en {1} con {2}. Vale desde su próxima tarea.", agent, node.name, short_model(model))
 
 
 def agent_eyes(agent: str) -> dict:

@@ -16,7 +16,6 @@ def test_classify():
     assert P.classify(now, {"last_at": now - P.STALL - 1}) == "trabado"
     assert P.classify(now, {"last_at": now - P.STALL - 1, "opencode": True}) == "ok"      # OpenCode trabajando
     assert P.classify(now, {"last_at": now, "alive": False}) == "trabado"                  # proceso muerto
-    assert P.classify(now, {"last_at": now, "loop": {"times": 6}}) == "bucle"
     assert P.classify(now, {"last_at": now - 900, "heartbeat": now - 5}) == "ok"           # el latido cuenta
 
 
@@ -25,6 +24,7 @@ def _home(tmp_path, monkeypatch):
     (home / "profiles" / "dev").mkdir(parents=True)
     (home / "config.yaml").write_text("model:\n  default: M\n")
     (home / "profiles" / "dev" / "config.yaml").write_text("model:\n  default: M\n")
+    monkeypatch.setattr("hmi.crew.root", lambda: home / "profiles")
     (home / "profile.yaml").write_text("display_name: Nova\n")
     now = time.time()
     k = sqlite3.connect(home / "kanban.db")

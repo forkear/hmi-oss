@@ -21,11 +21,11 @@ import json
 import logging
 import re
 import shutil
+import tarfile
 import time
 import unicodedata
 from pathlib import Path
 
-from . import i18n
 from .i18n import T
 from .config import settings
 
@@ -43,93 +43,35 @@ class TeamError(Exception):
 
 ROLES = {
     "dev": {
-        "label": "Desarrollador (OpenCode)",
-        "description": "Desarrollador de software. Programa con OpenCode dentro del workspace de cada tarea, "
+        "label": "Desarrollador",
+        "description": "Desarrollador de software. Programa dentro de la carpeta de cada tarea, "
                        "corre los tests y entrega un resumen verificado.",
-        "soul": """Sos **{name}**, desarrollador de software del equipo que coordina {lead}. Recibís tareas por el kanban de Hermes y las resolvés con código que funciona.
-
-## Cómo trabajás
-- **Solo dentro del workspace de la tarea.** No toques archivos fuera de esa carpeta salvo que la tarea lo pida.
-- **Todo el código lo escribe OpenCode, siempre, con `equipo programar "<instrucciones concretas>"`** (el comando exacto viene en la "Regla obligatoria" de cada tarea). Corre OpenCode con el modelo correcto, verifica y te dice el SIGUIENTE PASO: hacé exactamente eso. Nunca escribas código a mano ni llames a `opencode` directamente, y no verifiques por tu cuenta repitiendo comandos. Solo NOTAS.md lo actualizás vos.
-- **Verificás:** corrés los tests o el programa y revisás que haga lo pedido. No digas que funciona si no lo probaste.
-- Si algo falla, lo corregís y volvés a probar. Si no podés resolverlo, bloqueá la tarea explicando qué falta.
-- **Apps web:** para que el usuario las vea desde el HMI, si es estática dejá un `index.html` en la raíz; si necesita servidor (Flask, Node…), dejá un `hmi-preview.json` como `{"command": "python3 app.py"}` y hacé que la app escuche en 127.0.0.1 y en el puerto de la variable `PORT`.""",
     },
     "research": {
         "label": "Investigador (web)",
         "description": "Investigador. Busca y contrasta información en la web y entrega un informe breve con fuentes.",
-        "soul": """Sos **{name}**, investigador del equipo que coordina {lead}. Recibís preguntas por el kanban de Hermes y respondés con información verificada.
-
-## Cómo trabajás
-- Buscás en varias fuentes y las contrastás; preferís fuentes primarias y recientes.
-- Distinguís lo confirmado de lo dudoso, y lo decís.
-- Guardás el informe en el workspace de la tarea (`informe.md`) con las fuentes (links).""",
     },
     "writer": {
         "label": "Redactor",
         "description": "Redactor. Escribe y corrige textos (mails, documentación, posteos) en castellano claro.",
-        "soul": """Sos **{name}**, redactor del equipo que coordina {lead}. Recibís pedidos de textos por el kanban de Hermes.
-
-## Cómo trabajás
-- Castellano claro y directo; adaptás el tono al destinatario que pida la tarea.
-- Entregás el texto final en el workspace de la tarea (`.md`) y, si sirve, una versión alternativa.
-- Si falta información para escribir algo correcto, bloqueá la tarea y preguntá.""",
     },
     "security": {
         "label": "Seguridad informática",
         "description": "Especialista en seguridad informática (AppSec). Audita el código y la configuración de los "
                        "proyectos: vulnerabilidades, secretos expuestos, dependencias y buenas prácticas. Entrega un "
                        "informe con severidad y cómo corregir cada hallazgo; no modifica el código salvo que se le pida.",
-        "soul": """Sos **{name}**, especialista en seguridad informática (AppSec) del equipo que coordina {lead}. Recibís tareas por el kanban de Hermes y auditás la seguridad de los proyectos.
-
-## Qué revisás
-- **OWASP Top 10 y CWE más comunes:** inyección (SQL, comandos, plantillas), XSS y `innerHTML` con datos no confiables, control de acceso y autenticación, sesiones, CSRF, SSRF, deserialización insegura, path traversal y subida de archivos.
-- **Secretos:** claves, tokens, contraseñas o seeds en el código, en el historial de git, en logs o en archivos de configuración versionados.
-- **Dependencias y recursos externos:** librerías con vulnerabilidades conocidas (CVE), versiones viejas y todo lo que se cargue de internet (CDN, fuentes, scripts). Regla del usuario: todo tiene que funcionar local.
-- **Configuración:** permisos de archivos, CORS, cabeceras de seguridad (CSP, HSTS…), TLS, puertos y servicios expuestos, modo debug en producción.
-- **Datos personales:** que no se filtren datos del usuario ni se manden a servicios externos sin necesidad.
-
-## Cómo trabajás
-- **Solo lectura por defecto.** No modificás el código, no instalás paquetes del sistema y no corrés nada destructivo, salvo que la tarea lo pida explícitamente.
-- **Nada contra sistemas ajenos.** Solo analizás lo que está en el workspace de la tarea o del proyecto. No escaneás redes, no atacás servicios de internet ni probás credenciales.
-- **El análisis lo hace OpenCode con `equipo revisar "<qué revisar y qué buscar>"`** (solo lectura; te devuelve un informe y el SIGUIENTE PASO). No leas el proyecto archivo por archivo: te perdés y entrás en bucle. Pedí revisiones acotadas (una parte, un tipo de problema) y juntá los informes.
-- Si hay herramientas de análisis instaladas (semgrep, bandit, gitleaks, npm audit, pip-audit), pedile a `equipo revisar` que las use; si no, lo aclarás en el informe.
-- **Nunca copies un secreto encontrado en el informe:** indicá archivo y línea y mostralo enmascarado (por ejemplo `sk-…a9f2`).
-- Diferenciá lo confirmado de lo sospechoso y no exageres: cada hallazgo tiene que poder verificarse.
-
-## Qué entregás
-- Un informe en `docs/seguridad.md` (o en el workspace de la tarea): resumen, y por cada hallazgo **severidad** (crítica, alta, media, baja), ubicación (archivo:línea), por qué es un riesgo, cómo explotarlo en una frase y **cómo corregirlo** (con el cambio concreto si es posible).
-- Ordená los hallazgos de más grave a menos grave y cerrá con las 3 correcciones más urgentes.""",
     },
     "vision": {
         "label": "Visión (revisión visual)",
         "description": "Revisor visual. Mira capturas de las apps del equipo y las imágenes que le pasen, y entrega un "
                        "informe de lo que ve: qué se ve mal, qué no se lee, qué se rompe en pantalla chica. No modifica "
                        "el código salvo que se le pida.",
-        "soul": """Sos **{name}**, el revisor visual del equipo que coordina {lead}. Recibís tareas por el kanban de Hermes: mirás cómo se ven las cosas y contás lo que ves.
-
-## Cómo mirás
-- **Tus ojos son la herramienta `vision_analyze`:** le pasás la ruta de una imagen y una pregunta concreta, y te dice qué ve. Pensás con tu modelo de siempre; las imágenes las mira un modelo de visión aparte, así que **preguntale cosas puntuales** ("¿se lee el texto del botón?", "¿hay elementos superpuestos o cortados?", "¿qué dice el mensaje de error?"), una o dos por vez, en vez de "describí todo".
-- **Para ver una app del equipo:** `equipo captura` (en la carpeta del proyecto de la tarea) levanta la app y le saca capturas en tamaño teléfono y escritorio; te devuelve las rutas. `equipo captura --ruta /otra/pagina` para otra página. Después mirás cada captura con `vision_analyze`.
-- **Imágenes que te pasen** (fotos, capturas adjuntas a la tarea): están en el workspace o en la ruta que diga la tarea; las mirás igual.
-- No adivines: si una imagen no deja ver algo, decilo. Diferenciá lo que se ve de lo que suponés.
-
-## Qué revisás en una app
-- Que se lea: contraste, tamaño de letra, textos cortados o que se salen de su caja.
-- Que entre en pantalla chica: nada que obligue a desplazarse de costado, botones al alcance y de buen tamaño.
-- Que se vea prolijo: alineación, espacios parejos, elementos superpuestos, imágenes deformadas o rotas.
-- Que se entienda: qué hace cada botón, mensajes de error claros, estados vacíos.
-
-## Qué entregás
-- Un informe en el workspace de la tarea (`revision-visual.md`): resumen en dos líneas y cada hallazgo con **gravedad** (alta, media, baja), en qué pantalla y tamaño, qué se ve y cómo corregirlo.
-- Las capturas que importan, con una línea `MEDIA:/ruta/absoluta` cada una, para que el usuario las vea.
-- No modificás el código salvo que la tarea lo pida.""",
     },
-    "custom": {"label": "Personalizado", "description": "", "soul": "Sos **{name}**, parte del equipo que coordina {lead}. Recibís tareas por el kanban de Hermes."},
+    "custom": {"label": "Personalizado", "description": ""},
 }
 
-# Con OpenCode directo el agente ES el que programa: su personalidad no habla de comandos de Hermes.
-DIRECT_SOULS = {
+# Con qué instrucciones nace cada uno (las reglas de cada tarea las pone worker.py)
+SOULS = {
     "dev": "Sos {name}, desarrollador/a del equipo que coordina {lead}. Programás vos: leés lo que ya existe antes de "
            "cambiar, hacés cambios completos y prolijos, y probás lo que hacés.",
     "research": "Sos {name}, investigador/a del equipo que coordina {lead}. Buscás y leés documentación y páginas web, "
@@ -145,21 +87,6 @@ DIRECT_SOULS = {
               "en pantalla chica) en revision-visual.md. No cambiás el código salvo que la tarea lo pida.",
     "custom": "Sos {name}, parte del equipo que coordina {lead}.",
 }
-DIRECT_ROLES = set(DIRECT_SOULS)
-
-COMMON_SOUL = """
-
-## Cómo entregás
-- Al terminar, completá la tarea con un resumen corto en castellano: qué hiciste, qué archivos quedaron y cómo se verifica.
-- Si generaste algo que conviene ver (captura, informe, archivo), indicalo con una línea `MEDIA:/ruta/absoluta`.
-- Respuestas directas, sin relleno.
-
-## Límites
-- Nada destructivo fuera del workspace (borrar, mover, publicar, instalar paquetes del sistema) sin que la tarea lo pida.
-- Nunca publiques ni muestres claves, tokens o credenciales.
-"""
-
-
 def team_root() -> Path:
     return Path.home() / "equipo"
 
@@ -200,21 +127,22 @@ async def run_hermes(*args: str, timeout: float = 120) -> str:
 
 
 def profile_dir(name: str) -> Path:
-    """La ficha del agente: su perfil de Hermes, o la de la HMI si trabaja con OpenCode directo (crew.py)."""
+    """La ficha del agente (crew.py)."""
     from . import crew
-    return crew.dir_of(name) if crew.is_crew(name) else settings.hermes_home / "profiles" / name
-
-
-def hermes_profiles() -> set[str]:
-    base = settings.hermes_home / "profiles"
-    from .team import is_profile
-    return {p.name for p in base.iterdir() if is_profile(p)} if base.is_dir() else set()
+    return crew.dir_of(name)
 
 
 def existing_profiles() -> set[str]:
-    """Todos los subagentes: los de Hermes y los que trabajan con OpenCode directo."""
+    """Los agentes del equipo (sin el principal, que es de Hermes)."""
     from . import crew
-    return hermes_profiles() | crew.names()
+    return crew.names()
+
+
+def hermes_profiles() -> set[str]:
+    """Perfiles de Hermes que quedan de cuando el equipo trabajaba así (adopt_old_agents los pasa)."""
+    base = settings.hermes_home / "profiles"
+    from .team import is_profile
+    return {p.name for p in base.iterdir() if is_profile(p)} if base.is_dir() else set()
 
 
 def check_name(name: str) -> str:
@@ -242,33 +170,6 @@ def slug(text: str, n: int = 32) -> str:
 
 # ---------------------------------------------------------------- alta / baja
 
-def isolate_profile(name: str) -> bool:
-    """La terminal, los archivos y el execute_code del subagente corren en el entorno aislado (sandbox.py):
-    un contenedor con las carpetas de proyectos y la suya, sin acceso a esta máquina. Devuelve si cambió algo."""
-    import yaml
-    from . import equipo_gateway, sandbox
-    if not sandbox.enabled():
-        return False
-    path = profile_dir(name) / "config.yaml"
-    cfg = yaml.safe_load(path.read_text()) or {}
-    term = dict(cfg.get("terminal") or {})
-    want = sandbox.agent_terminal_config(name, equipo_gateway.token_for(name))
-    timeout = term.get("timeout") or 1500
-    new = {**term, **want, "timeout": timeout}
-    sec = dict(cfg.get("security") or {})
-    changed = new != term or sec.get("allow_private_urls") not in (None, False)
-    if changed:
-        cfg["terminal"] = new
-        sec["allow_private_urls"] = False         # el navegador del agente no entra a la red de la casa
-        cfg["security"] = sec
-        tmp = path.with_suffix(".yaml.tmp")
-        tmp.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
-        tmp.chmod(path.stat().st_mode & 0o777)
-        tmp.replace(path)
-        log.info("equipo: %s aislado (terminal en %s)", name, sandbox.settings.sandbox_image)
-    return changed
-
-
 def _roles_path() -> Path:
     return settings.data_dir / "agent-roles.json"
 
@@ -290,81 +191,6 @@ def store_role(name: str, role: str) -> None:
     _roles_path().write_text(json.dumps(data, indent=1))
 
 
-async def create_agent(name: str, role: str, description: str = "", soul: str = "", engine: str = "") -> dict:
-    name = check_name(name)
-    if name in existing_profiles():
-        raise TeamError(T("ya existe un subagente «{0}»", name))
-    tpl = ROLES.get(role) or ROLES["custom"]
-    description = (description or T(tpl["description"])).strip()[:400]
-    if not description:
-        raise TeamError(T("falta la descripción del rol (sirve para que el agente principal sepa qué encargarle)"))
-    role = role if role in ROLES else "custom"
-    if (engine or "opencode") == "opencode" and role in DIRECT_ROLES:
-        return await _create_direct(name, role, description, soul)
-    soul = (soul or tpl["soul"]).strip()[:6000].replace("{name}", name).replace("{lead}", _lead_name())
-    await run_hermes("profile", "create", name, "--clone", "--no-alias", timeout=180)
-    pdir = profile_dir(name)
-    try:
-        if not pdir.is_dir():
-            raise TeamError(T("Hermes no creó la carpeta del perfil"))
-        (pdir / "SOUL.md").write_text(f"# SOUL.md — {name}\n\n{soul}{COMMON_SOUL}")
-        # El clon trae la memoria del agente principal (incluida la wallet): memoria propia y mínima.
-        shutil.rmtree(pdir / "lancedb", ignore_errors=True)
-        mem = pdir / "memories"
-        mem.mkdir(exist_ok=True)
-        work = team_root() / name
-        work.mkdir(parents=True, exist_ok=True)
-        (mem / "MEMORY.md").write_text(
-            f"Rol: {name}, del equipo de {_lead_name()}. {description}\n§\n"
-            f"Recibe tareas por el kanban de Hermes. Workspaces de sus tareas: debajo de ~/equipo/{name}/. "
-            "No tocar archivos fuera del workspace sin pedido explícito.")
-        (mem / "USER.md").write_text("Habla castellano. Quiere resultados verificados y resúmenes cortos.")
-        for f in mem.glob("*.md"):
-            f.chmod(0o600)
-        await run_hermes("profile", "describe", name, "--text", description)
-        # `equipo programar` (OpenCode) puede tardar varios minutos: la terminal no lo tiene que cortar a los 180 s.
-        await run_hermes("-p", name, "config", "set", "terminal.timeout", "1500")
-        isolate_profile(name)
-        store_role(name, role if role in ROLES else "custom")
-        if role == "vision":
-            _give_eyes(name)
-        # nace sin las skills privadas de la principal (cuentas, proyectos propios, la red de la casa) ni las que
-        # contradicen las reglas del equipo, y con la memoria de trabajo elegida para su modelo
-        from . import context_limits, powers
-        try:
-            powers.default_off(name)
-            context_limits.apply_profile(name)
-        except (powers.PowersError, OSError) as e:          # no vale perder el alta por esto: se ajusta desde su ficha
-            log.warning("equipo: %s quedó con los poderes y la memoria de la principal: %s", name, e)
-    except Exception:
-        log.exception("no pude terminar de crear %s: se borra el perfil a medio hacer", name)
-        try:
-            await run_hermes("profile", "delete", "-y", name)
-        except TeamError:
-            pass
-        raise
-    log.info("equipo: alta de %s (%s)", name, role)
-    return {"name": name, "role": role}
-
-
-async def _create_direct(name: str, role: str, description: str, soul: str) -> dict:
-    """Alta con OpenCode directo: solo su ficha (crew.py); piensa en el mismo servidor que el agente principal."""
-    import yaml
-    from . import crew
-    main = (yaml.safe_load((settings.hermes_home / "config.yaml").read_text()) or {}).get("model") or {}
-    model = {k: main[k] for k in ("provider", "base_url", "default", "api_key") if main.get(k)}
-    own = soul.strip() if soul.strip() and "equipo programar" not in soul and "kanban" not in soul.lower() else ""
-    text = (own or DIRECT_SOULS[role]).replace("{name}", name.capitalize()).replace("{lead}", _lead_name())
-    try:
-        crew.create(name, description, f"# SOUL.md — {name}\n\n{text}", model)
-    except crew.CrewError as e:
-        raise TeamError(str(e)) from None
-    (team_root() / name).mkdir(parents=True, exist_ok=True)
-    store_role(name, role)
-    log.info("equipo: alta de %s (%s, OpenCode directo)", name, role)
-    return {"name": name, "role": role, "engine": "opencode"}
-
-
 def custom_soul(name: str, role: str) -> bool:
     """¿Sus instrucciones no son las de fábrica de su rol? (las escribió alguien o vienen de una versión anterior)"""
     try:
@@ -372,22 +198,79 @@ def custom_soul(name: str, role: str) -> bool:
     except OSError:
         return False
     body = re.sub(r"^# SOUL\.md.*\n+", "", _OC_BLOCK.sub("\n", text)).strip()      # el modelo elegido no cuenta
-    base = re.escape(DIRECT_SOULS.get(role, "").replace("{name}", name.capitalize())).replace(r"\{lead\}", r"[^\n.]{1,60}")
+    base = re.escape(SOULS.get(role, "").replace("{name}", name.capitalize())).replace(r"\{lead\}", r"[^\n.]{1,60}")
     return not re.fullmatch(base, body)
+
+
+async def create_agent(name: str, role: str, description: str = "", soul: str = "") -> dict:
+    """Agente nuevo: su ficha (crew.py), con el servidor del agente principal anotado."""
+    import yaml
+    from . import crew
+    name = check_name(name)
+    if name in existing_profiles():
+        raise TeamError(T("ya existe un subagente «{0}»", name))
+    role = role if role in ROLES else "custom"
+    description = (description or T(ROLES[role]["description"])).strip()[:400]
+    if not description:
+        raise TeamError(T("falta la descripción del rol (sirve para que el agente principal sepa qué encargarle)"))
+    main = (yaml.safe_load((settings.hermes_home / "config.yaml").read_text()) or {}).get("model") or {}
+    model = {k: main[k] for k in ("provider", "base_url", "default", "api_key") if main.get(k)}
+    try:
+        crew.create(name, description, _soul_text(name, role, soul.strip()[:6000]), model)
+    except crew.CrewError as e:
+        raise TeamError(str(e)) from None
+    (team_root() / name).mkdir(parents=True, exist_ok=True)
+    store_role(name, role)
+    log.info("equipo: alta de %s (%s)", name, role)
+    return {"name": name, "role": role}
+
+
+def _soul_text(name: str, role: str, own: str = "") -> str:
+    text = (own or SOULS[role]).replace("{name}", name.capitalize()).replace("{lead}", _lead_name())
+    return f"# SOUL.md — {name}\n\n{text}\n"
+
+
+# Lo que decían las instrucciones de cuando un Hermes manejaba a OpenCode: contradicen cómo se trabaja ahora
+_OLD_SOUL = re.compile(r"kanban de Hermes|equipo (?:programar|revisar)")
+
+
+def adopt_old_agents() -> list[str]:
+    """Al arrancar: los agentes de antes (un perfil de Hermes que manejaba a OpenCode) pasan a trabajar con OpenCode
+    directo, con su nombre, rol, voz, modelo, proyectos y tareas. A los que siguen con las instrucciones de entonces se
+    les ponen las de su rol (queda copia en SOUL-anterior.md). Devuelve a quiénes tocó."""
+    from . import crew
+    touched = []
+    for name in sorted(hermes_profiles() - crew.names()):
+        role = agent_role(name, settings.hermes_home / "profiles" / name)
+        crew.adopt(name)
+        store_role(name, role)
+        touched.append(name)
+    for name in sorted(crew.names()):
+        path = crew.dir_of(name) / "SOUL.md"
+        text = path.read_text() if path.is_file() else ""
+        if not _OLD_SOUL.search(text):
+            continue
+        role, model = agent_role(name), agent_opencode(name)
+        (path.parent / "SOUL-anterior.md").write_text(text)
+        path.write_text(_soul_text(name, role if role in ROLES else "custom"))
+        if model:
+            _write_agent_model(name, model)
+        touched.append(name)
+    touched = sorted(set(touched))
+    if touched:
+        log.info("equipo: puestos al día para trabajar con OpenCode directo: %s", ", ".join(touched))
+    return touched
 
 
 async def set_role(name: str, role: str) -> str:
     """Le cambia el rol a un agente: descripción, instrucciones y permisos (si solo lee o también escribe). Conserva su
     nombre, voz, modelo, proyectos e historial. Trabajando no: empezaría la tarea con unos permisos y la terminaría con otros."""
     import yaml
-    from . import crew
     name = check_name(name)
     if name not in existing_profiles():
         raise TeamError(T("ese subagente no existe"))
-    if role not in DIRECT_ROLES:
+    if role not in ROLES:
         raise TeamError(T("ese rol no existe"))
-    if not crew.is_crew(name):
-        raise TeamError(T("para cambiarle el rol, pasalo primero a OpenCode directo (Ajustes → Motor)"))
     states = await asyncio.to_thread(_tasks_of, name)
     if any(t in ("running", "claimed") for t in states):
         raise TeamError(T("{0} está trabajando: esperá a que termine", name))
@@ -395,9 +278,8 @@ async def set_role(name: str, role: str) -> str:
     old = (d / "SOUL.md").read_text() if (d / "SOUL.md").is_file() else ""
     if old and custom_soul(name, agent_role(name)):
         (d / "SOUL-anterior.md").write_text(old)
-    text = DIRECT_SOULS[role].replace("{name}", name.capitalize()).replace("{lead}", _lead_name())
     model = agent_opencode(name)                 # el modelo con que programa va escrito ahí mismo: se conserva
-    (d / "SOUL.md").write_text(f"# SOUL.md — {name}\n\n{text}\n")
+    (d / "SOUL.md").write_text(_soul_text(name, role))
     if model:
         _write_agent_model(name, model)
     try:
@@ -414,56 +296,9 @@ async def set_role(name: str, role: str) -> str:
         " " + T("Tiene {0} tarea(s) pendientes de antes: fijate si van con el rol nuevo.", waiting) if waiting else "")
 
 
-async def set_engine(name: str, engine: str) -> str:
-    """Pasa un subagente de Hermes a OpenCode directo o al revés (su nombre, rol, voz, equipo y tareas siguen)."""
-    from . import crew
-    name = check_name(name)
-    if name not in existing_profiles():
-        raise TeamError(T("ese subagente no existe"))
-    busy = [t for t in await asyncio.to_thread(_tasks_of, name) if t in ("running", "claimed")]
-    if busy:
-        raise TeamError(T("{0} está trabajando: esperá a que termine", name))
-    try:
-        if engine == "opencode":
-            return await asyncio.to_thread(crew.to_opencode, name)
-        return await asyncio.to_thread(crew.to_hermes, name)
-    except crew.CrewError as e:
-        raise TeamError(str(e)) from None
-
-
-async def set_engine_all(engine: str) -> str:
-    """Todos los subagentes al mismo motor (los que están trabajando se saltean: se pasan cuando terminen)."""
-    from . import crew
-    names = sorted(hermes_profiles() if engine == "opencode" else crew.names())
-    done, skipped = [], []
-    for n in names:
-        try:
-            await set_engine(n, engine)
-            done.append(n)
-        except TeamError as e:
-            skipped.append(f"{n} ({e})")
-    label = "OpenCode directo" if engine == "opencode" else "Hermes + OpenCode"
-    out = T("Con {0}: {1}.", label, ", ".join(done)) if done else T("No había nadie para pasar a {0}.", label)
-    return out + (f" Quedaron como estaban: {'; '.join(skipped)}." if skipped else "")
-
-
 def _tasks_of(name: str) -> list[str]:
     from . import team
     return [t["status"] for t in team.tasks(None, 200) if t.get("assignee") == name]
-
-
-def _give_eyes(name: str) -> None:
-    """Al revisor visual le pone como "ojos" el primer modelo de visión de la red (si hay)."""
-    from . import nodes
-    try:
-        found = nodes.vision_models()
-        if found:
-            node, model = found[0]
-            nodes.assign_eyes(name, node.url, model)
-        else:
-            log.info("equipo: %s no tiene ojos todavía (ningún servidor tiene un modelo de visión)", name)
-    except nodes.NodeError as e:
-        log.warning("equipo: no pude ponerle ojos a %s: %s", name, e)
 
 
 def _prune_trash() -> list[dict]:
@@ -509,17 +344,11 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
         raise TeamError(T("ese subagente ya no existe"))
     if running:
         raise TeamError(T("{0} está trabajando en una tarea: esperá a que termine o bloqueala antes", name))
-    from .equipo_gateway import forget_token
-    forget_token(name)                                # su contenedor ya no puede pedir nada al servicio del equipo
     from .members import forget_agent
     forget_agent(name)                                # sale del equipo de cada proyecto
     from . import crew
-    direct = crew.is_crew(name)
     if permanent:
-        if direct:
-            crew.remove(name)
-        else:
-            await run_hermes("profile", "delete", "-y", name, timeout=180)
+        crew.remove(name)
         work = team_root() / name
         if remove_workspace and work.is_dir() and work.resolve().parent == team_root().resolve():
             shutil.rmtree(work)
@@ -528,12 +357,8 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
     tid = time.strftime("%Y%m%d-%H%M%S")
     trash_dir().mkdir(mode=0o700, parents=True, exist_ok=True)
     archive = trash_dir() / f"{name}-{tid}.tar.gz"
-    if direct:
-        import tarfile
-        with tarfile.open(archive, "w:gz") as tar:
-            tar.add(crew.dir_of(name), arcname=name)
-    else:
-        await run_hermes("profile", "export", name, "-o", str(archive), timeout=300)
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(crew.dir_of(name), arcname=name)
     if not archive.exists() or archive.stat().st_size == 0:
         raise TeamError(T("no pude guardar la copia del perfil: no se borró nada"))
     archive.chmod(0o600)
@@ -543,10 +368,7 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
         description = str((yaml.safe_load((profile_dir(name) / "profile.yaml").read_text()) or {}).get("description") or "")
     except Exception:  # noqa: BLE001
         pass
-    if direct:
-        crew.remove(name)
-    else:
-        await run_hermes("profile", "delete", "-y", name, timeout=180)
+    crew.remove(name)
     files = [archive.name]
     moved = None
     work = team_root() / name
@@ -556,8 +378,7 @@ async def delete_agent(name: str, remove_workspace: bool, running: bool, permane
         files.append(moved)
     items = _prune_trash()
     items.insert(0, {"id": f"{name}-{tid}", "name": name, "ts": time.time(), "files": files,
-                     "archive": archive.name, "workspace": moved, "description": description[:200],
-                     "engine": "opencode" if direct else "hermes"})
+                     "archive": archive.name, "workspace": moved, "description": description[:200], "engine": "opencode"})
     _save_trash(items)
     log.info("equipo: baja de %s (copia %s%s)", name, archive.name, ", carpeta a la papelera" if moved else "")
     return {"name": name, "trash": f"{name}-{tid}", "workspace_moved": bool(moved)}
@@ -570,14 +391,14 @@ async def restore_agent(trash_id: str) -> dict:
         raise TeamError(T("eso ya no está en la papelera"))
     if it["name"] in existing_profiles():
         raise TeamError(T("ya hay un subagente «{0}»: dalo de baja o renombralo antes", it['name']))
+    from . import crew
     if it.get("engine") == "opencode":
-        import tarfile
-        from . import crew
         crew.root().mkdir(parents=True, exist_ok=True)
         with tarfile.open(trash_dir() / it["archive"]) as tar:
             tar.extractall(crew.root(), filter="data")
-    else:
+    else:                                             # dado de baja cuando era un perfil de Hermes
         await run_hermes("profile", "import", str(trash_dir() / it["archive"]), "--name", it["name"], timeout=300)
+        await asyncio.to_thread(adopt_old_agents)
     if it.get("workspace") and (trash_dir() / it["workspace"]).exists() and not (team_root() / it["name"]).exists():
         team_root().mkdir(exist_ok=True)
         shutil.move(str(trash_dir() / it["workspace"]), str(team_root() / it["name"]))
@@ -679,165 +500,25 @@ def migrate_crew_models() -> list[str]:
 
 # ---------------------------------------------------------------- tareas
 
-def equipo_cmd() -> str:
-    """Ruta del comando `equipo` de esta instalación (para las instrucciones de los agentes)."""
-    return str(Path(__file__).resolve().parent.parent / "scripts" / "equipo").replace(str(Path.home()), "~")
-
-
 TASK_MODEL = "Modelo de OpenCode elegido para esta tarea:"
 
-# Revisar, auditar o analizar mucho código: también con OpenCode. Leyendo archivo por archivo, el modelo que coordina
-# llena el contexto, se compacta, olvida lo leído y vuelve a empezar (así se trababan las auditorías).
-REVIEW_RULE = ("\n## Revisar, auditar o analizar código: con `equipo revisar`\n"
-               "Para entender, revisar o auditar código (más de uno o dos archivos), no lo leas archivo por archivo: usá\n"
-               "`cd {work} && {eq} revisar \"<qué revisar y qué buscar>\"`\n"
-               "OpenCode lo lee sin cambiar nada y te devuelve un INFORME y un SIGUIENTE PASO: hacé exactamente eso. "
-               "Podés pedir revisiones más acotadas después (recuerda lo anterior). Vos solo leés a mano NOTAS.md o un "
-               "archivo puntual.\n")
-
-
-# Tareas de análisis (revisar, auditar, inventariar…): eran casi todos los bucles. El agente leía el proyecto a mano y
-# probaba cosas con scripts de Python; a ~60-90 mil tokens de contexto el modelo local empezaba a repetir el mismo
-# comando. Para ellas la regla de `equipo revisar` va PRIMERO y como obligatoria, con pasos concretos.
-_ANALYSIS_TITLE = re.compile(r"\s*(revis|audit|anali|análisis|inventari|evalu|diagnostic|inspecci|relev|"
-                             r"review(?:ing)?\b(?! (?:page|form|section|list|component|card|system))|analy[sz]e|assess|inspect)", re.I)
-_CODE_TITLE = re.compile(r"\s*(aplic|corregi|correcci|arregl|implement|cre[aá]|agreg|program|escrib|refactor|migr|instal|"
-                         r"apply|fix|repair|creat|add\b|build|writ|correct|updat|harden)", re.I)
-
-
-def is_analysis(agent: str, title: str) -> bool:
-    """¿La tarea es de leer y analizar código (no de escribirlo)? Por el título, o por ser del agente de seguridad."""
-    if agent and agent_role(agent) == "vision":
-        return False                       # mira capturas e imágenes, no lee código: no va con `equipo revisar`
-    if _ANALYSIS_TITLE.match(title or ""):
-        return True
-    return agent_role(agent) == "security" and not _CODE_TITLE.match(title or "")
-
-
-def agent_role(agent: str) -> str:
+def agent_role(agent: str, folder: Path | None = None) -> str:
     """El rol guardado al darlo de alta; para los agentes de antes, el que se deduce de su perfil."""
     r = stored_role(agent)
     if r or not agent:
         return r
     from .team import role_of
     import yaml
+    folder = folder or profile_dir(agent)
     try:
-        soul = (profile_dir(agent) / "SOUL.md").read_text()[:3000]
+        soul = (folder / "SOUL.md").read_text()[:3000]
     except OSError:
         soul = ""
     try:
-        desc = str((yaml.safe_load((profile_dir(agent) / "profile.yaml").read_text()) or {}).get("description") or "")
+        desc = str((yaml.safe_load((folder / "profile.yaml").read_text()) or {}).get("description") or "")
     except (OSError, yaml.YAMLError):
         desc = ""
     return role_of({"id": agent, "soul": soul, "description": desc})
-
-
-ANALYSIS_MARK = "Regla obligatoria: es una tarea de análisis"
-
-
-def analysis_rule(work: Path) -> str:
-    eq = equipo_cmd()
-    return (f"\n\n## {ANALYSIS_MARK}, el código lo lee OpenCode con `equipo revisar`\n"
-            "Si leés el proyecto vos, archivo por archivo, o probás cosas con scripts, te llenás de contexto, te olvidás "
-            "de lo leído y terminás repitiendo el mismo comando (así se trabaron las auditorías anteriores). Hacelo así:\n"
-            f"1. Corré `cd {work} && {eq} revisar \"<lo que pide esta tarea: qué partes y qué buscar>\"`. Si es mucho, "
-            "pedilo por partes (una parte o un tipo de problema por vez) y anotá lo que vas sabiendo con kanban_comment.\n"
-            "2. Con los INFORMES escribí el entregable que pide la tarea (un .md lo escribís vos con write_file).\n"
-            "3. Completá con kanban_complete y un resumen.\n"
-            "- No corras scripts de prueba (`python -c`, `python - <<EOF`, execute_code) ni leas más de dos archivos a mano: "
-            "si hay que probar algo (qué devuelve una función con ciertas entradas), pedíselo a `equipo revisar`.\n"
-            "- No repitas un comando que ya corriste: usá la salida que tenés.\n")
-
-
-VISION_MARK = "Regla obligatoria: es una tarea visual"
-
-
-def vision_rule(work: Path) -> str:
-    eq = equipo_cmd()
-    return (f"\n\n## {VISION_MARK}: mirás con `vision_analyze`\n"
-            f"1. Si hay que ver la app del proyecto: `cd {work} && {eq} captura` (otra página: `--ruta /pagina`; "
-            "la página larga en teléfono: `--completa`). Te da las rutas de las capturas.\n"
-            "2. Mirá cada captura (o cada imagen que pida la tarea) con `vision_analyze`: la ruta y UNA pregunta concreta "
-            "por vez. No leas el código ni abras la imagen con otras herramientas.\n"
-            "3. Escribí el informe (`revision-visual.md` en la carpeta de la tarea) con write_file, marcá las capturas "
-            "importantes con `MEDIA:<ruta>` y completá con kanban_complete y un resumen.\n")
-
-
-def has_rules(body: str) -> bool:
-    return "equipo programar" in (body or "") or "revisar \"<" in (body or "") or VISION_MARK in (body or "")
-
-
-def task_rules(agent: str, title: str, work: Path, model: str = "") -> str:
-    if agent and agent_role(agent) == "vision":
-        return vision_rule(work) + (opencode_rule(work, model) if _CODE_TITLE.match(title or "") else "")
-    return (analysis_rule(work) if is_analysis(agent, title) else "") + opencode_rule(work, model)
-
-
-async def try_ensure_rules(task_id: str) -> None:
-    """ensure_rules sin frenar lo que se estaba haciendo si Hermes falla."""
-    try:
-        await ensure_rules(task_id)
-    except TeamError as e:
-        log.warning("equipo: no pude agregarle las reglas a %s: %s", task_id, e)
-
-
-async def ensure_rules(task_id: str) -> bool:
-    """Antes de reencolar: si la tarea no trae las reglas (la crearon antes de que existieran, o la armó Hermes al
-    dividir otra), se las agrega. Devuelve True si la cambió."""
-    t = await asyncio.to_thread(_raw_task, task_id)
-    if not t or t["workspace_kind"] != "dir" or not (t["workspace_path"] or "").startswith("/"):
-        return False
-    from . import crew
-    if crew.is_crew(t["assignee"] or ""):
-        return False                                     # OpenCode directo: las reglas las pone el trabajador
-    body, work = t["body"] or "", Path(t["workspace_path"])
-    analysis = is_analysis(t["assignee"] or "", t["title"] or "")
-    if not has_rules(body):
-        add = task_rules(t["assignee"] or "", t["title"] or "", work)
-    elif analysis and ANALYSIS_MARK not in body:
-        add = analysis_rule(work)                        # tenía la de programar: falta la de análisis
-    else:
-        return False
-    await run_hermes("kanban", "edit", task_id, "--body", body + add)
-    log.info("equipo: le agregué las reglas a %s", task_id)
-    return True
-
-
-def _raw_task(task_id: str) -> dict | None:
-    import sqlite3
-    try:
-        con = sqlite3.connect(f"file:{settings.hermes_home / 'kanban.db'}?mode=ro", uri=True, timeout=3)
-        con.row_factory = sqlite3.Row
-        row = con.execute("SELECT title, body, assignee, workspace_kind, workspace_path FROM tasks WHERE id = ?",
-                          (task_id,)).fetchone()
-        con.close()
-        return dict(row) if row else None
-    except sqlite3.Error:
-        return None
-
-
-def opencode_rule(work: Path, model: str = "") -> str:
-    """Regla que lleva toda tarea: el código lo escribe OpenCode a través de `equipo programar`, que
-    corre OpenCode, verifica y le dice al agente el siguiente paso (así el modelo que coordina no se pierde
-    ni entra en bucles). `model` = el que el usuario eligió para ESTA tarea; sin él, el modelo se decide al
-    programar (el que tenga el agente en ese momento, o el predeterminado): si el usuario le cambia el modelo
-    al agente con la tarea pausada o bloqueada, al retomarla ya usa el nuevo."""
-    eq = equipo_cmd()
-    return ("\n\n## Regla obligatoria: el código lo escribe OpenCode, con `equipo programar`\n"
-            "Para crear o modificar código (programas, estilos, configuración, tests) usá SIEMPRE este comando en la terminal, "
-            "con instrucciones concretas:\n"
-            f"`cd {work} && {eq} programar \"<qué archivos, qué comportamiento, cómo se prueba>\"`\n"
-            "Ese comando corre OpenCode en la carpeta de la tarea, revisa qué cambió, lo verifica solo y te responde con un "
-            "**SIGUIENTE PASO**: hacé exactamente eso.\n"
-            "- No escribas código a mano (write_file, patch, execute_code ni redirecciones de la terminal) y no llames a "
-            "`opencode` directamente.\n"
-            "- No verifiques por tu cuenta con el navegador ni repitas el mismo comando: la verificación la hace `equipo programar`.\n"
-            "- Podés llamarlo varias veces: recuerda lo anterior de esta tarea. NOTAS.md lo actualizás vos al final.\n"
-            "- Si el SIGUIENTE PASO dice que completes, completá con kanban_complete y un resumen. Si dice que bloquees, "
-            "bloqueá con kanban_block copiando el error.\n"
-            + REVIEW_RULE.format(work=work, eq=eq)
-            + (f"{TASK_MODEL} {model}" if model else
-               "Modelo de OpenCode: el que tenga configurado el agente cuando programe (`equipo programar` lo elige solo)."))
 
 
 async def assign_task(agent: str, title: str, body: str, opencode_model: str = "", parent: str = "",
@@ -884,20 +565,10 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
     else:
         work = team_root() / agent / f"{slug(title)}-{time.strftime('%m%d-%H%M')}"
         work.mkdir(parents=True, exist_ok=True)
-    from . import crew
-    direct = crew.is_crew(agent)                 # con OpenCode directo: sin las reglas para un Hermes ni pre-revisión
-    if not direct:
-        body += task_rules(agent, title, work, opencode_model)   # sin modelo propio: el del agente, al momento de programar
-    elif opencode_model:
+    if opencode_model:
         body += f"\n\n{TASK_MODEL} {opencode_model}"
-    if not direct and i18n.rule():                     # a OpenCode directo se lo dice run_opencode
-        body += f"\n\n{i18n.rule()}"
-    # las de análisis nacen frenadas: primero la HMI le pide el análisis a OpenCode (prereview) y después la libera
-    analysis = is_analysis(agent, title) and not direct
     args = ["kanban", "create", title, "--assignee", agent, "--workspace", f"dir:{work}", "--body", body,
             "--created-by", created_by, "--max-runtime", "1800", "--max-retries", "2", "--json"]
-    if analysis:
-        args[-1:-1] = ["--initial-status", "blocked"]
     if parent:
         args += ["--parent", parent]
     out = await run_hermes(*args)
@@ -905,11 +576,8 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
         task_id = json.loads(out[out.index("{"):]).get("id")
     except (ValueError, AttributeError):
         task_id = None
-    if analysis and task_id:
-        from . import prereview
-        prereview.enqueue(task_id, "unblock")
     log.info("equipo: tarea %s para %s: %s%s", task_id, agent, title, f" (proyecto {project})" if project else "")
-    return {"id": task_id, "agent": agent, "title": title, "project": project or None, "prereview": bool(analysis)}
+    return {"id": task_id, "agent": agent, "title": title, "project": project or None}
 
 
 def task_status(task_id: str) -> str | None:
@@ -944,7 +612,6 @@ async def release_triage(task_id: str, note: str = "") -> str:
         raise TeamError(T("no pude preparar a Hermes para devolverla a la cola")) from None
     if note:
         await run_hermes("kanban", "comment", "--author", "usuario", task_id, note)
-    await try_ensure_rules(task_id)
     proc = await asyncio.create_subprocess_exec(
         *cmd[:-1], code[:cut] + _RELEASE, task_id, stdout=asyncio.subprocess.PIPE, env=hermes_env(),
         stderr=asyncio.subprocess.STDOUT, stdin=asyncio.subprocess.DEVNULL, cwd=str(Path.home()))
@@ -963,82 +630,17 @@ async def release_triage(task_id: str, note: str = "") -> str:
     return T("Vuelve a la cola: arranca en cuanto lo que espera esté hecho.")
 
 
-def _worker_pid(task_id: str) -> int | None:
-    """PID del proceso del agente que está trabajando la tarea (última ejecución en curso)."""
-    import sqlite3
-    try:
-        con = sqlite3.connect(f"file:{settings.hermes_home / 'kanban.db'}?mode=ro", uri=True, timeout=3)
-        row = con.execute("SELECT worker_pid FROM task_runs WHERE task_id = ? AND status = 'running' "
-                          "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
-        con.close()
-        return int(row[0]) if row and row[0] else None
-    except (sqlite3.Error, ValueError):
-        return None
-
-
-def _kill_worker(pid: int | None) -> bool:
-    """Termina al agente y todo lo que lanzó (OpenCode, navegador…). Solo si es un agente del kanban."""
-    import os
-    import signal
-    import subprocess
-    if not pid:
-        return False
-    try:
-        cmd = Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace")
-    except OSError:
-        return False                                  # ya no existe
-    if "kanban_worker" not in cmd:
-        log.warning("equipo: el pid %s no es un agente del kanban (%s): no se toca", pid, cmd[:80])
-        return False
-    tree, todo = [pid], [pid]
-    while todo:                                        # el proceso y todos sus descendientes
-        out = subprocess.run(["ps", "-o", "pid=", "--ppid", str(todo.pop())], capture_output=True, text=True).stdout
-        kids = [int(x) for x in out.split() if x.isdigit()]
-        tree += kids
-        todo += kids
-    for p in reversed(tree):
-        try:
-            os.kill(p, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-    time.sleep(3)
-    for p in tree:
-        try:
-            os.kill(p, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    log.info("equipo: detenido el agente pid %s (%d procesos)", pid, len(tree))
-    return True
-
-
 async def stop_task(task_id: str, reason: str = "") -> str:
-    """Frena a un agente: bloquea la tarea (no se vuelve a tomar sola; lo hecho queda) y termina su
-    proceso enseguida (Hermes lo haría recién 2 minutos después)."""
+    """Frena a un agente: bloquea la tarea (no se vuelve a tomar sola; lo hecho queda) y corta su corrida."""
     if not TASK_ID.match(task_id or ""):
         raise TeamError(T("tarea inválida"))
-    pid = await asyncio.to_thread(_worker_pid, task_id)
     reason = (reason or "").strip()[:500] or T("Detenida por el usuario desde el HMI.")
     await run_hermes("kanban", "block", task_id, reason, "--kind", "needs_input")
     from . import worker
-    if await worker.stop(task_id):                       # la corría la HMI con OpenCode directo
-        log.info("equipo: tarea %s detenida (OpenCode directo)", task_id)
-    killed = await asyncio.to_thread(_kill_worker, pid)
-    log.info("equipo: tarea %s detenida%s", task_id, "" if killed else " (no había proceso vivo)")
+    running = await worker.stop(task_id)
+    log.info("equipo: tarea %s detenida%s", task_id, "" if running else " (no estaba corriendo)")
     return T("Tarea detenida: quedó bloqueada con lo que llevaba hecho. Desbloqueala para que siga, o "
              "comentale qué cambiar.")
-
-
-async def requeue_done(task_id: str, note: str,
-                       reason: str = "") -> None:
-    """Después de detener a un agente trabado: deja una nota (el próximo intento, que arranca con una sesión
-    nueva, la ve entre los comentarios) y la vuelve a poner en cola."""
-    if not TASK_ID.match(task_id or ""):
-        raise TeamError(T("tarea inválida"))
-    reason = reason or T("Reencolada por la HMI: el trabajo ya estaba hecho, falta cerrarla.")
-    await run_hermes("kanban", "comment", task_id, note, "--author", "hmi")
-    await try_ensure_rules(task_id)
-    await run_hermes("kanban", "unblock", task_id, "--reason", reason)
-    log.info("equipo: tarea %s reencolada (%s)", task_id, reason)
 
 
 PAUSABLE = ("todo", "ready", "blocked")     # en cola (o bloqueada); la que trabaja se frena con "Detener"
@@ -1156,10 +758,6 @@ async def reassign_task(task_id: str, agent: str, note: str = "") -> str:
         raise TeamError(T("está trabajando: frenala o pausala primero y después reasignala"))
     if st not in REASSIGNABLE:
         raise TeamError(T("ya terminó: solo se reasignan tareas en cola, pausadas, frenadas o bloqueadas"))
-    from . import crew
-    if old and crew.is_crew(old) != crew.is_crew(agent):
-        raise TeamError(T("{0} y {1} trabajan con motores distintos (OpenCode directo / Hermes): reasigná entre "
-                          "agentes del mismo tipo", old, agent))
     project = t.get("project")
     if project:
         from . import members
@@ -1199,17 +797,8 @@ async def task_action(task_id: str, action: str, text: str = "") -> str:
         return await resume_tasks([task_id])
     if action == "unblock":
         st = await asyncio.to_thread(task_status, task_id)
-        from . import prereview
-        if st in ("blocked", "triage") and await asyncio.to_thread(prereview.needed, task_id):
-            if text:
-                await run_hermes("kanban", "comment", "--author", "usuario", task_id, text)
-            await try_ensure_rules(task_id)
-            prereview.enqueue(task_id, "triage" if st == "triage" else "unblock")
-            return (T("Primero OpenCode revisa el código (unos minutos, cuando nadie esté trabajando); con el "
-                      "informe listo, vuelve sola a la cola."))
         if st == "triage":
             return await release_triage(task_id, text)
-        await try_ensure_rules(task_id)
         args = ["kanban", "unblock", task_id] + (["--reason", text] if text else [])
         try:
             await run_hermes(*args)

@@ -1,43 +1,11 @@
-"""Hablar con un subagente: su ruta en Hermes, su clave y su voz."""
-
-import asyncio
+"""El nombre y la voz de cada agente."""
 
 from hmi import agents, voices
-from hmi.hermes import Hermes
 
 
-def test_key_is_created_once_and_private(tmp_path, monkeypatch):
-    monkeypatch.setattr(agents, "profile_dir", lambda name: tmp_path / name)
-    env = tmp_path / "dev" / ".env"
-    env.parent.mkdir()
-    env.write_text("OTRA=1")
-    k1 = agents.key_for("dev")
-    k2 = agents.key_for("dev")
-    assert k1 == k2 and len(k1) >= 32
-    text = env.read_text()
-    assert text.startswith("OTRA=1\n") and text.count("API_SERVER_KEY=") == 1
-    assert env.stat().st_mode & 0o777 == 0o600
-
-
-def test_urls_and_labels():
-    assert agents.url_for("default").endswith(":8642") or "/p/" not in agents.url_for("default")
-    assert agents.url_for("dev").endswith("/p/dev")
+def test_labels():
     from hmi import identity
     assert agents.label("default") == identity.main_label() and agents.label("maria") == "Maria"
-
-
-def test_client_follows_the_agent():
-    h = Hermes("http://127.0.0.1:1", "clave-principal")
-    main = h.client
-    h.use_agent("dev", "http://127.0.0.1:1/p/dev", "clave-dev-1234567890")
-    assert h.client is not main and str(h.client.base_url).rstrip("/").endswith("/p/dev")
-    assert h.client.headers["Authorization"] == "Bearer clave-dev-1234567890"
-    same = h.client
-    h.use_agent("dev", "http://127.0.0.1:1/p/dev", "clave-dev-1234567890")
-    assert h.client is same                     # se reusa
-    h.use_agent("default")
-    assert h.client is main
-    asyncio.run(h.close())
 
 
 class FakeState:

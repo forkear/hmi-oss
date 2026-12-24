@@ -5,7 +5,7 @@ queda aunque después se borre la tarea, el proyecto o la sesión:
 
   - OpenCode (programar): su base tiene los tokens y el costo de cada mensaje. La carpeta y la hora dicen de qué
     tarea es, y la tarea dice qué agente y qué proyecto.
-  - Hermes (el agente principal y los agentes con motor Hermes): cada sesión tiene su acumulado; se anota lo que
+  - Hermes (el agente principal, y las tareas de cuando los demás también lo eran): cada sesión tiene su acumulado; se anota lo que
     creció desde la última vez.
   - Lo que la HMI le pide directo a un modelo (reuniones, borradores, mirar imágenes): lo anota `record()`.
 

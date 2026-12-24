@@ -165,7 +165,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
         async def events():
             async for ev in hermes.stream_chat(state.session_id, user_text):
                 yield ev
-            if hermes.agent == "default" and settings.stack and empty_promise(said, turn.text, used_tools):
+            if settings.stack and empty_promise(said, turn.text, used_tools):
                 log.warning("turno %s: dijo que lo hizo sin usar herramientas; se lo pido de nuevo", turn.id)
                 await emit([("text", "\n\n")])
                 async for ev in hermes.stream_chat(state.session_id, _REDO):
@@ -194,11 +194,11 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                     asyncio.create_task(push_tool_detail(turn.id, d["toolCallId"], d.get("tool") or ""))
                 if d.get("status") == "completed" and guard.completed(d.get("tool") or "", d.get("label") or ""):
                     what = (d.get("label") or d.get("tool") or T("el mismo paso")).strip()[:120]
-                    log.warning("turno %s: %s repitió %d veces «%s»: lo corto", turn.id, hermes.agent, guard.count, what)
+                    log.warning("turno %s: %s repitió %d veces «%s»: lo corto", turn.id, agents.MAIN, guard.count, what)
                     if turn.run_id:
                         asyncio.create_task(hermes.stop(turn.run_id))
                     error = (T("{0} se trabó repitiendo lo mismo {1} veces seguidas («{2}») y la frené. Si había un "
-                               "error, contale qué ves o pedile que pruebe de otra forma.", agents.label(hermes.agent), guard.count, what))
+                               "error, contale qué ves o pedile que pruebe de otra forma.", agents.label(agents.MAIN), guard.count, what))
                     break
             elif ev.kind == "approval":
                 d = ev.data
@@ -219,7 +219,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
         error = T("No pude ver la foto: el modelo de visión no respondió.")
     except HermesStreamError as e:
         log.error("turno fallido en Hermes: %s", e.message)
-        error = T("{0} no pudo responder: {1}", agents.label(hermes.agent), e.message)
+        error = T("{0} no pudo responder: {1}", agents.label(agents.MAIN), e.message)
     except HermesError as e:
         log.error("%s", e)
         error = (T("Hermes rechazó la clave de la HMI.") if e.status in (401, 403)
@@ -237,7 +237,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                 speech.get_nowait()
         speech.put_nowait(None)
         if not error and not turn.stopped and not turn.text.strip():
-            error = T("{0} no respondió nada. Probá de nuevo.", agents.label(hermes.agent))
+            error = T("{0} no respondió nada. Probá de nuevo.", agents.label(agents.MAIN))
         if not error and not turn.stopped:
             try:            # tamaño real de la conversación (el usage del turno suma todas sus llamadas)
                 await context_meter.measure(hermes, state, state.session_id)
@@ -289,8 +289,6 @@ async def push_tool_detail(turn_id: str, call_id: str, tool: str) -> None:
 
 async def memory_event(tool: str, args: dict, result) -> None:
     """El panel "Memoria" ilumina lo que el agente principal recuerda y se actualiza cuando aprende algo."""
-    if hermes.agent != "default":       # el panel muestra la memoria del agente principal, no la del subagente
-        return
     if tool == "lancedb_recall":
         ids = recalled_ids(result)
         if ids:
@@ -342,7 +340,7 @@ async def start_turn(client: Client, text: str, source: str, image: bytes | None
         return
     if hub.turn:
         if source != "notice":
-            await client.send({"type": "error", "message": T("{0} todavía está respondiendo.", agents.label(hermes.agent))})
+            await client.send({"type": "error", "message": T("{0} todavía está respondiendo.", agents.label(agents.MAIN))})
         return
     turn = Turn(id=secrets.token_hex(6), origin=client)
     hub.turn = turn
@@ -363,16 +361,16 @@ async def start_turn(client: Client, text: str, source: str, image: bytes | None
         state.update(pending_context=None)
     # Lo que pasó en el equipo desde el último mensaje (tareas terminadas, solicitudes resueltas…):
     # solo al agente principal, que es la que coordina.
-    news = news_context(await asyncio.to_thread(take_news)) if hermes.agent == "default" else ""
+    news = news_context(await asyncio.to_thread(take_news))
     if source == "notice":
         news = ""                    # el aviso ya trae las novedades: no repetirlas
     if news:
         context = f"{context}\n\n{news}" if context else news
-    if hermes.agent == "default":    # el estado del equipo armado por código (al empezar y cuando cambia)
-        from . import brief
-        state_now = await asyncio.to_thread(brief.context_for, state.session_id)
-        if state_now:
-            context = f"{state_now}\n{context}" if context else state_now
+    # el estado del equipo armado por código (al empezar y cuando cambia)
+    from . import brief
+    state_now = await asyncio.to_thread(brief.context_for, state.session_id)
+    if state_now:
+        context = f"{state_now}\n{context}" if context else state_now
     turn.task = asyncio.create_task(run_turn(turn, text, image, context))
     turn.task.add_done_callback(lambda _: asyncio.create_task(push_session_info(delay=4)))
 

@@ -72,7 +72,7 @@ def test_assign_task_in_project_uses_shared_folder(home, monkeypatch):
     assert args[args.index("--workspace") + 1] == f"dir:{home / 'equipo' / 'proyectos' / 'juego'}"
     body = args[args.index("--body") + 1]
     assert "NOTAS.md" in body and "No modifiques AGENTS.md" in body and "Agregá 3" in body
-    assert f"cd {home / 'equipo' / 'proyectos' / 'juego'} && " in body and "equipo programar" in body and "SIGUIENTE PASO" in body
+    assert "equipo programar" not in body
     assert not (home / "equipo" / "dev").exists()   # no se crea una carpeta por tarea
     with pytest.raises(A.TeamError):
         asyncio.run(A.assign_task("dev", "Otra", "x", project="no-existe"))

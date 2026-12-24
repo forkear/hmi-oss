@@ -28,7 +28,6 @@ from pathlib import Path
 from .i18n import T
 from .config import settings
 
-SHIM = Path(__file__).resolve().parent.parent / "sandbox" / "equipo-shim.py"
 MEMORY = "2g"
 CPUS = "2"
 PIDS = "512"
@@ -248,35 +247,6 @@ class _quiet:
 
 
 # ---------------------------------------------------------------- terminal de los subagentes (Hermes)
-
-def agent_terminal_config(profile: str, token: str) -> dict:
-    """`terminal:` de un subagente: su terminal, sus archivos y su execute_code corren en un contenedor
-    (Hermes `backend: docker`) con las carpetas de proyectos y la suya, nada más."""
-    home = Path.home()
-    eq = home / "equipo"
-    (eq / "proyectos").mkdir(parents=True, exist_ok=True)
-    (eq / profile).mkdir(parents=True, exist_ok=True)
-    run_mount = f"{settings.run_volume}:/run/hmi" if settings.stack else f"{_state('run')}:/run/hmi"
-    shim = [] if settings.stack else [f"{SHIM}:{Path(__file__).resolve().parent.parent / 'scripts' / 'equipo'}:ro"]
-    return {
-        "backend": "docker",
-        "docker_image": settings.sandbox_image,
-        "docker_run_as_host_user": True,
-        "docker_mount_cwd_to_workspace": False,
-        "container_persistent": True,
-        "container_cpu": 2,
-        "container_memory": 2048,
-        "docker_network": True,
-        "docker_extra_args": ["--network", settings.sandbox_network, "--pids-limit", PIDS, "--label", LABEL],
-        # Hermes monta su propio "home" sobre el del contenedor: el `equipo` de las instrucciones
-        # (~/codigos/hmi/scripts/equipo) se monta encima, de solo lectura.
-        "docker_volumes": [f"{eq / 'proyectos'}:{eq / 'proyectos'}", f"{eq / profile}:{eq / profile}",
-                           run_mount, *shim,
-                           f"{_state('cache', 'npm')}:{home}/.npm", f"{_state('cache', 'pip')}:{home}/.cache/pip"],
-        "docker_env": {"EQUIPO_TOKEN": token, "EQUIPO_SOCKET": "/run/hmi/equipo.sock", "HOME": str(home)},
-        "cwd": str(eq / profile),
-    }
-
 
 # ---------------------------------------------------------------- bases de datos de los proyectos
 

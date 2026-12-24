@@ -1,11 +1,11 @@
-"""Entorno aislado: qué se monta en los contenedores, el guardián de git y lo que acepta el servicio del equipo."""
+"""Entorno aislado: qué se monta en los contenedores, el guardián de git."""
 
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from hmi import equipo_gateway, gitsafe, sandbox
+from hmi import gitsafe, sandbox
 
 
 @pytest.fixture
@@ -49,25 +49,3 @@ def test_gitsafe_blocks_filters_and_aliases(project):
     with pytest.raises(gitsafe.UnsafeRepo, match="filter.x.smudge"):
         gitsafe.check(project)
 
-
-def test_gateway_checks_token_command_and_folder(tmp_path, monkeypatch):
-    monkeypatch.setattr(sandbox, "allowed_roots", lambda: [tmp_path])
-    tok = equipo_gateway.token_for("dev")
-    assert equipo_gateway.token_for("dev") == tok                     # uno por agente, estable
-    with pytest.raises(ValueError, match="token"):
-        equipo_gateway.check_request({"token": "x", "args": ["parte"]})
-    with pytest.raises(ValueError, match="no está disponible"):
-        equipo_gateway.check_request({"token": tok, "args": ["alta", "x"]})
-    prof, args, cwd = equipo_gateway.check_request({"token": tok, "args": ["programar", "algo"], "cwd": "/etc"})
-    assert prof == "dev" and args[0] == "programar" and cwd.endswith("/equipo/dev")   # fuera del equipo: su carpeta
-    equipo_gateway.forget_token("dev")
-    with pytest.raises(ValueError):
-        equipo_gateway.check_request({"token": tok, "args": ["parte"]})
-
-
-def test_agent_terminal_config_is_isolated(monkeypatch, tmp_path):
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
-    cfg = sandbox.agent_terminal_config("dev", "tok")
-    assert cfg["backend"] == "docker" and cfg["docker_run_as_host_user"]
-    assert not any(".hermes" in v or "docker.sock" in v for v in cfg["docker_volumes"])
-    assert cfg["docker_env"]["EQUIPO_TOKEN"] == "tok"

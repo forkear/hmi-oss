@@ -375,7 +375,6 @@ def test_team_starts_by_learning(tienda, monkeypatch):
     assert asyncio.run(I.start_team("tienda", ["ana", "luz"])) == "luz"
     assert calls == [("luz", I.LEARN_TITLE, "tienda")]
     assert asyncio.run(I.start_team("tienda", ["seg"])) == "" and asyncio.run(I.start_team("tienda", ["luz"], False)) == ""
-    assert not A.is_analysis("luz", I.LEARN_TITLE)
 
 
 def test_reading_the_machine_is_only_for_the_owner():

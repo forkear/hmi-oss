@@ -19,7 +19,7 @@ WAITS = {"review": "espera revisión", "blocked": "bloqueada", "triage": "trabad
 
 
 def build() -> str:
-    from . import crew, projects, team, team_requests
+    from . import projects, team, team_requests
     data = team.team()
     tasks = data.get("tasks") or []
     people = [p for p in data.get("profiles") or [] if not p.get("main")]
@@ -31,7 +31,7 @@ def build() -> str:
             q = sum(1 for t in tasks if t.get("assignee") == p["id"] and t.get("status") in ("ready", "todo"))
             return f"{q} en cola" if q else "libre"
         lines.append("Agentes: " + "; ".join(
-            f"{p['id']} ({p.get('class') or 'custom'}{', OpenCode directo' if crew.is_crew(p['id']) else ''}) {state(p)}"
+            f"{p['id']} ({p.get('class') or 'custom'}) {state(p)}"
             for p in people))
     else:
         lines.append("Agentes: ninguno todavía (en el equipo estás solo vos). Los roles que existen no son agentes.")

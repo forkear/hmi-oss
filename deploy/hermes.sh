@@ -27,7 +27,7 @@ restaurar() { # deja los datos de Hermes como en la copia; los de ahora quedan e
   mv "$RESP/.nuevo/hermes" "$CASA/hermes"; rm -rf "$RESP/.nuevo"
 }
 poner_imagen() { unset HERMES_REF HERMES_COMMIT; deploy/construir.sh app; }
-parar() { "${DC[@]}" stop hmi equipo hermes >/dev/null 2>&1; }
+parar() { "${DC[@]}" stop hmi hermes >/dev/null 2>&1; }
 subir() { "${DC[@]}" up -d >/dev/null 2>&1; }
 
 elegir_hermes; AHORA="$HERMES_REF"; AHORA_COMMIT="$HERMES_COMMIT"; unset HERMES_REF HERMES_COMMIT

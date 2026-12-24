@@ -15,7 +15,6 @@ def home(monkeypatch):
     monkeypatch.setattr(G, "HOME", H)
     monkeypatch.setattr(G, "IMAGES", ("hmi-sandbox:",))
     monkeypatch.setattr(G, "NETWORKS", {"hmi-sandbox", "none"})
-    monkeypatch.setattr(G, "VOLUMES", {"hmi-run"})
 
 
 def sandbox(**hc):
@@ -28,7 +27,7 @@ def test_a_normal_work_container_passes():
     G.check_create(sandbox())
     G.check_create(sandbox(Binds=[f"{H}/hermes/profiles/nova/sandboxes/docker/x/home:/root",
                                   f"{H}/hermes/sandboxes/w:/workspace"]))
-    G.check_create(sandbox(Binds=["hmi-run:/run/hmi", f"{H}/hermes/skills:/root/.hermes/skills:ro",
+    G.check_create(sandbox(Binds=[f"{H}/hermes/skills:/root/.hermes/skills:ro",
                                   f"{H}/data/opencode-team.json:/x/opencode.json:ro"]))
 
 
@@ -116,7 +115,7 @@ def test_keys_docker_would_also_accept_are_refused(extra):
     {"MaskedPaths": []}, {"ReadonlyPaths": []}, {"Runtime": "otro"}, {"Sysctls": {"kernel.core_pattern": "|/x"}},
     {"CgroupParent": "/x"}, {"SecurityOpt": ['seccomp={"defaultAction":"SCMP_ACT_ALLOW"}']}, {"SecurityOpt": ["label=disable"]},
     {"LogConfig": {"Type": "syslog"}}, {"Binds": [f"{H}/equipo:/x:rw,rshared"]},
-    {"Mounts": [{"type": "bind", "source": "/", "Target": "/m", "Source": "hmi-run"}]},
+    {"Binds": ["hmi-run:/run/hmi"]}, {"Mounts": [{"type": "bind", "source": "/", "Target": "/m", "Source": "hmi-run"}]},
     {"Mounts": [{"Type": "volume", "Source": "hmi-run", "Target": "/m", "VolumeOptions": {"DriverConfig": {"Name": "local"}}}]}])
 def test_other_ways_to_the_machine_are_refused(hc):
     with pytest.raises(G.Denied):

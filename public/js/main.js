@@ -944,7 +944,6 @@ const handlers = {
     if (pulseView?.open) send({ type: "pulse_watch", on: true });     // reconexión con el mapa abierto
     send({ type: "meeting_get" });                                   // reunión del equipo en curso (si hay)
     if (m.agent) applyAgent(m.agent);
-    if (m.agents) state.agents = m.agents;
     setSession(m.session);
     renderHistory(m.history || []);
     setContext(m.context, m.context_info);
@@ -1976,7 +1975,6 @@ const teamView = new TeamView($("teamApp"), {
   enableVoice: () => setVoice(true),
   push: pushState,
   pushToggle: () => pushToggle(),
-  onTalk: (id) => { setSection("chat"); chooseAgent(id); },
   onClose: () => {},
   // Atrás desde la portada de una sección del equipo: Ajustes vuelve a Más; el resto, al agente principal.
   onRootBack: () => setSection(teamView.tab === "settings" ? "more" : "chat"),
@@ -2017,7 +2015,6 @@ function setSection(name, sub = null) {
   if (name !== "chat" && el.app.dataset.stage === "full") setStage(state.stageManual, true);   // pantalla completa es solo del chat
   openDrawer(false);
   openMenu(false);
-  agentPop(false);
   if (sub !== "sys") openSys(false);
   if (sub !== "memory" && !$("memview").hidden) openMem(false);
   const teamSettings = (sub || "").startsWith("team-settings");
@@ -2076,7 +2073,7 @@ function openPulse(open) {
       send,
       openTask: (id, live) => { setSection("tasks"); teamView.push({ kind: live ? "live" : "task", id }); },
       stopTask: (id, text) => send({ type: "team_task", id, action: "stop", text }),
-      talkTo: (id) => { setSection("chat"); chooseAgent(id); },
+      talkTo: () => setSection("chat"),
       openSystem: () => setSection("more", "sys"),
     });
     pulseView.setMainActivity(document.documentElement.dataset.act || "idle");
@@ -2182,7 +2179,6 @@ handlers.team_done = (m) => {
   if (!teamView.done(m)) toast(m.ok ? m.message : T`No se pudo: ${m.message}`, m.ok ? 3500 : 6000);
 };
 handlers.opencode = (m) => teamView.setOpenCode(m);
-handlers.team_powers = (m) => teamView.setPowers(m);
 handlers.usage = (m) => teamView.setUsage(m);
 handlers.agent_effort = (m) => teamView.setEffort(m);
 handlers.team_context = (m) => teamView.setContext(m);
@@ -2878,54 +2874,12 @@ function applyAgent(a, announce = false) {
   const style = a.main ? store.get("avatarStyle", "full") : "core";
   if (avatar.style !== style && avatar.setStyle(style)) document.documentElement.dataset.avatar = avatar.style;
   if (changed && announce) toast(T`Ahora hablás con ${a.name}.`, 2500);
-  renderAgentPop();
 }
 
-function renderAgentPop() {
-  const pop = $("agentPop");
-  const items = state.agents?.length ? state.agents : (state.agent ? [state.agent] : []);
-  pop.replaceChildren(...items.map((a) => {
-    const b = mk("button", `agent-pop__item${a.id === state.agent?.id ? " is-current" : ""}`);
-    b.type = "button";
-    b.setAttribute("role", "option");
-    b.setAttribute("aria-selected", String(a.id === state.agent?.id));
-    b.append(mk("span", "agent-pop__name", a.main ? `★ ${a.name}` : a.name));
-    if (a.description) b.append(mk("span", "agent-pop__desc", a.description));
-    b.addEventListener("click", () => { agentPop(false); chooseAgent(a.id); });
-    return b;
-  }));
-}
-
-function agentPop(open) {
-  $("agentPop").hidden = !open;
-  $("agentBtn").setAttribute("aria-expanded", String(open));
-}
-
-function chooseAgent(id) {
-  if (id === state.agent?.id) return;
-  if (state.busy) { toast(T`${who()} todavía está respondiendo.`); return; }
-  send({ type: "agent", id });
-}
-
-$("agentBtn").addEventListener("click", (e) => {
-  e.stopPropagation();
-  const open = $("agentPop").hidden;
-  if (open) { renderAgentPop(); send({ type: "agents" }); }
-  agentPop(open);
-});
-document.addEventListener("click", (e) => {
-  if (!$("agentPop").hidden && !e.target.closest("#agentPop, #agentBtn")) agentPop(false);
-});
 handlers.identity = (m) => {
   setMainName(m.main_name);
-  if (m.agents) state.agents = m.agents;
   if (m.agent) applyAgent(m.agent);
   pulseView?.setMainName?.(mainName());
-};
-handlers.agents = (m) => {
-  state.agents = m.agents || [];
-  if (m.current) applyAgent(m.current);
-  else renderAgentPop();
 };
 
 function reloadWhenIdle() {
