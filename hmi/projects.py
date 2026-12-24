@@ -130,6 +130,11 @@ KINDS["cad"] = {"label": "Piezas 3D y planos (CAD)", "preview": None, "requireme
              "- Un plano 2D (corte láser, por ejemplo) es otro .scad que solo tenga formas 2D.\n"
              "- Para imprimir en 3D: cuerpo cerrado, apoyado en z=0, paredes de 1.2 mm o más, y 0.2 a 0.4 mm de holgura entre piezas que "
              "encajan. Para agujeros, que el corte sobresalga 1 mm de cada lado. Curvas con `$fn = 64`.\n"
+             "- No resuelvas la geometría de cabeza: escribí enseguida una primera versión simple, generala, y corregí con lo que mide. "
+             "Armá la pieza sumando `cube` y `cylinder` con `translate`, así:\n"
+             "```\nancho = 60; fondo = 40; espesor = 5; // mm\n$fn = 64;\ndifference() {\n  union() {\n"
+             "    cube([ancho, fondo, espesor]);            // base\n    cube([ancho, espesor, 30]);               // pared\n  }\n"
+             "  translate([ancho/2, fondo/2, -1]) cylinder(d = 4, h = espesor + 2);   // agujero\n}\n```\n"
              "- Probá con `openscad -o /tmp/x.stl piezas/soporte.scad`. La carpeta `salida/` (STL, o SVG y DXF) la genera el sistema al "
              "cerrar la tarea y te dice cuánto mide cada pieza: compará con lo pedido. No la edites."}
 
