@@ -570,7 +570,6 @@
  "no hay ningún subagente «{0}»": "there's no subagent “{0}”",
  " Primera tarea asignada: «{0}» ({1}).": " First task assigned: “{0}” ({1}).",
  "Aprobada, pero falló: {0}": "Approved, but it failed: {0}",
- "No pude ver la foto: el modelo de visión no respondió.": "I couldn't see the photo: the vision model didn't respond.",
  "{0} no pudo responder: {1}": "{0} couldn't reply: {1}",
  "No puedo comunicarme con Hermes.": "I can't reach Hermes.",
  "{0} no respondió nada. Probá de nuevo.": "{0} didn't reply anything. Try again.",
@@ -780,5 +779,9 @@
  "ese rol no existe": "that role doesn't exist",
  "{0} cambió de rol: {1}.": "{0} changed role: {1}.",
  "Tiene {0} tarea(s) pendientes de antes: fijate si van con el rol nuevo.": "It has {0} pending task(s) from before: check that they suit the new role.",
-"Con ese agente no se puede charlar: pedíselo como tarea.": "You can't chat with that agent: ask for it as a task."
+"Con ese agente no se puede charlar: pedíselo como tarea.": "You can't chat with that agent: ask for it as a task.",
+ "ningún modelo de tus servidores ve imágenes (se elige en Más → Modelos)": "none of your servers' models can see images (you choose it in More → Models)",
+ "ningún modelo de tus servidores ve imágenes": "none of your servers' models can see images",
+ "el modelo de visión no respondió": "the vision model didn't respond",
+ "No pude ver la foto: {0}.": "I couldn't see the photo: {0}."
 }

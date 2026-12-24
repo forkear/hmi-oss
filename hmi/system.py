@@ -62,16 +62,24 @@ def config_text() -> str:
 
 
 def models() -> dict[str, dict]:
-    """Modelos que se pueden medir: el principal de Hermes y el de visión."""
+    """El modelo principal, el de Hermes."""
     cfg = _load_config()
     m = cfg.get("model") or {}
     out = {}
     if m.get("base_url") and m.get("default"):
         out["main"] = {"label": "Principal", "url": str(m["base_url"]).rstrip("/"), "model": str(m["default"]),
                        "key": _resolve(str(m.get("api_key") or ""))}
-    v = settings.vision
-    if v.get("url") and v.get("model"):
-        out["vision"] = {"label": T("Visión"), "url": v["url"], "model": v["model"], "key": v.get("key", "")}
+    return out
+
+
+def all_models() -> dict[str, dict]:
+    """Los que se pueden medir: el principal y, si es otro, el que mira las fotos. Consulta los servidores: en un hilo."""
+    from . import eyes
+    from .nodes import norm_url
+    out, v = models(), eyes.resolve()
+    main = out.get("main")
+    if v and not (main and main["model"] == v["model"] and norm_url(main["url"]) == norm_url(v["url"])):
+        out["vision"] = {"label": T("Visión"), **v}
     return out
 
 
@@ -141,7 +149,7 @@ async def restart_gateway() -> tuple[bool, str]:
 
 async def speed_test(target: str) -> dict:
     """Mide un modelo directo (sin Hermes): tiempo hasta el primer token y tokens por segundo."""
-    m = models().get(target)
+    m = (await asyncio.to_thread(all_models)).get(target)
     if not m:
         return {"target": target, "error": T("modelo desconocido")}
     headers = {"Authorization": f"Bearer {m['key']}"} if m["key"] else {}

@@ -85,11 +85,16 @@ class Vision:
         body = {"model": self.model, "max_tokens": 350, "temperature": 0.2,
                 "messages": [{"role": "user", "content": [
                     {"type": "text", "text": prompt},
-                    {"type": "image_url", "image_url": {"url": url}}]}]}
+                    {"type": "image_url", "image_url": {"url": url}}]}],
+                "chat_template_kwargs": {"enable_thinking": False}}       # que no gaste la respuesta en razonar
         try:
             r = await self.client.post("/chat/completions", json=body)
+            if r.status_code == 400:                                  # servidores que no aceptan chat_template_kwargs
+                body.pop("chat_template_kwargs")
+                r = await self.client.post("/chat/completions", json=body)
         except httpx.HTTPError as e:
-            raise VisionError(f"sin conexión: {e!r}") from e
+            log.warning("visión: %r", e)
+            raise VisionError(T("el modelo de visión no respondió")) from e
         if r.status_code != 200:
             raise VisionError(f"HTTP {r.status_code}: {r.text[:200]}")
         try:

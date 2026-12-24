@@ -347,6 +347,7 @@ export class TeamView {
     else {
       this.nodes = m.nodes || [];
       this.nodesCap = m.capacity || this.nodesCap;
+      this.vision = m.vision || this.vision;
       if (m.restart) this.restartPending = true;
       if (m.message) { this.d.toast?.(m.message); this.nodeForm = null; this.nodeEdit = null; }
     }
@@ -2047,6 +2048,45 @@ export class TeamView {
     ];
   }
 
+  // Con qué modelo mira las fotos (eyes.py)
+  visionDone(m) {
+    const st = this.eyesSt || {};
+    this.eyesSt = m.ok && m.saved ? null : { ...st, busy: "", error: m.ok ? "" : m.message, result: m.ok ? m : null };
+    if (m.vision) this.vision = m.vision;
+    if (m.ok && m.saved) this.d.toast?.(m.seen ? T("Listo: desde ahora mira las fotos con ese modelo.") : T("Listo: desde ahora elige sola con qué mirar."), 5000);
+    if (this.screen.kind === "settings") this._soft();
+  }
+
+  visionSection() {
+    const v = this.vision;
+    if (!v || !this.nodes) return null;
+    const st = this.eyesSt ??= {}, busy = !!st.busy, id = (m) => (m ? `${m.url}|${m.model}` : "");
+    const short = (m) => (m || "").split("/").pop().replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
+    const opts = this.nodes.filter((n) => n.ok).flatMap((n) => (n.vision || []).map((m) => ({ v: `${n.url}|${m}`, label: `${short(m)} · ${n.name}` })));
+    const now = id(v.chosen), chosen = st.value ?? now;
+    if (now && !opts.some((o) => o.v === now)) opts.push({ v: now, label: `${short(v.chosen.model)} · ${T("no responde")}` });
+    const go = (type) => {
+      const i = chosen.indexOf("|");
+      Object.assign(st, { busy: type, error: "", result: null });
+      this.d.send({ type, url: i < 0 ? "" : chosen.slice(0, i), model: i < 0 ? "" : chosen.slice(i + 1) });
+      this.render();
+    };
+    return this.section(T("Con qué ve las fotos"),
+      h("p.tv-hint", v.auto || opts.length ? T`Lo usa ${mainName()} con la cámara y las fotos que le mandás, y los agentes que no tienen uno propio.`
+        : T("Ninguno de tus servidores tiene un modelo que vea imágenes. En llama.cpp se agrega con --mmproj; después tocá «Actualizar la lista de modelos».")),
+      v.down ? h("p.tv-hint.tv-hint--err", v.now ? T`El que elegiste no responde: mientras tanto mira ${short(v.now.model)}.` : T("El que elegiste no responde.")) : null,
+      v.auto || opts.length ? [
+        h("select.tv-input", { "aria-label": T("Con qué ve las fotos"), disabled: busy, on: { change: (e) => { this.eyesSt = { value: e.target.value }; this.render(); } } },
+          [{ v: "", label: v.auto ? T`Automático (${short(v.auto.model)})` : T("Automático") }, ...opts].map((o) => h("option", { value: o.v, selected: o.v === chosen }, o.label))),
+        h("div.tv-actions",
+          chosen !== now ? this.btn(st.busy === "vision_save" ? T("Probando…") : T("Usar este"), "tv-btn--primary", () => go("vision_save"), { disabled: busy, needs: "vision_save" }) : null,
+          this.btn(st.busy === "vision_test" ? T("Probando…") : T("Probar"), "", () => go("vision_test"), { disabled: busy, needs: "vision_test" })),
+        st.error ? h("p.tv-result.is-bad", { role: "alert" }, T`No se pudo: ${st.error}.`) : null,
+        st.result?.seen ? h("div", { role: "status" }, h("p.tv-result.is-ok", T`Ve, y tardó ${String(st.result.seconds).replace(".", ",")} s.`),
+          h("p.tv-hint", T`Le mostré un círculo rojo y un cuadrado azul. Dijo: «${st.result.seen}»`)) : null,
+      ] : null);
+  }
+
   // Por servidor + modelo: para comparar hardware (solo si hay más de uno)
   nodeStats() {
     const rows = this.ctx?.by_node || [];
@@ -2075,7 +2115,7 @@ export class TeamView {
       h("details.tv-cap__how", h("summary", T("¿Cómo hago para que trabajen más a la vez?")),
         h("ol",
           h("li", T("Sumá otro servidor con un modelo de texto (otra PC con GPU, una Mac, o uno de la nube) con «Agregar servidor».")),
-          h("li", T("En la ficha de cada agente → Ajustes → «Dónde piensa», elegí ese servidor. Repartí: por ejemplo, el de programar en uno y el de seguridad en otro.")),
+          h("li", T("En la ficha de cada agente → Ajustes → «Programa con», elegí un modelo de ese servidor. Repartí: por ejemplo, el de programar en uno y el de seguridad en otro.")),
           h("li", T("Si el número de arriba cambió, reiniciá Hermes cuando no haya tareas trabajando."))),
         h("p.tv-hint", T("Los servidores de visión no suman: con ellos los agentes solo miran imágenes, no piensan."))),
       this.restartPending ? h("div.tv-cap__restart",
@@ -2156,7 +2196,7 @@ export class TeamView {
     const seeing = this.nodes.filter((n) => n.ok).flatMap((n) => (n.vision || []).map((m) => ({ v: `${n.url}|${m}`, label: `${n.name} · ${short(m)}` })));
     if (!seeing.length && !cur.url && p.class !== "vision") return null;
     const now = cur.url ? `${cur.url}|${cur.model}` : "";
-    const opts = [{ v: "", label: T("Los suyos (su modelo, si ve imágenes)") }, ...seeing];
+    const opts = [{ v: "", label: T`Lo mismo que ${mainName()}` }, ...seeing];
     if (now && !opts.some((o) => o.v === now)) opts.push({ v: now, label: `${cur.url.replace(/^https?:\/\//, "")} · ${short(cur.model)}` });
     const chosen = this.drafts.get(key) ?? now;
     const sel = h("select.tv-input", { "aria-label": T`Con qué mira ${display(p)}`,
@@ -2342,6 +2382,7 @@ export class TeamView {
             this.btn(this.ocTesting === def.value ? T("Probando…") : T("Probar"), "", () => this.test(def.value), { disabled: !!this.ocTesting })),
           this.testResult(def.value)),
         this.section(T("Tus servidores"), ...this.nodesSection()),
+        this.visionSection(),
         this.freeSection(m),
         this.accountsSection(m),
         this.btn(T("Actualizar la lista de modelos"), "tv-btn--sm", () => {

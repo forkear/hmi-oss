@@ -20,8 +20,9 @@ from .media import strip_media
 from .memory import recalled_ids
 from .monitor import describe, find_call
 from .mood import TagParser
-from .runtime import Client, Turn, context_info, hermes, hub, media, state, vision
+from .runtime import Client, Turn, context_info, hermes, hub, media, state
 from .team_requests import news_context, take_news
+from . import eyes
 from .vision import VisionError, image_mime, photo_message
 from .voice import SentenceSplitter
 
@@ -151,7 +152,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             # La foto se describe acá y se descarta: a Hermes solo le llega el texto.
             await hub.broadcast({"type": "looking", "turn": turn.id})
             question = "" if user_text == IMAGE_PROMPT else user_text
-            summary = await vision.describe(image, question)
+            summary = await eyes.describe(image, question)
             image = None
             log.info("foto descrita (%d caracteres)", len(summary))
             await hub.broadcast({"type": "photo", "turn": turn.id, "text": summary})
@@ -216,7 +217,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             asyncio.create_task(hermes.stop(turn.run_id))
     except VisionError as e:
         log.error("no pude describir la foto: %s", e)
-        error = T("No pude ver la foto: el modelo de visión no respondió.")
+        error = T("No pude ver la foto: {0}.", e)
     except HermesStreamError as e:
         log.error("turno fallido en Hermes: %s", e.message)
         error = T("{0} no pudo responder: {1}", agents.label(agents.MAIN), e.message)

@@ -502,7 +502,7 @@ async def a_captura(a: dict, key: dict) -> str:
 
 
 async def a_mirar(a: dict, key: dict) -> str:
-    from . import nodes, projects
+    from . import eyes as default_eyes, nodes, projects
     from .vision import Vision, VisionError
     path = Path(_s(a.get("imagen"), 500))
     roots = [Path(key.get("workspace") or "/nada").resolve(), projects.root().resolve()]
@@ -520,8 +520,11 @@ async def a_mirar(a: dict, key: dict) -> str:
     node = next((n for n, m in found if eyes.get("url") and nodes.norm_url(n.url) == nodes.norm_url(eyes["url"])), None)
     if node is None and not found:
         raise ToolError("no hay ningún servidor con un modelo que vea imágenes (sumalo en Más → Modelos)")
-    node, model = (node, eyes["model"]) if node else found[0]
-    v = Vision(node.url, model, node.key or "")
+    if node:
+        v = Vision(node.url, eyes["model"], node.key or "")
+    else:                                             # sin uno propio: el mismo que usa la HMI
+        now = await asyncio.to_thread(default_eyes.resolve)
+        v = Vision(now["url"], now["model"], now["key"])
     from . import usage
     usage.scope.set({"agent": key.get("owner") or "", "task": key.get("task") or "", "slug": key.get("slug") or ""})
     try:

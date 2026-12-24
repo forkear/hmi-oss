@@ -2192,6 +2192,7 @@ for (const k of ["import_options", "import_browse", "import_inspect", "import_ke
 handlers.voices = (m) => teamView.setVoices(m);
 handlers.voice_current = () => { el.voiceBtn.hidden = false; if (teamView.vox) send({ type: "voices" }); };
 handlers.stt = (m) => teamView.sttDone(m);
+handlers.vision = (m) => teamView.visionDone(m);
 handlers.voice_service = (m) => teamView.voiceServiceDone(m);
 handlers.voice_demo = (m) => {
   teamView.voiceDemoDone();

@@ -36,11 +36,13 @@ from .forget import ForgetError
 from .memory import MemoryUnavailable, start_context
 from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
-                      passwords, sessions, state, stt, tts, users, vision, watch_health, who)
+                      passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
+from . import agents, app_update, eyes, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
+from .nodes import NodeError
+from .vision import VisionError
 from .turn import parse_image, shot_id, start_turn
 
 log = logging.getLogger("hmi")
@@ -89,8 +91,6 @@ async def lifespan(_app: FastAPI):
     log.info("arranque: %s", status)
     if not status["voice"]:
         log.warning("Sin voz de Piper en %s", settings.piper_voice)
-    if not vision.available:
-        log.warning("Sin modelo de visión: las fotos de la cámara no se van a poder describir")
     if not status["stt_remote"] and not status["stt_local"]:
         log.error("Sin STT: ni el servidor remoto ni Whisper local están disponibles")
     watcher = asyncio.create_task(watch_health())
@@ -129,7 +129,6 @@ async def lifespan(_app: FastAPI):
     await preview.server.stop()
     await hermes.close()
     await stt.close()
-    await vision.close()
     await memory.close()
 
 
@@ -660,6 +659,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(voice_demo(client, str(msg.get("key") or "")[:200], msg.get("speaker")))
             elif kind.startswith("voice_service_"):
                 asyncio.create_task(voice_service(client, kind, msg))
+            elif kind in ("vision_test", "vision_save"):
+                asyncio.create_task(vision_model(client, kind, msg))
             elif kind in ("stt_test", "stt_save"):
                 asyncio.create_task(stt_server(client, kind, msg))
             elif kind == "ui_lang":
@@ -692,7 +693,7 @@ async def send_system(client: Client, delay: float = 0) -> None:
     if delay:
         await asyncio.sleep(delay)
     data = await system.status()
-    data["models"] = {k: {"label": v["label"], "model": v["model"]} for k, v in system.models().items()}
+    data["models"] = {k: {"label": v["label"], "model": v["model"]} for k, v in (await asyncio.to_thread(system.all_models)).items()}
     await client.send({"type": "system", **data})
 
 
@@ -1077,7 +1078,7 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
             _, restart = await asyncio.to_thread(nodes.apply_capacity)
         cap = await asyncio.to_thread(nodes.capacity)
         await client.send({"type": "nodes", "nodes": [n.public() for n in items], "capacity": cap, "message": note,
-                           "restart": restart})
+                           "restart": restart, "vision": await asyncio.to_thread(eyes.public)})
         if kind == "node_eyes":
             await send_team(client)
         if synced or kind == "node_remove":
@@ -1680,6 +1681,21 @@ async def stt_server(client: Client, kind: str, msg: dict) -> None:
     await client.send({"type": "stt", "ok": True, "saved": saved, **result})
     if saved:
         await send_voices(client)
+
+
+async def vision_model(client: Client, kind: str, msg: dict) -> None:
+    """Con qué ve las fotos (Más → Modelos): probar un modelo, elegirlo o volver al automático. Solo el Dueño."""
+    saved = kind == "vision_save"
+    try:
+        result = await (eyes.use if saved else eyes.test)(str(msg.get("url") or "")[:300], str(msg.get("model") or "")[:300])
+    except (VisionError, NodeError) as e:
+        await client.send({"type": "vision", "ok": False, "message": str(e)})
+        return
+    except OSError as e:
+        log.exception("modelo de visión")
+        await client.send({"type": "vision", "ok": False, "message": T("no pude guardarlo ({0})", type(e).__name__)})
+        return
+    await client.send({"type": "vision", "ok": True, "saved": saved, **result, "vision": await asyncio.to_thread(eyes.public)})
 
 
 async def set_ui_lang(client: Client, lang: str) -> None:

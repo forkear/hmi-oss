@@ -19,7 +19,6 @@ from .hermes import Hermes
 from .forget import Forgetter
 from .media import MediaStore
 from .memory import MemoryGraph
-from .vision import Vision
 from .voice import STT, TTS
 
 passwords = PasswordStore(settings.data_dir / "auth.json")
@@ -49,7 +48,6 @@ def who() -> dict:
 hermes = Hermes(settings.hermes_url, settings.hermes_key)
 tts = TTS(settings.piper_voice)
 stt = STT(settings.stt_url, settings.stt_language)
-vision = Vision(settings.vision["url"], settings.vision["model"], settings.vision["key"])
 memory = MemoryGraph()
 media = MediaStore()
 forgetter = Forgetter(settings.hermes_home, settings.data_dir / "memory-trash")

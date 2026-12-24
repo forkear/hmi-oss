@@ -273,7 +273,7 @@ async def services(force: bool = False) -> list[dict]:
     if "telegram" in plats:
         out.append({"id": "telegram", "label": "Telegram", "ok": plats["telegram"] == "connected", "detail": plats["telegram"] or ""})
     checks = []
-    for key, m in system.models().items():
+    for key, m in (await asyncio.to_thread(system.all_models)).items():
         hdr = {"Authorization": f"Bearer {m['key']}"} if m.get("key") else {}
         checks.append((key, m, _get_ok(f"{m['url']}/models", hdr)))
     emb = project_memory._embedding_cfg()

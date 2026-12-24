@@ -159,7 +159,7 @@ async def test_turn_describes_photo_and_hermes_gets_only_text(monkeypatch):
     async def broadcast(msg):
         events.append(msg)
 
-    monkeypatch.setattr(runtime.vision, "describe", describe)
+    monkeypatch.setattr("hmi.eyes.describe", describe)
     monkeypatch.setattr(runtime.hermes, "stream_chat", stream_chat)
     monkeypatch.setattr(runtime.hub, "broadcast", broadcast)
     t = runtime.Turn(id="t1", origin=_Client())
@@ -187,7 +187,7 @@ async def test_turn_reports_vision_failure_without_calling_hermes(monkeypatch):
     async def broadcast(msg):
         events.append(msg)
 
-    monkeypatch.setattr(runtime.vision, "describe", describe)
+    monkeypatch.setattr("hmi.eyes.describe", describe)
     monkeypatch.setattr(runtime.hermes, "stream_chat", stream_chat)
     monkeypatch.setattr(runtime.hub, "broadcast", broadcast)
     await turn.run_turn(runtime.Turn(id="t2", origin=_Client()), turn.IMAGE_PROMPT, JPEG)
