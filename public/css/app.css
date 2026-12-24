@@ -1804,7 +1804,8 @@ button.pv-chip { cursor: pointer; }
 #logoutBtn svg { color: var(--mag-2); }
 /* Conversaciones: cada una es una tarjeta; la actual lleva la barra cian */
 .drawer__list { gap: 8px; }
-.conv { border: 1px solid var(--li-stroke); border-radius: var(--li-r); background: var(--li-surface); overflow: hidden; transition: border-color 0.15s, background-color 0.15s; }
+/* flex: none — con overflow hidden, si hay muchas, la lista las aplastaba en vez de desplazarse */
+.conv { flex: none; border: 1px solid var(--li-stroke); border-radius: var(--li-r); background: var(--li-surface); overflow: hidden; transition: border-color 0.15s, background-color 0.15s; }
 .conv:hover { border-color: var(--li-stroke-hi); }
 .conv.is-current { border-color: rgba(0, 240, 255, 0.35); border-left: 1px solid rgba(0, 240, 255, 0.35); background: var(--li-surface); box-shadow: inset 3px 0 0 var(--cyan); }
 .conv__main { padding: 11px 6px 11px 14px; }
