@@ -806,5 +806,7 @@
  "no hay una voz de Piper con la que hacer la prueba: descargá una en Más → Voz": "there's no Piper voice to run the test with: download one in More → Voice",
  "el nombre del modelo tiene caracteres raros": "the model's name has odd characters",
  "respondió, pero no entendió nada de la frase de prueba": "it answered, but didn't understand any of the test sentence",
- "El servidor de transcripción {0}. Por ahora te escucha el Whisper de la HMI.": "The transcription server: {0}. For now HMI's own Whisper is listening to you."
+ "El servidor de transcripción {0}. Por ahora te escucha el Whisper de la HMI.": "The transcription server: {0}. For now HMI's own Whisper is listening to you.",
+ " Trabaja con {0}.": " It works with {0}.",
+ " Quedó con el modelo predeterminado: {0}.": " It kept the default model: {0}."
 }

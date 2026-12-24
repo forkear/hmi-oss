@@ -408,12 +408,15 @@ async def opencode_models(refresh: bool = False) -> list[str]:
     if not refresh and _models_cache[1] and time.time() - _models_cache[0] < 600:
         return _models_cache[1]
     code, out = await _opencode_cmd(["models"], 90)
-    if code is None:
-        return _models_cache[1]
-    models = [ln.strip() for ln in out.splitlines() if _MODEL.match(ln.strip())]
+    models = [] if code is None else [ln.strip() for ln in out.splitlines() if _MODEL.match(ln.strip())]
     if models:
         _models_cache = (time.time(), models)
-    return models
+    return models or _models_cache[1] or configured_models()
+
+
+def configured_models() -> list[str]:
+    """Los modelos anotados en opencode.json: lo que se sabe seguro aunque OpenCode no conteste."""
+    return [m["id"] for p in opencode_config().get("providers") or [] for m in p["models"]]
 
 
 class OpenCodeError(Exception):

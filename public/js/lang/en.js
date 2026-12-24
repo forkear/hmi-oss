@@ -281,6 +281,8 @@ export default {
  "Voz activada.": "Voice on.",
  "Escuchar acá": "Listen here",
  "Tocá para escuchar": "Tap to listen",
+ "Modelo: {0}": "Model: {0}",
+ "Modelo: el predeterminado": "Model: the default one",
  "No se pudo generar la voz: revisá que haya una instalada en Más → Voz.": "The voice could not be generated: check that one is installed in More → Voice.",
  "{0} Cortar": "{0} Stop",
  "Terminar la reunión": "End the meeting",

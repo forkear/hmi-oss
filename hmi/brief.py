@@ -33,6 +33,8 @@ def build() -> str:
         lines.append("Agentes: " + "; ".join(
             f"{p['id']} ({p.get('class') or 'custom'}{', OpenCode directo' if crew.is_crew(p['id']) else ''}) {state(p)}"
             for p in people))
+    else:
+        lines.append("Agentes: ninguno todavía (en el equipo estás solo vos). Los roles que existen no son agentes.")
     plist = [p for p in (data.get("projects") or projects.listing()) if not p.get("archived")]
     rows = []
     for p in plist[:MAX_PROJECTS]:
@@ -51,9 +53,7 @@ def build() -> str:
             f"- {t['id']} «{t['title'][:60]}» ({t.get('assignee')}, {WAITS[t['status']]})" for t in waiting))
     reqs = team_requests.pending()
     if reqs:
-        lines.append("Pedidos tuyos esperando aprobación: " + "; ".join(r.get("label", "")[:60] for r in reqs[:4]))
-    if not lines:
-        return ""
+        lines.append("Pedidos tuyos esperando aprobación: " + "; ".join(team_requests.describe(r)[:60] for r in reqs[:4]))
     return "[Estado del equipo ahora (armado por la HMI: vale más que lo que recuerdes de la charla):\n" + "\n".join(lines) + "]\n"
 
 

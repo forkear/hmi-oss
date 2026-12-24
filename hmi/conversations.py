@@ -33,7 +33,7 @@ _RESUME_BLOCK = re.compile(r"^\[Contexto para vos, no lo repitas:.*?\]\s*", re.D
 
 # Lo que la HMI le cuenta al agente antes de cada mensaje: quién habla, sus notas, cómo está el equipo y las novedades
 _CONTEXT_BLOCKS = re.compile(r"^(?:\[(?:Habla [^\n]*\([\w.-]+\) ·|De [^\n]*todavía no tenés notas\.|Lo que sabés de [^\n]*\([\w.-]+\):|"
-                             r"Estado del equipo ahora \(|Novedades del equipo desde el último mensaje)[\s\S]*?\][ \t]*(?:\n+|$))+")
+                             r"Estado del equipo ahora \(|Novedades del equipo desde el último mensaje|Control de la HMI:)[\s\S]*?\][ \t]*(?:\n+|$))+")
 
 # Encabezado que el gateway de Telegram agrega a cada mensaje (metadatos, no lo que escribiste)
 _GATEWAY_ORIGIN = re.compile(r"^Gateway message origin \(JSON data.*?\}\s*(?:Do not guess.*?insufficient\.)?\s*", re.DOTALL)
@@ -248,6 +248,8 @@ async def conversation_history(session_id: str, limit: int = 80) -> list[dict]:
     for m in await hermes.raw_messages(session_id):
         role, content = m.get("role"), m.get("content")
         if role == "user":
+            if isinstance(content, str) and content.startswith("[Control de la HMI:"):
+                continue                       # lo pidió la HMI, no la persona: sigue la misma respuesta
             if isinstance(content, str) and content.strip():
                 text, image = split_image_note(content)
                 text, photo = split_photo(text)

@@ -2117,6 +2117,7 @@ function requestCard(r, compact = false) {
     }
   } else if (r.kind === "alta") {
     if (r.description) det.push(r.description);
+    det.push(r.model ? T`Modelo: ${r.model.split("/").pop().replace(/(-0000\d-of-0000\d)?\.gguf$/i, "")}` : T("Modelo: el predeterminado"));
     if (r.task_title) det.push(T`Primera tarea: «${r.task_title}»`);
   } else det.push(T("Antes de borrar se guarda una copia 30 días en la papelera del equipo."));
   for (const d of det) card.append(mk("p", "team-req__desc", d));
@@ -2193,7 +2194,7 @@ handlers.opencode_test = (m) => teamView.ocTested(m);
 handlers.help = (m) => teamView.setHelp(m);
 for (const k of ["import_options", "import_browse", "import_inspect", "import_key", "import_done"]) handlers[k] = (m) => teamView.onImport(m);
 handlers.voices = (m) => teamView.setVoices(m);
-handlers.voice_current = () => { if (teamView.vox) send({ type: "voices" }); };
+handlers.voice_current = () => { el.voiceBtn.hidden = false; if (teamView.vox) send({ type: "voices" }); };
 handlers.stt = (m) => teamView.sttDone(m);
 handlers.voice_service = (m) => teamView.voiceServiceDone(m);
 handlers.voice_demo = (m) => {

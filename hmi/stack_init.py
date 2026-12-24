@@ -134,6 +134,11 @@ rápido: lo que hagas ahí no queda en el proyecto ni lo ve nadie.
 - Para cualquier cosa del equipo, los proyectos, las tareas o las reuniones, usá las herramientas de la HMI \
 (`mcp__hmi__…`: proyecto_crear, tarea_asignar, equipo_estado…) y la skill `equipo`. Para lo que no cubren, el comando \
 `{equipo}` (también `equipo`).
+- Nunca digas que miraste, buscaste o hiciste algo si no usaste una herramienta en ese mismo turno. Si te preguntan \
+qué agentes, modelos, proyectos o tareas hay, consultalo primero (`equipo_estado`, `modelos`, `proyectos`): no lo digas \
+de memoria. Para sumar un agente usá `agente_crear`.
+- Las herramientas que ves son las que quien te habla puede pedir: usalas sin decir que falta permiso. Si de verdad \
+falta, la herramienta te lo dice.
 - Si `equipo` da un error, contale al usuario qué dijo, en una frase, y qué hace falta. No lo resuelvas por otro \
 camino ni inventes comandos: `equipo -h` lista los que hay.
 - Respetá el rol de quien habla: crear proyectos, cambiar el rumbo, aprobar o rechazar trabajo y armar reuniones \
@@ -144,6 +149,7 @@ digas o le hables, sus gustos, su rol), anotalo en ese momento con `equipo perso
 de responder: tu memoria general es del equipo y de la empresa, no de una persona.
 - Respuestas cortas: qué hiciste, qué queda y qué necesitás de la persona.
 """
+SOUL_NO_INVENT = SOUL[SOUL.index("- Nunca digas que miraste"):SOUL.index("- Si `equipo` da un error,")]
 SOUL_V1_MARK = "la coordinadora de un equipo de agentes de software dentro de la HMI"
 
 _HERMES_DEFAULT = "You are Hermes Agent"
@@ -158,6 +164,11 @@ def soul(home: Path, name: str, *, force: bool = False) -> bool:
     except OSError:
         current = ""
     ours_old = SOUL_V1_MARK in current and "mcp__hmi__" not in current      # una de las nuestras de antes
+    anchor = "- Si `equipo` da un error,"
+    if not force and "mcp__hmi__" in current and SOUL_V1_MARK in current and "agente_crear" not in current and anchor in current:
+        # la nuestra, quizá con cambios del usuario: solo se le suma la regla nueva
+        _write(path, current.replace(anchor, SOUL_NO_INVENT + anchor, 1), 0o644)
+        return True
     if not force and current.strip() and not current.lstrip().startswith(_HERMES_DEFAULT) and not ours_old:
         return False
     _write(path, i18n.prompt(SOUL.format(name=(name or "Aurora").strip()[:40], equipo=EQUIPO_BIN)), 0o644)

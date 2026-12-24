@@ -85,6 +85,7 @@ async def lifespan(_app: FastAPI):
         except OSError:
             pass
     asyncio.create_task(tts.warm_up())
+    starters = asyncio.create_task(voices.ensure_starters(starter_voice_ready)) if settings.stack else None
     status = await health()
     log.info("arranque: %s", status)
     if not status["voice"]:
@@ -117,6 +118,8 @@ async def lifespan(_app: FastAPI):
         meeting_clock.cancel()
     if work_loop:
         work_loop.cancel()
+    if starters:
+        starters.cancel()
     usage_loop.cancel()
     if mcp_internal:
         mcp_internal.cancel()
@@ -1890,6 +1893,15 @@ async def download_voice(client: Client, key: str) -> None:
     else:
         await client.send({"type": "voice_progress", "key": key, "done": True})
     await send_voices(client)
+
+
+async def starter_voice_ready(key: str) -> None:
+    """Llegó una de las voces con que arranca una instalación nueva: la primera ya habla."""
+    path = voices.installed().get(key)
+    if path and not tts.available:
+        tts.use(path, None)
+        await tts.warm_up()
+        await hub.broadcast_all({"type": "voice_current", "current": voices.current("default")})
 
 
 async def restart_gateway(client: Client) -> None:

@@ -30,16 +30,16 @@ log = logging.getLogger("hmi")
 LOOP_REPEATS = 6           # el mismo paso, idéntico, tantas veces seguidas = está trabado
 
 def speaker_tag(session_id: str = "") -> str:
-    """Con varias cuentas, el agente principal sabe quién le habla (y con qué rol) en cada mensaje: así atribuye
-    decisiones y responde según lo que esa persona puede pedir. Además recibe lo que sabe de esa persona (al empezar
+    """El agente principal sabe quién le habla (y con qué rol) en cada mensaje: así atribuye decisiones y responde
+    según lo que esa persona puede pedir (sin el dato, un modelo chico inventa que falta permiso). Además recibe lo que sabe de esa persona (al empezar
     la charla y cuando cambia: people.py)."""
     from . import people
-    from .runtime import users, who
+    from .runtime import who
     w = who()
     if not w["username"]:
         return ""
     from .users import ROLES
-    tag = f"[Habla {w['name']} ({w['username']}) · {ROLES.get(w['role'], w['role'])}]\n" if len(users.listing()) >= 2 else ""
+    tag = f"[Habla {w['name']} ({w['username']}) · {ROLES.get(w['role'], w['role'])}]\n"
     return tag + people.context_for(session_id, w["username"], w["name"] or w["username"])
 
 
@@ -63,6 +63,25 @@ class LoopGuard:
         self.count = self.count + 1 if key == self.last else 1
         self.last = key
         return self.count >= self.limit
+
+
+# «Ya la creé» sin haber usado ninguna herramienta: los modelos chicos a veces lo dicen. Se detecta y se les hace hacer.
+_ASKED = re.compile(r"\b(cre[aá]|sum[aáe]|agreg|dar?(?:le|me)? de (?:alta|baja)|d[aá](?:le|me)? de (?:alta|baja)|asign|encarg|pedile|"
+                    r"borr[aá]|elimin|sac[aá]|cambi|aprob|rechaz|desbloque|reasign|empez|arranc|import|"
+                    r"create|add|remove|delete|assign|approve|change|start)", re.I)
+_CLAIMED = re.compile(r"\b(cre[eé]|cread[oa]|sum[eé]|sumad[oa]|asign[eé]|asignad[oa]|mand[eé]|envi[eé]|enviad[oa]|encargu[eé]|cambi[eé]|"
+                      r"cambiad[oa]|elimin[eé]|eliminad[oa]|borr[eé]|aprob[eé]|aprobad[oa]|di de (?:alta|baja)|te (?:lleg[oó]|va a llegar|aparece)|"
+                      r"created|added|assigned|sent|removed|deleted|approved|changed)(?!\w)", re.I)
+_REDO = ("[Control de la HMI: en tu respuesta no usaste ninguna herramienta, así que NO se hizo nada de lo que dijiste. "
+         "Hacelo ahora con la herramienta que corresponda (mcp__hmi__…) y contá en una frase cómo quedó de verdad.]")
+
+
+def empty_promise(asked: str, answer: str, used_tools: bool) -> bool:
+    """La persona pidió una acción y el agente dijo que la hizo, pero no usó ninguna herramienta."""
+    if used_tools or answer.rstrip().endswith("?"):
+        return False
+    return bool(_ASKED.search(asked) and _CLAIMED.search(answer))
+
 
 _MARK = re.compile(r"\x00(\d+)\x00")
 
@@ -142,7 +161,17 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
         user_text = speaker_tag(state.session_id) + user_text
         t_start = time.monotonic()
         guard = LoopGuard()
-        async for ev in hermes.stream_chat(state.session_id, user_text):
+
+        async def events():
+            async for ev in hermes.stream_chat(state.session_id, user_text):
+                yield ev
+            if hermes.agent == "default" and settings.stack and empty_promise(said, turn.text, used_tools):
+                log.warning("turno %s: dijo que lo hizo sin usar herramientas; se lo pido de nuevo", turn.id)
+                await emit([("text", "\n\n")])
+                async for ev in hermes.stream_chat(state.session_id, _REDO):
+                    yield ev
+
+        async for ev in events():
             if t_first is None and ev.kind in ("text", "reasoning", "tool"):
                 t_first = time.monotonic()
             if ev.kind == "tool":

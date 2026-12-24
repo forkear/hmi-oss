@@ -235,7 +235,7 @@ def change_text(t: dict) -> str:
 
 async def resolve(req_id: str, approve: bool, busy: bool = False) -> dict:
     """Aprueba (ejecuta) o rechaza una solicitud pendiente. Devuelve la solicitud actualizada."""
-    from .team_actions import TeamError, assign_task, create_agent, delete_agent
+    from .team_actions import TeamError, assign_task, create_agent, delete_agent, set_agent_opencode
     r = get(req_id)
     if not r or r.get("status") != "pending":
         raise TeamError(T("esa solicitud ya no está pendiente"))
@@ -260,6 +260,13 @@ async def resolve(req_id: str, approve: bool, busy: bool = False) -> dict:
         elif r["kind"] == "alta":
             await create_agent(r["name"], r.get("role", "custom"), r.get("description", ""), r.get("soul", ""))
             msg = T("{0} se sumó al equipo.", r['name'])
+            if r.get("model"):
+                from .nodes import short_model
+                try:
+                    await set_agent_opencode(r["name"], r["model"])
+                    msg += T(" Trabaja con {0}.", short_model(r["model"]))
+                except TeamError as e:               # ya está creado: no es una falla del alta
+                    msg += T(" Quedó con el modelo predeterminado: {0}.", e)
             if r.get("task_title"):
                 t = await assign_task(r["name"], r["task_title"], r["task_body"], created_by="principal")
                 msg += T(" Primera tarea asignada: «{0}» ({1}).", t['title'], t['id'])

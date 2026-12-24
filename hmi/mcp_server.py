@@ -16,6 +16,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
 import secrets
 import threading
 import time
@@ -140,6 +141,7 @@ class Tool:
     run: Callable[[dict], Awaitable[str] | str]
     action: str = ""                                  # acción para permisos por acción (users.ACTIONS)
     who: tuple = ("principal", "cuenta")              # qué claves la pueden usar
+    soft: tuple = ()                                  # se piden como obligatorios, pero sin ellos igual se hace
 
 
 def _cli(*argv: str) -> Callable[[dict], Awaitable[str]]:
@@ -302,6 +304,104 @@ async def t_vista(a: dict) -> str:
         raise ToolError(f"No se pudo: {e}") from None
 
 
+async def _match_model(text: str) -> str:
+    """El modelo de OpenCode que nombró la persona: exacto, o el único que contiene esas palabras."""
+    from .team import opencode_config, opencode_models
+    text = _s(text, 200)
+    if not text:
+        return ""
+    have = await opencode_models()
+    if text in have:
+        return text
+    words = [w for w in re.split(r"[\s/_:.-]+", text.casefold()) if w and w not in _MODEL_FILLER]
+    if not words:                                    # «el modelo local», «el de siempre»: el predeterminado
+        return ""
+    hits = [m for m in have if all(w in m.casefold() for w in words)]
+    if not hits:                                     # dictado: «Gwen» es Qwen
+        import difflib
+        hits = [m for m in have if all(w in m.casefold() or difflib.get_close_matches(
+            w, re.findall(r"[a-z]{4,}", m.casefold()), 1, 0.74) for w in words)]
+    local = [m for m in hits if m.split("/")[0] in _local_providers()]
+    hits = local or hits
+    if len(hits) == 1:
+        return hits[0]
+    default = opencode_config().get("model") or ""
+    options = hits or [m for m in have if m.split("/")[0] in _local_providers()] or have
+    raise ToolError(f"{'hay varios modelos' if hits else 'no hay ningún modelo'} que coincida{'n' if hits else ''} con «{text}». "
+                    "Preguntale a la persona cuál, con estos nombres (no inventes otros): "
+                    + ", ".join(options[:12]) + (f". El predeterminado es {default}" if default else ""))
+
+
+_MODEL_FILLER = set("el la los las un una de del que modelo local nuestro nuestra mismo misma siempre predeterminado the our same model default".split())
+
+
+def _local_providers() -> set[str]:
+    from .team import provider_urls
+    return set(provider_urls())
+
+
+async def t_modelos(_: dict) -> str:
+    from .team import opencode_config, opencode_models
+    have = await opencode_models()
+    local = _local_providers()
+    mine = [m for m in have if m.split("/")[0] in local]
+    other = [m for m in have if m not in mine]
+    default = opencode_config().get("model") or ""
+    out = ["Modelos en los servidores propios:"] + [f"- {m}{' (predeterminado)' if m == default else ''}" for m in mine[:30]]
+    if not mine:
+        out.append("- ninguno (se suman en Más → Modelos)")
+    if other:
+        out += ["En internet:"] + [f"- {m}{' (predeterminado)' if m == default else ''}" for m in other[:20]]
+        if len(other) > 20:
+            out.append(f"- y {len(other) - 20} más")
+    return "\n".join(out)
+
+
+def _agent_name(v: Any) -> str:
+    import unicodedata
+    text = unicodedata.normalize("NFD", _s(v, 40).lower())
+    return re.sub(r"[^a-z0-9]+", "-", "".join(c for c in text if not unicodedata.combining(c))).strip("-")
+
+
+def _request(kind: str, name: str, **data) -> str:
+    from . import team_requests
+    from .team_actions import TeamError
+    try:
+        r = team_requests.submit(kind, name, **data)
+    except TeamError as e:
+        raise ToolError(f"No se pudo: {e}") from None
+    return (f"Solicitud enviada: {team_requests.describe(r)}. TODAVÍA NO está hecho: le aparece una tarjeta en la app para "
+            "aprobarla. Decile que la apruebe ahí; no digas que ya está.")
+
+
+async def t_agente_crear(a: dict) -> str:
+    model = await _match_model(a.get("modelo"))
+    said = await asyncio.to_thread(
+        _request, "alta", _agent_name(a.get("nombre")), role=_s(a.get("rol"), 20) or "custom",
+        description=_s(a.get("descripcion"), 400), model=model,
+        task_title=_s(a.get("tarea_titulo"), 140), task_body=_s(a.get("tarea"), 6000))
+    from .team import opencode_config
+    return said + f" Va a trabajar con {model or 'el modelo predeterminado, ' + str(opencode_config().get('model') or 'sin elegir')}."
+
+
+async def t_agente_baja(a: dict) -> str:
+    return await asyncio.to_thread(_request, "baja", _agent_name(a.get("nombre")))
+
+
+async def t_agente_modelo(a: dict) -> str:
+    from . import team_actions
+    model = await _match_model(a.get("modelo"))
+    try:
+        r = await team_actions.set_agent_opencode(_agent_name(a.get("agente")), model)
+    except team_actions.TeamError as e:
+        raise ToolError(f"No se pudo: {e}") from None
+    return f"{r['name']} trabaja ahora con {r['model'] or 'el modelo predeterminado'}. Vale desde su próxima tarea."
+
+
+async def t_solicitudes(_: dict) -> str:
+    return await _text(["solicitudes"])
+
+
 def _obj(props: dict, required: list[str]) -> dict:
     return {"type": "object", "properties": props, "required": required, "additionalProperties": False}
 
@@ -348,6 +448,24 @@ TOOLS: list[Tool] = [
          "minutos y tokens por tarea). Para comparar modelos.",
          _obj({"proyecto": {**S, "description": "slug"}, "agente": S, "dias": {**S, "description": "cuántos días para atrás; 0: todo"}}, []),
          "usage", t_consumo),
+    Tool("modelos", "Qué modelos hay de verdad para los agentes. Usalo SIEMPRE antes de nombrar un modelo: nunca los digas de memoria.",
+         _obj({}, []), "opencode", t_modelos),
+    Tool("agente_crear", "Suma un agente nuevo al equipo (crear, dar de alta un subagente). Llamala apenas sepas el nombre y qué va a "
+         "hacer, sin pedir confirmación: la persona confirma en una tarjeta de la app.",
+         _obj({"nombre": S, "rol": {"type": "string", "enum": ["dev", "research", "writer", "security", "vision", "custom"],
+                                    "description": "dev: programa; research: investiga en la web; writer: redacta; security: audita; "
+                                                   "vision: mira pantallas e imágenes; custom: cualquier otro"},
+               "descripcion": {**S, "description": "qué hace y para qué encargarle cosas, en una frase"},
+               "modelo": {**S, "description": "si la persona nombró un modelo, pasalo acá SIEMPRE, como lo dijo (ej. «qwen»); si no nombró ninguno, «predeterminado»"},
+               "tarea_titulo": {**S, "description": "primera tarea, solo si la persona la pidió"}, "tarea": S},
+              ["nombre", "rol", "descripcion", "modelo"]), "team_create", t_agente_crear, soft=("modelo", "descripcion")),
+    Tool("agente_baja", "Pide sacar a un agente del equipo. La persona lo confirma en una tarjeta de la app.",
+         _obj({"nombre": S}, ["nombre"]), "team_delete", t_agente_baja),
+    Tool("agente_modelo", "Cambia el modelo con que trabaja un agente que ya existe (solo si la persona lo pidió).",
+         _obj({"agente": S, "modelo": {**S, "description": "como lo nombró la persona, o «predeterminado»"}}, ["agente", "modelo"]),
+         "agent_opencode", t_agente_modelo),
+    Tool("solicitudes", "Cómo quedaron las altas, bajas y cambios de rumbo pedidos: aprobados, rechazados o esperando.",
+         _obj({}, []), "team", t_solicitudes),
     Tool("agente_esfuerzo", "Cuánto piensa un agente antes de contestar. Sin nivel: dice los que acepta su modelo. Con nivel, lo "
          "cambia (solo si la persona lo pidió).", _obj({"agente": S, "nivel": S}, ["agente"]), "agent_effort_set", t_esfuerzo),
     Tool("rumbo_ver", "El rumbo de un proyecto: objetivo, prioridades, fuera de alcance, cuándo está terminado.",
@@ -474,7 +592,7 @@ async def handle(msg: dict, key: dict) -> dict | None:
             return _ok(rid, {"isError": True, "content": [{"type": "text", "text":
                        f"«{p.get('name')}» no está disponible para {user or 'esta clave'} (rol {role})."}]})
         args = p.get("arguments") or {}
-        missing = [r for r in tool.schema.get("required", []) if not str(args.get(r) or "").strip()]
+        missing = [r for r in tool.schema.get("required", []) if r not in getattr(tool, "soft", ()) and not str(args.get(r) or "").strip()]
         if missing:
             return _ok(rid, {"isError": True, "content": [{"type": "text", "text": f"Faltan datos: {', '.join(missing)}."}]})
         try:
@@ -558,10 +676,18 @@ def connect_main_agent(service_host: str = "hmi") -> bool:
     servers = dict(cfg.get("mcp_servers") or {})
     want = {"url": f"http://{service_host}:{INTERNAL_PORT}/mcp", "headers": {"Authorization": f"Bearer {token}"},
             "enabled": True, "timeout": 300}
-    if servers.get("hmi") == want:
-        return False
+    before = json.dumps(cfg, sort_keys=True, default=str)
     servers["hmi"] = want
     cfg["mcp_servers"] = servers
+    # Hermes esconde las herramientas de los MCP detrás de un buscador (tool_search): un modelo local chico no lo usa y
+    # contesta de memoria. Son pocas: que las vea siempre. Si alguien ya eligió otra cosa, se respeta.
+    tools = dict(cfg.get("tools") or {})
+    search = tools.get("tool_search")
+    if search is None or (isinstance(search, dict) and "enabled" not in search):
+        tools["tool_search"] = {**(search or {}), "enabled": "off"}
+        cfg["tools"] = tools
+    if json.dumps(cfg, sort_keys=True, default=str) == before:
+        return False
     tmp = path.with_suffix(".yaml.tmp")
     tmp.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
     tmp.chmod(path.stat().st_mode & 0o777)

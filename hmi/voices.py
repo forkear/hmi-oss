@@ -10,6 +10,7 @@ La voz elegida se guarda en state.json y vale para todos los dispositivos.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -344,6 +345,36 @@ async def download(key: str, progress) -> None:
             tmp.unlink(missing_ok=True)
         for p in settings.voices_dir.glob(f"{key}.*.part"):
             p.unlink(missing_ok=True)
+
+
+# Con qué voces arranca una instalación nueva, según su idioma (la primera es la que habla)
+STARTERS = {"es": ("es_MX-claude-high", "es_AR-daniela-high"), "en": ("en_US-lessac-medium", "en_US-ryan-medium")}
+
+
+async def ensure_starters(ready, waits=(30, 120, 600, 1800, 3600)) -> list[str]:
+    """Sin ninguna voz instalada, baja las del idioma de la instalación (así nadie arranca mudo). Si no hay internet,
+    insiste un rato. `ready(key)` se llama con cada una lista."""
+    if installed():
+        return []
+    got: list[str] = []
+
+    async def quiet(_pct) -> None:
+        return None
+    for key in STARTERS.get(settings.lang, STARTERS["en"]):
+        for wait in (*waits, None):
+            if key in installed():
+                break
+            try:
+                await download(key, quiet)
+                got.append(key)
+                await ready(key)
+                break
+            except (VoiceError, httpx.HTTPError, OSError, ValueError) as e:
+                log.warning("no pude bajar la voz %s: %s", key, e)
+                if wait is None:
+                    return got
+                await asyncio.sleep(wait)
+    return got
 
 
 def remove(key: str) -> None:
