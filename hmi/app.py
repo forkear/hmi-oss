@@ -37,7 +37,7 @@ from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
                       passwords, sessions, state, stt, tts, users, vision, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, flows, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
+from . import agents, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .turn import parse_image, shot_id, start_turn
@@ -650,6 +650,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(voice_demo(client, str(msg.get("key") or "")[:200], msg.get("speaker")))
             elif kind.startswith("voice_service_"):
                 asyncio.create_task(voice_service(client, kind, msg))
+            elif kind in ("stt_test", "stt_save"):
+                asyncio.create_task(stt_server(client, kind, msg))
             elif kind == "ui_lang":
                 await set_ui_lang(client, str(msg.get("lang") or "")[:6])
             elif kind == "speech_lang":
@@ -1772,6 +1774,27 @@ async def voice_service(client: Client, kind: str, msg: dict) -> None:
     await client.send({"type": "voice_service", "ok": True, "message": note})
     await send_voices(client)
     await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+
+
+async def stt_server(client: Client, kind: str, msg: dict) -> None:
+    """Con qué escucha la HMI (Más → Voz): probar un servidor, elegirlo o volver al Whisper propio. Solo el Dueño."""
+    s = lambda k, n: str(msg.get(k) or "")[:n]           # noqa: E731
+    saved, result = kind == "stt_save", {}
+    try:
+        if saved and msg.get("mode") == "local":
+            await hearing.use_local()
+        else:
+            result = await (hearing.use_server if saved else hearing.test)(s("url", 300), s("key", 500), s("model", 120))
+    except voice_services.ServiceError as e:
+        await client.send({"type": "stt", "ok": False, "message": str(e)})
+        return
+    except OSError as e:
+        log.exception("servidor de transcripción")
+        await client.send({"type": "stt", "ok": False, "message": T("no pude guardarlo ({0})", type(e).__name__)})
+        return
+    await client.send({"type": "stt", "ok": True, "saved": saved, **result})
+    if saved:
+        await send_voices(client)
 
 
 async def set_ui_lang(client: Client, lang: str) -> None:

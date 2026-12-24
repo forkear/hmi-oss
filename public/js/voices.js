@@ -1,6 +1,6 @@
 /* ============================================================
    VOZ — pantallas de Más → Voz (TeamView, kind "voice")
-   En qué idioma habla cada persona, qué voz usa cada agente, los servicios de voz (servidor propio, ElevenLabs)
+   En qué idioma habla cada persona, con qué la escucha la HMI (su Whisper o un servidor), qué voz usa cada agente, los servicios de voz (servidor propio, ElevenLabs)
    y las voces de Piper: instaladas y el catálogo en todos sus idiomas.
    ============================================================ */
 
@@ -41,6 +41,17 @@ export function installVoices(TeamView, k) {
     this.d.toast(m.ok ? m.message : T`No se pudo: ${m.message}.`, 5000);
     if (m.ok && this.screen.kind === "voice" && st?.leave) { this.voxSvc = null; this.stack.pop(); }
     if (here(this)) this.render();
+  };
+
+  P.sttDone = function (m) {
+    const st = this.voxStt, here_ = this.screen.kind === "voice" && this.screen.id === "stt";
+    if (st) Object.assign(st, { busy: "", error: m.ok ? "" : m.message, result: m.ok && m.heard ? m : null });
+    if (m.ok && m.saved) {
+      this.d.toast(m.heard ? T`Listo: desde ahora te escucha ese servidor. Entendió «${m.heard}» en ${num(m.seconds)} s.` : T("Listo: desde ahora te escucha el Whisper de la HMI."), 6000);
+      this.voxStt = null;
+      if (here_) this.stack.pop();
+    } else if (!here_) this.d.toast(m.ok ? T`Entendió «${m.heard}» en ${num(m.seconds)} s.` : T`No se pudo: ${m.message}.`, 5000);
+    if (here(this)) { this.render(); if (here_) this.body.scrollTop = 0; }
   };
 
   P._listen = function (key, speaker = null) {
@@ -84,6 +95,10 @@ export function installVoices(TeamView, k) {
     return { title: T("Voz"), action, body: [
       can("speech_lang") ? this.section(T("En qué idioma hablás"), mine, h("p.tv-hint", T("Así te escucha la app cuando usás el micrófono. Es solo para tu cuenta. ")
         + (m.lang === "auto" ? T("Detectarlo solo puede fallar con frases muy cortas.") : ""))) : null,
+      can("stt_save") ? this.section(T("Con qué te escucha"), h("div.tv-list",
+        this._link("server", m.stt.mode === "server" ? T("Servidor de transcripción") : T("Whisper de la HMI"),
+          m.stt.mode !== "server" ? T("Corre en la HMI, sin internet") : m.stt.problem ? T`Ahora ${m.stt.problem}: escucha el Whisper de la HMI` : m.stt.url,
+          () => { this.voxStt = null; this.push({ kind: "voice", id: "stt" }); }))) : null,
       this.section(T("La voz de cada agente"), h("div.tv-list", agents)),
       can("voice_service_add") ? this.section(T("Servicios de voz"),
         h("p.tv-hint", T("Además de Piper, que viene incluido, podés usar un servidor de voz tuyo o tu cuenta de ElevenLabs. Si uno falla, el agente sigue hablando con Piper.")),
@@ -98,7 +113,7 @@ export function installVoices(TeamView, k) {
     this._askVoices();
     if (!this.vox) return { title: T("Voz"), body: [this.empty(T("Consultando las voces…"))] };
     const [what, id] = [s.id.split(":")[0], s.id.slice(s.id.indexOf(":") + 1)];
-    return what === "agent" ? this.vVoicePick(id) : what === "piper" ? this.vPiper() : what === "add" ? this.vServiceAdd() : this.vService(id);
+    return what === "agent" ? this.vVoicePick(id) : what === "piper" ? this.vPiper() : what === "stt" ? this.vStt() : what === "add" ? this.vServiceAdd() : this.vService(id);
   };
 
   P._voxSearch = function (placeholder) {
@@ -178,6 +193,39 @@ export function installVoices(TeamView, k) {
         list.length > SHOWN ? h("p.tv-hint", T`Hay ${list.length - SHOWN} más: elegí un idioma o buscá por nombre.`) : null,
         h("p.tv-hint", T("Voces oficiales de Piper. Se bajan de su repositorio y se verifican antes de usarlas. Corren acá: lo que dicen no sale de tu red."))) : null,
     ] };
+  };
+
+  // ------------------------------------------------------------ con qué escucha
+  P.vStt = function () {
+    const cur = this.vox.stt, st = this.voxStt ??= { mode: cur.mode, url: cur.url, model: cur.model, key: "" };
+    const own = st.mode === "server", busy = !!st.busy;
+    const inp = (key, attrs) => h("input.tv-input", { value: st[key] || "", autocomplete: "off", autocapitalize: "none", spellcheck: "false", disabled: busy, ...attrs, on: { input: (e) => { st[key] = e.target.value; } } });
+    const opt = (id, label, desc) => h("button.tv-option", { type: "button", "aria-pressed": String(st.mode === id), disabled: busy, on: { click: () => { Object.assign(st, { mode: id, error: "", result: null }); this.render(); } } }, h("b", label), h("small", desc));
+    const go = (type) => {
+      st.result = null;
+      st.error = own && !st.url?.trim() ? T("falta la dirección") : "";
+      if (!st.error) {
+        st.busy = type;
+        this.d.send({ type, mode: st.mode, url: st.url || "", key: (st.key || "").trim(), model: st.model || "" });
+      }
+      this.render();
+      this.body.scrollTop = 0;
+    };
+    return { title: T("Con qué te escucha"), body: [
+      st.error ? h("p.tv-result.is-bad", { role: "alert" }, T`No se pudo: ${st.error}.`) : null,
+      st.result ? h("div", { role: "status" }, h("p.tv-result.is-ok", T`Entendió «${st.result.heard}» en ${num(st.result.seconds)} s.`), h("p.tv-hint", T`La frase era: «${st.result.said}»`)) : null,
+      cur.problem ? h("p.tv-hint.tv-hint--err", T`Ahora ${cur.problem}: mientras tanto escucha el Whisper de la HMI.`) : null,
+      h("div.tv-pick.tv-pick--col", opt("local", T("Whisper de la HMI"), T("Viene incluido y corre en la CPU de la HMI. Tu voz no sale de ahí.")),
+        opt("server", T("Servidor de transcripción"), T("Uno tuyo que hable el formato de OpenAI (Speaches, whisper.cpp, LocalAI…), o la cuenta de OpenAI."))),
+      own ? [
+        field(T("Dirección"), inp("url", { type: "url", inputmode: "url", placeholder: "http://192.168.1.30:8001/v1" }), T("La HMI se conecta, no lo instala. Si corre en esta misma máquina: http://host.docker.internal:PUERTO/v1.")),
+        cur.from_env ? h("p.tv-hint", T("Esta dirección viene de HMI_STT_URL. Lo que guardes acá la reemplaza.")) : null,
+        field(T("Clave (si la pide)"), inp("key", { type: "password", autocomplete: "new-password", placeholder: cur.has_key ? T("la que ya está guardada") : T("opcional") })),
+        field(T("Modelo (opcional)"), inp("model", { placeholder: "whisper-1" }), T("Si el servidor tiene varios, el nombre del que querés usar.")),
+        this.btn(st.busy === "stt_test" ? T("Probando…") : T("Probar"), "tv-btn--wide", () => go("stt_test"), { disabled: busy }),
+        h("p.tv-hint", T("La prueba le manda una frase dicha por Piper y te muestra qué entendió. Si el servidor falla, te sigue escuchando el Whisper de la HMI. Si está en internet, lo que digas por el micrófono sale de tu red.")),
+      ] : null,
+    ].flat(), bar: this.btn(st.busy === "stt_save" ? (own ? T("Probando…") : T("Guardando…")) : own ? T("Probar y guardar") : T("Guardar"), "tv-btn--primary tv-btn--wide", () => go("stt_save"), { disabled: busy }) };
   };
 
   // ------------------------------------------------------------ servicios

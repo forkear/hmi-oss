@@ -309,6 +309,7 @@ More → **Voice**:
 - **What language you speak**: this is how the app listens to you through the microphone. It's per account: in the same house one person can speak Spanish and another English. It can also detect it by itself (it fails more with short sentences).
 - **Each agent's voice**: one for each, from any source, the same for everyone. Also from the agent's page.
 - **Piper voices**: the ones that come included and run here, without internet. The official catalog has more than 180, in 56 languages; ▶ plays a sample before downloading it.
+- **What listens to you** (Owner only): HMI's Whisper or a transcription server of yours, with a test before saving it.
 - **Voice services** (Owner only): a server of yours with the OpenAI format, an OpenAI account or an ElevenLabs one. How they work, the spending cap and what leaves your network: [EQUIPO.md, section 21](EQUIPO.md#21-voices-languages-and-services).
 
 The language of the menus is chosen separately (see [Each person's language](#each-persons-language)). The main agent replies in that language; meetings, tasks and reports, which everyone shares, come out in the language of the installation.

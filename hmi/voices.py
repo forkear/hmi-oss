@@ -20,7 +20,7 @@ from pathlib import Path
 import httpx
 
 from .i18n import T
-from . import voice_services
+from . import hearing, voice_services
 from .config import settings
 
 log = logging.getLogger("hmi.voices")
@@ -240,7 +240,7 @@ async def listing() -> dict:
     return {"current": current(),
             "installed": [_describe(k, cat.get(k)) for k in have],
             "available": [_describe(k, v) for k, v in sorted(cat.items()) if k not in have],
-            "services": voice_services.public(), "in_use": sorted(in_use()),
+            "services": voice_services.public(), "stt": hearing.public(), "in_use": sorted(in_use()),
             "downloading": sorted(_downloading),
             "error": error}
 

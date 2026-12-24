@@ -313,6 +313,7 @@ Más → **Voz**:
 - **En qué idioma hablás**: así te escucha la app por el micrófono. Es por cuenta: en una misma casa uno puede hablar en castellano y otro en inglés. También puede detectarlo sola (falla más con frases cortas).
 - **La voz de cada agente**: una para cada uno, de cualquier origen, la misma para todas las personas. También desde la ficha del agente.
 - **Voces de Piper**: las que vienen incluidas y corren acá, sin internet. El catálogo oficial tiene más de 180, en 56 idiomas; ▶ reproduce una muestra antes de bajarla.
+- **Con qué te escucha** (solo el Dueño): el Whisper de la HMI o un servidor de transcripción tuyo, con una prueba antes de guardarlo.
 - **Servicios de voz** (solo el Dueño): un servidor tuyo con el formato de OpenAI, la cuenta de OpenAI o la de ElevenLabs. Cómo funcionan, el tope de gasto y qué sale de tu red: [EQUIPO.md, sección 21](EQUIPO.md#21-voces-idiomas-y-servicios).
 
 El idioma de los menús se elige aparte (ver [El idioma de cada persona](#el-idioma-de-cada-persona)). El agente principal contesta en ese idioma; las reuniones, las tareas y los informes, que son de todos, salen en el de la instalación.

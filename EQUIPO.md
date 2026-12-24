@@ -647,6 +647,16 @@ Más → Voz → *Sumar un servicio* (solo el Dueño).
 
 Las claves quedan en `data/voice-services.json` (solo las lee la HMI) y no se vuelven a mostrar.
 
+### Con qué te escucha
+
+Más → Voz → *Con qué te escucha* (solo el Dueño). De fábrica es el **Whisper de la HMI** (modelo `base`, en CPU, sin internet).
+También puede ser un **servidor de transcripción**: cualquiera con el formato de OpenAI (`/v1/audio/transcriptions`), por ejemplo
+uno en una máquina con GPU o NPU. Alcanza con la dirección (`http://192.168.1.30:8001/v1`); la clave y el modelo son opcionales.
+
+*Probar* le manda una frase dicha por Piper y muestra qué entendió y cuánto tardó. Solo se guarda si la prueba sale bien, y vale
+desde la próxima frase, para todas las personas. Si después el servidor falla, escucha el Whisper de la HMI, aparece un aviso y se
+vuelve a intentar al minuto. Se guarda en `data/stt.json`. `HMI_STT_URL` vale mientras no elijas nada en la app.
+
 ### Si falla, habla Piper
 
 Si el servicio no responde, se queda sin crédito, rechaza la clave o llega al tope, la frase la dice Piper con la última voz
@@ -661,7 +671,8 @@ HMI, no la del proveedor: lo que uses por fuera no figura.
 ### Qué sale de tu red
 
 Con Piper o un servidor tuyo, nada. Con ElevenLabs, OpenAI u otro servidor en internet, **el texto que dicen los agentes que
-lo usan** se manda a ese servicio. Tu voz no: lo que decís lo escucha el Whisper de la HMI (o el servidor de `HMI_STT_URL`, si lo pusiste).
+lo usan** se manda a ese servicio. Lo que decís por el micrófono va
+aparte: lo escucha el Whisper de la HMI y no sale de ahí, salvo que elijas un servidor de transcripción en internet.
 
 ### Límites
 

@@ -50,6 +50,7 @@ hmi/hermes_check.py           trial of a new Hermes version before switching
 hmi/usage.py                  usage: token ledger (data/usage.db), reports and model comparison
 hmi/effort.py                 how much each agent thinks: levels each model accepts
 hmi/voices.py                 Piper voices: installed, official catalog, samples, download, choice
+hmi/hearing.py                transcription server: choose, test, save
 hmi/voice_services.py         voice servers and ElevenLabs
 hmi/i18n.py + lang/           the server's languages
 hmi/help.py                   the guides inside the app
@@ -296,6 +297,7 @@ In order: remove ```` ``` ```` blocks (also unclosed ones) → `[t](url)`→`t` 
 - Client `httpx.AsyncClient(timeout=Timeout(15, connect=3))` (if the remote one hangs, switch quickly to the local one).
 - Remote: `POST stt_url` multipart `file=("voz.<ext>", bytes, mime)`, `model=whisper-1`, `language` = the person's (or none, to detect it) → `json.text`. `ext` by mime: webm, ogg, m4a (audio/mp4), mp3, wav.
 - Local (backup on **any** exception from the remote): a lazily loaded Whisper "base" (faster-whisper, without PyTorch), with a lock and in a thread.
+- The server comes from `hearing.server()`: the one chosen in the app (`data/stt.json`) or, if nothing was chosen, `HMI_STT_URL`. After a failure it isn't retried for 60 s, and the notice appears only once.
 - `remote_ok()`: any HTTP response to a GET (timeout 3) = alive.
 
 ### Several voices
@@ -584,6 +586,7 @@ Warn if Hermes's key is missing; `create_task(tts.warm_up())`; log `health()`; w
 | `speech_lang` | `lang` | the language that person speaks (`""`, `auto` or a code) |
 | `usage` | `slug`, `agent`, `days`, `tz` | usage of the team, a project or an agent (`usage.report`) |
 | `agent_effort` / `agent_effort_set` | `agent`, `level` | its model's thinking levels and the chosen one (`effort.py`); changing it, Lead |
+| `stt_test` / `stt_save` | mode, url, key, model | what HMI listens with (`hearing.py`, `data/stt.json`), Owner only |
 | `voice_service_add` / `_refresh` / `_set` / `_remove` | the service's data | voice services (`voice_services.py`), Owner only |
 | `voice_download` | `key` | `voice_progress {key, pct}` … `{done}` or `{error}`, then `voices` |
 | `voice_delete` | `key` | deletes from `voices_dir` (never the voice in use), then `voices` |

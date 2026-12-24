@@ -47,6 +47,7 @@ hmi/versions.py               versiones de OpenCode y Hermes; actualizar OpenCod
 hmi/hermes_check.py           prueba previa de una versión nueva de Hermes
 hmi/usage.py                  consumo: libro de tokens (data/usage.db), informes y comparación de modelos
 hmi/effort.py                 cuánto piensa cada agente: niveles que acepta cada modelo
+hmi/hearing.py                servidor de transcripción: elegirlo, probarlo, guardarlo
 hmi/voices.py                 voces de Piper: instaladas, catálogo oficial, muestras, descarga, elección
 hmi/app.py                    FastAPI: middleware, rutas HTTP, WebSocket
 public/index.html             una sola página; <script type="module" src="/js/main.js">
@@ -290,6 +291,7 @@ En orden: quitar bloques ```` ``` ```` (también sin cerrar) → `[t](url)`→`t
 - Remoto: `POST stt_url` multipart `file=("voz.<ext>", bytes, mime)`, `model=whisper-1`, `language` = el de la persona (o ninguno, para detectarlo) → `json.text`. `ext` por mime: webm, ogg, m4a (audio/mp4), mp3, wav.
 - Local (respaldo ante **cualquier** excepción del remoto): `whisper.load_model("base")` perezoso, archivo temporal, `model.transcribe(path, language, fp16=False)`, con lock y en thread. Requiere `ffmpeg`.
 - `local_available`: `importlib.util.find_spec("whisper")` y `shutil.which("ffmpeg")`.
+- El servidor sale de `hearing.server()`: lo elegido en la app (`data/stt.json`) o, si no se eligió nada, `HMI_STT_URL`. Tras una falla no se insiste por 60 s y se avisa una sola vez.
 - `remote_ok()`: cualquier respuesta HTTP a un GET (timeout 3) = vivo.
 
 ### Varias voces
@@ -579,6 +581,7 @@ Mensajes **cliente → servidor**:
 | `speech_lang` | `lang` | idioma en que habla esa persona (`""`, `auto` o un código) |
 | `usage` | `slug`, `agent`, `days`, `tz` | consumo del equipo, un proyecto o un agente (`usage.report`) |
 | `agent_effort` / `agent_effort_set` | `agent`, `level` | niveles de pensamiento de su modelo y el elegido (`effort.py`); cambiarlo, Líder |
+| `stt_test` / `stt_save` | mode, url, key, model | con qué escucha la HMI (`hearing.py`, `data/stt.json`), solo el Dueño |
 | `voice_service_add` / `_refresh` / `_set` / `_remove` | datos del servicio | servicios de voz (`voice_services.py`), solo el Dueño |
 | `voice_download` | `key` | `voice_progress {key, pct}` … `{done}` o `{error}`, luego `voices` |
 | `voice_delete` | `key` | borra de `voices_dir` (nunca la voz en uso), luego `voices` |

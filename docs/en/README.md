@@ -168,7 +168,7 @@ Everything is configured with `HMI_*` environment variables (see `hmi/config.py`
 | `HERMES_URL` | Hermes API | `http://127.0.0.1:8642` |
 | `HMI_HERMES_HOME` | HMI's Hermes (profiles, kanban, memory). By default it is never the machine's personal `~/.hermes` | `~/.local/share/hmi/hermes` |
 | `HMI_HERMES_BIN` | The `hermes` executable to use | the one in `PATH` |
-| `HMI_STT_URL`, `HMI_STT_LANGUAGE` | Transcription service and language | — , `es` |
+| `HMI_STT_URL`, `HMI_STT_LANGUAGE` | Transcription service (also chosen in More → Voice) and language | — , `es` |
 | `HMI_PIPER_VOICE`, `HMI_VOICES`, `HMI_VOICE_LANGS` | Piper voice, voices folder and, to trim the catalog, its languages (`es,en`; empty: all) | `voices/` |
 | `HMI_VISION_URL` / `_MODEL` / `_KEY` | Vision model | Hermes's |
 | `HMI_EMBEDDINGS_URL` / `_MODEL` / `_KEY` | Embeddings to search the memory | Hermes's |

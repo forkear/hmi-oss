@@ -7,6 +7,7 @@ import io
 import logging
 import re
 import tempfile
+import time
 import wave
 from collections import OrderedDict
 from pathlib import Path
@@ -81,11 +82,14 @@ class TTS:
 
 
 class STT:
+    REST = 60       # después de una falla del servidor, no insistir durante este tiempo (cada frase esperaría)
+
     def __init__(self, url: str, language: str):
-        self.url = url
+        self.url = url               # HMI_STT_URL: vale mientras no se elija otra cosa en Más → Voz (hearing.py)
         self.language = language
         # Si el servidor remoto se cuelga, pasar rápido al Whisper local.
         self.client = httpx.AsyncClient(timeout=httpx.Timeout(15, connect=3))
+        self.rest: tuple[float, str, str] | None = None      # (hasta cuándo, qué servidor, por qué)
         self._local_model = None
         self._local_lock = asyncio.Lock()
 
@@ -97,12 +101,22 @@ class STT:
             return True
         return importlib.util.find_spec("whisper") is not None and shutil.which("ffmpeg") is not None
 
+    def server(self) -> dict | None:
+        from . import hearing
+        return hearing.server(self.url)
+
+    def problem(self) -> str:
+        """Por qué se está escuchando con el Whisper local aunque haya un servidor elegido ("" si anda)."""
+        srv = self.server()
+        return self.rest[2] if srv and self.rest and self.rest[1] == srv["endpoint"] and self.rest[0] > time.time() else ""
+
     async def remote_ok(self) -> bool:
         """El servidor remoto contesta (cualquier respuesta HTTP sirve: solo vemos que esté vivo)."""
-        if not self.url:
+        srv = self.server()
+        if not srv:
             return False
         try:
-            await self.client.get(self.url, timeout=3)
+            await self.client.get(srv["endpoint"], timeout=3)
             return True
         except httpx.HTTPError:
             return False
@@ -115,23 +129,31 @@ class STT:
 
     async def transcribe(self, audio: bytes, mime: str) -> str:
         # Intentar servidor remoto primero (si hay uno configurado); si falla, usar Whisper local.
-        if self.url:
+        srv = self.server()
+        if srv and not self.problem():
             try:
-                return await self._transcribe_remote(audio, mime)
-            except Exception as e:
-                log.warning("STT remoto falló (%s), usando Whisper local", e)
+                text = await self._transcribe_remote(srv, audio, mime)
+                self.rest = None
+                return text
+            except Exception as e:  # noqa: BLE001 — cualquier falla: escucha el local
+                await self._failed(srv, str(e) or type(e).__name__)
         return await self._transcribe_local(audio, mime)
 
-    async def _transcribe_remote(self, audio: bytes, mime: str) -> str:
+    async def _failed(self, srv: dict, why: str) -> None:
+        log.warning("STT remoto falló (%s), usando Whisper local", why)
+        repeated = self.rest is not None and self.rest[1] == srv["endpoint"]     # sigue caído: ya se avisó
+        self.rest = (time.time() + self.REST, srv["endpoint"], why)
+        if repeated:
+            return
+        from .i18n import T
+        from .runtime import hub
+        await hub.broadcast({"type": "error", "message": T("El servidor de transcripción {0}. Por ahora te escucha el Whisper de la HMI.", why)})
+
+    async def _transcribe_remote(self, srv: dict, audio: bytes, mime: str) -> str:
+        from . import hearing
         ext = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a",
                "audio/mpeg": "mp3", "audio/wav": "wav"}.get(mime.split(";")[0], "webm")
-        r = await self.client.post(
-            self.url,
-            files={"file": (f"voz.{ext}", audio, mime.split(";")[0] or "application/octet-stream")},
-            data={"model": "whisper-1", **({"language": lang} if (lang := self._lang()) else {})},
-        )
-        r.raise_for_status()
-        return (r.json().get("text") or "").strip()
+        return await hearing.ask(self.client, srv, audio, f"voz.{ext}", mime.split(";")[0] or "application/octet-stream", self._lang())
 
     def _load_local_model(self):
         if self._local_model is None:

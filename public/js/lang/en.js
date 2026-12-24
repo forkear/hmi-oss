@@ -1917,5 +1917,22 @@ export default {
  "Investigador. Busca y contrasta información en la web y entrega un informe breve con fuentes.": "Researcher. Searches and cross-checks information on the web and delivers a short report with sources.",
  "Redactor. Escribe y corrige textos (mails, documentación, posteos) en castellano claro.": "Writer. Writes and edits texts (emails, documentation, posts) in clear English.",
  "Especialista en seguridad informática (AppSec). Audita el código y la configuración de los proyectos: vulnerabilidades, secretos expuestos, dependencias y buenas prácticas. Entrega un informe con severidad y cómo corregir cada hallazgo; no modifica el código salvo que se le pida.": "Computer security specialist (AppSec). Audits the projects' code and configuration: vulnerabilities, exposed secrets, dependencies and good practices. Delivers a report with severity and how to fix each finding; doesn't change the code unless asked.",
- "Revisor visual. Mira capturas de las apps del equipo y las imágenes que le pasen, y entrega un informe de lo que ve: qué se ve mal, qué no se lee, qué se rompe en pantalla chica. No modifica el código salvo que se le pida.": "Visual reviewer. Looks at screenshots of the team's apps and the images it's given, and delivers a report of what it sees: what looks wrong, what can't be read, what breaks on small screens. Doesn't change the code unless asked."
+ "Revisor visual. Mira capturas de las apps del equipo y las imágenes que le pasen, y entrega un informe de lo que ve: qué se ve mal, qué no se lee, qué se rompe en pantalla chica. No modifica el código salvo que se le pida.": "Visual reviewer. Looks at screenshots of the team's apps and the images it's given, and delivers a report of what it sees: what looks wrong, what can't be read, what breaks on small screens. Doesn't change the code unless asked.",
+ "Listo: desde ahora te escucha ese servidor. Entendió «{0}» en {1} s.": "Done: from now on that server listens to you. It understood “{0}” in {1} s.",
+ "Listo: desde ahora te escucha el Whisper de la HMI.": "Done: from now on HMI's Whisper listens to you.",
+ "Entendió «{0}» en {1} s.": "It understood “{0}” in {1} s.",
+ "La frase era: «{0}»": "The sentence was: “{0}”",
+ "Con qué te escucha": "What listens to you",
+ "Servidor de transcripción": "Transcription server",
+ "Whisper de la HMI": "HMI's Whisper",
+ "Corre en la HMI, sin internet": "Runs in HMI, without internet",
+ "Ahora {0}: escucha el Whisper de la HMI": "Right now: {0}. HMI's Whisper is listening",
+ "Ahora {0}: mientras tanto escucha el Whisper de la HMI.": "Right now: {0}. Meanwhile HMI's Whisper listens.",
+ "Viene incluido y corre en la CPU de la HMI. Tu voz no sale de ahí.": "Included, and runs on HMI's CPU. Your voice doesn't leave it.",
+ "Uno tuyo que hable el formato de OpenAI (Speaches, whisper.cpp, LocalAI…), o la cuenta de OpenAI.": "One of yours that speaks the OpenAI format (Speaches, whisper.cpp, LocalAI…), or an OpenAI account.",
+ "Esta dirección viene de HMI_STT_URL. Lo que guardes acá la reemplaza.": "This address comes from HMI_STT_URL. What you save here replaces it.",
+ "la que ya está guardada": "the one already saved",
+ "Modelo (opcional)": "Model (optional)",
+ "Si el servidor tiene varios, el nombre del que querés usar.": "If the server has several, the name of the one you want.",
+ "La prueba le manda una frase dicha por Piper y te muestra qué entendió. Si el servidor falla, te sigue escuchando el Whisper de la HMI. Si está en internet, lo que digas por el micrófono sale de tu red.": "The test sends it a sentence spoken by Piper and shows you what it understood. If the server fails, HMI's Whisper keeps listening to you. If it's on the internet, what you say into the microphone leaves your network."
 };

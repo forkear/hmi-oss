@@ -2181,6 +2181,7 @@ handlers.help = (m) => teamView.setHelp(m);
 for (const k of ["import_options", "import_browse", "import_inspect", "import_key", "import_done"]) handlers[k] = (m) => teamView.onImport(m);
 handlers.voices = (m) => teamView.setVoices(m);
 handlers.voice_current = () => { if (teamView.vox) send({ type: "voices" }); };
+handlers.stt = (m) => teamView.sttDone(m);
 handlers.voice_service = (m) => teamView.voiceServiceDone(m);
 handlers.voice_demo = (m) => {
   teamView.voiceDemoDone();

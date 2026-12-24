@@ -626,6 +626,16 @@ More → Voice → *Add a voice service* (Owner only).
 
 The keys are kept in `data/voice-services.json` (only HMI reads them) and aren't shown again.
 
+### What listens to you
+
+More → Voice → *What listens to you* (Owner only). By default it's **HMI's Whisper** (the `base` model, on the CPU, without internet).
+It can also be a **transcription server**: any with the OpenAI format (`/v1/audio/transcriptions`), for example one on a machine with a
+GPU or NPU. The address is enough (`http://192.168.1.30:8001/v1`); the key and the model are optional.
+
+*Test* sends it a sentence spoken by Piper and shows what it understood and how long it took. It's only saved if the test works, and it
+applies from the next sentence, for everybody. If the server fails later, HMI's Whisper listens, a notice appears and it tries again after
+a minute. It's kept in `data/stt.json`. `HMI_STT_URL` applies as long as you don't choose anything in the app.
+
 ### If it fails, Piper speaks
 
 If the service doesn't answer, runs out of credit, rejects the key or reaches the cap, Piper says the sentence with the last Piper voice that
@@ -640,7 +650,8 @@ doesn't show.
 ### What leaves your network
 
 With Piper or a server of yours, nothing. With ElevenLabs, OpenAI or another internet server, **the text spoken by the agents that use it** is sent
-to that service. Your voice isn't: what you say is heard by HMI's Whisper (or by the `HMI_STT_URL` server, if you set one).
+to that service. What you say into the microphone is separate: HMI's Whisper hears it and it stays there, unless you choose a
+transcription server on the internet.
 
 ### Limits
 
