@@ -235,3 +235,104 @@ def test_small_or_silent_models_cannot_code(fake):
                                           {"id": "nomic-embed", "type": "embeddings"}]}})
     n = N.probe(N.Node(id="a", url=N.norm_url("http://pc:1234")))
     assert "8K" in N.cannot_code(n, "chico") and "no conversa" in N.cannot_code(n, "nomic-embed")
+
+
+def _lms(fits=65536):
+    """Un LM Studio de mentira que recuerda qué tiene cargado."""
+    st = {"loaded": {"vl": {"context_length": 8192, "flash_attention": True, "parallel": 4}}, "calls": []}
+
+    def v1(req):
+        return {"models": [{"type": "llm", "key": k, "max_context_length": 262144, "size_bytes": 6e9, "params_string": "8B",
+                            "loaded_instances": [{"id": k, "config": st["loaded"][k]}] if k in st["loaded"] else []} for k in ("vl", "code")]}
+
+    def v0(req):
+        return {"data": [{"id": k, "type": "llm", "state": "loaded" if k in st["loaded"] else "not-loaded", "max_context_length": 262144,
+                          "capabilities": ["tool_use"], **({"loaded_context_length": st["loaded"][k]["context_length"]} if k in st["loaded"] else {})}
+                         for k in ("vl", "code")]}
+
+    def handler(req):
+        path = req.url.path
+        if req.method == "GET":
+            out = {"/v1/models": {"data": [{"id": "vl"}, {"id": "code"}]}, "/api/v1/models": v1(req), "/api/v0/models": v0(req)}.get(path)
+            return httpx.Response(200, json=out) if out else httpx.Response(404)
+        b = json.loads(req.content)
+        st["calls"].append((path.rsplit("/", 1)[-1], b))
+        if path.endswith("/unload"):
+            del st["loaded"][b["instance_id"]]
+        elif b["context_length"] > fits:
+            return httpx.Response(500, json={"error": {"message": "sin memoria"}})
+        else:
+            st["loaded"][b["model"]] = {k: v for k, v in b.items() if k != "model"}
+        return httpx.Response(200, json={"status": "loaded"})
+    return st, handler
+
+
+@pytest.fixture
+def lms(fake, monkeypatch):
+    fake({})
+    st, handler = _lms()
+    monkeypatch.setattr(N, "_client", lambda key="": httpx.Client(transport=httpx.MockTransport(handler)))
+    N.add("http://pc:1234", "PC")
+    return st
+
+
+def test_lmstudio_reloads_a_model_with_more_context(lms):
+    n = N.find("http://pc:1234")
+    assert "8K" in N.cannot_code(n, "vl") and N.cannot_code(n, "code") == "no está cargado" and n.info["code"]["context"] is None
+    n = N.load_model("http://pc:1234", "vl", 65536)
+    assert n.info["vl"]["context"] == 65536 and N.cannot_code(n, "vl") == ""
+    assert lms["calls"] == [("unload", {"instance_id": "vl"}), ("load", {"model": "vl", "context_length": 65536, "flash_attention": True})]
+    n = N.load_model("http://pc:1234", "code", 32768)             # cambia de modelo: queda uno solo en memoria
+    assert list(lms["loaded"]) == ["code"] and n.info["vl"]["loaded"] is False
+
+
+def test_lmstudio_goes_back_when_it_does_not_fit(lms):
+    with pytest.raises(N.NodeError, match="quedó como estaba"):
+        N.load_model("http://pc:1234", "code", 131072)
+    assert lms["loaded"] == {"vl": {"context_length": 8192, "flash_attention": True}} and not N._loading
+    with pytest.raises(N.NodeError):
+        N.load_model("http://pc:1234", "vl", 999999)               # más de lo que admite: ni lo toca
+    assert list(lms["loaded"]) == ["vl"]
+
+
+def test_rename_keeps_everything_else(lms):
+    N.declare("http://pc:1234", sessions=2)
+    n = N.rename("http://pc:1234", "  PC  de juegos ")
+    assert n.name == "PC de juegos" and n.sessions == 2 and len(N.listing()) == 1
+    with pytest.raises(N.NodeError):
+        N.rename("http://pc:1234", "  ")
+
+
+def test_each_server_action_does_only_its_own_thing(lms, monkeypatch):
+    """Cargar o cambiar el nombre no puede quitar el servidor; quitarlo, sí."""
+    import asyncio
+    from hmi import app, bench, eyes, main_model, team, worker
+    sent, removed = [], []
+
+    class Client:
+        async def send(self, m):
+            sent.append(m)
+
+    async def nothing(*a, **k):
+        return None
+    monkeypatch.setattr(team, "remove_servers_at", lambda url: removed.append(url))
+    monkeypatch.setattr(team, "sync_servers", lambda items: 0)
+    monkeypatch.setattr(worker, "running_by_node", lambda: {})
+    monkeypatch.setattr(main_model, "current", lambda: {})
+    monkeypatch.setattr(bench, "results", lambda: {})
+    monkeypatch.setattr(eyes, "public", lambda: {})
+    monkeypatch.setattr(N, "capacity", lambda: {})
+    monkeypatch.setattr(N, "spread", lambda: {})
+    monkeypatch.setattr(app, "team_tuning", nothing)
+    monkeypatch.setattr(app, "send_opencode", nothing)
+    url = "http://pc:1234/v1"
+    do = lambda kind, **m: asyncio.run(app.nodes_action(Client(), kind, {"url": url, **m}))          # noqa: E731
+    do("node_rename", name="PC de juegos")
+    do("node_load", model="vl", context=65536)
+    assert [m.get("error") for m in sent] == [None, None] and removed == []
+    assert [n["name"] for n in N._saved()] == ["PC de juegos"] and lms["loaded"]["vl"]["context_length"] == 65536
+    monkeypatch.setattr(worker, "running_by_node", lambda: {url: 1})
+    do("node_load", model="vl", context=32768)
+    assert "trabajando" in sent[-1]["error"] and lms["loaded"]["vl"]["context_length"] == 65536
+    do("node_remove")
+    assert removed == [url] and N._saved() == []

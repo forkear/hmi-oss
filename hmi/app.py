@@ -630,7 +630,7 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(send_usage(client, msg))
             elif kind in ("agent_effort", "agent_effort_set"):
                 asyncio.create_task(agent_effort(client, kind, msg))
-            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_eyes"):
+            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_eyes", "node_rename", "node_load"):
                 asyncio.create_task(nodes_action(client, kind, msg))
             elif kind == "team_task_detail":
                 tid = str(msg.get("id") or "")[:60]
@@ -1147,6 +1147,16 @@ async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> 
                 return None if v is None else int(v or 0)
             await asyncio.to_thread(nodes.declare, url, num("context"), num("sessions"))
             note = "Guardado."
+        elif kind == "node_rename":
+            n = await asyncio.to_thread(nodes.rename, url, str(msg.get("name") or ""))
+            note = T("Listo: ahora se llama {0}.", n.name)
+        elif kind == "node_load":
+            from . import worker
+            model, ctx = str(msg.get("model") or "")[:300], int(msg.get("context") or 0)
+            if (await asyncio.to_thread(worker.running_by_node)).get(nodes.norm_url(url)):
+                raise nodes.NodeError(T("hay un agente trabajando con ese servidor: probá cuando termine"))
+            await asyncio.to_thread(nodes.load_model, url, model, ctx)
+            note = T("Listo: {0} quedó cargado con {1}K de contexto.", nodes.short_model(model), ctx // 1024)
         elif kind == "node_remove":
             await asyncio.to_thread(team.remove_servers_at, url)       # también de OpenCode (salvo el predeterminado)
             await asyncio.to_thread(nodes.remove, url)
@@ -1164,8 +1174,10 @@ async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> 
             await send_team(client)
         if synced or kind == "node_remove":
             await send_opencode(client, refresh=True)
+        if kind == "node_load":
+            await team_tuning(client, "team_context", {})
     except (nodes.NodeError, team.OpenCodeError, ValueError, TypeError) as e:
-        await client.send({"type": "nodes", "error": str(e)})
+        await client.send({"type": "nodes", "error": str(e), "failed": kind})
 
 
 async def send_usage(client: Client, msg: dict) -> None:

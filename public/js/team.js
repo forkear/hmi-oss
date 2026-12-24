@@ -349,6 +349,8 @@ export class TeamView {
 
   setNodes(m) {
     this.nodesBusy = false;
+    const loading = this.loadSt?.busy;
+    if (loading && (m.failed === "node_load" || (!m.error && m.message))) this.loadSt = m.error ? { ...this.loadSt, busy: false, error: m.error } : null;
     if (m.error) { this.d.toast?.(T`No se pudo: ${m.error}`); }
     else {
       this.nodes = m.nodes || [];

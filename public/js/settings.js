@@ -194,7 +194,7 @@ export function installSettings(TeamView, k) {
     ].flat() };
   };
 
-  const HOW = { lmstudio: T("En LM Studio, al cargar el modelo, poné «Context Length» en 65536 (o 32768 como mínimo) y volvé a consultar."),
+  const HOW = { lmstudio: T("Se cambia en LM Studio, al cargar el modelo («Context Length»). Con LM Studio 0.4 o más nuevo se puede desde acá."),
     llamacpp: T("En llama.cpp se cambia con -c al arrancar el servidor (se reparte entre las sesiones de -np)."),
     ollama: T("En Ollama se cambia con OLLAMA_CONTEXT_LENGTH=65536 al arrancarlo.") };
 
@@ -214,7 +214,7 @@ export function installSettings(TeamView, k) {
         h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "button", on: { click: () => { this.spreadAsk = false; this.d.send({ type: "team_spread" }); this.render(); } } }, T("Repartir")),
           h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: () => { this.spreadAsk = false; this.render(); } } }, T("Cancelar"))))
         : h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "button", on: { click: () => { this.spreadAsk = true; this.render(); } } }, T("Repartir el trabajo"))) : null,
-      !more && !full ? h("div.cfg-tips", plan?.cant.length ? plan.cant.map((x) => h("p.sy-hero__s", h("b", T`${x.name} todavía no suma: `), `${x.model ? `${x.model} ` : ""}${x.why}. `, /K/.test(x.why) ? HOW[x.kind] || "" : ""))
+      !more && !full ? h("div.cfg-tips", plan?.cant.length ? plan.cant.map((x) => h("p.sy-hero__s", h("b", T`${x.name} todavía no suma: `), `${x.model ? `${x.model} ` : ""}${x.why}. `, this.nodes?.find((n) => n.url === x.url && Object.values(n.info || {}).some((i) => i.loads)) ? T("Tocá el modelo, más abajo, para cambiarlo.") : /K/.test(x.why) ? HOW[x.kind] || "" : ""))
         : h("p.sy-hero__s", T("Para que trabajen más a la vez, sumá otra computadora con un modelo: «Agregar un servidor».")) ) : null));
   };
 
@@ -244,7 +244,13 @@ export function installSettings(TeamView, k) {
     const d = n.declared || {}, ask = n.ok && can("node_declare") && (!n.context || !n.sessions || d.context || d.sessions);
     const ci = h("input.tv-input", { "data-keep": `ctx:${n.url}`, type: "number", min: 2, value: d.context ? Math.round(d.context / 1024) : "", placeholder: n.context ? kib(n.context) : T("ej. 64") });
     const si = h("input.tv-input", { "data-keep": `ses:${n.url}`, type: "number", min: 1, max: 64, value: d.sessions || "", placeholder: n.sessions || T("ej. 2") });
+    const name = h("input.tv-input", { "data-keep": `name:${n.url}`, value: n.name, maxLength: 60, autocomplete: "off", "aria-label": T("Nombre") });
     return h("div.sy-fold",
+      can("node_rename") ? h("div.tv-row2", field(T("Nombre"), name), h("button.sys-btn", { type: "button", on: { click: () => {
+        const v = name.value.trim();
+        if (!v || v === n.name) return this.d.toast(v ? T("Ya se llama así.") : T("Escribí un nombre."));
+        name.blur(); this.d.send({ type: "node_rename", url: n.url, name: v });
+      } } }, T("Guardar"))) : null,
       n.ok ? h("p", n.sessions ? T`Atiende ${n.sessions} ${n.sessions === 1 ? T("pedido") : T("pedidos")} a la vez${n.busy ? T`, ${n.busy} en uso ahora` : ""}. Contestó en ${n1(n.took || 0, 2)} s.` : T("No informa cuántos pedidos atiende a la vez: se cuenta 1.")) : null,
       n.reach === false ? bad(T("Los agentes todavía no llegan a este servidor. En la máquina, corré ./hmictl actualizar.")) : null,
       ask ? [h("div.tv-row2", field(T("Contexto (K)"), ci), field(T("Pedidos a la vez"), si)), h("p.sy-row__s", T("Solo si el servidor no lo informa. Vacío: lo que diga el servidor.")),
@@ -339,6 +345,7 @@ export function installSettings(TeamView, k) {
       n.busy && !busy ? h("p.sy-row__s", T("El servidor está trabajando ahora: la velocidad puede dar más baja.")) : null),
       grp(T("Qué sabe hacer"), can_),
       this._modelUsers(n, m),
+      this._serverContext(n, m),
       this._modelContext(n, m),
     ] };
   };
@@ -368,6 +375,27 @@ export function installSettings(TeamView, k) {
         }))));
     }
     return grp(T("Quién lo usa"), rows);
+  };
+
+  /** Con cuánto contexto está cargado en su servidor. LM Studio deja cambiarlo desde acá; en los demás se dice cómo. */
+  P._serverContext = function (n, m) {
+    const i = n.info?.[m] || {};
+    if (i.chat === false || (!i.loads && !HOW[n.kind])) return null;
+    const title = T("Contexto del servidor");
+    if (!i.loads || !can("node_load")) return !i.loads && n.unfit?.[m]?.code ? grp(title, h("div.cfg-pad", h("p.sy-row__s", HOW[n.kind]))) : null;
+    const id = `${n.url}|${m}`, st = this.loadSt?.id === id ? this.loadSt : {}, now = i.loaded === false ? 0 : i.context || 0;
+    const opts = [...new Set([8, 16, 32, 48, 64, 96, 128].map((k) => k * 1024).filter((v) => v <= (i.max_context || 0)).concat(now || []))].sort((a, b) => a - b);
+    const want = st.value || now || opts.find((v) => v >= 32768) || opts.at(-1), other = n.models.filter((x) => x !== m && n.info?.[x]?.loads && n.info[x].loaded);
+    const sel = h("select.tv-input", { "aria-label": title, disabled: !!st.busy, on: { change: (e) => { this.loadSt = { id, value: Number(e.target.value) }; e.target.blur(); this.render(); } } },
+      opts.map((v) => h("option", { value: v, selected: v === want }, `${kib(v)}${v === now ? T(" · ahora") : v < 32768 ? T(" · no alcanza para programar") : ""}`)));
+    return grp(title, h("div.cfg-pad",
+      h("p.sy-row__s", now ? T`LM Studio lo tiene cargado con ${kib(now)}. Para programar hacen falta 32K o más.` : T("LM Studio lo tiene descargado, pero no está cargado en memoria.")), sel,
+      want !== now ? h("p.sy-row__s", T("Más contexto ocupa más memoria de video en esa computadora. El modelo se vuelve a cargar y no contesta mientras tanto; si no se puede, queda como estaba."),
+        other.length ? T` Se saca de la memoria ${other.map(short).join(", ")}.` : "") : null,
+      bad(st.error && T`No se pudo: ${st.error}.`),
+      want !== now ? h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "button", disabled: !!st.busy, on: { click: () => {
+        this.loadSt = { id, value: want, busy: true }; this.d.send({ type: "node_load", url: n.url, model: m, context: want }); this.render();
+      } } }, st.busy ? T("Cargando… puede tardar unos minutos") : T`Cargar con ${kib(want)}`)) : null));
   };
 
   /** Contexto para programar: cómo le fue con cada uno, y un botón para usar el que mejor anduvo. */

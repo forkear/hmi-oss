@@ -1933,6 +1933,8 @@ a.tv-btn { text-decoration: none; }
 .cfg-pad > * { margin: 0; }
 .sy-row + .cfg-pad, .cfg-pad + .sy-row, .cfg-pad + .cfg-pad { border-top: 1px solid var(--li-stroke); }
 .cfg-pad .tv-row2 { align-items: stretch; }
+.sy-fold .tv-row2 { align-items: flex-end; }
+.sy-fold .tv-row2 > .sys-btn { flex: none; min-height: 44px; }
 .cfg-pad form.tv-row2 > .sys-btn, .cfg-pad .tv-row2 > .sys-btn, .cfg-pad .tv-row2 > .tv-btn { flex: none; }
 .cfg-go { width: 8px; height: 8px; margin-right: 4px; border-right: 1.6px solid var(--faint); border-top: 1.6px solid var(--faint); transform: rotate(45deg); }
 .cfg-chips, .cfg-picks { display: flex; flex-wrap: wrap; gap: 6px; }

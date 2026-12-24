@@ -235,7 +235,11 @@ def _lmstudio(c: httpx.Client, node: Node, payload: dict) -> None:
             node.info[str(m["id"])] = {"chat": m.get("type") != "embeddings", "vision": m.get("type") == "vlm",
                                        "tools": "tool_use" in caps if isinstance(caps, list) else None,
                                        "context": m.get("loaded_context_length"), "max_context": m.get("max_context_length"),
-                                       "quant": m.get("quantization") or ""}
+                                       "quant": m.get("quantization") or "", "loaded": m.get("state") == "loaded"}
+    for m in (_get(c, f"{base_of(node.url)}/api/v1/models") or {}).get("models") or []:       # desde LM Studio 0.4
+        i = node.info.get(str(m.get("key"))) if isinstance(m, dict) else None
+        if i and i["chat"]:
+            i.update(loads=True, params=m.get("params_string") or "", size_gb=round((m.get("size_bytes") or 0) / 1e9, 1) or None)
     for m in lms.get("data") or []:
         if not isinstance(m, dict) or m.get("type") == "embeddings":
             continue
@@ -280,7 +284,7 @@ def probe(node: Node) -> Node:
             i["chat"] = True
         if m in node.vision:
             i["vision"] = True
-        i["context"] = i.get("context") or (node.context if i["chat"] else None)
+        i["context"] = i.get("context") or (node.context if i["chat"] and i.get("loaded") is not False else None)
     return node
 
 
@@ -409,6 +413,83 @@ def declare(url: str, context: int | None = None, sessions: int | None = None) -
     entry["declared"] = _clean(decl)
     _save(saved)
     _cache.pop(url, None)
+    return find(url)
+
+
+def rename(url: str, name: str) -> Node:
+    """Cómo se llama esa computadora en la app. En OpenCode cambia solo el nombre que se muestra, no su clave: los
+    agentes que la usan y sus estadísticas siguen igual."""
+    url, name = norm_url(url), " ".join((name or "").split())[:60]
+    if not name:
+        raise NodeError(T("escribí un nombre"))
+    n = find(url)
+    if n is None:
+        raise NodeError(T("ese nodo no está en la lista"))
+    saved = _saved()
+    entry = next((d for d in saved if d.get("url") == url), None)
+    if entry is None:
+        entry = {"id": n.id, "url": url, "kind": n.kind, "key": n.key, "declared": {}}
+        saved.append(entry)
+    entry["name"] = name
+    _save(saved)
+    _cache.pop(url, None)
+    return find(url)
+
+
+_KEEP = ("eval_batch_size", "flash_attention", "num_experts", "offload_kv_cache_to_gpu")      # lo que se puede volver a pedir
+_loading: set[str] = set()
+
+
+def load_model(url: str, model: str, context: int) -> Node:
+    """Carga un modelo de LM Studio con ese contexto (hay que descargarlo y volver a cargarlo). Queda un solo modelo
+    de charla en memoria: dos no suelen entrar en la placa. Si falla, vuelve a poner lo que había. Tarda: en un hilo."""
+    n = find(url)
+    i = (n.info.get(model) or {}) if n and n.ok else {}
+    if not i.get("loads"):
+        raise NodeError(T("ese servidor no deja cambiar el contexto desde acá"))
+    top = i.get("max_context") or 0
+    if not 4096 <= context <= max(top, 4096):
+        raise NodeError(T("el contexto tiene que estar entre 4K y {0}K", top // 1024))
+    if n.url in _loading:
+        raise NodeError(T("ya se está cargando un modelo en ese servidor"))
+    _loading.add(n.url)
+    api = f"{base_of(n.url)}/api/v1/models"
+    try:
+        with _client(n.key) as c:
+            now = [(str(m.get("key")), x) for m in (_get(c, api) or {}).get("models") or [] if m.get("type") == "llm"
+                   for x in m.get("loaded_instances") or []]
+
+            def load(key: str, ctx: int, cfg: dict) -> str:
+                body = {"model": key, "context_length": ctx, **{k: cfg[k] for k in _KEEP if k in cfg}}
+                try:
+                    r = c.post(f"{api}/load", json=body, timeout=httpx.Timeout(300, connect=5))
+                except httpx.HTTPError as e:
+                    return type(e).__name__
+                if r.status_code == 200:
+                    return ""
+                try:
+                    err = r.json().get("error")
+                    return str(err.get("message") if isinstance(err, dict) else err)[:200]
+                except (ValueError, AttributeError):
+                    return f"HTTP {r.status_code}"
+
+            for _, x in now:
+                try:
+                    r = c.post(f"{api}/unload", json={"instance_id": x.get("id")}, timeout=httpx.Timeout(60, connect=5))
+                except httpx.HTTPError as e:
+                    raise NodeError(T("no pude descargar el modelo que estaba ({0})", type(e).__name__)) from None
+                if r.status_code != 200:
+                    raise NodeError(T("no pude descargar el modelo que estaba ({0})", f"HTTP {r.status_code}"))
+            mine = next((x.get("config") or {} for k, x in now if k == model), {})
+            why = load(model, context, mine)
+            if why:
+                back = [load(k, int((x.get("config") or {}).get("context_length") or 8192), x.get("config") or {}) for k, x in now]
+                raise NodeError(T("con {0}K no se cargó ({1}); quedó como estaba", context // 1024, why) if not any(back)
+                                else T("con {0}K no se cargó ({1}), y tampoco volvió el de antes: revisá LM Studio", context // 1024, why))
+    finally:
+        _loading.discard(n.url)
+        _cache.pop(n.url, None)
+    log.info("nodos: %s cargó %s con %s de contexto", n.name, model, context)
     return find(url)
 
 
@@ -594,6 +675,8 @@ def cannot_code(node: Node, model: str) -> str:
         return T("no conversa: sirve para buscar en textos")
     if i.get("tools") is False:
         return T("no sabe usar herramientas")
+    if i.get("loads") and i.get("loaded") is False:
+        return T("no está cargado")
     if i.get("context") and i["context"] < MIN_CODE:
         return T("tiene {0}K de contexto y hacen falta {1}K", round(i["context"] / 1024), MIN_CODE // 1024)
     if reachable(node.url) is False:

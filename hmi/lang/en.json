@@ -808,5 +808,16 @@
  "su memoria está llena: olvidá algo que ya no sirva y probá de nuevo": "its memory is full: forget something no longer useful and try again",
  "tiene {0}K de contexto y hacen falta {1}K": "has {0}K of context and {1}K are needed",
  "ya se está probando": "it's already being tested",
- "{0} está respondiendo: probá cuando termine": "{0} is answering: try again when it finishes"
+ "{0} está respondiendo: probá cuando termine": "{0} is answering: try again when it finishes",
+ "escribí un nombre": "write a name",
+ "ese servidor no deja cambiar el contexto desde acá": "that server doesn't allow changing the context from here",
+ "el contexto tiene que estar entre 4K y {0}K": "the context must be between 4K and {0}K",
+ "ya se está cargando un modelo en ese servidor": "a model is already being loaded on that server",
+ "no pude descargar el modelo que estaba ({0})": "I couldn't unload the current model ({0})",
+ "con {0}K no se cargó ({1}); quedó como estaba": "it couldn't be loaded with {0}K ({1}); it stays as it was",
+ "con {0}K no se cargó ({1}), y tampoco volvió el de antes: revisá LM Studio": "it couldn't be loaded with {0}K ({1}), nor go back to the previous one: check LM Studio",
+ "no está cargado": "it isn't loaded",
+ "Listo: ahora se llama {0}.": "Done: it's now called {0}.",
+ "hay un agente trabajando con ese servidor: probá cuando termine": "an agent is working with that server: try again when it finishes",
+ "Listo: {0} quedó cargado con {1}K de contexto.": "Done: {0} is now loaded with {1}K of context."
 }

@@ -1963,5 +1963,15 @@ export default {
  "Qué sabe hacer cada uno, probarlos y sumar servidores": "What each one can do, test them and add servers",
  "Software libre que usa la HMI": "Free software used by the HMI",
  "La de cada agente y cómo te escuchan": "Each agent's voice and how they hear you",
- "Estado, temperatura, versiones y actualizaciones": "Status, temperature, versions and updates"
+ "Estado, temperatura, versiones y actualizaciones": "Status, temperature, versions and updates",
+ "Se cambia en LM Studio, al cargar el modelo («Context Length»). Con LM Studio 0.4 o más nuevo se puede desde acá.": "It's changed in LM Studio when loading the model (“Context Length”). With LM Studio 0.4 or newer you can do it from here.",
+ "Tocá el modelo, más abajo, para cambiarlo.": "Tap the model, below, to change it.",
+ "Contexto del servidor": "Server context",
+ " · no alcanza para programar": " · not enough for coding",
+ "LM Studio lo tiene cargado con {0}. Para programar hacen falta 32K o más.": "LM Studio has it loaded with {0}. Coding needs 32K or more.",
+ "LM Studio lo tiene descargado, pero no está cargado en memoria.": "LM Studio has it downloaded, but it isn't loaded in memory.",
+ "Más contexto ocupa más memoria de video en esa computadora. El modelo se vuelve a cargar y no contesta mientras tanto; si no se puede, queda como estaba.": "More context uses more video memory on that computer. The model is loaded again and doesn't answer meanwhile; if it can't be done, it stays as it was.",
+ " Se saca de la memoria {0}.": " {0} is removed from memory.",
+ "Cargando… puede tardar unos minutos": "Loading… it can take a few minutes",
+ "Cargar con {0}": "Load with {0}"
 };
