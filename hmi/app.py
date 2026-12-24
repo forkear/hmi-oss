@@ -418,6 +418,7 @@ async def ws_endpoint(ws: WebSocket):
 
             if kind == "hello":
                 client.tts = bool(msg.get("tts"))
+                client.device = str(msg.get("device") or "")[:40]
                 vp = msg.get("viewport")
                 if isinstance(vp, dict):      # diagnóstico de pantalla (app instalada en el teléfono)
                     log.info("pantalla del dispositivo: %s", json.dumps(vp, separators=(",", ":"))[:600])

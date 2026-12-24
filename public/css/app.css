@@ -1898,3 +1898,11 @@ html[data-sub] #sys .sys-btn { clip-path: none; border-radius: 8px; }
 /* Memoria en lista: el buscador no se pega a la cabecera */
 .memview--list .memview__head { background: var(--bg); }
 .memview--list .memview__search { margin-top: 12px; }
+
+/* El navegador frenó el audio: pide el toque que falta */
+.sound-ask {
+  position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 132px); transform: translateX(-50%);
+  z-index: 9999; padding: 14px 24px; border: 0; border-radius: 999px; font-family: inherit; font-size: 16px; font-weight: 600;
+  color: #06121c; background: #7fd4ff; box-shadow: 0 8px 30px rgb(0 0 0 / .45); cursor: pointer;
+}
+.sound-ask[hidden] { display: none; }

@@ -280,6 +280,8 @@ export default {
  "Silenciados: la reunión sigue, con subtítulos.": "Muted: the meeting goes on, with subtitles.",
  "Voz activada.": "Voice on.",
  "Escuchar acá": "Listen here",
+ "Tocá para escuchar": "Tap to listen",
+ "No se pudo generar la voz: revisá que haya una instalada en Más → Voz.": "The voice could not be generated: check that one is installed in More → Voice.",
  "{0} Cortar": "{0} Stop",
  "Terminar la reunión": "End the meeting",
  "propuesta queda": "proposal is left",

@@ -121,6 +121,7 @@ class Client:
     id: str = field(default_factory=lambda: secrets.token_hex(4))
     user: str = ""
     role: str = "dueno"
+    device: str = ""                  # la misma pestaña al reconectar: otra conexión, mismo dispositivo
 
     async def send(self, msg: dict) -> None:
         try:

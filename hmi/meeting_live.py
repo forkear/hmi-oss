@@ -283,11 +283,29 @@ def minute_of(mt: Meeting) -> dict:
                           for p in own]}
 
 
+def _target() -> Client | None:
+    """Dónde suena ahora: la conexión que escucha, si sigue abierta y tiene la voz prendida."""
+    return listener if listener in hub.clients and listener.tts else None
+
+
+def _resume(client: Client) -> None:
+    """El dispositivo que escuchaba se reconectó: sigue sonando ahí aunque sea otra conexión (la vieja puede
+    tardar en darse por cerrada)."""
+    global listener
+    if (listener and listener is not client and client.device
+            and (client.user, client.device) == (listener.user, listener.device)):
+        listener = client
+
+
 async def _say(line: dict) -> None:
     mt = current
-    target = listener if listener in hub.clients and listener.tts else None
-    audio, parts = await _voice_audio(line["agent"], line["text"]) if target else ([], [])
+    wanted = _target() is not None
+    audio, parts = await _voice_audio(line["agent"], line["text"]) if wanted else ([], [])
+    target = _target()                  # generar la voz tarda: mientras tanto pudo reconectarse
     msg = {"type": "meeting_line", "id": mt.id if mt else "", **line}
+    if wanted and not audio and voices_text(line["text"]).strip():
+        log.warning("reunión: sin audio para %s (¿hay una voz instalada?)", line["agent"])
+        msg["no_voice"] = True
     await asyncio.gather(*(c.send({**msg, "audio": audio, "parts": parts} if c is target else {**msg, "audio": [], "parts": []})
                            for c in list(hub.clients)))
 
@@ -306,6 +324,7 @@ async def close() -> None:
 
 
 async def snapshot(client: Client) -> None:
+    _resume(client)
     if current:
         await client.send({"type": "meeting", **current.snapshot(), "listening": client is listener})
     else:

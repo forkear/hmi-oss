@@ -101,6 +101,10 @@ export function installMeeting(TeamView, k) {
       return;
     } else if (m.type === "meeting_line") {
       mt.data.lines.push(m);
+      if (m.no_voice && mt.noVoice !== m.id) {
+        mt.noVoice = m.id;
+        this.d.toast(T("No se pudo generar la voz: revisá que haya una instalada en Más → Voz."), 6000);
+      }
       const cue = [{ say: m.n, agent: m.agent }];
       if (m.audio?.length) m.audio.forEach((b64, i) => this._mtPlayer.enqueue(b64, (m.parts || [])[i] || "", i ? [] : cue));
       else this._mtPlayer.enqueue(null, "", cue);        // en orden: espera a que termine de sonar lo anterior
@@ -277,13 +281,21 @@ export function installMeeting(TeamView, k) {
     }
 
     // silenciar no corta: siguen hablando (se ve quién habla y el subtítulo) y se puede volver a activar
-    const voiceBtn = this.btn(h("span", { html: mt.muted ? T`${svg("mute")} Activar voz` : T`${svg("sound")} Silenciar` }), `tv-btn--sm${mt.muted ? "" : " is-on"}`, () => {
-      mt.muted = !mt.muted;
+    // con la voz de la app apagada, el servidor no manda audio: el botón la prende
+    const quiet = mt.muted || !this.d.voiceOn();
+    const voiceBtn = !mt.listening && live ? null : this.btn(h("span", { html: quiet ? T`${svg("mute")} Activar voz` : T`${svg("sound")} Silenciar` }), `tv-btn--sm${quiet ? "" : " is-on"}`, () => {
+      mt.muted = !quiet;
+      if (!mt.muted && !this.d.voiceOn()) this.d.enableVoice();
       this._mtPlayer.setMuted(mt.muted);
       this.d.toast(mt.muted ? T("Silenciados: la reunión sigue, con subtítulos.") : T("Voz activada."), 2000);
       this.render();
-    }, { "aria-pressed": String(mt.muted) });
-    const listenBtn = !mt.listening && live ? this.btn(T("Escuchar acá"), "tv-btn--sm", () => this.d.send({ type: "meeting_listen" })) : null;
+    }, { "aria-pressed": String(quiet) });
+    const listenBtn = !mt.listening && live ? this.btn(T("Escuchar acá"), "tv-btn--sm tv-btn--primary", () => {
+      mt.muted = false;
+      this._mtPlayer.setMuted(false);
+      this.d.enableVoice();
+      this.d.send({ type: "meeting_listen" });
+    }) : null;
     // "en curso" = el servidor sigue generando o todavía hay frases por sonar
     const endBtn = !can("meeting_stop") ? null : live || pending
       ? this.btn(h("span", { html: T`${svg("stop")} Cortar` }), "tv-btn--sm tv-btn--danger", () => {

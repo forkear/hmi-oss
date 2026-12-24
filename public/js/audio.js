@@ -6,6 +6,36 @@
 let ctx = null;
 let micOpen = 0;
 
+/* El navegador puede tener el audio frenado (falta un toque, o lo interrumpió una llamada). Lo que está por sonar
+   espera, y se avisa con `onAudioBlocked` para que la pantalla pida el toque en vez de quedarse muda. */
+const sounding = new Set();       // reproductores con algo sonando o esperando para sonar
+let blocked = false;
+let blockedTimer = 0;
+let blockedCb = null;
+export function onAudioBlocked(cb) { blockedCb = cb; }
+export function audioRunning() { return ctx?.state === "running"; }
+
+function checkBlocked() {
+  clearTimeout(blockedTimer);
+  const set = (on) => { if (on !== blocked) { blocked = on; blockedCb?.(on); } };
+  if (!sounding.size || audioRunning()) return set(false);
+  blockedTimer = setTimeout(() => set(sounding.size > 0 && !audioRunning()), 500);   // reanudar puede tardar un instante
+}
+
+function whenRunning(c) {
+  if (c.state === "running") return Promise.resolve();
+  c.resume().catch(() => {});
+  return new Promise((resolve) => {
+    const check = () => {
+      if (c.state !== "running") return;
+      c.removeEventListener("statechange", check);
+      resolve();
+    };
+    c.addEventListener("statechange", check);
+    check();
+  });
+}
+
 /**
  * iOS (Safari 17+): "playback" hace que la voz suene por el parlante aunque el teléfono esté en
  * silencio; mientras se graba hace falta "play-and-record". Sin la API no hace nada.
@@ -25,6 +55,7 @@ export function unlockAudio() {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
+    ctx.addEventListener("statechange", checkBlocked);
   }
   // iOS también deja el contexto "interrupted" (llamada, Siri, otra app con audio).
   if (ctx.state !== "running") ctx.resume().catch(() => {});
@@ -147,6 +178,8 @@ export class VoicePlayer {
     const item = this.queue.shift();
     if (!item) {
       this.running = false;
+      sounding.delete(this);
+      checkBlocked();
       if (this.playing) {
         this.playing = false;
         this.onend?.();
@@ -157,6 +190,12 @@ export class VoicePlayer {
     const gen = this.generation;
     const buffer = await item.ready;
     if (gen !== this.generation) return;
+    if (buffer) {
+      sounding.add(this);
+      checkBlocked();
+      await whenRunning(ctx);
+      if (gen !== this.generation) return;
+    }
     if (item.cues?.length) this.oncues?.(item.cues);
     if (!buffer) return this._next();
     if (!this.playing) {
@@ -192,6 +231,8 @@ export class VoicePlayer {
     this.generation++;
     this.queue = [];
     this.running = false;
+    sounding.delete(this);
+    checkBlocked();
     if (this.current) {
       try { this.current.stop(); } catch { /* ya terminó */ }
       this.current = null;

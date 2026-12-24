@@ -4,7 +4,7 @@
 
 import { T, LANG, LOCALE, translateMessage, translatePage } from "./i18n.js";
 import { Avatar } from "./avatar.js";
-import { VoicePlayer, Recorder, unlockAudio, resumeAudio, micSupported, blobToBase64 } from "./audio.js";
+import { VoicePlayer, Recorder, unlockAudio, resumeAudio, audioRunning, onAudioBlocked, micSupported, blobToBase64 } from "./audio.js";
 import { VoiceLoop } from "./conversation.js";
 import { renderMarkdown, setGallery } from "./markdown.js";
 import { Monitor, splitMonitorBlocks, toolName } from "./monitor.js";
@@ -45,6 +45,16 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem("hmi." + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("hmi." + k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } },
 };
+
+// Esta pestaña, para que el servidor la reconozca al reconectar (la reunión sigue sonando acá).
+const deviceId = (() => {
+  const make = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, "0")).join("");
+  try {
+    const id = sessionStorage.getItem("hmi.device") || make();
+    sessionStorage.setItem("hmi.device", id);
+    return id;
+  } catch { return make(); }
+})();
 
 const state = {
   ws: null,
@@ -867,7 +877,7 @@ function connect() {
   ws.onopen = () => {
     state.connected = true;
     state.reconnectDelay = 1000;
-    ws.send(JSON.stringify({ type: "hello", tts: state.tts, viewport: viewportInfo() }));
+    ws.send(JSON.stringify({ type: "hello", tts: state.tts, device: deviceId, viewport: viewportInfo() }));
     state.lastPong = performance.now();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => ws.readyState === 1 && ws.send('{"type":"ping"}'), 25000);
@@ -1172,7 +1182,7 @@ const handlers = {
   },
   deleted(m) {
     state.sessions = state.sessions.filter((x) => x.id !== m.id);
-    if (state.preview?.id === m.id) send({ type: "hello", tts: state.tts });
+    if (state.preview?.id === m.id) send({ type: "hello", tts: state.tts, device: deviceId });
     toast(T("Conversación borrada"));
   },
 };
@@ -1962,6 +1972,8 @@ const teamView = new TeamView($("teamApp"), {
     level: () => recorder.level(),          // para animar mientras se dicta
   },
   embedded: true,
+  voiceOn: () => state.tts,
+  enableVoice: () => setVoice(true),
   push: pushState,
   pushToggle: () => pushToggle(),
   onTalk: (id) => { setSection("chat"); chooseAgent(id); },
@@ -2617,7 +2629,7 @@ function exitPreview() {
   el.composer.classList.remove("is-disabled");
 }
 
-el.previewBack.addEventListener("click", () => send({ type: "hello", tts: state.tts }));
+el.previewBack.addEventListener("click", () => send({ type: "hello", tts: state.tts, device: deviceId }));
 const previewDelete = $("previewDelete");
 previewDelete.addEventListener("click", () => {
   if (!state.preview) return;
@@ -2817,8 +2829,17 @@ async function init() {
   }
 }
 
-// iOS: el audio se habilita en el primer toque, sea donde sea.
-document.addEventListener("pointerdown", () => state.tts && unlockAudio(), { once: true, capture: true });
+// El audio se habilita con un toque, sea donde sea. En pantallas táctiles vale recién al soltar (pointerdown no
+// cuenta), y puede volver a frenarse (una llamada, otra app): por eso se intenta en cada toque hasta que ande.
+for (const ev of ["pointerup", "touchend", "click", "keydown"]) {
+  document.addEventListener(ev, () => { if (state.tts && !audioRunning()) unlockAudio(); }, { capture: true, passive: true });
+}
+const soundAsk = mk("button", "sound-ask", T("Tocá para escuchar"));
+soundAsk.type = "button";
+soundAsk.hidden = true;
+soundAsk.addEventListener("click", () => unlockAudio());
+document.body.append(soundAsk);
+onAudioBlocked((on) => { soundAsk.hidden = !on; });
 
 init();
 
