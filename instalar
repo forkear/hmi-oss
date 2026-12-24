@@ -9,15 +9,17 @@
 # 4. Arranca el stack y corre ./hmictl doctor.
 #
 # No instala ni configura servidores de modelos: la HMI se conecta al que ya tengas (http://IP:puerto/v1).
-# Opciones: --carpeta DIR (HMI_HOME, por defecto ~/hmi)  --puerto N (8443)  --si (no preguntar)
+# Opciones: --carpeta DIR (HMI_HOME; por defecto la ya instalada o ~/hmi)  --puerto N (ídem, 8443)  --si (no preguntar)
 #           --idioma es|en (--lang)
 #           --respuestas ARCHIVO.yaml (sin asistente: ver hmi/installer.py, from_answers)
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$PWD"
 VERSION="$(cat VERSION 2>/dev/null || echo dev)"
-HMI_HOME="${HMI_HOME:-$HOME/hmi}"
-PORT=8443
+# Si ya está instalada, la carpeta y el puerto son los que quedaron en deploy/.env (si no, actualizar arrancaría una HMI vacía)
+instalado() { sed -n "s/^$1=//p" deploy/.env 2>/dev/null | tail -1 || true; }
+HMI_HOME="${HMI_HOME:-$(instalado HMI_HOME)}"; HMI_HOME="${HMI_HOME:-$HOME/hmi}"
+PORT="$(instalado HMI_PORT)"; PORT="${PORT:-8443}"
 YES=0
 ANSWERS=""
 while [ $# -gt 0 ]; do
