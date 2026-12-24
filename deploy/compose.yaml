@@ -75,7 +75,7 @@ services:
     labels: { hmi.stack: "1" }
     security_opt: [no-new-privileges]
     cap_drop: [ALL]
-    cap_add: [CHOWN]
+    cap_add: [CHOWN, DAC_READ_SEARCH]        # la segunda, para mirar en carpetas privadas si un enlace sale de la HMI
     mem_limit: 128m
 
   hermes:

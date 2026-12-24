@@ -656,6 +656,8 @@ async def _proxy(request: Request, port: int, host: str = "127.0.0.1", pub: int 
     out = [(k, v) for k, v in out if k.lower() not in ("content-security-policy", "x-frame-options")]
     if pub:
         out = [(k, _own_cookie(v, pub) if k.lower() == "set-cookie" else v) for k, v in out]
+    else:       # una app no puede dejar cookies para todo el dominio (le llegarían a la HMI y a los otros proyectos)
+        out = [(k, re.sub(r";\s*domain=[^;]*", "", v, flags=re.I) if k.lower() == "set-cookie" else v) for k, v in out]
     extra = _headers(request.headers.get("host", ""))
     extra.pop("Cache-Control")
 

@@ -98,3 +98,97 @@ def test_symlink_out_of_the_hmi_is_refused(tmp_path, monkeypatch):
     with pytest.raises(G.Denied, match="fuera"):
         G.check_bind(f"{home}/equipo/atajo:/x")
     G.check_bind(f"{home}/equipo/ok:/x")
+
+
+# ---------------------------------------------------------------- lo que Docker lee distinto que este programa
+
+@pytest.mark.parametrize("extra", [
+    '"hostconfig": {"Privileged": true}', '"HOSTCONFIG": {"Binds": ["/:/m"]}', '"HostConfig": {"Privileged": true}',
+    '"Hostſconfig": {}', '"image": "alpine"', '"networkingconfig": {"EndpointsConfig": {"bridge": {}}}'])
+def test_keys_docker_would_also_accept_are_refused(extra):
+    body = json.dumps(sandbox())[:-1] + ", " + extra + "}"
+    with pytest.raises(G.Denied):
+        run(G.decide("POST", "/v1.47/containers/create", body.encode()))
+
+
+@pytest.mark.parametrize("hc", [
+    {"privileged": True}, {"binds": ["/:/m"]}, {"PidMode": "container:hmi-guard"}, {"IpcMode": "container:hmi-guard"},
+    {"MaskedPaths": []}, {"ReadonlyPaths": []}, {"Runtime": "otro"}, {"Sysctls": {"kernel.core_pattern": "|/x"}},
+    {"CgroupParent": "/x"}, {"SecurityOpt": ['seccomp={"defaultAction":"SCMP_ACT_ALLOW"}']}, {"SecurityOpt": ["label=disable"]},
+    {"LogConfig": {"Type": "syslog"}}, {"Binds": [f"{H}/equipo:/x:rw,rshared"]},
+    {"Mounts": [{"type": "bind", "source": "/", "Target": "/m", "Source": "hmi-run"}]},
+    {"Mounts": [{"Type": "volume", "Source": "hmi-run", "Target": "/m", "VolumeOptions": {"DriverConfig": {"Name": "local"}}}]}])
+def test_other_ways_to_the_machine_are_refused(hc):
+    with pytest.raises(G.Denied):
+        G.check_create(sandbox(**hc))
+
+
+def test_exec_privileged_in_any_spelling(monkeypatch):
+    async def work(_):
+        return {"hmi-sandbox": "1"}
+    monkeypatch.setattr(G, "_labels", work)
+    run(G.decide("POST", "/containers/w/exec", b'{"Cmd": ["ls"], "Privileged": false}'))
+    for body in (b'{"privileged": true}', b'{"Privileged": false, "Privileged": true}', b"[]"):
+        with pytest.raises(G.Denied):
+            run(G.decide("POST", "/containers/w/exec", body))
+
+
+def talk(tmp_path, monkeypatch, raw):
+    """Manda `raw` al guardián y devuelve (lo que contestó, lo que le llegó a Docker)."""
+    seen = []
+
+    async def docker(r, w):
+        seen.append(await r.readuntil(b"\r\n\r\n"))
+        w.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK")
+        await w.drain()
+        w.close()
+
+    async def go():
+        monkeypatch.setattr(G, "UPSTREAM", str(tmp_path / "d.sock"))
+        a = await asyncio.start_unix_server(docker, str(tmp_path / "d.sock"))
+        b = await asyncio.start_unix_server(G.handle, str(tmp_path / "g.sock"))
+        r, w = await asyncio.open_unix_connection(str(tmp_path / "g.sock"))
+        w.write(raw)
+        w.write_eof()
+        out = await asyncio.wait_for(r.read(), 5)
+        w.close()
+        a.close()
+        b.close()
+        return out
+    return run(go()), b"".join(seen)
+
+
+def test_nothing_rides_behind_a_checked_request(tmp_path, monkeypatch):
+    out, seen = talk(tmp_path, monkeypatch, b"GET /_ping HTTP/1.1\r\nHost: d\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+    assert out.endswith(b"OK") and b"Connection: close" in seen and b"pgrade" not in seen
+    out, seen = talk(tmp_path, monkeypatch, b"POST /exec/abc/start HTTP/1.1\r\nHost: d\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n")
+    assert b"Connection: Upgrade, close" in seen and b"Upgrade: tcp" in seen
+
+
+@pytest.mark.parametrize("head", [
+    b"Transfer-Encoding: chunked", b"Transfer-Encoding:\r\n chunked", b"Transfer-Encoding : chunked", b"Host: a\r\nHost: b",
+    b"X: a\nTransfer-Encoding: chunked", b"Content-Length: 1\r\nContent-Length: 2", b"Content-Length: +1"])
+def test_ambiguous_requests_never_reach_docker(tmp_path, monkeypatch, head):
+    out, seen = talk(tmp_path, monkeypatch, b"POST /exec/abc/start HTTP/1.1\r\n" + head + b"\r\n\r\n")
+    assert b"403" in out and not seen
+
+
+def test_links_it_cannot_see_are_refused(tmp_path, monkeypatch):
+    """`hermes/` es privada (0700): sin poder mirar adentro, un enlace a / pasaba como carpeta que no existe."""
+    home = tmp_path / "hmi"
+    (home / "hermes/sandboxes").mkdir(parents=True)
+    (home / "hermes/sandboxes/x").symlink_to("/")
+    monkeypatch.setattr(G, "HOME", str(home))
+    for src in ("x", "x/etc", "x/no-existe"):
+        with pytest.raises(G.Denied):
+            G.check_bind(f"{home}/hermes/sandboxes/{src}:/m")
+    G.check_bind(f"{home}/hermes/sandboxes/nueva/home:/root")          # todavía no existe: la crea Docker
+    real = G.os.lstat
+
+    def blind(p, **kw):
+        if "sandboxes" in str(p):
+            raise PermissionError(13, "no")
+        return real(p, **kw)
+    monkeypatch.setattr(G.os, "lstat", blind)
+    with pytest.raises(G.Denied, match="comprobar"):
+        G.check_bind(f"{home}/hermes/sandboxes/x:/m")

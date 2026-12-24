@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import re
+import stat
 from pathlib import PurePosixPath
 
 log = logging.getLogger("hmi.docker_guard")
@@ -46,8 +47,61 @@ class Denied(Exception):
     pass
 
 
+# Docker está escrito en Go: al leer un pedido no distingue mayúsculas («hostconfig» vale como «HostConfig») y, si una
+# clave se repite, junta las dos. Acá se miran los nombres exactos, así que un pedido con claves repetidas o escritas de
+# otra forma se rechaza: si no, se revisaría una cosa y Docker haría otra.
+STRUCT = {
+    "": {"Hostname", "Domainname", "User", "AttachStdin", "AttachStdout", "AttachStderr", "ExposedPorts", "Tty", "OpenStdin",
+         "StdinOnce", "Env", "Cmd", "Healthcheck", "ArgsEscaped", "Image", "Volumes", "WorkingDir", "Entrypoint",
+         "NetworkDisabled", "MacAddress", "OnBuild", "Labels", "StopSignal", "StopTimeout", "Shell", "HostConfig",
+         "NetworkingConfig"},
+    "NetworkingConfig": {"EndpointsConfig"},
+    "Mounts": {"Type", "Source", "Target", "ReadOnly", "Consistency", "BindOptions", "VolumeOptions", "TmpfsOptions"},
+    "exec": {"User", "Privileged", "Tty", "ConsoleSize", "AttachStdin", "AttachStderr", "AttachStdout", "Detach", "DetachKeys",
+             "Env", "WorkingDir", "Cmd"},
+}
+# Lo único de HostConfig que puede venir con algún valor. Lo demás (Runtime, Sysctls, CgroupParent, MaskedPaths…) puede dar
+# acceso a la máquina: tiene que venir vacío.
+HOST_OK = {"Binds", "Mounts", "NetworkMode", "RestartPolicy", "AutoRemove", "CapAdd", "CapDrop", "SecurityOpt", "Tmpfs", "ShmSize",
+           "Memory", "MemorySwap", "MemoryReservation", "MemorySwappiness", "NanoCpus", "CpuShares", "CpuPeriod", "CpuQuota",
+           "CpusetCpus", "PidsLimit", "Init", "ConsoleSize", "ReadonlyRootfs", "Ulimits", "IpcMode", "CgroupnsMode", "PidMode",
+           "UTSMode", "UsernsMode", "LogConfig", "StorageOpt", "Dns", "DnsOptions", "DnsSearch", "OomScoreAdj", "GroupAdd",
+           # estos se revisan aparte, con su propio motivo
+           "Privileged", "Devices", "DeviceRequests", "DeviceCgroupRules", "VolumesFrom", "Links", "PortBindings", "PublishAllPorts"}
+SECURITY_OK = {"no-new-privileges", "no-new-privileges:true", "no-new-privileges=true"}
+BIND_OPTS = {"", "ro", "rw", "z", "Z", "cached", "delegated", "consistent", "private", "rprivate"}
+
+
+def _no_repeats(pairs: list[tuple]) -> dict:
+    out: dict = {}
+    for k, v in pairs:
+        if k in out:
+            raise Denied(f"clave repetida: {k}")
+        out[k] = v
+    return out
+
+
+def parse(body: bytes) -> dict:
+    data = json.loads(body or b"{}", object_pairs_hook=_no_repeats)
+    if not isinstance(data, dict):
+        raise Denied("cuerpo inválido")
+    return data
+
+
+def _known(obj, allowed: set[str], where: str) -> dict:
+    if obj is None:
+        return {}
+    if not isinstance(obj, dict):
+        raise Denied(f"cuerpo inválido: {where}")
+    for k in obj:
+        if k not in allowed:
+            raise Denied(f"opción no permitida: {k}")
+    return obj
+
+
 # ---------------------------------------------------------------- reglas
 
+_HEADER = re.compile(r"([!#$%&'*+.^_`|~0-9A-Za-z-]+):([\t\x20-\x7e\x80-\xff]*)")
 _VER = re.compile(r"^/v\d+\.\d+(?=/)")
 _ID = r"([A-Za-z0-9][A-Za-z0-9_.-]{0,127})"
 READ_ONLY = [re.compile(p) for p in (
@@ -73,9 +127,24 @@ def _under(path: str, root: str) -> bool:
     return p == r or r in p.parents
 
 
+def _has_link(path: str) -> bool:
+    """¿Hay un enlace en el camino? Lo que todavía no existe no puede serlo. Falla si no se puede mirar: ahí
+    `os.path.lexists` diría que no existe y el enlace pasaría sin revisar."""
+    p = PurePosixPath(path)
+    for part in (*reversed(p.parents), p):
+        try:
+            if stat.S_ISLNK(os.lstat(part).st_mode):
+                return True
+        except FileNotFoundError:
+            return False
+    return False
+
+
 def check_bind(bind: str) -> None:
     """`origen:destino[:opciones]`. Origen: un volumen permitido o una carpeta de la HMI."""
     parts = bind.split(":")
+    if len(parts) > 3 or set((parts[2] if len(parts) > 2 else "").split(",")) - BIND_OPTS:
+        raise Denied(f"montaje inválido: {bind}")
     if len(parts) < 2:
         raise Denied(f"montaje inválido: {bind}")
     src, opts = parts[0], (parts[2] if len(parts) > 2 else "")
@@ -85,8 +154,13 @@ def check_bind(bind: str) -> None:
         raise Denied(f"volumen no permitido: {src}")
     if not HOME or not _under(src, HOME):
         raise Denied(f"solo se pueden montar carpetas de la HMI: {src}")
+    src = os.path.normpath(src)               # como lo lee Docker
     # un enlace simbólico adentro de equipo/ que apunte a / no sirve para escaparse: se mira adónde lleva de verdad
-    if os.path.lexists(src):
+    try:
+        linked = _has_link(src)
+    except OSError:                 # no se puede mirar (permisos, un ciclo de enlaces): no se sabe adónde lleva
+        raise Denied(f"no se puede comprobar adónde lleva: {src}") from None
+    if linked:
         real, home_real = os.path.realpath(src), os.path.realpath(HOME)
         if not _under(real, home_real):
             raise Denied(f"el enlace lleva fuera de la HMI: {src}")
@@ -104,6 +178,7 @@ def check_bind(bind: str) -> None:
 
 
 def check_create(body: dict) -> None:
+    _known(body, STRUCT[""], "contenedor")
     image = str(body.get("Image") or "")
     if not image.startswith(IMAGES):
         raise Denied(f"imagen no permitida: {image}")
@@ -111,11 +186,17 @@ def check_create(body: dict) -> None:
     if labels.get(SANDBOX_LABEL[0]) != SANDBOX_LABEL[1]:
         raise Denied("los contenedores de trabajo llevan la etiqueta hmi-sandbox=1")
     hc = body.get("HostConfig") or {}
+    if not isinstance(hc, dict):
+        raise Denied("cuerpo inválido: HostConfig")
+    for k, v in hc.items():
+        # MaskedPaths/ReadonlyPaths: una lista vacía ya destapa /proc y /sys; solo vale que no vengan
+        if k not in HOST_OK and (v is not None if k in ("MaskedPaths", "ReadonlyPaths") else v):
+            raise Denied(f"opción no permitida: {k}")
     if hc.get("Privileged"):
         raise Denied("contenedor privilegiado")
     for k in ("PidMode", "IpcMode", "UTSMode", "UsernsMode", "CgroupnsMode"):
-        if str(hc.get(k) or "").startswith("host"):
-            raise Denied(f"{k}=host")
+        if str(hc.get(k) or "") not in ("", "private", "none", "shareable"):       # ni la máquina ni otro contenedor
+            raise Denied(f"{k}={hc.get(k)}")
     net = str(hc.get("NetworkMode") or "none")
     if net not in NETWORKS:
         raise Denied(f"red no permitida: {net}")
@@ -124,8 +205,10 @@ def check_create(body: dict) -> None:
         raise Denied(f"capacidades no permitidas: {', '.join(sorted(extra - CAPS_OK))}")
     if hc.get("Devices") or hc.get("DeviceRequests") or hc.get("DeviceCgroupRules"):
         raise Denied("dispositivos de la máquina")
-    if any("unconfined" in str(o) for o in hc.get("SecurityOpt") or []):
-        raise Denied("sin perfil de seguridad")
+    if any(str(o) not in SECURITY_OK for o in hc.get("SecurityOpt") or []):
+        raise Denied("cambia el perfil de seguridad")
+    if (hc.get("LogConfig") or {}).get("Type") not in (None, "", "json-file", "local", "none"):
+        raise Denied("registro fuera de la máquina")
     if hc.get("VolumesFrom") or hc.get("Links"):
         raise Denied("VolumesFrom/Links")
     if hc.get("PortBindings") or hc.get("PublishAllPorts"):
@@ -133,18 +216,22 @@ def check_create(body: dict) -> None:
     for b in hc.get("Binds") or []:
         check_bind(str(b))
     for m in hc.get("Mounts") or []:
-        kind = m.get("Type", "volume")
+        kind = _known(m, STRUCT["Mounts"], "Mounts").get("Type", "volume")
+        if kind not in ("bind", "volume", "tmpfs") or m.get("VolumeOptions"):
+            raise Denied(f"montaje no permitido: {kind}")
+        if str((m.get("BindOptions") or {}).get("Propagation") or "") not in ("", "private", "rprivate") or set(m.get("BindOptions") or {}) - {"Propagation"}:
+            raise Denied("opciones de montaje no permitidas")
         if kind == "tmpfs":
             continue
         ro = ":ro" if m.get("ReadOnly") else ""
         check_bind(f"{m.get('Source', '')}:{m.get('Target', '')}{ro}")
-    for net_name in ((body.get("NetworkingConfig") or {}).get("EndpointsConfig") or {}):
+    for net_name in (_known(body.get("NetworkingConfig"), STRUCT["NetworkingConfig"], "red").get("EndpointsConfig") or {}):
         if net_name not in NETWORKS:
             raise Denied(f"red no permitida: {net_name}")
 
 
 def check_exec(body: dict) -> None:
-    if body.get("Privileged"):
+    if _known(body, STRUCT["exec"], "exec").get("Privileged"):
         raise Denied("exec privilegiado")
 
 
@@ -194,7 +281,7 @@ async def decide(method: str, target: str, body: bytes) -> bytes | None:
         return body
     if method == "POST" and path == "/containers/create":
         try:
-            check_create(json.loads(body or b"{}"))
+            check_create(parse(body))
         except ValueError:
             raise Denied("cuerpo inválido") from None
         return body
@@ -207,7 +294,7 @@ async def decide(method: str, target: str, body: bytes) -> bytes | None:
             raise Denied("solo contenedores de trabajo")
         if op == "exec":
             try:
-                check_exec(json.loads(body or b"{}"))
+                check_exec(parse(body))
             except ValueError:
                 raise Denied("cuerpo inválido") from None
         return body
@@ -260,9 +347,20 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
         except ValueError:
             return
         headers = [ln for ln in lines[1:] if ln]
-        lower = {ln.split(":", 1)[0].strip().lower(): ln.split(":", 1)[1].strip() for ln in headers if ":" in ln}
+        # Encabezados bien formados y sin repetir: lo que no se entiende igual acá y en Docker permite colar otro pedido.
+        lower: dict[str, str] = {}
+        for ln in headers:
+            m = _HEADER.fullmatch(ln)
+            if not m or m.group(1).lower() in lower:
+                _deny(writer, "encabezado inválido")
+                return
+            lower[m.group(1).lower()] = m.group(2).strip()
+        if version not in ("HTTP/1.1", "HTTP/1.0") or not re.fullmatch(r"[A-Z]+", method) \
+                or not re.fullmatch(r"/[\x21-\x7e]*", target) or not lower.get("content-length", "0").isdigit():
+            _deny(writer, "pedido inválido")
+            return
         body = b""
-        if "chunked" in lower.get("transfer-encoding", "").lower():
+        if "transfer-encoding" in lower:
             if not (method == "PUT" and path_of(target).endswith("/archive")):
                 _deny(writer, "cuerpo por partes no permitido")
                 return
@@ -277,9 +375,12 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
             log.warning("rechazado: %s %s (%s)", method, path_of(target), e)
             _deny(writer, str(e))
             return
-        upgrade = "upgrade" in lower.get("connection", "").lower()
-        out = [ln for ln in headers if ln.split(":", 1)[0].strip().lower() not in ("connection", "content-length")]
-        out.append("Connection: Upgrade" if upgrade else "Connection: close")
+        # «close» siempre, también al pasar a canal de datos: si no, detrás de un pedido revisado se podría mandar otro
+        # por la misma conexión, sin revisar.
+        channel = method == "POST" and (path_of(target).endswith("/attach") or EXEC_OPS.match(path_of(target)))
+        upgrade = channel and "upgrade" in lower.get("connection", "").lower()
+        out = [ln for ln in headers if ln.split(":", 1)[0].strip().lower() not in ("connection", "content-length", *(() if upgrade else ("upgrade",)))]
+        out.append("Connection: Upgrade, close" if upgrade else "Connection: close")
         if body or "content-length" in lower:
             out.append(f"Content-Length: {lower.get('content-length') if path_of(target).endswith('/archive') else len(body)}")
         ur, uw = await asyncio.open_unix_connection(UPSTREAM)

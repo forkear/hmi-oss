@@ -1,5 +1,5 @@
 # Funciones compartidas por construir.sh, hmictl e instalar (se cargan desde la carpeta de la HMI).
-env_de()     { sed -n "s/^$1=//p" deploy/.env 2>/dev/null | tail -1; }
+env_de()     { [ ! -f deploy/.env ] || sed -n "s/^$1=//p" deploy/.env | tail -1; }     # recién bajada todavía no hay .env
 version_de() { sed -n "s/^$1=//p" deploy/versions | tail -1; }
 poner_env()  {
   local t; t="$(mktemp deploy/.env.XXXXXX)"; chmod 600 "$t"

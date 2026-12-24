@@ -191,3 +191,11 @@ class TestService:
         linked.ask("actualizar")
         linked.run("deploy/actualizador.sh", ok=False)
         assert linked.status()["situacion"] == "fallo" and (linked.repo / "VERSION").read_text() == "la mía"
+
+
+def test_a_fresh_copy_without_settings_can_build(hmi):
+    """Recién bajada no hay deploy/.env: el instalador se cortaba ahí, sin decir nada."""
+    (hmi.repo / "deploy/.env").unlink()
+    shutil.copy(ROOT / "deploy/construir.sh", hmi.repo / "deploy/construir.sh")
+    out = hmi.run("deploy/construir.sh", "todo", HMI_HOME=str(hmi.home))
+    assert "hmi-sandbox:1" in out
