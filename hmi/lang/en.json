@@ -814,5 +814,14 @@
  "La actualización quedó a mitad de camino. Mirá ./hmictl estado en la máquina.": "The update stopped halfway. Check ./hmictl estado on the machine.",
  "pedido desconocido": "unknown request",
  "la máquina no tiene el servicio para actualizar desde la app: corré ./instalar una vez": "the machine doesn't have the service to update from the app: run ./instalar once",
- "hay agentes trabajando: esperá a que terminen o pausalos": "there are agents working: wait for them to finish or pause them"
+ "hay agentes trabajando: esperá a que terminen o pausalos": "there are agents working: wait for them to finish or pause them",
+ "no hay ninguna pieza en piezas/*.scad": "there are no parts in piezas/*.scad",
+ "la imagen de trabajo no trae OpenSCAD: actualizá la HMI": "the work image doesn't include OpenSCAD: update HMI",
+ "{0}: plano 2D listo en {1}": "{0}: 2D drawing ready in {1}",
+ "{0}: pieza de {1} mm": "{0}: part measuring {1} mm",
+ "la superficie no queda cerrada: así no se puede imprimir": "the surface isn't closed: it can't be printed like this",
+ "Ojo: no apoya en z=0 (empieza en {0})": "Note: it doesn't rest on z=0 (it starts at {0})",
+ "el informe está vacío": "the report is empty",
+ "enlaces a archivos que no existen: {0}": "links to files that don't exist: {0}",
+ "{0}: {1} palabras, {2} fuentes enlazadas": "{0}: {1} words, {2} linked sources"
 }

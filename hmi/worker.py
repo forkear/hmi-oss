@@ -266,7 +266,15 @@ def agent_card(name: str) -> dict:
 
 
 def read_only(card: dict) -> bool:
-    return card["role"] in READ_ONLY_ROLES
+    return card["role"] in READ_ONLY_ROLES and not card.get("writes")
+
+
+def project_kind(slug: str) -> str:
+    from . import projects
+    try:
+        return projects._cfg(projects.path_of(slug), "kind") if slug else ""
+    except (projects.ProjectError, OSError):
+        return ""
 
 
 def build_prompt(task: dict, card: dict) -> str:
@@ -333,6 +341,11 @@ def verify(workspace: str, changed: list[str], card: dict, slug: str = "", known
     ok, lines = checks(workspace, changed, known) if changed else (True, [])
     base = Path(workspace)
     slug = slug or (base.name if base.parent.resolve() == projects.root().resolve() else "")
+    kind = project_kind(slug)
+    if changed and kind in ("cad", "docs"):
+        from . import deliverables
+        dok, more = deliverables.check(base, kind, changed)
+        ok, lines = ok and dok, lines + more
     web = changed and slug and any(
         f.endswith((".html", ".js", ".css", ".py", ".jsx", ".ts", ".tsx", ".vue", ".json")) for f in changed)
     if web:
@@ -377,6 +390,8 @@ def run_task(job: Job, task: dict) -> dict:
     from .opencode_bridge import changed_files, known_failures, run_opencode, snapshot
     workspace = task["workspace"]
     card = agent_card(job.agent)
+    kind = project_kind(task.get("slug") or "")
+    card["writes"] = kind == "docs" and card["role"] == "research"      # ahí el informe es el trabajo, no un comentario
     model = model_for(job.agent, task.get("body") or "")
     prompt = build_prompt(task, card)
     known = None                             # importado: qué fallaba ya, para no cargárselo a esta tarea

@@ -1907,3 +1907,14 @@ html[data-sub] #sys .sys-btn { clip-path: none; border-radius: 8px; }
 }
 .sound-ask[hidden] { display: none; }
 .sy-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.tv-piece canvas { display: block; width: 100%; height: min(60vh, 560px); touch-action: none; border: 1px solid var(--li-stroke); border-radius: 16px; }
+.tv-piece img { display: block; width: 100%; max-height: 60vh; object-fit: contain; background: #fff; border-radius: 12px; }
+a.tv-btn { text-decoration: none; }
+/* Imprimir un informe: solo el texto, en claro */
+@media print {
+  body:has(.tv-md--doc) * { visibility: hidden; }
+  body:has(.tv-md--doc), body:has(.tv-md--doc) :has(.tv-md--doc) { position: static !important; display: block !important; height: auto !important; max-height: none !important; overflow: visible !important; transform: none !important; background: #fff !important; }
+  body:has(.tv-md--doc) :not(:has(.tv-md--doc)):not(.tv-md--doc):not(.tv-md--doc *) { display: none !important; }
+  .tv-md--doc, .tv-md--doc * { visibility: visible !important; color: #111 !important; background: none !important; text-shadow: none !important; }
+}
+.tv-piece .tv-hint { margin-top: 10px; }

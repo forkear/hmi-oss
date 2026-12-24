@@ -33,7 +33,10 @@ const needsYou = (t) => NEEDS_YOU.has(t.status) && !t.prep;
 // Tipo de proyecto: el elegido o, si no se tocó, el que nombra el objetivo ("una app en Flask…").
 const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "django"
   : /\bfastapi\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "fastapi"
-  : /\bflask\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "flask" : "static");
+  : /\bflask\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "flask"
+  : /\b(cad|stl|openscad|dxf|impresi[oó]n 3d|impresora 3d|imprimir en 3d|piezas? 3d|3d print\w*)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "cad"
+  : /^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "docs" : "static");
+const fileUrl = (slug, path) => `/api/project/${encodeURIComponent(slug)}/file?path=${encodeURIComponent(path)}`;
 const pillOf = (t) => (t.paused ? "paused" : t.prep ? "prep" : t.status);
 /** Cómo se nombra el rol con que se dio de alta a cada agente. */
 const AGENT_ROLE = { lead: T("Líder"), dev: T("Desarrollo"), security: T("Seguridad"), research: T("Investigación"), writer: T("Redacción"), vision: T("Visión"), custom: T("Especial") };
@@ -504,6 +507,7 @@ export class TeamView {
     this._badge("tasks", nAct);
     this.d.onCounts?.({ attention: nAtt, active: nAct, waiting: this.waiting() });
     if (this.d.embedded && this._shownTab !== this.tab) { this._shownTab = this.tab; this.d.onTab?.(this.tab); }
+    if (s.kind !== "file" && this._piece) { this._piece.stop?.(); this._piece = null; }     // el 3D ocupa memoria
     const fn = {
       home: () => this.vHome(), projects: () => this.vProjects(), tasks: () => this.vTasks(), agents: () => this.vHome(),
       project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s),
@@ -1272,6 +1276,7 @@ export class TeamView {
   previewCard(slug, p) {
     const pv = p.preview;
     if (!pv) return null;
+    if (!pv.kind && (p.kind === "docs" || p.kind === "cad")) return this.outputsCard(slug, p);
     const open = (version = "") => this.push({ kind: "preview", id: slug, version });
     if (pv.kind === "static") {
       return h("div.tv-card.tv-pv",
@@ -1370,6 +1375,40 @@ export class TeamView {
   }
 
   // ------------------------------------------------------------ visor de código
+  /** Lo que entrega un proyecto de documentos o de piezas: se toca y se ve; desde ahí se descarga. */
+  outputsCard(slug, p) {
+    const cad = p.kind === "cad", items = p.outputs || [];
+    return h("div.tv-card.tv-pv",
+      h("div.tv-pv__head", h(`span.tv-pv__dot${items.length ? ".is-on" : ""}`), h("b", cad ? T("Piezas y planos") : T("Informes"))),
+      items.length ? h("div.tv-list.tv-files", items.slice(0, 30).map((f) => h("button.tv-file", { type: "button", on: { click: () => {
+        this.files.delete(`${slug}:${f.path}@`);
+        this.push({ kind: "file", id: slug, path: f.path });
+      } } }, h("span.tv-file__name", { html: svg("file") }, f.name), h("span.tv-file__size", size(f.size)))))
+        : h("small", cad ? T("Pedile una pieza a alguien del equipo, con sus medidas. Cuando termine, aparece acá.")
+          : T("Pedile un informe a alguien del equipo. Cuando termine, aparece acá.")));
+  }
+
+  /** Un STL o un plano: se baja una vez y se dibuja. El lienzo se conserva entre repintados. */
+  pieceView(slug, path) {
+    const key = `${slug}:${path}`;
+    if (this._piece?.key === key) return this._piece.box;
+    this._piece?.stop?.();
+    const box = h("div.tv-piece", this.empty(T("Cargando…")));
+    const mine = this._piece = { key, box, stop: null };
+    fetch(fileUrl(slug, path)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(async (blob) => {
+      if (this._piece !== mine) return;
+      if (/\.svg$/i.test(path)) {
+        const url = URL.createObjectURL(new Blob([blob], { type: "image/svg+xml" }));      // como imagen: no corre código
+        mine.stop = () => URL.revokeObjectURL(url);
+        return box.replaceChildren(h("img", { src: url, alt: path.split("/").pop() }));
+      }
+      const { showStl } = await import("./stl.js");
+      const data = await blob.arrayBuffer();
+      if (this._piece === mine) mine.stop = showStl(box, data);
+    }).catch(() => { if (this._piece === mine) { box.replaceChildren(this.empty(T("No se pudo mostrar. Probá descargarlo."))); this._piece = null; } });
+    return box;
+  }
+
   codeBrowser(slug) {
     const path = this.codePath.get(slug) || "";
     const key = `${slug}:${path}`;
@@ -1390,7 +1429,8 @@ export class TeamView {
   vFile(s) {
     const f = this.files.get(`${s.id}:${s.path}@${s.version || ""}`);
     let body;
-    if (!f) body = this.empty(T("Cargando…"));
+    if (/\.(stl|svg)$/i.test(s.path) && !s.version && !f?.blocked) body = this.pieceView(s.id, s.path);
+    else if (!f) body = this.empty(T("Cargando…"));
     else if (f.blocked) body = this.empty(f.blocked);
     else if (f.binary) body = this.empty(T`Archivo binario (${size(f.size)}): no se muestra.`);
     else {
@@ -1403,6 +1443,11 @@ export class TeamView {
         raw ? h("pre.tv-code", h("code", lines.map((ln, i) => h("span.tv-ln", h("i", String(i + 1)), ln + "\n"))))
           : h("div.tv-md.tv-md--doc", { html: renderMarkdownDoc(f.text) }),
         f.truncated ? h("p.tv-hint", T("Archivo largo: se muestra el principio.")) : null];
+    }
+    if (!s.version && f && !f.blocked) {
+      body = [h("div.tv-actions.tv-noprint",
+        h("a.tv-btn.tv-btn--primary", { href: fileUrl(s.id, s.path), download: s.path.split("/").pop() }, T("Descargar")),
+        /\.(md|markdown)$/i.test(s.path) && !f.binary ? this.btn(T("Imprimir o guardar en PDF"), "", () => { this.mdRaw = false; this.render(); requestAnimationFrame(() => window.print()); }) : null), ...[body].flat()];
     }
     return { title: s.path.split("/").pop(), sub: `${s.id}/${s.path}${s.version ? ` @ ${s.version}` : ""}`, body, full: "code" };
   }
@@ -2675,10 +2720,12 @@ export class TeamView {
             ["django", "Django + SQLite", T("App web con servidor, usuarios y base de datos persistente.")],
             ["flask", "Flask + SQLite", T("App web liviana con servidor y base de datos.")],
             ["fastapi", "FastAPI + SQLite", T("API (y web) con servidor y base de datos.")],
+            ["docs", T("Investigación y documentos"), T("Informes con sus fuentes, para leer acá o descargar.")],
+            ["cad", T("Piezas 3D y planos"), T("Piezas a medida: las ves en 3D y descargás el STL para imprimir. También planos 2D.")],
           ].map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(kindOf(st) === id),
             on: { click: () => { st.kind = id; this.drafts.set(`form:${s.form}`, st); this.render(); } } }, h("b", label), h("small", desc))))),
           !st.kind && kindOf(st) !== "static" ? h("p.tv-hint", T("Elegido por lo que dice el objetivo. Si no es así, tocá otro tipo.")) : null,
-          h("p.tv-hint", kindOf(st) === "static"
+          h("p.tv-hint", ["static", "docs", "cad"].includes(kindOf(st))
             ? T("Se crea una carpeta con git en ~/equipo/proyectos. Todas las tareas del proyecto trabajan ahí y cada una queda como un cambio en el historial.")
             : T("Se crea la carpeta con git, las reglas del proyecto para los agentes (estructura, entorno virtual, base SQLite fuera de git) y la vista previa lista: al abrirla prepara sola el entorno, instala lo que falta y corre las migraciones.")),
         ],

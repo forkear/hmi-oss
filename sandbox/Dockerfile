@@ -15,6 +15,7 @@ ARG HMI_DIR=/home/agente/codigos/hmi
 RUN apt-get update \
  && apt-get install -y --no-install-recommends git curl ca-certificates build-essential sqlite3 postgresql-client \
       ripgrep jq procps less \
+      openscad \
       chromium fonts-dejavu-core fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
 

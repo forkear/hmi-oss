@@ -255,6 +255,24 @@ async def media_file(token: str, name: str, request: Request):
         "Cache-Control": "private, max-age=3600"})
 
 
+@app.get("/api/project/{slug}/file")
+async def project_download(slug: str, path: str, request: Request):
+    """Descarga de un archivo de un proyecto (un informe, un STL). Siempre como adjunto: lo escribió un agente y no se
+    puede abrir como página de la HMI."""
+    token = request.cookies.get(COOKIE_NAME)
+    if not sessions.valid(token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    user = users.get(sessions.user_of(token) or owner_name())
+    if users.any() and not (user and users_allowed(user["role"], "project_file")):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        f = await asyncio.to_thread(projects.download, slug, path[:400])
+    except (projects.ProjectError, OSError, ValueError):
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return FileResponse(f, media_type="application/octet-stream", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(f.name)}", "Cache-Control": "private, no-store"})
+
+
 @app.get("/api/manual.pdf")
 async def manual_pdf(request: Request):
     """El manual ilustrado (Más → Ayuda), con sesión iniciada."""
