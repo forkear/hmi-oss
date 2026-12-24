@@ -365,6 +365,55 @@ async def _create_direct(name: str, role: str, description: str, soul: str) -> d
     return {"name": name, "role": role, "engine": "opencode"}
 
 
+def custom_soul(name: str, role: str) -> bool:
+    """¿Sus instrucciones no son las de fábrica de su rol? (las escribió alguien o vienen de una versión anterior)"""
+    try:
+        text = (profile_dir(name) / "SOUL.md").read_text()
+    except OSError:
+        return False
+    body = re.sub(r"^# SOUL\.md.*\n+", "", _OC_BLOCK.sub("\n", text)).strip()      # el modelo elegido no cuenta
+    base = re.escape(DIRECT_SOULS.get(role, "").replace("{name}", name.capitalize())).replace(r"\{lead\}", r"[^\n.]{1,60}")
+    return not re.fullmatch(base, body)
+
+
+async def set_role(name: str, role: str) -> str:
+    """Le cambia el rol a un agente: descripción, instrucciones y permisos (si solo lee o también escribe). Conserva su
+    nombre, voz, modelo, proyectos e historial. Trabajando no: empezaría la tarea con unos permisos y la terminaría con otros."""
+    import yaml
+    from . import crew
+    name = check_name(name)
+    if name not in existing_profiles():
+        raise TeamError(T("ese subagente no existe"))
+    if role not in DIRECT_ROLES:
+        raise TeamError(T("ese rol no existe"))
+    if not crew.is_crew(name):
+        raise TeamError(T("para cambiarle el rol, pasalo primero a OpenCode directo (Ajustes → Motor)"))
+    states = await asyncio.to_thread(_tasks_of, name)
+    if any(t in ("running", "claimed") for t in states):
+        raise TeamError(T("{0} está trabajando: esperá a que termine", name))
+    d = profile_dir(name)
+    old = (d / "SOUL.md").read_text() if (d / "SOUL.md").is_file() else ""
+    if old and custom_soul(name, agent_role(name)):
+        (d / "SOUL-anterior.md").write_text(old)
+    text = DIRECT_SOULS[role].replace("{name}", name.capitalize()).replace("{lead}", _lead_name())
+    model = agent_opencode(name)                 # el modelo con que programa va escrito ahí mismo: se conserva
+    (d / "SOUL.md").write_text(f"# SOUL.md — {name}\n\n{text}\n")
+    if model:
+        _write_agent_model(name, model)
+    try:
+        prof = yaml.safe_load((d / "profile.yaml").read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        prof = {}
+    if ROLES[role]["description"]:
+        prof["description"] = T(ROLES[role]["description"])[:200]
+        (d / "profile.yaml").write_text(yaml.safe_dump(prof, allow_unicode=True))
+    store_role(name, role)
+    log.info("equipo: %s ahora es %s", name, role)
+    waiting = sum(t in ("todo", "ready", "scheduled", "blocked") for t in states)
+    return T("{0} cambió de rol: {1}.", name.capitalize(), T(ROLES[role]["label"])) + (
+        " " + T("Tiene {0} tarea(s) pendientes de antes: fijate si van con el rol nuevo.", waiting) if waiting else "")
+
+
 async def set_engine(name: str, engine: str) -> str:
     """Pasa un subagente de Hermes a OpenCode directo o al revés (su nombre, rol, voz, equipo y tareas siguen)."""
     from . import crew

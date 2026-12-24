@@ -427,6 +427,7 @@ export class TeamView {
     }
     this.busy = false;
     this.engineBusy = false;
+    this.roleAsk = null;
     if (m.action === "opencode_account_add") this.accBusy = false;
     if (m.ok) {
       const s = this.screen;
@@ -1820,7 +1821,7 @@ export class TeamView {
       content = this.powersBody(p);
     } else {
       content = p.engine === "opencode"
-        ? [this.agentEngine(p), this.agentModel(p), this.agentEffort(p), this.agentEyes(p), voice, this.dangerZone(p)]   // Programa con · Mira con
+        ? [this.agentRole(p), this.agentEngine(p), this.agentModel(p), this.agentEffort(p), this.agentEyes(p), voice, this.dangerZone(p)]   // Programa con · Mira con
         : [this.agentEngine(p), this.agentServer(p), this.agentEyes(p), this.agentModel(p), voice, this.dangerZone(p)];
     }
     return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
@@ -2406,6 +2407,27 @@ export class TeamView {
   }
 
   /** Con qué trabaja: OpenCode directo (la HMI corre y verifica sus tareas) o un Hermes que maneja a OpenCode. */
+  /** Cambiarle el rol: con qué instrucciones trabaja y si puede modificar archivos. */
+  agentRole(p) {
+    const roles = this.data?.roles || [];
+    if (!can("team_role") || !roles.length) return null;
+    const ask = this.roleAsk?.id === p.id ? roles.find((r) => r.id === this.roleAsk.role) : null;
+    const waiting = this.allTasks.filter((t) => t.assignee === p.id && ["todo", "ready", "scheduled", "blocked", "triage"].includes(t.status)).length;
+    const pick = (role) => { this.roleAsk = role ? { id: p.id, role } : null; this.render(); };
+    return this.section(T("Rol"),
+      h("div.tv-filter.tv-roles", roles.map((r) => h("button.tv-fchip", { type: "button", "aria-pressed": String((ask?.id || p.class) === r.id), disabled: !!p.current || !!this.engineBusy,
+        on: { click: () => pick(r.id === p.class ? null : r.id) } }, AGENT_ROLE[r.id] || r.label))),
+      p.current ? h("p.tv-hint", T("Está trabajando: se puede cambiar cuando termine.")) : null,
+      ask ? h("div.tv-card",
+        h("p", h("b", T`${display(p)} pasa a ${AGENT_ROLE[ask.id] || ask.label}`)),
+        h("p.tv-hint", ["security", "research"].includes(ask.id) ? T("En el código solo va a leer e informar: no modifica archivos.") : T("Va a poder modificar los archivos de sus proyectos."),
+          " ", T("Conserva su nombre, voz, modelo, proyectos e historial.")),
+        p.own_soul ? h("p.tv-hint", T("Tiene instrucciones propias o de una versión anterior: se reemplazan por las del rol nuevo (queda una copia).")) : null,
+        waiting ? h("p.tv-hint", T`Tiene ${waiting} tareas pendientes de su rol actual: si no van con el nuevo, pasáselas a otro.`) : null,
+        h("div.tv-actions", this.btn(T("Cambiar el rol"), "tv-btn--primary", () => { this.engineBusy = true; this.d.send({ type: "team_role", agent: p.id, role: ask.id }); this.render(); }, { disabled: !!this.engineBusy }),
+          this.btn(T("Cancelar"), "", () => pick(null)))) : null);
+  }
+
   agentEngine(p) {
     if (!can("team_engine")) return null;
     const direct = p.engine === "opencode";

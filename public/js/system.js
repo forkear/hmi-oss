@@ -138,12 +138,22 @@ export class SystemView {
       : down.length ? ["wait", T("Funciona, con algo desconectado"), T`Sin conexión: ${down.join(", ")}.`]
       : ["ok", T("Todo funciona"), T`${name} está en línea${links.some((l) => l.name === "Telegram") ? T(", también por Telegram") : ""}.`];
     const out = [h(`div.sy-hero.is-${kind}`, { role: "status" }, h("span.sy-dot"), h("div", h("p.sy-hero__t", title), h("p.sy-hero__s", text)))];
-    const disk = m.disk || {};
-    if (disk.used != null) {
-      const lv = disk.free_gb < 5 ? "bad" : disk.free_gb < 12 ? "wait" : "ok";
-      out[0].append(h(`div.sy-disk.is-${lv}`, h("div.sy-disk__top", h("span", T("Disco")), h("b", T`${n1(disk.free_gb, disk.free_gb < 10 ? 1 : 0)} GB libres`)),
-        h("div.sy-disk__bar", { role: "img", "aria-label": T`${n1(disk.used, 0)} % usado` }, h("i", { width: `${Math.min(100, disk.used)}%` })),
-        lv === "ok" ? null : h("p.sy-row__s", T("Queda poco. En la máquina, ./hmictl limpiar --cache libera lo que Docker ya no usa."))));
+    const disk = m.disk || {}, mem = m.machine?.memory || {}, temp = m.machine?.temp, cpu = m.machine?.cpu;
+    const level = (bad, wait) => (bad ? "bad" : wait ? "wait" : "ok");
+    const cells = [
+      disk.used == null ? null : [T("Disco"), n1(disk.free_gb, disk.free_gb < 10 ? 1 : 0), "GB", T("libres"), disk.used, level(disk.free_gb < 5, disk.free_gb < 12)],
+      mem.used == null ? null : [T("Memoria"), n1(mem.used, 0), "%", T`${n1(mem.used_gb)} de ${n1(mem.total_gb)} GB`, mem.used, level(mem.used >= 93, mem.used >= 85)],
+      temp != null ? [T("Procesador"), n1(temp, 0), "°C", cpu == null ? T("temperatura") : T`${n1(cpu, 0)} % de uso`, temp, level(temp >= 90, temp >= 80)]
+        : cpu != null ? [T("Procesador"), n1(cpu, 0), "%", T("de uso"), cpu, "ok"] : null].filter(Boolean);
+    if (cells.length) {
+      out[0].append(h("div.sy-gauges", cells.map(([label, value, unit, sub, pct, lv]) => h(`div.sy-gauge.is-${lv}`,
+        h("span.sy-gauge__l", label), h("b.sy-gauge__v", value, h("small", ` ${unit}`)),
+        h("div.sy-gauge__bar", { "aria-hidden": "true" }, h("i", { width: `${Math.max(0, Math.min(100, pct))}%` })), h("span.sy-gauge__s", sub)))));
+      const lvOf = (label) => cells.find((c) => c[0] === label)?.[5] ?? "ok";
+      const tips = [lvOf(T("Disco")) === "ok" ? null : T("Queda poco disco. En la máquina, ./hmictl limpiar --cache libera lo que Docker ya no usa."),
+        lvOf(T("Memoria")) === "ok" ? null : T("Queda poca memoria: con varios agentes a la vez puede andar lento."),
+        temp == null || lvOf(T("Procesador")) === "ok" ? null : T("El procesador está muy caliente: revisá la ventilación.")].filter(Boolean);
+      if (tips.length) out[0].append(h("p.sy-row__s.sy-tips", tips.join(" ")));
     }
     return out;
   }

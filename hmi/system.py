@@ -77,7 +77,8 @@ def models() -> dict[str, dict]:
 
 async def status() -> dict:
     """Estado de Hermes + tareas programadas, resumido para la app."""
-    out: dict = {"ok": False}
+    from . import machine
+    out: dict = {"ok": False, "machine": machine.status()}
     async with _client() as c:
         try:
             r = await c.get("/health/detailed")

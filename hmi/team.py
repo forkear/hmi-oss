@@ -288,6 +288,9 @@ def team(home: Path | None = None) -> dict:
             if p["programs"]:
                 p["model"] = re.sub(r"-0000\d-of-0000\d\.gguf$|\.gguf$", "", p["programs"].split("/", 1)[-1])
         p["class"] = role_of(p)
+        if p.get("engine") == "opencode":
+            from .team_actions import custom_soul
+            p["own_soul"] = custom_soul(p["id"], p["class"])
         p["waiting"] = sum(t["status"] in ("blocked", "review", "triage") and not t.get("prep") for t in mine)  # espera una decisión tuya
     from .team_actions import ROLES, trash_listing
     return {"profiles": people, "tasks": items, "updated": int(time.time()),

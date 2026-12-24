@@ -823,5 +823,9 @@
  "Ojo: no apoya en z=0 (empieza en {0})": "Note: it doesn't rest on z=0 (it starts at {0})",
  "el informe está vacío": "the report is empty",
  "enlaces a archivos que no existen: {0}": "links to files that don't exist: {0}",
- "{0}: {1} palabras, {2} fuentes enlazadas": "{0}: {1} words, {2} linked sources"
+ "{0}: {1} palabras, {2} fuentes enlazadas": "{0}: {1} words, {2} linked sources",
+ "ese rol no existe": "that role doesn't exist",
+ "para cambiarle el rol, pasalo primero a OpenCode directo (Ajustes → Motor)": "to change its role, first switch it to direct OpenCode (Settings → Engine)",
+ "{0} cambió de rol: {1}.": "{0} changed role: {1}.",
+ "Tiene {0} tarea(s) pendientes de antes: fijate si van con el rol nuevo.": "It has {0} pending task(s) from before: check that they suit the new role."
 }
