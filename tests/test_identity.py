@@ -28,3 +28,12 @@ def test_cli_refuses_inside_a_task(monkeypatch):
     from hmi import team_cli
     monkeypatch.setenv("HERMES_KANBAN_TASK", "t_123")
     assert team_cli.main(["nombre", "Otro"]) == 1
+
+
+def test_the_new_name_reaches_the_instructions(tmp_path):
+    from hmi import identity
+    identity.set_main_name("Aurora", tmp_path)
+    soul = tmp_path / "SOUL.md"
+    soul.write_text("Sos Aurora, la coordinadora. Auroras no se toca.")
+    identity.set_main_name("Lara", tmp_path)
+    assert soul.read_text() == "Sos Lara, la coordinadora. Auroras no se toca."

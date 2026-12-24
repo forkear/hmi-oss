@@ -164,16 +164,15 @@ export function installUsage(TeamView, k) {
     ];
   };
 
-  /** Más → Estadísticas: consumo, modelos y la configuración (memoria y servidor) de siempre. */
+  /** Más → Estadísticas: consumo y cómo le fue a cada modelo. */
   P.statsPage = function () {
     const tab = this.statsTab || "usage";
-    const seg = h("div.tv-seg", { role: "tablist" }, [["usage", T("Consumo")], ["models", T("Modelos")], ["config", T("Configuración")]].map(([id, label]) =>
+    const seg = h("div.tv-seg", { role: "tablist" }, [["usage", T("Consumo")], ["models", T("Modelos")]].map(([id, label]) =>
       h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.statsTab = id; this.renderTab(); } } }, label)));
     let content;
-    if (tab === "config") content = this.statsSection();
-    else if (tab === "models") { const u = this._usage({}); content = [this._usageRange(), ...(u ? this._usageModels(u) : [h("p.tv-hint", T("Sumando…"))])]; }
+    if (tab === "models") { const u = this._usage({}); content = [this._usageRange(), ...(u ? this._usageModels(u) : [h("p.tv-hint", T("Sumando…"))])]; }
     else content = this.usageBoard();
-    return { title: T("Estadísticas del equipo"), body: [seg, ...[content].flat()].filter(Boolean), action: this.helpBtn("equipo", "22-consumo-modelos-y-cuanto-piensa-cada-agente") };
+    return { title: T("Estadísticas"), body: [seg, ...[content].flat()].filter(Boolean), action: this.helpBtn("equipo", "22-consumo-modelos-y-cuanto-piensa-cada-agente") };
   };
 
   /** Ajustes del agente: cuánto piensa antes de contestar. Solo los niveles que su modelo acepta. */

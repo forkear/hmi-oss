@@ -237,60 +237,48 @@
   <section class="page" id="more" aria-labelledby="moreTitle" hidden>
     <header class="page__head"><h2 class="page__title" id="moreTitle">Más</h2></header>
     <div class="page__body">
-      <p class="more__label" data-main-name>Aurora</p>
+      <div class="more__group more__group--main">
+      <button type="button" class="more__item" id="openMain">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4" fill="none"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" fill="none"/></svg>
+        <span class="more__main"><b data-main-name>Aurora</b><small>Nombre, aspecto, voz, modelo y memoria</small></span>
+      </button>
+      </div>
+      <p class="more__label">Configuración</p>
       <div class="more__group">
-      <button type="button" class="more__item" id="openMemBtn">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2"/><circle cx="5" cy="17" r="2"/><circle cx="19" cy="15" r="2"/><circle cx="11" cy="13" r="1.6"/><path d="M12 7l-1 4.4M9.6 14.2L6.6 16M12.5 13.4l4.6 1.2M11.4 6.8l6.6 6.6" fill="none"/></svg>
-        <span data-main-name="Memoria de {n}">Memoria</span>
+      <button type="button" class="more__item" id="openTeamSettings" data-needs="opencode_model">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 17h3M12 17h7M5 12h14" fill="none"/><circle cx="16" cy="7" r="2" fill="none"/><circle cx="10" cy="17" r="2" fill="none"/></svg>
+        <span class="more__main"><b>Modelos</b><small>Qué sabe hacer cada uno, probarlos y sumar servidores</small></span>
       </button>
       <button type="button" class="more__item" id="openVoxBtn">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" fill="none"/></svg>
-        Voz
+        <span class="more__main"><b>Voz</b><small>La de cada agente y cómo te escuchan</small></span>
       </button>
-      <button type="button" class="more__item" id="openAvatarBtn">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4" fill="none"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" fill="none"/></svg>
-        Estilo del avatar
-      </button>
-      </div>
-      <p class="more__label">Equipo</p>
-      <div class="more__group">
       <button type="button" class="more__item" id="openTeamNotify">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" fill="none"/><path d="M10 20a2 2 0 0 0 4 0" fill="none"/></svg>
-        Avisos de tareas
-      </button>
-      <button type="button" class="more__item" id="openTeamMemory" data-needs="team_context_set">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="2" fill="none"/><path d="M8 10v4M12 10v4M16 10v4" fill="none"/></svg>
-        Memoria de trabajo
-      </button>
-      <button type="button" class="more__item" id="openTeamStats">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none"/></svg>
-        Estadísticas del equipo
-      </button>
-      <button type="button" class="more__item" id="openTeamSettings" data-needs="opencode_model">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 17h3M12 17h7M5 12h14" fill="none"/><circle cx="16" cy="7" r="2" fill="none"/><circle cx="10" cy="17" r="2" fill="none"/></svg>
-        Modelos
-      </button>
-      </div>
-      <p class="more__label">Ayuda</p>
-      <div class="more__group">
-      <button type="button" class="more__item" id="openHelp">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" fill="none"/></svg>
-        Ayuda y guías
-      </button>
-      </div>
-      <p class="more__label">Sistema</p>
-      <div class="more__group">
-      <button type="button" class="more__item" id="openSysBtn">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4M7 12l3-3 2 2 4-4" fill="none"/></svg>
-        Sistema: Hermes y modelos
+        <span class="more__main"><b>Avisos</b><small>Cuándo y cómo enterarte de las tareas</small></span>
       </button>
       <button type="button" class="more__item" id="openAccounts">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 5.5a3 3 0 0 1 0 6M18 14.8c1.9.7 3 2.3 3.5 5.2" fill="none"/></svg>
-        Cuentas y permisos
+        <span class="more__main"><b>Cuentas y permisos</b><small>Quién entra y qué puede hacer</small></span>
+      </button>
+      </div>
+      <p class="more__label">General</p>
+      <div class="more__group">
+      <button type="button" class="more__item" id="openSysBtn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4M7 12l3-3 2 2 4-4" fill="none"/></svg>
+        <span class="more__main"><b>Sistema</b><small>Estado, temperatura, versiones y actualizaciones</small></span>
+      </button>
+      <button type="button" class="more__item" id="openTeamStats">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none"/></svg>
+        <span class="more__main"><b>Estadísticas</b><small>Consumo y rendimiento de cada modelo</small></span>
+      </button>
+      <button type="button" class="more__item" id="openHelp">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" fill="none"/></svg>
+        <span class="more__main"><b>Ayuda y guías</b><small>Cómo se usa cada cosa</small></span>
       </button>
       <a class="more__item" href="/licencias.html">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z" fill="none"/><path d="M14 3v4h4M10 12h5M10 16h5" fill="none"/></svg>
-        Licencias (software libre)
+        <span class="more__main"><b>Licencias</b><small>Software libre que usa la HMI</small></span>
       </a>
       </div>
       <div class="more__group">
@@ -430,9 +418,6 @@
     <canvas class="memview__canvas" id="memCanvas" aria-label="Mapa 3D de la memoria: arrastrá para girar, pellizcá para acercar, tocá un punto para leerlo"></canvas>
     <div class="memview__labels" id="memLabels" aria-hidden="true"></div>
     <header class="memview__head">
-      <button class="sheet__close sheet__back" id="memBack" type="button" aria-label="Volver al menú" title="Volver">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none"/></svg>
-      </button>
       <div class="memview__title">
         <h2 id="memTitle">Memoria</h2>
         <div class="memview__statsrow">
@@ -440,9 +425,6 @@
           <button type="button" class="memview__trashbtn" id="memTrashBtn" hidden></button>
         </div>
       </div>
-      <button class="sheet__close" id="memClose" type="button" aria-label="Cerrar" title="Cerrar">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none"/></svg>
-      </button>
     </header>
     <form class="memview__search" id="memSearchForm" role="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none"/><path d="M16 16l4 4" fill="none"/></svg>

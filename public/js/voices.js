@@ -16,7 +16,7 @@ const SHOWN = 40;
 export function installVoices(TeamView, k) {
   const { h, svg, display, mainName, field } = k;
   const P = TeamView.prototype;
-  const here = (v) => (v.screen.kind === "settings" && v.page === "voices") || v.screen.kind === "voice";
+  const here = (v) => (v.screen.kind === "settings" && ["voices", "main"].includes(v.page)) || v.screen.kind === "voice";
 
   P._askVoices = function () { if (!this.vox && !this._voxAsked) { this._voxAsked = true; this.d.send({ type: "voices" }); } };
   P.setVoices = function (m) {

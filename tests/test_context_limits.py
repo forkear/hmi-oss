@@ -14,7 +14,7 @@ def env(tmp_path, monkeypatch):
     data.mkdir()
     monkeypatch.setattr(C, "_path", lambda: data / "context-limits.json")
     monkeypatch.setattr(C, "team_opencode_path", lambda: data / "opencode-team.json")
-    monkeypatch.setattr("hmi.nodes.context_for", lambda base: 131072)
+    monkeypatch.setattr("hmi.nodes.context_for", lambda base, model="": 131072)
     host = tmp_path / "opencode.json"
     host.write_text(json.dumps({"provider": {"local": {"options": {"baseURL": "http://127.0.0.1:9/v1"},
                                                        "models": {"qwen": {"limit": {"context": 120064, "output": 16384}}}}},
@@ -50,23 +50,34 @@ def test_outcomes():
     assert S.outcome_of("failed", "timed_out", "") == "falló"
 
 
-def test_stats_are_grouped_by_configuration_period(env, monkeypatch):
-    """Cada cambio (slider o servidor) abre un período; una tarea sin OpenCode igual cuenta con la configuración que
-    había (antes salía "OpenCode sin tocar"). El último período es el actual."""
-    data = C.load()
-    data["history"] = [{"at": 1000, "kind": "agents", "model": "qwen.gguf", "value": 65536},
-                       {"at": 1001, "kind": "opencode", "model": "local/qwen", "value": 65536},
-                       {"at": 2000, "kind": "server", "note": "K q8_0"}]
-    C._save(data)
-    runs = [{"started": 500, "minutes": 4, "result": "ok", "agent": "dev", "title": "a", "agent_peak": 90000, "opencode_peak": None},
-            {"started": 1500, "minutes": 9, "result": "bucle", "agent": "darkbit", "title": "b", "agent_peak": 50000, "opencode_peak": None},
-            {"started": 2500, "minutes": 2, "result": "ok", "agent": "dev", "title": "c", "agent_peak": 30000, "opencode_peak": 20000},
-            {"started": 2600, "minutes": 3, "result": "ok", "agent": "dev", "title": "d", "agent_peak": 30000, "opencode_peak": None}]
-    monkeypatch.setattr(S, "runs", lambda days=30: runs)
-    g = S.summary()
-    assert [x["current"] for x in g] == [True, False, False]
-    assert g[0]["label"] == {"agents": "64K", "opencode": "64K", "server": "K q8_0"} and g[0]["runs"] == 2 and g[0]["ok"] == 2
-    assert g[1]["label"] == {"agents": "64K", "opencode": "64K", "server": "como venía"} and g[1]["loops"] == 1
-    assert g[2]["label"]["agents"] == "la del modelo" and g[2]["runs"] == 1
-    assert [x["r"] for x in g[0]["timeline"]] == ["ok", "ok"]
+def _runs(value, ok, bad=0, minutes=5, **kw):
+    one = {"started": 1, "minutes": minutes, "agent": "dev", "title": "x", "opencode_peak": 20000, "opencode_model": "local/qwen",
+           "opencode_limit": value, "server": "como venía", "cut": False, **kw}
+    return [{**one, "result": "ok"}] * ok + [{**one, "result": "bucle"}] * bad
 
+
+def test_advice_picks_the_context_that_worked_best(env, monkeypatch):
+    """Gana el que más tareas termina bien, no el que tiene tres de suerte ni lo que cortó una persona."""
+    monkeypatch.setattr(S, "runs", lambda days=90: _runs(65536, 28, 2) + _runs(98304, 6, 6) + _runs(32768, 3)
+                        + _runs(98304, 0, 50, cut=True) + _runs(98304, 40, opencode_model=""))
+    C.set_limit("local/qwen", 98304)
+    monkeypatch.setattr(C, "server_at", lambda t: "como venía")
+    a = S.advice()["local/qwen"]
+    assert a["now"] == 98304 and a["best"] == 65536
+    assert [(t["value"], t["runs"], t["ok"], t["few"], t["best"], t["current"]) for t in a["tried"]] == [
+        (32768, 3, 3, True, False, False), (65536, 30, 28, False, True, False), (98304, 12, 6, False, False, True)]
+    assert a["next"] == 81920                                             # anda bien: un poco más grande
+
+
+def test_advice_says_nothing_without_enough_tasks(env, monkeypatch):
+    monkeypatch.setattr(S, "runs", lambda days=90: _runs(65536, 4))
+    monkeypatch.setattr(C, "server_at", lambda t: "como venía")
+    a = S.advice()["local/qwen"]
+    assert a["best"] is None and a["next"] is None and a["tried"][0]["few"]
+
+
+def test_without_a_limit_opencode_gets_the_server_one(env):
+    """Sin límite OpenCode no resume nunca y la tarea se corta al llenar el servidor."""
+    env["host"].write_text(json.dumps({"provider": {"local": {"options": {"baseURL": "http://127.0.0.1:9/v1"}, "models": {"qwen": {}}}}}))
+    lim = json.loads(C.team_opencode_config().read_text())["provider"]["local"]["models"]["qwen"]["limit"]
+    assert lim["context"] == 131072

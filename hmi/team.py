@@ -601,7 +601,7 @@ async def add_server(name: str, url: str, key: str = "", models: list[str] | Non
     return {"id": pid, "models": [f"{pid}/{m}" for m in chosen]}
 
 
-_NOT_CHAT = re.compile(r"embed|rerank|whisper|tts|bge-|e5-", re.I)     # modelos que no conversan: no programan
+from .nodes import NOT_CHAT as _NOT_CHAT          # noqa: E402 — modelos que no conversan: no programan
 
 
 def _model_ok(m: str) -> bool:

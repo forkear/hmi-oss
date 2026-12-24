@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -76,6 +77,7 @@ def set_main_name(name: str, home: Path | None = None) -> str:
     name = clean(name)
     path = _path(home)
     data = _read(path)
+    old = str(data.get("display_name") or "").strip() or FALLBACK
     data["display_name"] = name
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".profile.", suffix=".yaml")
@@ -86,10 +88,25 @@ def set_main_name(name: str, home: Path | None = None) -> str:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+    _rename_soul(path.parent / "SOUL.md", old, name)
     if home is None:
         _cache = None
     log.info("identidad: el agente principal ahora se llama %s", name)
     return name
+
+
+def _rename_soul(path: Path, old: str, new: str) -> None:
+    """Sus instrucciones (SOUL.md) también lo nombran: si quedara el anterior, se presentaría con el nombre viejo."""
+    try:
+        text = path.read_text()
+        fresh = re.sub(rf"(?<!\w){re.escape(old)}(?!\w)", lambda _: new, text)
+        if old != new and fresh != text:
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(fresh)
+            tmp.chmod(path.stat().st_mode & 0o777)
+            tmp.replace(path)
+    except OSError as e:
+        log.warning("identidad: no pude actualizar las instrucciones: %s", e)
 
 
 def prompt_note(home: Path | None = None) -> str:

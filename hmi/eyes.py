@@ -46,7 +46,7 @@ def automatic() -> dict | None:
     seeing = nodes.vision_models()
     main = system.models().get("main") or {}
     for node, model in seeing:
-        if main and nodes.norm_url(main["url"]) == node.url and model == main["model"]:
+        if main and nodes.norm_url(main["url"]) == node.url and nodes.same_model(model, main["model"]):
             return _of(node, model)
     return _of(*seeing[0]) if seeing else None
 
@@ -56,8 +56,9 @@ def resolve() -> dict | None:
     s = _saved()
     if s:
         node = nodes.find(s["url"])
-        if node is not None and node.ok and s["model"] in node.models:
-            return _of(node, s["model"])
+        real = next((m for m in node.models if nodes.same_model(m, s["model"])), "") if node is not None and node.ok else ""
+        if real:
+            return _of(node, real)
         log.warning("visión: %s no está disponible; miro con otro", s["model"])
     return automatic()
 

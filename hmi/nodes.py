@@ -18,12 +18,15 @@ La lista de nodos junta los guardados con los que ya usan Hermes (agente princip
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
+import os
 import re
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from urllib.parse import urlparse
 
 import httpx
 
@@ -61,12 +64,16 @@ class Node:
     busy: int | None = None       # sesiones procesando ahora (si el servidor lo informa)
     tokenize: bool = False        # sabe contar tokens exacto
     vision: list = field(default_factory=list)        # modelos que ven imágenes (si el servidor lo dice, o por el nombre)
+    # qué sabe hacer cada modelo: {modelo: {chat, vision, video, audio, tools, thinking (None = no lo informa),
+    #                                      context, max_context, params, quant, size_gb}}
+    info: dict = field(default_factory=dict)
 
     def public(self) -> dict:
         d = asdict(self)
         d.pop("key", None)
         d["kind_label"] = KINDS.get(self.kind, "Sin detectar")
         d["has_key"] = bool(self.key)
+        d["reach"] = reachable(self.url)
         return d
 
 
@@ -87,6 +94,25 @@ def base_of(url: str) -> str:
 def node_id(url: str) -> str:
     host = re.sub(r"^https?://", "", base_of(url)).lower()
     return re.sub(r"[^a-z0-9]+", "-", host).strip("-")[:60] or "nodo"
+
+
+def same_model(a: str, b: str) -> bool:
+    """llama.cpp informa la ruta del archivo, y en la configuración suele estar solo el nombre."""
+    return (a or "").rsplit("/", 1)[-1] == (b or "").rsplit("/", 1)[-1]
+
+
+def reachable(url: str) -> bool | None:
+    """¿Los contenedores de trabajo llegan a ese servidor? Los de la red local, solo si estaban al instalar o
+    actualizar (HMI_MODEL_HOSTS, lo escribe ./instalar). None = no se sabe."""
+    allowed = os.environ.get("HMI_MODEL_HOSTS", "").split()
+    p = urlparse(url)
+    if not allowed or not p.hostname:
+        return None
+    try:
+        private = ipaddress.ip_address(p.hostname).is_private
+    except ValueError:
+        private = "." not in p.hostname or p.hostname.endswith((".lan", ".local", ".home", ".internal"))
+    return not private or f"{p.hostname}:{p.port or (443 if p.scheme == 'https' else 80)}" in allowed
 
 
 def short_model(model: str) -> str:
@@ -137,16 +163,32 @@ def _detect(c: httpx.Client, node: Node, models_payload: dict) -> str:
     return "openai"
 
 
+NOT_CHAT = re.compile(r"embed|rerank|whisper|tts|bge-|e5-", re.I)      # modelos que no conversan: no programan
 # Modelos que ven, por el nombre (cuando el servidor no lo informa): Qwen-VL, LLaVA, Gemma 3, MiniCPM-V, Pixtral…
 VISION_NAME = re.compile(r"(?:\b|[-_/.])(vl|vlm|vision|llava|bakllava|moondream|pixtral|minicpm-?v|internvl|gemma-?3|"
                          r"llama-?3\.2-?vision|smolvlm|idefics|florence|molmo)(?:\b|[-_/.])", re.I)
 
 
-def _llamacpp(c: httpx.Client, node: Node) -> None:
+def _params(n) -> str:
+    return f"{n / 1e9:.0f}B" if isinstance(n, (int, float)) and n >= 1e9 else f"{n / 1e6:.0f}M" if n else ""
+
+
+def _llamacpp(c: httpx.Client, node: Node, payload: dict) -> None:
     base = base_of(node.url)
     props = _get(c, f"{base}/props") or {}
-    if (props.get("modalities") or {}).get("vision"):
+    sees = props.get("modalities") or {}
+    if sees.get("vision"):
         node.vision = list(node.models)
+    template, caps = str(props.get("chat_template") or ""), props.get("chat_template_caps") or {}
+    meta = {str(m.get("id")): m.get("meta") or {} for m in payload.get("data") or [] if isinstance(m, dict)}
+    for m in node.models if len(node.models) == 1 else []:      # con varios (modo router), /props no dice de cuál habla
+        d = meta.get(m) or {}
+        node.info[m] = {**{k: sees.get(k) for k in ("vision", "video", "audio")},
+                        "tools": caps.get("supports_tools"),
+                        "thinking": ("enable_thinking" in template or "reasoning_effort" in template) if template else None,
+                        "max_context": d.get("n_ctx_train"), "params": _params(d.get("n_params")),
+                        "quant": str(d.get("ftype") or props.get("model_ftype") or "").split(" - ")[0],
+                        "size_gb": round(d["size"] / 1e9, 1) if d.get("size") else None}
     n = (props.get("default_generation_settings") or {}).get("n_ctx") or props.get("n_ctx")
     node.context = int(n) if n else None
     slots = _get(c, f"{base}/slots")
@@ -158,15 +200,21 @@ def _llamacpp(c: httpx.Client, node: Node) -> None:
     node.tokenize = True
 
 
-def _ollama(c: httpx.Client, node: Node) -> None:
+def _ollama(c: httpx.Client, node: Node, payload: dict) -> None:
     base = base_of(node.url)
     if not node.models:
         return
     show = _post(c, f"{base}/api/show", {"model": node.models[0]}) or {}
     for i, model in enumerate(node.models[:12]):
-        caps = (show if i == 0 else (_post(c, f"{base}/api/show", {"model": model}) or {})).get("capabilities") or []
+        one = show if i == 0 else (_post(c, f"{base}/api/show", {"model": model}) or {})
+        caps = one.get("capabilities") or []
         if "vision" in caps:
             node.vision.append(model)
+        d = one.get("details") or {}
+        node.info[model] = {**({k: k in caps for k in ("vision", "tools", "thinking", "audio")} if caps else {}),
+                            "chat": "completion" in caps if caps else None, "params": d.get("parameter_size") or "",
+                            "quant": d.get("quantization_level") or "",
+                            "max_context": next((v for k, v in (one.get("model_info") or {}).items() if k.endswith(".context_length")), None)}
     # num_ctx configurado en el modelo (parameters) manda; si no, el máximo del modelo (model_info)
     params = str(show.get("parameters") or "")
     m = re.search(r"num_ctx\s+(\d+)", params)
@@ -178,11 +226,18 @@ def _ollama(c: httpx.Client, node: Node) -> None:
         node.context = int(ctx) if ctx else None
 
 
-def _lmstudio(c: httpx.Client, node: Node) -> None:
+def _lmstudio(c: httpx.Client, node: Node, payload: dict) -> None:
     lms = _get(c, f"{base_of(node.url)}/api/v0/models") or {}
     node.vision = [str(m["id"]) for m in lms.get("data") or [] if isinstance(m, dict) and m.get("type") == "vlm" and m.get("id")]
     for m in lms.get("data") or []:
-        if not isinstance(m, dict):
+        if isinstance(m, dict) and m.get("id"):
+            caps = m.get("capabilities")
+            node.info[str(m["id"])] = {"chat": m.get("type") != "embeddings", "vision": m.get("type") == "vlm",
+                                       "tools": "tool_use" in caps if isinstance(caps, list) else None,
+                                       "context": m.get("loaded_context_length"), "max_context": m.get("max_context_length"),
+                                       "quant": m.get("quantization") or ""}
+    for m in lms.get("data") or []:
+        if not isinstance(m, dict) or m.get("type") == "embeddings":
             continue
         if m.get("state") == "loaded" and m.get("loaded_context_length"):
             node.context = int(m["loaded_context_length"])
@@ -208,7 +263,7 @@ def probe(node: Node) -> Node:
         if not node.kind:
             node.kind = _detect(c, node, payload)
         try:
-            ADAPTERS.get(node.kind, lambda c, n: None)(c, node)
+            ADAPTERS.get(node.kind, lambda c, n, p: None)(c, node, payload)
         except (ValueError, TypeError) as e:
             log.info("nodos: %s no informó bien sus datos (%s)", node.url, e)
     node.vision = sorted(set(node.vision) | {m for m in node.models if VISION_NAME.search(m)})
@@ -217,6 +272,15 @@ def probe(node: Node) -> Node:
         node.context = node.context or int(node.declared["context"])
     if node.declared.get("sessions"):
         node.sessions = node.sessions or int(node.declared["sessions"])
+    for m in node.models:
+        i = node.info.setdefault(m, {})
+        if NOT_CHAT.search(m):
+            i["chat"] = False
+        elif i.get("chat") is None:
+            i["chat"] = True
+        if m in node.vision:
+            i["vision"] = True
+        i["context"] = i.get("context") or (node.context if i["chat"] else None)
     return node
 
 
@@ -373,9 +437,11 @@ def _clean(declared: dict | None) -> dict:
 
 # ---------------------------------------------------------------- lo que usan los demás módulos
 
-def context_for(url: str) -> int | None:
+def context_for(url: str, model: str = "") -> int | None:
     """Contexto por sesión del nodo de esa dirección (lo que informa el servidor, o lo declarado)."""
     n = find(url)
+    if n and n.ok and model:
+        return next((i.get("context") for m, i in n.info.items() if same_model(m, model)), None) or n.context
     return n.context if n and n.ok else (n.declared.get("context") if n else None)
 
 
@@ -476,13 +542,7 @@ def capacity() -> dict:
 
     {"total": n, "by_node": [{"url","name","sessions","reserved","agents":[...]}], "notes": [...]}"""
     from .team_actions import existing_profiles
-    import yaml
-    main_url = ""
-    try:
-        main_url = norm_url(str(((yaml.safe_load((settings.hermes_home / "config.yaml").read_text()) or {})
-                                 .get("model") or {}).get("base_url") or ""))
-    except (OSError, yaml.YAMLError, NodeError):
-        pass
+    main_url = _main_url()
     agents: dict[str, list[str]] = {}
     cloud: list[str] = []
     for a in sorted(existing_profiles()):
@@ -521,24 +581,91 @@ def capacity() -> dict:
     return {"total": max(total, 1) if agents or cloud else 0, "by_node": by_node, "notes": notes}
 
 
-def apply_capacity() -> tuple[int, bool]:
-    """Anota en el Hermes de la HMI cuántos subagentes trabajan a la vez (kanban.max_in_progress) y uno por
-    agente. Devuelve (valor, cambió). Hermes lo lee al arrancar: si cambió, hay que reiniciarlo."""
-    import yaml
-    want = capacity()["total"] or 1
-    path = settings.hermes_home / "config.yaml"
+MIN_CODE = 32 * 1024            # con menos contexto un agente no llega a leer el proyecto y contestar
+_MOVE_FIRST = ("research", "security", "vision", "docs", "custom")       # los que menos sufren un modelo más chico
+
+
+def cannot_code(node: Node, model: str) -> str:
+    """Por qué ese modelo no sirve para que trabaje un agente ("" = sirve, hasta donde se sabe)."""
+    i = node.info.get(model) or {}
+    if not node.ok:
+        return T("no responde")
+    if i.get("chat") is False:
+        return T("no conversa: sirve para buscar en textos")
+    if i.get("tools") is False:
+        return T("no sabe usar herramientas")
+    if i.get("context") and i["context"] < MIN_CODE:
+        return T("tiene {0}K de contexto y hacen falta {1}K", round(i["context"] / 1024), MIN_CODE // 1024)
+    if reachable(node.url) is False:
+        return T("los agentes todavía no llegan a ese servidor: corré ./hmictl actualizar en la máquina")
+    return ""
+
+
+def spread() -> dict:
+    """Cómo repartir los agentes para que trabajen más a la vez. No cambia nada: devuelve los cambios a hacer.
+    {"now", "best", "moves": [{"agent", "model", "node", "short"}], "cant": [{"name", "model", "why"}]}"""
+    from .team import provider_urls, role_of, profiles
+    from .worker import model_for
+    cap = capacity()
+    pids = {}
+    for pid, url in provider_urls().items():
+        try:
+            pids.setdefault(norm_url(url), pid)
+        except NodeError:
+            pass
+    held = {n["url"]: list(n["agents"]) for n in cap["by_node"] if n["url"]}
+    main_url = next((n["url"] for n in cap["by_node"] if n["url"] and n["reserved"]), "") or _main_url()
+    used = {a: model_for(a).partition("/")[2] for names in held.values() for a in names}
+    spots, cant = {}, []
+    for n in listing():
+        why = {m: cannot_code(n, m) for m in n.models}
+        good = [m for m in n.models if not why[m]]
+        if not good or n.url not in pids:
+            chat = [m for m in n.models if (n.info.get(m) or {}).get("chat") is not False]
+            cant.append({"name": n.name, "url": n.url, "kind": n.kind, "model": short_model(chat[0]) if chat else "",
+                         "why": why[chat[0]] if chat and why[chat[0]] else T("no responde") if not n.ok else T("no tiene un modelo que converse")})
+            continue
+        mine = [m for m in good if any(same_model(m, used[a]) for a in held.get(n.url, []))]
+        slots = (n.sessions or 1) - (1 if n.url == main_url and (n.sessions or 1) > 1 else 0)
+        # el que ya usan ahí; si no, uno que ya use el equipo; si no, el cargado con más contexto
+        known = [m for m in good if any(same_model(m, u) for u in used.values())]
+        pick = (mine or known or sorted(good, key=lambda m: -((n.info.get(m) or {}).get("context") or 0)))[0]
+        spots[n.url] = {"node": n, "model": pick, "slots": slots, "agents": list(held.get(n.url, []))}
+    for url, names in held.items():                      # un servidor que ya no sirve: sus agentes también se mudan
+        if url not in spots:
+            spots[url] = {"node": None, "model": "", "slots": 0, "agents": list(names)}
+    roles = {p["id"]: role_of(p) for p in profiles() if not p.get("main")}
+    order = lambda a: (_MOVE_FIRST.index(roles.get(a)) if roles.get(a) in _MOVE_FIRST else 99, a)          # noqa: E731
+    ratio = lambda s, extra=0: (len(s["agents"]) + extra) / s["slots"] if s["slots"] else (float("inf") if s["agents"] else 0)      # noqa: E731
+    moved = {}
+    for _ in range(200):
+        to = min((s for s in spots.values() if s["slots"]), key=lambda s: ratio(s, 1), default=None)
+        frm = max(spots.values(), key=ratio, default=None)
+        if not to or not frm or frm is to or not frm["agents"] or ratio(frm) - ratio(to, 1) < 1:
+            break
+        a = min(frm["agents"], key=order)
+        frm["agents"].remove(a)
+        to["agents"].append(a)
+        moved[a] = to
+    cloud = sum(n["usable"] for n in cap["by_node"] if not n["url"])
+    best = cloud + sum(min(len(s["agents"]), s["slots"]) for s in spots.values())
+    moves = [{"agent": a, "model": _opencode_id(pids[s["node"].url], s["model"]), "node": s["node"].name,
+              "short": short_model(s["model"])} for a, s in sorted(moved.items())]
+    if best <= cap["total"]:
+        best, moves = cap["total"], []
+    return {"now": cap["total"], "best": best, "moves": moves, "cant": cant}
+
+
+def _opencode_id(pid: str, model: str) -> str:
+    """Cómo figura ese modelo en OpenCode (puede estar con la ruta entera del archivo)."""
+    from .team import opencode_config
+    ids = [m["id"] for p in opencode_config().get("providers") or [] if p["id"] == pid for m in p["models"]]
+    return next((i for i in ids if same_model(i, model)), f"{pid}/{model.rsplit('/', 1)[-1]}")
+
+
+def _main_url() -> str:
+    from . import system
     try:
-        cfg = yaml.safe_load(path.read_text()) or {}
-    except (OSError, yaml.YAMLError):
-        return want, False
-    k = dict(cfg.get("kanban") or {})
-    if k.get("max_in_progress") == want and k.get("max_in_progress_per_profile") == 1:
-        return want, False
-    k.update({"max_in_progress": want, "max_in_progress_per_profile": 1})
-    cfg["kanban"] = k
-    tmp = path.with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
-    tmp.chmod(path.stat().st_mode & 0o777)
-    tmp.replace(path)
-    log.info("nodos: subagentes a la vez → %s", want)
-    return want, True
+        return norm_url((system.models().get("main") or {}).get("url") or "")
+    except NodeError:
+        return ""

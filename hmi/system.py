@@ -75,10 +75,10 @@ def models() -> dict[str, dict]:
 def all_models() -> dict[str, dict]:
     """Los que se pueden medir: el principal y, si es otro, el que mira las fotos. Consulta los servidores: en un hilo."""
     from . import eyes
-    from .nodes import norm_url
+    from .nodes import norm_url, same_model
     out, v = models(), eyes.resolve()
     main = out.get("main")
-    if v and not (main and main["model"] == v["model"] and norm_url(main["url"]) == norm_url(v["url"])):
+    if v and not (main and same_model(main["model"], v["model"]) and norm_url(main["url"]) == norm_url(v["url"])):
         out["vision"] = {"label": T("Visión"), **v}
     return out
 
@@ -147,27 +147,24 @@ async def restart_gateway() -> tuple[bool, str]:
     return proc.returncode == 0, msg[:300]
 
 
-async def speed_test(target: str) -> dict:
-    """Mide un modelo directo (sin Hermes): tiempo hasta el primer token y tokens por segundo."""
-    m = (await asyncio.to_thread(all_models)).get(target)
-    if not m:
-        return {"target": target, "error": T("modelo desconocido")}
+async def measure(m: dict) -> dict:
+    """Mide un modelo directo, {url, model, key}: tiempo hasta el primer token y tokens por segundo."""
     headers = {"Authorization": f"Bearer {m['key']}"} if m["key"] else {}
     body = {"model": m["model"], "stream": True, "max_tokens": 300, "temperature": 0.3,
             "stream_options": {"include_usage": True},
             "messages": [{"role": "user", "content": SPEED_PROMPT}]}
     try:
-        return await _measure(target, m, headers, body)
+        return await _measure(m, headers, body)
     except _Retry:   # hay servidores (LM Studio) que no aceptan stream_options
         body.pop("stream_options")
-        return await _measure(target, m, headers, body)
+        return await _measure(m, headers, body)
 
 
 class _Retry(Exception):
     pass
 
 
-async def _measure(target: str, m: dict, headers: dict, body: dict) -> dict:
+async def _measure(m: dict, headers: dict, body: dict) -> dict:
     t0 = time.monotonic()
     first = None
     chunks = 0
@@ -183,7 +180,7 @@ async def _measure(target: str, m: dict, headers: dict, body: dict) -> dict:
                         detail = (json.loads(raw).get("error") or {}).get("message") or raw
                     except (ValueError, AttributeError):
                         detail = raw
-                    return {"target": target, "label": m["label"], "error": f"HTTP {r.status_code}: {detail[:160]}"}
+                    return {"error": f"HTTP {r.status_code}: {detail[:160]}"}
                 async for line in r.aiter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -203,11 +200,12 @@ async def _measure(target: str, m: dict, headers: dict, body: dict) -> dict:
                             if first is None:
                                 first = time.monotonic()
     except httpx.HTTPError as e:
-        return {"target": target, "label": m["label"], "error": T("sin conexión ({0})", type(e).__name__)}
+        return {"error": T("sin conexión ({0})", type(e).__name__)}
     end = time.monotonic()
     tokens = (usage or {}).get("completion_tokens") or chunks
     gen = end - (first or end)
-    return {"target": target, "label": m["label"], "model": m["model"],
-            "ttft": round((first or end) - t0, 2), "tokens": tokens,
+    if first is None:
+        return {"error": T("no contestó nada")}
+    return {"ttft": round((first or end) - t0, 2), "tokens": tokens,
             "tps": round(tokens / gen, 1) if gen > 0.05 else None,
             "total": round(end - t0, 2), "estimated": not usage}

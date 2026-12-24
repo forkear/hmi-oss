@@ -136,8 +136,11 @@ def team(fake, monkeypatch, tmp_path):
         (home / "profiles" / name).mkdir(parents=True)
         (home / "profiles" / name / "config.yaml").write_text(yaml.safe_dump(
             {"model": {"default": "qwen", "base_url": "http://gpu1:8080/v1", "context_length": 65536}}))
-    (home / "config.yaml").write_text(yaml.safe_dump({"model": {"base_url": "http://gpu1:8080/v1"}, "kanban": {"max_in_progress": 1}}))
+    (home / "config.yaml").write_text(yaml.safe_dump({"model": {"base_url": "http://gpu1:8080/v1", "default": "qwen"}, "kanban": {"max_in_progress": 1}}))
     monkeypatch.setattr(N, "settings", dataclasses.replace(N.settings, hermes_home=home))
+    monkeypatch.setattr("hmi.system.HERMES_DIR", home)
+    monkeypatch.setattr("hmi.team.profiles", lambda: [{"id": "dev"}, {"id": "maria"}])
+    monkeypatch.setattr("hmi.team.role_of", lambda p: {"dev": "dev", "maria": "docs"}[p["id"]])
     monkeypatch.setattr(A, "profile_dir", lambda name: home / "profiles" / name)
     monkeypatch.setattr(A, "existing_profiles", lambda: {"dev", "maria"})
     where = {"dev": "gpu1/qwen", "maria": "gpu1/qwen"}          # «Programa con» de cada uno
@@ -175,10 +178,6 @@ def test_agents_on_two_servers_raise_capacity(team):
     assert N.agent_node("maria") == {"url": "http://gpu2:8080/v1", "model": "otro"}
     assert N.agent_node("dev")["url"] == "http://gpu1:8080/v1"
     assert N.capacity()["total"] == 2                        # uno en cada servidor
-    value, changed = N.apply_capacity()
-    k = yaml.safe_load((team / "config.yaml").read_text())["kanban"]
-    assert (value, changed) == (2, True) and k["max_in_progress"] == 2 and k["max_in_progress_per_profile"] == 1
-    assert N.apply_capacity() == (2, False)                  # sin cambios, no pide reiniciar
 
 
 def test_vision_models_are_detected(fake):
@@ -203,3 +202,36 @@ def test_eyes_are_set_and_removed(team):
     assert N.agent_eyes("maria")["model"] == "otro"
     N.assign_eyes("maria", "")
     assert "auxiliary" not in yaml.safe_load((team / "profiles" / "maria" / "config.yaml").read_text())
+
+
+def test_spread_moves_an_agent_to_the_free_server(team):
+    p = N.spread()
+    assert (p["now"], p["best"]) == (1, 2)
+    assert [(m["agent"], m["model"], m["node"]) for m in p["moves"]] == [("maria", "gpu2/qwen", N.find("http://gpu2:8080").name)]  # el dev se queda
+    N._test_where["maria"] = "gpu2/qwen"
+    assert N.spread()["moves"] == [] and N.spread()["now"] == 2           # ya repartidos: nada que hacer
+
+
+def test_spread_says_why_a_server_does_not_count(team, monkeypatch):
+    monkeypatch.setenv("HMI_MODEL_HOSTS", "gpu1:8080")
+    p = N.spread()
+    assert p["moves"] == [] and p["best"] == p["now"] == 1
+    assert len(p["cant"]) == 1 and "hmictl actualizar" in p["cant"][0]["why"]
+
+
+def test_abilities_come_from_the_server(fake):
+    fake({"GET /v1/models": {"data": [{"id": "/m/qwen.gguf", "meta": {"n_params": 56_000_000_000, "n_ctx_train": 1048576, "size": 32_000_000_000}}]},
+          "GET /props": {"default_generation_settings": {"n_ctx": 65536}, "modalities": {"vision": True, "audio": False},
+                         "chat_template": "{% if enable_thinking %}", "chat_template_caps": {"supports_tools": True}}})
+    n = N.probe(N.Node(id="a", url=N.norm_url("http://gpu:8080")))
+    i = n.info["/m/qwen.gguf"]
+    assert (i["vision"], i["audio"], i["tools"], i["thinking"], i["chat"]) == (True, False, True, True, True)
+    assert (i["context"], i["max_context"], i["params"], i["size_gb"]) == (65536, 1048576, "56B", 32.0)
+
+
+def test_small_or_silent_models_cannot_code(fake):
+    fake({"GET /v1/models": {"data": [{"id": "chico"}, {"id": "nomic-embed"}]},
+          "GET /api/v0/models": {"data": [{"id": "chico", "type": "llm", "state": "loaded", "loaded_context_length": 8192, "capabilities": ["tool_use"]},
+                                          {"id": "nomic-embed", "type": "embeddings"}]}})
+    n = N.probe(N.Node(id="a", url=N.norm_url("http://pc:1234")))
+    assert "8K" in N.cannot_code(n, "chico") and "no conversa" in N.cannot_code(n, "nomic-embed")

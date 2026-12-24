@@ -1,4 +1,4 @@
-"""Memoria de trabajo (contexto) de OpenCode, por modelo: los sliders de "Ajustes del equipo".
+"""Contexto de OpenCode, por modelo: se elige en la ficha de cada modelo (Más → Modelos).
 
 Por qué importa: con un modelo local chico, pasados los ~50-90 mil tokens de conversación empieza a repetir el
 mismo paso (los bucles). Lo que se elige acá es cuánta memoria cree tener, y de eso depende cuándo resume (compacta)
@@ -25,6 +25,7 @@ log = logging.getLogger("hmi.context")
 MIN_WINDOW = 16 * 1024
 STEP = 4 * 1024
 UNKNOWN_MAX = 1024 * 1024          # modelos de afuera sin dato: hasta 1M
+FRESH = 600                        # s: el servidor puede haber cambiado su contexto
 OPENCODE_DEFAULT_OUTPUT = 32_000   # reserva de respuesta de OpenCode si el modelo no dice
 
 
@@ -54,10 +55,6 @@ def _save(data: dict) -> None:
     tmp.replace(p)
 
 
-# ---------------------------------------------------------------- lo que tiene el servidor
-
-# ---------------------------------------------------------------- subagentes (Hermes)
-
 # ---------------------------------------------------------------- OpenCode
 
 def _host_opencode() -> Path:
@@ -82,9 +79,9 @@ def opencode_models() -> list[dict]:
             key = f"{pid}/{mid}"
             lim = (m or {}).get("limit") or {}
             original = int(lim.get("context") or 0) or None
-            server = context_for(base) if base.startswith("http") else None
+            server = context_for(base, mid) if base.startswith("http") else None
             value = data["opencode"].get(key)
-            win = value or original
+            win = value or original or server
             reserve = int(lim.get("output") or 0) or OPENCODE_DEFAULT_OUTPUT
             output = _output_for(reserve, win)
             out.append({"model": key, "key": key, "name": str((m or {}).get("name") or mid), "base_url": base, "output": reserve,
@@ -107,12 +104,20 @@ def write_team_opencode() -> Path | None:
         cfg = json.loads(_host_opencode().read_text())
     except (OSError, ValueError):
         return None
-    data = load()
+    from .nodes import context_for
+    chosen = load()["opencode"]
     team = copy.deepcopy(cfg)
-    for key, value in data["opencode"].items():
-        pid, _, mid = key.partition("/")
-        m = (((team.get("provider") or {}).get(pid) or {}).get("models") or {}).get(mid)
-        if not isinstance(m, dict) or not value:
+    rows = [(prov, f"{pid}/{mid}", mid, m) for pid, prov in (team.get("provider") or {}).items()
+            for mid, m in ((prov or {}).get("models") or {}).items()]
+    for prov, key, mid, m in rows:
+        if not isinstance(m, dict):
+            continue
+        value = chosen.get(key)
+        if not value and not (m.get("limit") or {}).get("context"):
+            # sin un número OpenCode no resume nunca, y la tarea se corta al llenar el servidor: va el del servidor
+            base = str((prov.get("options") or {}).get("baseURL") or "")
+            value = context_for(base, mid) if base.startswith("http") else None
+        if not value:
             continue
         lim = dict(m.get("limit") or {})
         lim["context"] = int(value)
@@ -133,7 +138,7 @@ def team_opencode_config() -> Path | None:
     host = _host_opencode()
     if not host.is_file():
         return None
-    if not p.is_file() or p.stat().st_mtime < host.stat().st_mtime or p.stat().st_mtime < _path_mtime():
+    if not p.is_file() or p.stat().st_mtime < max(host.stat().st_mtime, _path_mtime(), time.time() - FRESH):
         return write_team_opencode()
     return p
 
@@ -177,7 +182,7 @@ def set_limit(model: str, value) -> str:
     _save(data)
     write_team_opencode()
     log.info("contexto: %s → %s", model, v or "el del modelo")
-    return T("Memoria de {0}: {1}. Vale desde la próxima tarea.", "OpenCode", _k(v) if v else T("la del modelo"))
+    return T("Contexto para programar: {0}. Vale desde la próxima tarea.", _k(v) if v else T("el del servidor"))
 
 
 def _k(n: int | None) -> str:

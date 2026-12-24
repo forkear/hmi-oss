@@ -163,6 +163,22 @@ class Forgetter:
         return self._add({"id": tid, "ts": time.time(), "type": "core", "group": group, "index": i,
                           "text": gone, "label": label or gone[:60], "files": [backup], "turns": 0})
 
+    def add_core(self, text: str, limit: int = 2200) -> None:
+        """Suma una nota a MEMORY.md, con el mismo lock y formato que Hermes."""
+        text = " ".join(str(text or "").replace("§", " ").split())
+        if len(text) < 3:
+            raise ForgetError(T("escribí qué tiene que recordar"))
+        path = self._core_path("memory")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with file_lock(path):
+            entries = parse_entries(path.read_text(encoding="utf-8")) if path.exists() else []
+            if text in entries:
+                raise ForgetError(T("eso ya lo sabe"))
+            full = ENTRY_DELIMITER.join([*entries, text])
+            if len(full) > limit:
+                raise ForgetError(T("su memoria está llena: olvidá algo que ya no sirva y probá de nuevo"))
+            atomic_write(path, full)
+
     def _restore_core(self, item: dict) -> None:
         path = self._core_path(item["group"])
         with file_lock(path):

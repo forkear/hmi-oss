@@ -12,7 +12,7 @@ import { gallery } from "./gallery.js";
 import { Camera, cameraSupported } from "./camera.js";
 import { TeamView } from "./team.js";
 import { SystemView } from "./system.js";
-import { setPerms, can } from "./perms.js";
+import { setPerms, can, applyNeeds } from "./perms.js";
 import { Notifier } from "./notify.js";
 import { swipeBack } from "./swipeback.js";
 import { APP_NAME, names, mainName } from "./names.js";
@@ -1073,7 +1073,9 @@ const handlers = {
   },
   system(m) { systemView.setStatus(m); },
   system_config(m) { systemView.setConfig(m.text); },
-  speedtest(m) { systemView.setSpeed(m); },
+  model_test(m) { teamView.modelTested(m); },
+  main_model(m) { teamView.mainModelDone(m); },
+  memory_added(m) { teamView.memoryAdded(m); },
   job_done(m) {
     toast(m.ok ? { run: T("Tarea lanzada."), pause: T("Tarea pausada."), resume: T("Tarea reanudada.") }[m.action] || T("Listo.")
       : T("Hermes no aceptó la acción."));
@@ -1678,7 +1680,7 @@ $("sizeUp").addEventListener("click", () => stepStage(1));
 
 /** Sin animar lo que no se ve (mini, otra sección o pestaña oculta): ahorra batería. */
 function syncAvatarPause() {
-  avatar.setPaused(el.app.dataset.stage === "mini" || (document.documentElement.dataset.section || "chat") !== "chat");
+  avatar.setPaused(!faceOut && (el.app.dataset.stage === "mini" || (document.documentElement.dataset.section || "chat") !== "chat"));
 }
 
 /** Pantalla completa real donde el navegador la permite (Android, escritorio). En iPhone no existe
@@ -1915,25 +1917,40 @@ function loadMemView() {
   return memLoading;
 }
 
-async function openMem(open) {
-  if (!open) {
-    memView?.show(false);
-    $("memview").hidden = true;
-    return;
-  }
-  $("memview").hidden = false;
+/* La memoria y la cara del agente principal se muestran en su pantalla (Más → el agente, settings.js). Cada una vive en
+   una caja que esa pantalla pone donde va; `sync(a la vista)` la llena, la prende y la devuelve. */
+const memBox = Object.assign(document.createElement("div"), { className: "cfg-mem" });
+const memRoot = $("memview");
+let memShown = false;
+memBox.append(memRoot);
+memRoot.hidden = false;
+async function syncMemory(on) {
+  if (on === memShown) return;
+  memShown = on;
+  if (!on) { memView?.show(false); return; }
+  setMainName(names.main);                 // mientras no estaba en la página no se enteró de un cambio de nombre
+  applyNeeds(memRoot);
   try {
     const view = await loadMemView();
+    if (!memShown) return;
     if (memRecall && performance.now() - memRecall.t < 90_000) view.recall(memRecall.ids, memRecall.query);
     memRecall = null;
     view.show(true);
-  } catch {
-    $("memview").hidden = true;
-  }
+  } catch { memShown = false; }
 }
-$("openMemBtn").addEventListener("click", () => setSection("more", "memory"));
-$("memClose").addEventListener("click", () => setSection("chat"));
-$("memBack").addEventListener("click", () => setSection("more"));
+
+const faceBox = Object.assign(document.createElement("div"), { className: "cfg-face" });
+const faceEl = $("avatar"), faceHome = faceEl.parentElement, faceNext = faceEl.nextElementSibling;
+let faceOut = false;
+function syncFace(on) {
+  if (on === faceOut) return;
+  faceOut = on;
+  if (on) faceBox.append(faceEl);
+  else faceHome.insertBefore(faceEl, faceNext);
+  avatar.setCompact(!on && el.app.dataset.stage === "compact");
+  syncAvatarPause();
+}
+const options = (id, key) => [...$(id).querySelectorAll("button")].map((b) => [b.dataset[key], b.textContent.trim()]);
 
 handlers.memory_graph = (m) => memView?.setGraph(m);
 handlers.memory_search = (m) => memView?.setHits(m.q, m.hits || [], m.error);
@@ -1972,7 +1989,10 @@ const teamView = new TeamView($("teamApp"), {
   },
   embedded: true,
   voiceOn: () => state.tts,
-  enableVoice: () => setVoice(true),
+  enableVoice: (on = true) => setVoice(on),
+  memory: { box: memBox, sync: syncMemory },
+  face: { box: faceBox, sync: syncFace, styles: options("avatarStyles", "style"), moods: options("moods", "mood"), gestures: options("gestures", "gesture"),
+    style: () => avatar.style, setStyle: (id) => setAvatarStyle(id), mood: (id) => { avatar.setMood(id); syncMoodButtons(id); }, play: (id) => avatar.play(id) },
   push: pushState,
   pushToggle: () => pushToggle(),
   onClose: () => {},
@@ -1990,11 +2010,10 @@ const teamView = new TeamView($("teamApp"), {
     }
   },
 });
-// Ajustes del equipo, una pantalla por tema (Más → Equipo)
-for (const [id, page] of [["openTeamNotify", "notify"], ["openTeamMemory", "memory"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"], ["openHelp", "help"], ["openVoxBtn", "voices"]]) {
+// Más: una pantalla por tema
+for (const [id, page] of [["openMain", "main"], ["openTeamNotify", "notify"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"], ["openHelp", "help"], ["openVoxBtn", "voices"]]) {
   $(id).addEventListener("click", () => setSection("more", `team-settings:${page}`));
 }
-$("openAvatarBtn").addEventListener("click", () => { setSection("chat"); if (el.app.dataset.stage === "mini") setStage("normal", true); openMenu(true); });
 
 /* ============================================================ secciones (barra de navegación) */
 
@@ -2009,14 +2028,13 @@ function markNav(name) {
 }
 
 /** Ir a una sección: chat (El agente principal), projects, tasks, team (agentes) o more (Más). `sub` abre una
-    pantalla de Más: memory, sys o team-settings. */
+    pantalla de Más: sys o team-settings. */
 function setSection(name, sub = null) {
   const prev = document.documentElement.dataset.section || "chat";
   if (name !== "chat" && el.app.dataset.stage === "full") setStage(state.stageManual, true);   // pantalla completa es solo del chat
   openDrawer(false);
   openMenu(false);
   if (sub !== "sys") openSys(false);
-  if (sub !== "memory" && !$("memview").hidden) openMem(false);
   const teamSettings = (sub || "").startsWith("team-settings");
   if (teamSettings) teamView.page = sub.split(":")[1] || "models";
   const team = SECTION_TEAM[name] || (teamSettings ? "settings" : null);
@@ -2025,7 +2043,6 @@ function setSection(name, sub = null) {
     else teamView.open(team);
   } else if (teamView.isOpen) teamView.close();
   if (sub === "sys") openSys(true);
-  if (sub === "memory") openMem(true);
   openPulse(name === "pulse");
   $("more").hidden = !(name === "more" && !sub);
   document.documentElement.dataset.section = name;
@@ -2336,7 +2353,7 @@ function goBack() {
   if (state.drawerOpen) return openDrawer(false);
   if (!el.menu.hidden) return openMenu(false);
   if ($("monitor").classList.contains("is-expanded")) return expandTerminal(false);
-  if (sub === "memory" || sub === "sys") return setSection("more");
+  if (sub === "sys") return setSection("more");
   if (teamView.isOpen) return teamView.back();
   if (sec === "more") return setSection("chat");
   if (state.cam) return closeCam();
@@ -2354,7 +2371,6 @@ swipeBack(() => {
   if (state.drawerOpen || !el.menu.hidden) return null;
   const sub = document.documentElement.dataset.sub;
   if ($("monitor").classList.contains("is-expanded")) return { els: [$("monitor")], back: () => expandTerminal(false) };
-  if (sub === "memory") return { els: [$("memview")], back: () => setSection("more") };
   if (sub === "sys") return { els: [$("sys")], back: () => setSection("more") };
   if (teamView.isOpen && teamView.stack.length) {
     const tv = teamView;
@@ -2378,13 +2394,16 @@ syncMoodButtons("neutral");
 function syncStyleButtons() {
   $("avatarStyles").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.style === avatar.style)));
 }
-$("avatarStyles").addEventListener("click", (e) => {
-  const b = e.target.closest("button[data-style]");
-  if (!b || b.dataset.style === avatar.style) return;
-  store.set("avatarStyle", b.dataset.style);
-  if (!avatar.setStyle(b.dataset.style)) return location.reload();   // avatar vectorial de respaldo
+function setAvatarStyle(id) {
+  if (id === avatar.style) return;
+  store.set("avatarStyle", id);
+  if (!avatar.setStyle(id)) return location.reload();   // avatar vectorial de respaldo
   document.documentElement.dataset.avatar = avatar.style;
   syncStyleButtons();
+}
+$("avatarStyles").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-style]");
+  if (b) setAvatarStyle(b.dataset.style);
 });
 syncStyleButtons();
 $("gestures").addEventListener("click", (e) => {

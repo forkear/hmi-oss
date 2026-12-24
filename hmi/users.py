@@ -39,7 +39,7 @@ DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
     "summarize_session", "clear_session", "delete_inactive", "task_draft", "team_task", "job",
     "voice_demo", "speech_lang", "approve", "approved", "retry", "preview_start", "preview_stop", "opencode_test", "opencode_probe", "team_notify",
-    "speedtest",
+    "model_test",
 }
 LEAD = {
     "team_project", "import_options", "import_clone", "import_key", "team_request", "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",

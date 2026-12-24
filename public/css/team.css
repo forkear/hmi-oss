@@ -946,10 +946,6 @@ button.ag:hover { border-color: var(--stroke-hi); background: var(--surface-hi);
 
 /* ---------- Memoria de trabajo (Ajustes del equipo) y Poderes (ficha del agente) ---------- */
 .tv-sublabel { margin: 14px 0 6px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.tv-mem { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
-.tv-mem__val { margin: 0; font-size: 14.5px; }
-.tv-mem__val b { font-size: 17px; color: var(--cyan); }
-.tv-mem__scale { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
 .tv-range { width: 100%; min-height: 36px; accent-color: var(--cyan); }
 
 /* Poderes: tarjeta en la ficha y pantalla propia */
@@ -961,7 +957,6 @@ button.ag:hover { border-color: var(--stroke-hi); background: var(--surface-hi);
 .tv-legend__i i.is-base { background: #8796b0; }
 .tv-legend__i i.is-mark { width: 3px; height: 12px; background: var(--gold); }
 /* interruptor: pista con perilla, área de toque de 44 px */
-.tv-mem__stat .tv-row__meta { white-space: normal; overflow: visible; text-overflow: clip; }
 
 /* Ficha del agente: encabezado estilo juego, pestañas y bloques */
 .tv-agent__about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0 0 10px; }
@@ -999,7 +994,6 @@ i.is-mem { background: #a78bfa; }
 .tv-tiles__head small { color: var(--muted); }
 .tv-tiles { display: flex; flex-wrap: wrap; gap: 3px; }
 .tv-tiles i { width: 12px; height: 12px; display: block; }
-.tv-mem > .tv-btn { align-self: flex-start; }
 .mt-projrow { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Reuniones: tipo de cada propuesta y equilibrio */
@@ -1017,33 +1011,6 @@ i.is-mem { background: #a78bfa; }
 .mt-dropped { margin-top: 10px; }
 
 /* Servidores de modelos */
-.tv-nodes__sum { font: 600 12.5px var(--mono); letter-spacing: .08em; color: var(--cyan); }
-.tv-node { display: flex; flex-direction: column; gap: 6px; }
-.tv-node__head { display: flex; align-items: center; gap: 8px; font-size: 15.5px; }
-.tv-node__dot { width: 9px; height: 9px; border-radius: 50%; background: #39ff88; box-shadow: 0 0 8px #39ff88; flex: none; }
-.tv-node.is-down .tv-node__dot { background: var(--mag); box-shadow: 0 0 8px var(--mag); }
-.tv-node__kind { margin-left: auto; padding: 1px 7px; font: 600 11.5px var(--mono); color: var(--cyan-2); border: 1px solid var(--line-2); }
-.tv-node__url { margin: 0; font: 12.5px var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-.tv-node.is-down .tv-node__url { color: var(--mag-2); }
-.tv-node__facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.tv-node__fact { display: flex; flex-direction: column; padding: 6px 8px; border: 1px solid var(--line); }
-.tv-node__fact small { font-size: 11px; color: var(--muted); }
-.tv-node__fact b { font-size: 14.5px; color: #fff; }
-.tv-node__fact em { font: normal 10.5px var(--mono); color: var(--gold); }
-.tv-node__models { margin: 0; font: 12.5px var(--mono); color: var(--cyan-2); overflow-wrap: anywhere; }
-.tv-node__src { margin: 0; }
-.tv-node__edit { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
-.tv-cap { display: flex; flex-direction: column; gap: 6px; border-color: var(--line-2); }
-.tv-cap__head { display: flex; align-items: baseline; gap: 8px; }
-.tv-cap__head b { font: 700 26px var(--display, inherit); color: var(--cyan); text-shadow: 0 0 10px rgba(0, 240, 255, .45); }
-.tv-cap__list { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--text); }
-.tv-cap__list li { margin: 2px 0; }
-.tv-cap__how { font-size: 13.5px; color: var(--muted); }
-.tv-cap__how summary { cursor: pointer; color: var(--cyan); }
-.tv-cap__how ol { margin: 6px 0; padding-left: 18px; }
-.tv-cap__how li { margin: 3px 0; }
-.tv-cap__note { margin: 0; color: var(--gold); }
-.tv-cap__restart { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
 .tv-user { display: flex; flex-direction: column; gap: 6px; }
 .tv-user__role { font: 600 12px var(--mono); color: var(--cyan-2); letter-spacing: .06em; }
 

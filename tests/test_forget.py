@@ -171,3 +171,14 @@ def test_distinctive_terms():
     assert "juego" not in terms and "publicado" not in terms
     corpus = ["Nebulosa esto", "Nebulosa aquello", "Nebulosa otra", "nada"]
     assert "nebulosa" not in distinctive_terms(text, corpus)            # aparece en casi todas: no distingue
+
+
+def test_teaching_adds_one_note_and_respects_the_limit(tmp_path):
+    f, path = _setup(tmp_path)
+    f.add_core("  Usamos\n PostgreSQL § siempre ", 2200)
+    assert parse_entries(path.read_text()) == [*ENTRIES, "Usamos PostgreSQL siempre"]
+    before = path.read_text()
+    for text, limit in (("Usamos PostgreSQL siempre", 2200), ("otra cosa", 60), ("", 2200)):       # repetida, sin lugar, vacía
+        with pytest.raises(ForgetError):
+            f.add_core(text, limit)
+    assert path.read_text() == before

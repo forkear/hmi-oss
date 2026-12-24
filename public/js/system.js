@@ -1,5 +1,5 @@
 /* ============================================================
-   SISTEMA (Más → Sistema): si todo anda, los modelos, las versiones, lo programado y el mantenimiento.
+   SISTEMA (Más → Sistema): si todo anda, las versiones, lo programado y el mantenimiento.
    Los datos los arman hmi/system.py y hmi/versions.py. Se redibuja solo cuando algo cambió: llega un estado nuevo
    cada 15 s y no tiene que cerrar lo que está abierto ni sacar el foco.
    ============================================================ */
@@ -8,7 +8,6 @@ import { T, LOCALE } from "./i18n.js";
 import { can } from "./perms.js";
 
 const n1 = (v, d = 1) => Number(v).toLocaleString(LOCALE, { maximumFractionDigits: d });
-const shortModel = (m) => String(m || "").split("/").pop().replace(/\.gguf$/i, "").replace(/-0000\d-of-0000\d$/i, "");
 const ICON = {
   chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>',
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
@@ -57,7 +56,6 @@ export class SystemView {
     this.d = d;
     this.st = null;            // último "system"
     this.ver = null;           // último "versions"
-    this.speed = {};
     this.open = new Set();     // renglones desplegados
     this.ask = "";             // confirmación abierta
     this.config = null;
@@ -80,7 +78,6 @@ export class SystemView {
     if (this.checking || m.update?.status === "actualizando") this._poll = setTimeout(() => this.d.send({ type: "versions" }), 3000);
     this.render();
   }
-  setSpeed(m) { this.speed[m.target] = m; this.render(); }
   setConfig(text) { this.config = text || T("(vacía)"); this.render(); }
   setGateway(state) { this.restarting = state === "restarting"; this.render(); }
 
@@ -88,7 +85,7 @@ export class SystemView {
   confirm(id) { this.ask = id; this.render(); this.d.root.querySelector(".sy-ask button")?.focus({ preventScroll: true }); }
 
   render() {
-    const parts = { hero: this.hero(), models: this.models(), versions: this.versions(), jobs: this.jobs(), care: this.care() };
+    const parts = { hero: this.hero(), versions: this.versions(), jobs: this.jobs(), care: this.care() };
     const root = this.d.root;
     if (!root.children.length) root.append(...Object.keys(parts).map((k) => h("div", { "data-part": k })));
     for (const [k, nodes] of Object.entries(parts)) {
@@ -156,24 +153,6 @@ export class SystemView {
       if (tips.length) out[0].append(h("p.sy-row__s.sy-tips", tips.join(" ")));
     }
     return out;
-  }
-
-  // ------------------------------------------------------------ modelos
-
-  models() {
-    const list = Object.entries(this.st?.models || {});
-    if (!list.length) return null;
-    return this.group(T("Modelos"), list.map(([key, mod]) => {
-      const r = this.speed[key];
-      const res = !r || r.pending ? null : r.error ? h("p.sy-note.is-bad", r.error)
-        : h("div.sy-nums", h("div", h("b", r.tps ? n1(r.tps, 0) : "—"), h("small", T("tokens por segundo"))), h("div", h("b", `${n1(r.ttft, 2)} s`), h("small", "hasta empezar a responder")));
-      return this.row(key === "vision" ? "eye" : "chip", key === "vision" ? T("Modelo de visión") : T`Modelo de ${this.d.name()}`, shortModel(mod.model),
-        can("speedtest") ? this.btn(r?.pending ? T("Midiendo…") : r ? T("Medir otra vez") : T("Medir velocidad"), () => {
-          this.speed[key] = { pending: true };
-          this.d.send({ type: "speedtest", target: key });
-          this.render();
-        }, "", !!r?.pending) : null, res);
-    }));
   }
 
   // ------------------------------------------------------------ versiones

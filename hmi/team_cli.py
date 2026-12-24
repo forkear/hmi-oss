@@ -10,7 +10,7 @@
     equipo proyecto-equipo SLUG [--sumar a,b] [--quitar c]
                               quiénes trabajan en el proyecto (solo ellos reciben sus tareas y van a sus reuniones)
     equipo memoria [--opencode 64K] [--modelo M]
-                              memoria de trabajo (contexto) y cómo anduvieron las tareas con cada valor
+                              contexto de OpenCode y cómo anduvieron las tareas con cada valor
     equipo nodos [--declarar URL --contexto 64K --sesiones 2] [--ojos AGENTE --servidor URL [--modelo M]]
                               servidores de modelos: si responden, contexto por sesión, sesiones y quién trabaja dónde
     equipo detener ID [--motivo M]  frenar a un agente: bloquea la tarea y termina su proceso
@@ -220,12 +220,12 @@ def _k(n) -> str:
 
 
 def cmd_memoria(a) -> str:
-    """Memoria de trabajo (contexto) de OpenCode, y cómo anduvieron las tareas con cada valor."""
+    """Contexto de OpenCode, y cómo anduvieron las tareas con cada valor."""
     from . import context_limits as C
     from . import context_stats
     msgs = []
     if a.opencode is not None:
-        _main_only("la memoria de trabajo")
+        _main_only("el contexto")
         val = str(a.opencode).lower()
         v = None if val in ("modelo", "0", "") else int(float(val.rstrip("k")) * 1024) if val.endswith("k") else int(val)
         rows = C.opencode_models()
@@ -243,19 +243,16 @@ def cmd_memoria(a) -> str:
         C.mark_server(a.servidor)
         msgs.append(f"Anotado: «{a.servidor}». Las tareas que vengan forman un grupo nuevo en las estadísticas.")
     info = C.info()
-    lines = msgs + ["Memoria de trabajo (cuánta charla aguanta antes de resumirla):"]
+    lines = msgs + ["Contexto (cuánta charla aguanta antes de resumirla):"]
     for r in info["opencode"]:
         lines.append(f"- OpenCode {r['model']}: {_k(r['value'] or r['original'])}"
                      f"{'' if r['value'] else ' (la del modelo)'}, resume a los ~{_k(r['compact_at'])}.")
-    stats = context_stats.summary()
-    if stats:
-        lines.append("Cómo anduvieron las tareas (últimos 30 días), del período actual para atrás:")
-        for g in stats[:4]:
-            lb = g["label"]
-            pct = f"{round(100 * g['ok'] / g['runs'])} %" if g["runs"] else "–"
-            lines.append(f"- {'AHORA: ' if g['current'] else ''}OpenCode {lb['opencode']}, servidor "
-                         f"{lb['server']}: {g['runs']} ejecuciones, {pct} bien, {g['loops']} en bucle, "
-                         f"{g['minutes'] if g['minutes'] is not None else '–'} min de promedio.")
+    for model, d in context_stats.advice().items():
+        if d["tried"]:
+            lines.append(f"Cómo le fue a {model} con cada contexto:")
+        for t in d["tried"]:
+            lines.append(f"- {_k(t['value'])}{' (el de ahora)' if t['current'] else ''}{' (el que mejor anduvo)' if t['best'] else ''}: "
+                         f"{t['runs']} tareas, {round(100 * t['ok'] / t['runs'])} % bien, {t['loops']} en bucle, {t['minutes']} min cada una.")
     return "\n".join(lines)
 
 
@@ -689,7 +686,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--sumar", help="subagentes a sumar, separados por coma")
     p.add_argument("--quitar", help="subagentes a sacar, separados por coma (lo que tenían empezado lo terminan)")
     p.set_defaults(fn=cmd_proyecto_equipo)
-    p = sub.add_parser("memoria", help="memoria de trabajo (contexto) de OpenCode, con estadísticas")
+    p = sub.add_parser("memoria", help="contexto de OpenCode por modelo, con estadísticas")
     p.add_argument("--opencode", help="nuevo valor para OpenCode (p. ej. 64K, o 'modelo')")
     p.add_argument("--modelo", help="a qué modelo se aplica (si hay más de uno)")
     p.add_argument("--servidor", help="anotar un cambio en el servidor de modelos (las estadísticas empiezan un grupo nuevo)")

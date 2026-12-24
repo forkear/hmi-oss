@@ -38,10 +38,10 @@ from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, eyes, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
+from . import agents, app_update, bench, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
-from .nodes import NodeError
+from .nodes import NodeError, short_model as nodes_short
 from .vision import VisionError
 from .turn import parse_image, shot_id, start_turn
 
@@ -563,8 +563,16 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(change_opencode(client, kind))
             elif kind == "system_config":
                 await client.send({"type": "system_config", "text": await asyncio.to_thread(system.config_text)})
-            elif kind == "speedtest":
-                asyncio.create_task(run_speedtest(client, str(msg.get("target") or "")))
+            elif kind == "model_test":
+                asyncio.create_task(test_model(client, str(msg.get("url") or "")[:300], str(msg.get("model") or "")[:300]))
+            elif kind == "main_model":
+                asyncio.create_task(set_main_model(client, str(msg.get("url") or "")[:300], str(msg.get("model") or "")[:300]))
+            elif kind == "main_name":
+                asyncio.create_task(set_main_name(client, str(msg.get("name") or "")[:200]))
+            elif kind == "team_spread":
+                asyncio.create_task(spread_team(client))
+            elif kind == "memory_add":
+                asyncio.create_task(memory_add(client, str(msg.get("text") or "")[:1200]))
             elif kind == "job":
                 ok = await system.job_action(str(msg.get("id") or ""), str(msg.get("action") or ""))
                 await client.send({"type": "job_done", "id": msg.get("id"), "action": msg.get("action"), "ok": ok})
@@ -693,7 +701,6 @@ async def send_system(client: Client, delay: float = 0) -> None:
     if delay:
         await asyncio.sleep(delay)
     data = await system.status()
-    data["models"] = {k: {"label": v["label"], "model": v["model"]} for k, v in (await asyncio.to_thread(system.all_models)).items()}
     await client.send({"type": "system", **data})
 
 
@@ -735,8 +742,84 @@ async def change_opencode(client: Client, kind: str) -> None:
     await hub.broadcast({"type": "versions", **await versions.report()})
 
 
-async def run_speedtest(client: Client, target: str) -> None:
-    await client.send({"type": "speedtest", **await system.speed_test(target)})
+async def test_model(client: Client, url: str, model: str) -> None:
+    """Más → Modelos → un modelo → Probar: velocidad, herramientas e imágenes, de verdad."""
+    async def step(text: str) -> None:
+        await client.send({"type": "model_test", "url": url, "model": model, "step": text})
+    try:
+        r = await bench.run(url, model, step)
+        await client.send({"type": "model_test", "url": url, "model": model, "result": r})
+    except (bench.BenchError, OSError) as e:
+        await client.send({"type": "model_test", "url": url, "model": model, "error": str(e)})
+    except Exception:  # noqa: BLE001
+        log.exception("prueba de %s", model)
+        await client.send({"type": "model_test", "url": url, "model": model, "error": T("la prueba falló")})
+
+
+async def set_main_model(client: Client, url: str, model: str) -> None:
+    async def restart() -> bool:
+        await hub.broadcast({"type": "gateway", "state": "restarting"})
+        ok, _ = await system.restart_gateway()
+        for _ in range(60 if ok else 0):
+            await asyncio.sleep(1)
+            if await hermes.health():
+                break
+        up = ok and await hermes.health()
+        await hub.broadcast({"type": "gateway", "state": "up" if up else "down"})
+        return up
+    if any(r.turn for r in hub.rooms.values()):
+        await client.send({"type": "main_model", "ok": False, "message": T("{0} está respondiendo: probá cuando termine", identity.main_label())})
+        return
+    if _main_model.locked():
+        return
+    async with _main_model:
+        try:
+            m = await main_model.use(url, model, restart)
+        except (main_model.MainModelError, bench.BenchError, OSError) as e:
+            await client.send({"type": "main_model", "ok": False, "message": str(e)})
+            return
+        except Exception:  # noqa: BLE001
+            log.exception("modelo del agente principal")
+            await client.send({"type": "main_model", "ok": False, "message": T("falló de forma inesperada")})
+            return
+    await client.send({"type": "main_model", "ok": True, "message": T("Listo: {0} piensa con {1}.", identity.main_label(), nodes_short(m["model"]))})
+    await nodes_action(client, "nodes", {})
+    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+
+
+async def set_main_name(client: Client, name: str) -> None:
+    try:
+        await asyncio.to_thread(identity.set_main_name, name)
+    except (ValueError, OSError) as e:
+        await client.send({"type": "error", "message": T("No pude cambiar el nombre: {0}.", e)})
+        return
+    await hub.broadcast({"type": "identity", "main_name": identity.main_name(), "agent": agent_info()})
+    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+
+
+async def spread_team(client: Client) -> None:
+    """Reparte los agentes entre los servidores para que trabajen más a la vez (nodes.spread)."""
+    from . import nodes
+    try:
+        plan = await asyncio.to_thread(nodes.spread)
+        for m in plan["moves"]:
+            await team_actions.set_agent_opencode(m["agent"], m["model"])
+    except (team_actions.TeamError, team.OpenCodeError, OSError) as e:
+        await client.send({"type": "nodes", "error": str(e)})
+        return
+    await nodes_action(client, "nodes", {}, T("Listo: ahora pueden trabajar {0} a la vez. Vale desde la próxima tarea.", plan["best"]) if plan["moves"] else "")
+    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+
+
+async def memory_add(client: Client, text: str) -> None:
+    try:
+        limit = int((system._load_config().get("memory") or {}).get("memory_char_limit") or 2200)
+        await asyncio.to_thread(forgetter.add_core, text, limit)
+    except (ForgetError, OSError, ValueError) as e:
+        await client.send({"type": "memory_added", "ok": False, "message": str(e)})
+        return
+    await client.send({"type": "memory_added", "ok": True, "message": T("Anotado. Lo sabe desde la próxima conversación.")})
+    await hub.broadcast({"type": "memory_changed"})
 
 
 async def send_memory_graph(client: Client) -> None:
@@ -1049,11 +1132,10 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
         await client.send({"type": "users", "error": str(e)})
 
 
-async def nodes_action(client: Client, kind: str, msg: dict) -> None:
+async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> None:
     """Servidores de modelos (nodes.py): listar, sumar, declarar lo que no informan y quitar."""
     from . import nodes
     url = str(msg.get("url") or "")[:300]
-    note = ""
     try:
         if kind == "node_add":
             n = await asyncio.to_thread(nodes.add, url, str(msg.get("name") or "")[:60], str(msg.get("key") or "")[:300],
@@ -1073,12 +1155,11 @@ async def nodes_action(client: Client, kind: str, msg: dict) -> None:
             note = await asyncio.to_thread(nodes.assign_eyes, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind != "nodes")
         synced = await asyncio.to_thread(team.sync_servers, items)      # una sola lista: también para programar
-        restart = False
-        if kind != "nodes":
-            _, restart = await asyncio.to_thread(nodes.apply_capacity)
-        cap = await asyncio.to_thread(nodes.capacity)
-        await client.send({"type": "nodes", "nodes": [n.public() for n in items], "capacity": cap, "message": note,
-                           "restart": restart, "vision": await asyncio.to_thread(eyes.public)})
+        cap = {**await asyncio.to_thread(nodes.capacity), "plan": await asyncio.to_thread(nodes.spread)}
+        main = await asyncio.to_thread(main_model.current)
+        listed = [{**n.public(), "unfit": {m: {"main": main_model.unfit(n, m), "code": nodes.cannot_code(n, m)} for m in n.models}} for n in items]
+        await client.send({"type": "nodes", "nodes": listed, "capacity": cap, "message": note, "main": main,
+                           "tests": await asyncio.to_thread(bench.results), "vision": await asyncio.to_thread(eyes.public)})
         if kind == "node_eyes":
             await send_team(client)
         if synced or kind == "node_remove":
@@ -1116,7 +1197,7 @@ async def agent_effort(client: Client, kind: str, msg: dict) -> None:
 
 
 async def team_tuning(client: Client, kind: str, msg: dict) -> None:
-    """Memoria de trabajo (contexto) por modelo, con sus estadísticas."""
+    """Contexto de OpenCode por modelo: cómo le fue con cada uno y cuál conviene."""
     from . import context_limits, context_stats
     try:
         note = ""
@@ -1124,9 +1205,7 @@ async def team_tuning(client: Client, kind: str, msg: dict) -> None:
             async with _team_lock:
                 note = await asyncio.to_thread(context_limits.set_limit, str(msg.get("model") or "")[:200], msg.get("value"))
         info = await asyncio.to_thread(context_limits.info)
-        stats = await asyncio.to_thread(context_stats.summary)
-        per_node = await asyncio.to_thread(context_stats.by_node)
-        await client.send({"type": "team_context", "message": note, **info, "stats": stats, "by_node": per_node})
+        await client.send({"type": "team_context", "message": note, **info, "advice": await asyncio.to_thread(context_stats.advice)})
     except (context_limits.ContextError, team_actions.TeamError) as e:
         await client.send({"type": "team_context", "error": str(e)})
     except (OSError, ValueError) as e:
@@ -1579,6 +1658,7 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
 
 
 _opencode_testing: set[str] = set()
+_main_model = asyncio.Lock()
 
 
 async def opencode_test(client: Client, model: str) -> None:
