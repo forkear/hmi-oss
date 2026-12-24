@@ -808,5 +808,11 @@
  "respondió, pero no entendió nada de la frase de prueba": "it answered, but didn't understand any of the test sentence",
  "El servidor de transcripción {0}. Por ahora te escucha el Whisper de la HMI.": "The transcription server: {0}. For now HMI's own Whisper is listening to you.",
  " Trabaja con {0}.": " It works with {0}.",
- " Quedó con el modelo predeterminado: {0}.": " It kept the default model: {0}."
+ " Quedó con el modelo predeterminado: {0}.": " It kept the default model: {0}.",
+ "El servicio que actualiza no contesta en la máquina. Corré ./instalar una vez, o ./hmictl actualizar.": "The update service isn't responding on the machine. Run ./instalar once, or ./hmictl actualizar.",
+ "Empezando…": "Starting…",
+ "La actualización quedó a mitad de camino. Mirá ./hmictl estado en la máquina.": "The update stopped halfway. Check ./hmictl estado on the machine.",
+ "pedido desconocido": "unknown request",
+ "la máquina no tiene el servicio para actualizar desde la app: corré ./instalar una vez": "the machine doesn't have the service to update from the app: run ./instalar once",
+ "hay agentes trabajando: esperá a que terminen o pausalos": "there are agents working: wait for them to finish or pause them"
 }

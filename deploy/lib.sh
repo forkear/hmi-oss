@@ -53,3 +53,41 @@ cartel() {
 # Idioma de los mensajes: L "castellano" "english". Lo elige ./instalar y queda en deploy/.env (HMI_LANG).
 IDIOMA="${HMI_LANG:-$(env_de HMI_LANG 2>/dev/null || true)}"
 L() { if [ "${IDIOMA:-es}" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
+
+# ---- cómo está la HMI (hermes.sh, respaldo.sh y actualizar.sh; cada uno define `falla`)
+ocupada() {
+  docker exec -i hmi-app python - <<'P' 2>/dev/null || true
+import sqlite3
+from hmi.config import settings
+c = sqlite3.connect(f"file:{settings.hermes_home / 'kanban.db'}?mode=ro", uri=True, timeout=5)
+n = c.execute("SELECT COUNT(*) FROM tasks WHERE status IN ('running', 'claimed')").fetchone()[0]
+print(n or "")
+P
+}
+sin_tareas() {
+  local n; n="$(ocupada)"
+  [ -z "$n" ] || falla "$(L "hay $n tarea(s) en curso: esperá a que terminen o pausalas en la app, y probá de nuevo" "there are $n task(s) in progress: wait for them to finish or pause them in the app, and try again")"
+}
+sana() {      # ¿responden Hermes y la app?
+  local i
+  for i in $(seq 1 60); do
+    if docker exec hmi-app python -c "
+import sys, httpx
+from hmi.config import settings
+sys.exit(0 if httpx.get(settings.hermes_url + '/health', headers={'Authorization': 'Bearer ' + settings.hermes_key}, timeout=4).status_code == 200 else 1)" >/dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  return 1
+}
+
+# Lo que ve la app en Sistema → Versiones mientras se busca o se instala una versión nueva: líneas clave=valor en
+# HMI_HOME/actualizador/estado. La carpeta la puede escribir la app, así que nunca se escribe a través de un enlace.
+estado_app() {       # estado_app situación [mensaje]   (los cambios, uno por línea, en $CAMBIOS)
+  local d t; d="$(env_de HMI_HOME)/actualizador"
+  [ ! -L "$d" ] && mkdir -p "$d" 2>/dev/null && [ -d "$d" ] || return 0
+  t="$(mktemp "$d/.estado.XXXXXX")" || return 0
+  { echo "situacion=$1"; echo "cuando=$(date +%s)"; echo "mensaje=$(printf '%s' "${2:-}" | tr '\n' ' ' | cut -c1-400)"
+    echo "respaldo=${RESPALDO_HECHO:-}"
+    [ -z "${CAMBIOS:-}" ] || printf '%s\n' "$CAMBIOS" | head -20 | cut -c1-160 | sed 's/^/cambio=/'; } > "$t"
+  chmod 644 "$t"; rm -rf "$d/estado.viejo"; mv -f "$t" "$d/estado" 2>/dev/null || rm -f "$t"
+}

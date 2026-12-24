@@ -12,3 +12,4 @@ certs/*.crt
 certs/*.csr
 .pytest_cache/
 deploy/.env
+deploy/.env.*

@@ -70,7 +70,16 @@ export class SystemView {
   show() { this.config = null; this.ask = ""; this.refresh(); this.d.send({ type: "versions" }); this.render(); }
 
   setStatus(m) { this.st = m; this.render(); }
-  setVersions(m) { this.ver = m; this.checking = false; this.render(); }
+  setVersions(m) {
+    m.update ??= this.ver?.update;                    // los avisos para todos no lo traen
+    const was = this.ver?.update?.status, now = m.update?.status;
+    if (was === "actualizando" && (now === "listo" || now === "fallo")) this.d.toast(m.update.message, 9000);
+    this.ver = m;
+    this.checking = !!m.update?.checking;
+    clearTimeout(this._poll);                         // mientras busca o instala, se sigue cómo va
+    if (this.checking || m.update?.status === "actualizando") this._poll = setTimeout(() => this.d.send({ type: "versions" }), 3000);
+    this.render();
+  }
   setSpeed(m) { this.speed[m.target] = m; this.render(); }
   setConfig(text) { this.config = text || T("(vacía)"); this.render(); }
   setGateway(state) { this.restarting = state === "restarting"; this.render(); }
@@ -184,9 +193,31 @@ export class SystemView {
           const b = e.currentTarget;
           try { await navigator.clipboard.writeText("./hmictl actualizar hermes"); b.textContent = T("Copiado"); } catch { this.d.toast(T("Seleccionalo y copialo a mano.")); }
         }, "ghost")), notes(he)]) : this.row("core", "Hermes", heSub, state(he)),
-      m.app ? this.row("box", "HMI", T`${m.app} · esta aplicación`) : null,
+      m.app ? this.appRow(m) : null,
       h("div.sy-foot", h("span", this.checking ? T("Buscando…") : m.check_error ? T`No pude consultar: ${m.check_error}` : m.checked ? T`Revisado ${ago(m.checked)}. Nada se actualiza solo.` : T("Nada se actualiza solo.")),
         this.btn(T("Buscar ahora"), () => { this.checking = true; this.d.send({ type: "versions", check: true }); this.render(); }, "ghost", this.checking || !!m.busy)));
+  }
+
+  /** La HMI: si hay versión nueva, se instala desde acá (lo hace un servicio de la máquina). */
+  appRow(m) {
+    const u = m.update, sub = T`${m.app} · esta aplicación`;
+    if (!u) return this.row("box", "HMI", sub);
+    const running = u.status === "actualizando";
+    if (!u.available && !running) {
+      return this.fold("app", "box", "HMI", sub, chip(T("sin datos")), () => [
+        h("p", u.message || T("Para enterarte de las versiones nuevas y actualizar desde acá, corré una vez en la máquina, en la carpeta de la HMI:")), h("div.sy-cmd", h("code", "./instalar"))]);
+    }
+    const state = running ? chip(T("Actualizando…"), "new") : u.status === "hay" ? chip(T("Hay una nueva"), "new")
+      : u.status === "fallo" ? chip(T("Falló"), "bad") : u.status === "sin_datos" ? chip(T("sin datos")) : chip(T("Al día"), "ok");
+    const again = u.status === "hay" || u.status === "fallo";
+    const below = [
+      running ? h("p.sy-note.is-run", { role: "status" }, u.message, " ", T("La HMI se va a cortar un momento; dejá esta pantalla abierta.")) : null,
+      !running && u.message && u.status !== "al_dia" ? h(`p.sy-note${u.status === "fallo" ? ".is-bad" : ""}`, u.message) : null,
+      u.status === "hay" && u.changes.length ? h("ul.sy-list", u.changes.slice(0, 8).map((c) => h("li", c)), u.changes.length > 8 ? h("li", T`y ${u.changes.length - 8} más`) : null) : null,
+      again && !running && this.ask !== "app-up" ? h("div.sy-acts", this.btn(u.status === "hay" ? T("Actualizar la HMI") : T("Probar de nuevo"), () => this.confirm("app-up"), "go")) : null,
+      this.asking("app-up", T("Primero se guarda un respaldo de todo. La HMI se corta unos minutos y vuelve sola. Si la versión nueva no arranca, volvés a esta con tus datos."),
+        T("Actualizar"), () => { this.ver = { ...this.ver, update: { ...u, status: "actualizando", message: T("Empezando…") } }; this.d.send({ type: "app_update" }); }, "go")];
+    return this.row("box", "HMI", sub, state, below.some(Boolean) ? h("div.sy-below", below) : null);
   }
 
   change(type, text) {

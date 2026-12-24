@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Lo corre el servicio hmi-actualizador de esta máquina (deploy/instalar-actualizador.sh), con tu usuario:
+#   - una vez por día, para saber si hay una versión nueva;
+#   - cuando la app deja un pedido en HMI_HOME/actualizador/pedido.
+#
+# La app no maneja Docker ni esta máquina: lo único que puede pedir es una de estas dos palabras, «mirar» o
+# «actualizar». No elige qué versión, de dónde ni qué comando: sale siempre del git de esta carpeta.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. deploy/lib.sh
+CASA="$(env_de HMI_HOME)"; D="$CASA/actualizador"
+[ -n "$CASA" ] && [ -d "$CASA/data" ] || exit 0
+[ ! -L "$D" ] && mkdir -p "$D" && [ -d "$D" ] || exit 1
+exec 9>deploy/.env.actualizador; flock -n 9 || exit 0          # de a uno
+export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=15" HMI_ACTUALIZADOR=1 HMI_SI=1
+
+QUE=mirar
+if [ -f "$D/pedido" ] && [ ! -L "$D/pedido" ]; then QUE="$(head -c 32 "$D/pedido" | tr -d '\000')"; fi
+rm -rf "$D/pedido"
+case "$QUE" in mirar|actualizar) ;; *) exit 0 ;; esac
+
+mirar() {       # deja en SITUACION, MENSAJE y CAMBIOS qué hay de nuevo
+  local puesta destino
+  CAMBIOS=""; MENSAJE=""
+  if ! timeout 60 git fetch --quiet 2>/dev/null; then
+    SITUACION=sin_datos; MENSAJE="$(L "No pude consultar GitHub desde esta máquina (¿hay internet y acceso al repositorio?)" "I couldn't check GitHub from this machine (is there internet and access to the repository?)")"; return 0
+  fi
+  if ! git rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+    SITUACION=sin_datos; MENSAJE="$(L "La rama de esta carpeta no sigue a ninguna de GitHub" "This folder's branch doesn't track one on GitHub")"; return 0
+  fi
+  puesta="$(env_de HMI_COMMIT)"; git cat-file -e "$puesta^{commit}" 2>/dev/null || puesta="$(git rev-parse HEAD)"
+  destino='@{u}'; [ "$(git rev-list --count 'HEAD..@{u}')" -gt 0 ] || destino=HEAD
+  CAMBIOS="$(git log --no-merges --format=%s "$puesta..$destino")"
+  if [ -n "$CAMBIOS" ]; then SITUACION=hay; else SITUACION=al_dia; fi
+}
+
+if [ "$QUE" = mirar ]; then mirar; estado_app "$SITUACION" "$MENSAJE"; exit 0; fi
+
+estado_app actualizando "$(L "Busco la versión nueva" "Looking for the new version")"
+if ! SALIDA="$(timeout 120 git pull --ff-only 2>&1)"; then
+  estado_app fallo "$(L "No pude traer la versión nueva; no se tocó nada" "I couldn't get the new version; nothing was touched"): $(printf '%s' "$SALIDA" | tail -1)"; exit 1
+fi
+exec 9>&-                               # lo que sigue es de la versión recién traída
+exec deploy/actualizar.sh

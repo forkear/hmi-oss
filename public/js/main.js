@@ -2229,6 +2229,17 @@ $("sysBackdrop").addEventListener("click", () => openSys(false));
 $("sysBack").addEventListener("click", () => setSection("more"));
 handlers.ui_lang = () => location.reload();
 handlers.versions = (m) => systemView.setVersions(m);
+handlers.app_update = (m) => {                       // al conectarse (solo el Dueño): cómo salió o si hay una nueva
+  if (systemView.ver?.update?.status === "actualizando" || m.status === "actualizando") send({ type: "versions" });
+  if ((m.status === "listo" || m.status === "fallo") && Date.now() / 1000 - m.when < 3600 && store.get("upd.done", 0) < m.when) {
+    store.set("upd.done", m.when);
+    toast(m.message, 9000);
+  }
+  if (m.status === "hay" && m.changes[0] && store.get("upd.seen", "") !== m.changes[0]) {
+    store.set("upd.seen", m.changes[0]);
+    toast(T("Hay una versión nueva de la HMI: Más → Sistema."), 7000);
+  }
+};
 handlers.versions_done = (m) => toast(m.ok ? m.message : T`No se pudo: ${m.message}`, m.ok ? 6000 : 12000);
 
 /* ============================================================ menú */

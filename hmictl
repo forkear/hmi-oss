@@ -2,7 +2,10 @@
 # Manejo diario de la HMI instalada con ./instalar
 #   ./hmictl                               todos los comandos
 #   ./hmictl estado | arrancar | parar | reiniciar [servicio] | logs [servicio] | doctor
-#   ./hmictl actualizar                    trae la HMI nueva y reinstala (tus datos quedan)
+#   ./hmictl actualizar                    trae la HMI nueva, guarda un respaldo e instala (si falla, vuelve sola)
+#   ./hmictl respaldar                     guarda todo: charlas, proyectos, agentes, claves y bases de datos
+#   ./hmictl respaldos                     los que hay
+#   ./hmictl restaurar NOMBRE              vuelve a un respaldo (lo de ahora queda guardado al lado)
 #   ./hmictl actualizar hermes [vX.Y.Z]    prueba la última versión de Hermes y, si anda, la deja puesta
 #   ./hmictl volver hermes                 vuelve a la versión anterior de Hermes, con sus datos de ese momento
 #   ./hmictl versiones                     qué versiones hay puestas y cuáles se publicaron
@@ -49,6 +52,10 @@ ayuda() {
   cmd "actualizar" "$(L "la HMI (tus datos quedan)" "update HMI (your data stays)")"
   cmd "actualizar hermes" "$(L "prueba la nueva y la pone" "try the new Hermes and switch to it")"
   cmd "volver hermes" "$(L "la anterior, con sus datos de entonces" "back to the previous one, with its data")"
+  grupo "$(L "Respaldos" "Backups")"
+  cmd "respaldar" "$(L "guarda todo (también se hace solo al actualizar)" "save everything (also done on every update)")"
+  cmd "respaldos" "$(L "los que hay" "list them")"
+  cmd "restaurar NOMBRE" "$(L "vuelve a uno" "go back to one")"
   grupo "$(L "Mantenimiento" "Maintenance")"
   cmd "limpiar [--cache]" "$(L "borra imágenes viejas" "delete old images")"
   cmd "importar-desde DIR" "$(L "carpeta con tus proyectos" "folder with your projects to import")"
@@ -85,7 +92,8 @@ case "${1:-ayuda}" in
     echo "$(L "Listo: en Proyectos → Importar aparecen las carpetas de $DIR (solo lectura; los agentes no las ven)." "Done: the folders in $DIR show up in Projects → Import (read only; the agents can't see them).")" ;;
   actualizar)
     case "${2:-}" in
-      "") git pull --ff-only && ./instalar ;;
+      "") git pull --ff-only || { echo "$(L "No pude traer la versión nueva: no se tocó nada." "I couldn't get the new version: nothing was touched.")" >&2; exit 1; }
+          exec deploy/actualizar.sh ;;            # el de la versión recién traída
       hermes) exec deploy/hermes.sh actualizar "${3:-}" ;;
       opencode) echo "$(L "OpenCode se actualiza desde la app: Más → Sistema → Versiones." "OpenCode is updated from the app: More → System → Versions.")" ;;
       *) echo "$(L "Uso" "Usage"): ./hmictl actualizar [hermes [vX.Y.Z]]" >&2; exit 2 ;;
@@ -93,6 +101,9 @@ case "${1:-ayuda}" in
   volver)
     [ "${2:-}" = hermes ] || { echo "$(L "Uso: ./hmictl volver hermes   (OpenCode, desde la app: Más → Sistema)" "Usage: ./hmictl volver hermes   (OpenCode, from the app: More → System)")" >&2; exit 2; }
     exec deploy/hermes.sh volver ;;
+  respaldar)  exec deploy/respaldo.sh crear ;;
+  respaldos)  exec deploy/respaldo.sh listar ;;
+  restaurar)  exec deploy/respaldo.sh restaurar "${2:-}" ;;
   versiones)  docker exec hmi-app python -m hmi.versions ;;
   limpiar)
     ANTES="$(df -Pk . | awk 'NR==2{print $4}')"

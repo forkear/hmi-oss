@@ -1906,3 +1906,4 @@ html[data-sub] #sys .sys-btn { clip-path: none; border-radius: 8px; }
   color: #06121c; background: #7fd4ff; box-shadow: 0 8px 30px rgb(0 0 0 / .45); cursor: pointer;
 }
 .sound-ask[hidden] { display: none; }
+.sy-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }

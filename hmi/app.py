@@ -15,6 +15,7 @@ import logging
 import mimetypes
 import os
 import re
+import subprocess
 import time
 from contextlib import asynccontextmanager
 
@@ -37,7 +38,7 @@ from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
                       passwords, sessions, state, stt, tts, users, vision, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
+from . import agents, app_update, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, prereview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .turn import parse_image, shot_id, start_turn
@@ -438,6 +439,8 @@ async def ws_endpoint(ws: WebSocket):
                                    "agents": await asyncio.to_thread(agents.listing, hermes.agent)})
                 if hub.turn is None:          # medida fresca (la guardada puede venir de antes de un reinicio)
                     asyncio.create_task(push_context(state.session_id))
+                if users_allowed(client.role, "app_update"):
+                    await client.send({"type": "app_update", **await asyncio.to_thread(app_update.state)})
                 reqs = await requests_payload()
                 await client.send(reqs)
                 await client.send(team_summary(await asyncio.to_thread(team.tasks),
@@ -554,6 +557,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(send_system(client))
             elif kind == "versions":
                 asyncio.create_task(send_versions(client, bool(msg.get("check"))))
+            elif kind == "app_update":
+                asyncio.create_task(update_app(client))
             elif kind in ("opencode_update", "opencode_revert"):
                 asyncio.create_task(change_opencode(client, kind))
             elif kind == "system_config":
@@ -691,7 +696,27 @@ async def send_system(client: Client, delay: float = 0) -> None:
 
 
 async def send_versions(client: Client, check: bool = False) -> None:
-    await client.send({"type": "versions", **await versions.report(check)})
+    mine = users_allowed(client.role, "app_update")
+    if check and mine and (await asyncio.to_thread(app_update.state))["available"]:
+        try:
+            app_update.ask("mirar")
+        except (app_update.UpdateError, OSError) as e:
+            log.info("actualizador: %s", e)
+    data = await versions.report(check)
+    if mine:
+        data["update"] = await asyncio.to_thread(app_update.state)
+    await client.send({"type": "versions", **data})
+
+
+async def update_app(client: Client) -> None:
+    """Actualizar la HMI: lo hace un servicio de la máquina (app_update.py); acá solo se pide."""
+    try:
+        if await asyncio.to_thread(versions.running):
+            raise app_update.UpdateError(T("hay agentes trabajando: esperá a que terminen o pausalos"))
+        await asyncio.to_thread(app_update.ask, "actualizar")
+    except (app_update.UpdateError, sandbox.SandboxError, OSError, subprocess.SubprocessError) as e:
+        await client.send({"type": "versions_done", "ok": False, "message": str(e)})
+    await send_versions(client)
 
 
 async def change_opencode(client: Client, kind: str) -> None:

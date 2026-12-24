@@ -175,6 +175,12 @@ if [ "$OS" = Linux ] && ! systemctl is-active --quiet "$FW_UNIT" 2>/dev/null; th
   aviso "$(L "Falta cerrar esta máquina a los contenedores de los agentes (una regla de firewall)." "This machine still has to be closed to the agents' containers (a firewall rule).")"
   correr $SUDO sandbox/install-firewall.sh "$SUBNET" || aviso "$(L "sin la regla, los agentes podrían ver servicios de esta máquina" "without the rule, the agents could see services on this machine")"
 fi
+# Actualizar desde la app: un servicio de esta máquina que solo sabe buscar e instalar la versión nueva de la HMI
+if [ "$OS" = Linux ] && [ "${HMI_ACTUALIZADOR:-}" != 1 ] && command -v systemctl >/dev/null 2>&1 && [ -d .git ] \
+   && ! deploy/instalar-actualizador.sh --revisar; then
+  aviso "$(L "Para poder actualizar desde la app falta un servicio en esta máquina (solo busca e instala versiones de la HMI)." "To update from the app, this machine needs a service (it only looks for and installs HMI versions).")"
+  ( correr $SUDO deploy/instalar-actualizador.sh "$(id -un)" ) || aviso "$(L "sin el servicio, se actualiza con ./hmictl actualizar" "without the service, update with ./hmictl actualizar")"
+fi
 # Opcional: detrás de tu nginx, con tu dominio y tu certificado (en vez del certificado propio de la HMI)
 if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
   ok "$(L "detrás de nginx (ya configurado)" "behind nginx (already configured)")"
@@ -200,6 +206,7 @@ for _ in $(seq 1 30); do
   sleep 3
 done
 ./hmictl doctor || true
+[ ! -d .git ] || set_env HMI_COMMIT "$(git rev-parse HEAD 2>/dev/null || true)"
 FIRST_IP="${IPS%% *}"
 if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
   printf '\n   %s%s%s\n\n' "$C$B" "$(L "Listo. Abrí la HMI en el dominio que configuraste en nginx (https://…)." "Done. Open HMI at the domain you set up in nginx (https://…).")" "$O"
