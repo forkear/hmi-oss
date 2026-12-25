@@ -590,16 +590,26 @@ def profile_node(agent: str) -> dict:
 def agent_node(agent: str, body: str = "") -> dict:
     """{"url", "model"} con que trabaja un subagente: el servidor de su modelo para programar;
     url "" si ese modelo está en internet (gratis de OpenCode o una cuenta): no ocupa lugar en ningún servidor.
+    Si el suyo ahora no puede trabajar, el que lo reemplaza (model_down.py).
     `body`: el pedido de una tarea, que puede traer su propio modelo."""
+    p = place(agent, body)
+    return {"url": p["url"], "model": p["model"]}
+
+
+def place(agent: str, body: str = "") -> dict:
+    """agent_node con el modelo como lo llama OpenCode ("id"), y si no es el elegido, por qué ("why")."""
     _profile_cfg(agent)                                   # que exista
+    from .worker import model_now
+    now = model_now(agent, body)
+    return {**now, **place_of(now["id"])}
+
+
+def place_of(mid: str) -> dict:
+    """{"url", "model"} de un modelo de OpenCode."""
     from .team import provider_urls
-    from .worker import model_for
-    mid = model_for(agent, body)
     pid, _, model = mid.partition("/")
     url = provider_urls().get(pid, "")
-    if not url:
-        return {"url": "", "model": mid}
-    return {"url": norm_url(url), "model": model}
+    return {"url": norm_url(url), "model": model} if url else {"url": "", "model": mid}
 
 
 def agent_eyes(agent: str) -> dict:

@@ -24,6 +24,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -169,9 +170,12 @@ def kill(name: str) -> None:
 
 
 def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict | None = None,
-        opencode: bool = False, name: str = "") -> Result:
-    """Corre `cmd` en la carpeta, aislado, y espera. Con el entorno apagado (HMI_SANDBOX=off) corre acá."""
+        opencode: bool = False, name: str = "", give_up: Callable[[str], bool] | None = None) -> Result:
+    """Corre `cmd` en la carpeta, aislado, y espera. Con el entorno apagado (HMI_SANDBOX=off) corre acá.
+    give_up: mira cada línea de la salida y de los errores, y dice si ya no vale la pena seguir."""
     if not enabled():
+        if give_up:
+            return _watched(cmd, "", timeout, give_up, cwd=str(workdir), env={**os.environ, **(env or {})})
         try:
             r = subprocess.run(cmd, cwd=str(workdir), capture_output=True, text=True, timeout=timeout,
                                stdin=subprocess.DEVNULL, env={**os.environ, **(env or {})})
@@ -181,6 +185,8 @@ def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict 
     check()
     name = name or f"hmi-run-{os.getpid()}-{int(time.time() * 1000) % 10**9}"
     full = run_args(workdir, name=name, env=env, opencode=opencode) + list(cmd)
+    if give_up:
+        return _watched(full, name, timeout, give_up)
     try:
         r = subprocess.run(full, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
         return Result(r.returncode, r.stdout, r.stderr)
@@ -210,7 +216,7 @@ def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path
              give_up: Callable[[str], bool] | None = None) -> Result:
     """Corre una herramienta suelta con OpenCode (`opencode models`, una prueba de modelo) en una
     carpeta vacía que se borra al terminar: no toca ningún proyecto. give_up: mira cada línea y dice si ya no vale la
-    pena seguir (la salida y los errores vienen juntos en stdout)."""
+    pena seguir."""
     check()
     d = _state("scratch", f"t-{os.getpid()}-{int(time.time() * 1000) % 10**9}")
     name = f"hmi-tool-{d.name}"
@@ -231,28 +237,43 @@ def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path
         shutil.rmtree(d, ignore_errors=True)
 
 
-def _watched(args: list[str], name: str, timeout: float, give_up: Callable[[str], bool]) -> Result:
-    late = threading.Event()
+def _watched(args: list[str], name: str, timeout: float, give_up: Callable[[str], bool], **popen) -> Result:
+    """Como subprocess.run, pero mirando cada línea mientras sale. De los errores guarda solo el final."""
+    late, lock = threading.Event(), threading.Lock()
+    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
+                         errors="replace", **popen)
+
+    def cut() -> None:
+        if name:
+            kill(name)
+        p.kill()
 
     def expire() -> None:
         late.set()
-        kill(name)
-        p.kill()
-    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, errors="replace")
+        cut()
+
+    def read(pipe, keep) -> None:
+        for line in pipe:
+            keep.append(line)
+            with lock:
+                enough = give_up(line)
+            if enough:
+                cut()
+                break
+        for _ in pipe:                      # lo que quede: si nadie lo lee, el proceso no termina
+            pass
+    out, err = [], deque(maxlen=400)
     timer = threading.Timer(timeout, expire)
     timer.start()
-    out = []
+    side = threading.Thread(target=read, args=(p.stderr, err), daemon=True)
+    side.start()
     try:
-        for line in p.stdout:
-            out.append(line)
-            if give_up(line):
-                kill(name)
-                p.kill()
-                break
+        read(p.stdout, out)
+        side.join(20)
         code = p.wait()
     finally:
         timer.cancel()
-    return Result(-9 if late.is_set() else code, "".join(out), "", late.is_set())
+    return Result(-9 if late.is_set() else code, "".join(out), "".join(err), late.is_set())
 
 
 def _txt(b) -> str:

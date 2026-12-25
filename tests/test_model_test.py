@@ -6,14 +6,14 @@ import time
 from pathlib import Path
 
 from hmi import runtime as R
-from hmi import sandbox, team
+from hmi import model_down, sandbox, team
 
 ERROR = ('timestamp=x level=ERROR message="stream error" providerID=opencode modelID=m small=false agent=build '
          'error.error="AI_APICallError: Upstream request failed: Model is unavailable."\n')
 
 
 def test_gives_up_after_three_refusals_with_the_reason():
-    r = team._Refused()
+    r = model_down.Refused()
     assert not r(ERROR.replace("small=false", "small=true")) and r.count == 0          # el título de la charla no cuenta
     assert [r(ERROR) for _ in range(3)] == [False, False, True]
     assert r.why == "Upstream request failed: Model is unavailable."

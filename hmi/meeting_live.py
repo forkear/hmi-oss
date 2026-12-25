@@ -229,6 +229,10 @@ async def run_auto(slug: str, slot: str) -> None:
     ranked = meeting.rank(list(mt.proposals))
     made = []
     for p in sched.pick_auto(ranked, cfg["top"], cfg["min_score"]):
+        if same := await _already(slug, p["title"]):
+            log.info("reunión automática %s: no repito «%s»: ya está %s", mt.id, p["title"], same)
+            p["status"] = "discarded"
+            continue
         try:
             r = await team_actions.assign_task(p["agent"], p["title"], p["body"], created_by="reunion-auto", project=slug)
         except team_actions.TeamError as e:
@@ -340,6 +344,20 @@ async def listen(client: Client) -> None:
     await client.send({"type": "meeting_listen", "id": current.id if current else "", "on": True})
 
 
+async def _already(project: str, title: str) -> str:
+    """Si el proyecto ya tiene una tarea igual, cuál y cómo está ("" = no hay). Las reuniones repiten ideas, y lo que
+    quedó sin decidir se acumula: aprobarlas juntas creaba la misma tarea varias veces."""
+    from . import proposals
+    if not project:
+        return ""
+    tasks = [t for t in await asyncio.to_thread(team.tasks, None, 200) if t.get("project") == project]
+    t = proposals.same_task(title, tasks)
+    if not t:
+        return ""
+    state = {"done": T("hecha"), "blocked": T("bloqueada"), "running": T("en curso"), "claimed": T("en curso")}.get(t["status"], T("en cola"))
+    return f"«{t['title']}» ({state})"
+
+
 async def proposal(client: Client, n: int, action: str, edit: dict | None = None) -> None:
     """Aprobar (crea la tarea) o descartar una propuesta."""
     mt = current
@@ -354,6 +372,12 @@ async def proposal(client: Client, n: int, action: str, edit: dict | None = None
     elif action == "approve":
         edit = edit or {}
         agent = str(edit.get("agent") or p["agent"])[:40]
+        if same := await _already(mt.project, str(edit.get("title") or p["title"])):
+            p["status"] = "discarded"
+            await asyncio.to_thread(_persist, mt, p)
+            await client.send({"type": "meeting_error", "message": T("No la creé de nuevo: ya está la tarea {0}.", same)})
+            await hub.broadcast({"type": "meeting_proposals", "id": mt.id, "proposals": meeting.rank(list(mt.proposals)), "dropped": list(mt.dropped)})
+            return
         # se ve aprobada enseguida; crear la tarea en Hermes tarda unos segundos
         prev = p["agent"]
         p.update(status="approved", task=None, agent=agent)

@@ -1974,5 +1974,7 @@ export default {
  "Más contexto ocupa más memoria de video en esa computadora. El modelo se vuelve a cargar y no contesta mientras tanto; si no se puede, queda como estaba.": "More context uses more video memory on that computer. The model is loaded again and doesn't answer meanwhile; if it can't be done, it stays as it was.",
  " Se saca de la memoria {0}.": " {0} is removed from memory.",
  "Cargando… puede tardar unos minutos": "Loading… it can take a few minutes",
- "Cargar con {0}": "Load with {0}"
+ "Cargar con {0}": "Load with {0}",
+ "Su modelo no puede trabajar ahora: {0}. Mientras tanto usa {1}.": "Its model cannot work right now: {0}. Meanwhile it uses {1}.",
+ "Su modelo no puede trabajar ahora: {0}. Elegile otro en Ajustes.": "Its model cannot work right now: {0}. Choose another one in Settings."
 };

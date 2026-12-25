@@ -1772,6 +1772,8 @@ export class TeamView {
     const top = [
       this.agentRow(p, queued, { still: true }),
       h("p.tv-lead.tv-agent__about", p.main ? T("Coordina al equipo: reparte tareas, sigue el avance y te cuenta.") : p.description || T("Sin descripción.")),
+      p.trouble ? h("p.tv-hint.tv-hint--err", p.trouble.with ? T`Su modelo no puede trabajar ahora: ${p.trouble.why}. Mientras tanto usa ${p.trouble.with}.`
+        : T`Su modelo no puede trabajar ahora: ${p.trouble.why}. Elegile otro en Ajustes.`) : null,
       h("div.tv-actions.tv-actions--wide",
         p.main ? null : this.btn(h("span", { html: T`${svg("plus")} Asignar tarea` }), "tv-btn--add", () => this.form("task", { agent: p.id }), { needs: "team_assign" })),
     ];

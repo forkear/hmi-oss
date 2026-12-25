@@ -272,11 +272,14 @@ def team(home: Path | None = None) -> dict:
         p["voice"] = voices.label(**voices.current(p["id"]))
         p["opencode"] = agent_opencode(p["id"]) if not p["main"] else ""
         if not p["main"]:                          # lo que se muestra es con lo que programa de verdad
-            from .worker import model_for
+            from .worker import model_for, model_now
             try:
                 p["programs"] = model_for(p["id"])
+                now = model_now(p["id"])
+                if now["why"]:
+                    p["trouble"] = {"why": now["why"], "with": short_model(now["id"]) if now["id"] != p["programs"] else ""}
             except Exception:  # noqa: BLE001
-                p["programs"] = ""
+                p["programs"] = p.get("programs") or ""
             if p["programs"]:
                 p["model"] = re.sub(r"-0000\d-of-0000\d\.gguf$|\.gguf$", "", p["programs"].split("/", 1)[-1])
         p["class"] = role_of(p)
@@ -601,7 +604,7 @@ async def add_server(name: str, url: str, key: str = "", models: list[str] | Non
     return {"id": pid, "models": [f"{pid}/{m}" for m in chosen]}
 
 
-from .nodes import NOT_CHAT as _NOT_CHAT          # noqa: E402 — modelos que no conversan: no programan
+from .nodes import NOT_CHAT as _NOT_CHAT, short_model          # noqa: E402 — modelos que no conversan: no programan
 
 
 def _model_ok(m: str) -> bool:
@@ -715,23 +718,6 @@ def remove_server(pid: str) -> None:
     log.info("OpenCode: servidor %s quitado (copia %s)", pid, backup)
 
 
-class _Refused:
-    """OpenCode reintenta más de un minuto cuando el servicio rechaza el pedido: a la tercera vez ya se sabe."""
-
-    TIMES = 3
-
-    def __init__(self):
-        self.count, self.why = 0, ""
-
-    def __call__(self, line: str) -> bool:
-        if 'message="stream error"' not in line or "small=true" in line:
-            return False
-        self.count += 1
-        if m := re.search(r'error\.error="((?:[^"\\]|\\.)*)', line):
-            self.why = m[1].removeprefix("AI_APICallError: ").replace('\\"', '"').strip()[:200]
-        return self.count >= self.TIMES
-
-
 async def test_opencode_model(model: str, timeout: float = 120) -> dict:
     """Le pide al modelo una respuesta mínima con `opencode run` en una carpeta vacía: ¿responde, en cuánto?"""
     if not _MODEL.match(model or "") or model not in await opencode_models():
@@ -739,10 +725,16 @@ async def test_opencode_model(model: str, timeout: float = 120) -> dict:
     if not opencode_available():
         return {"ok": False, "error": T("OpenCode no está instalado")}
     t0 = time.monotonic()
-    refused = _Refused()
+    from . import model_down
+    refused = model_down.Refused()
     code, text = await _opencode_cmd(["run", *(["--print-logs"] if settings.stack else []), "--dir", "{dir}", "-m", model,
                                       "Respondé solamente con la palabra: LISTO"], timeout, refused if settings.stack else None)
-    if refused.count >= refused.TIMES:
+    if refused.gave_up:
+        kind = model_down.kind_of(refused.why)
+        if kind in ("quota", "balance"):
+            why = model_down.explain(kind, model, refused.why)
+            model_down.mark(model, kind, why)
+            return {"ok": False, "error": why}
         return {"ok": False, "error": T("el servicio no lo atiende: {0}", refused.why or T("sin explicación"))}
     text = "\n".join(ln for ln in (text or "").splitlines() if not ln.startswith("timestamp="))
     if code is None:
@@ -750,6 +742,8 @@ async def test_opencode_model(model: str, timeout: float = 120) -> dict:
     took = round(time.monotonic() - t0, 1)
     text = text.strip()
     ok = code == 0 and "LISTO" in text.upper()
+    if ok:
+        model_down.clear(model)
     return {"ok": ok, "took": took, "output": _clip(text, 400),
             "error": None if ok else (why[1].strip()[:200] if (why := re.search(r"^Error: (.+)", text, re.M)) else
                                       T("salió con código {0}", code) if code else T("respuesta inesperada"))}

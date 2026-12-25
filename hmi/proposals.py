@@ -13,6 +13,7 @@ producto. Reglas:
 from __future__ import annotations
 
 import re
+import time
 import unicodedata
 
 KINDS = {"feature": "Funcionalidad", "quality": "Calidad", "security": "Seguridad"}
@@ -94,6 +95,24 @@ def similar_to(title: str, candidates: list[dict]) -> dict | None:
         if s >= SIMILAR and (best is None or s > best["score"]):
             best = {**c, "score": round(s, 2)}
     return best
+
+
+SAME = 0.8
+
+
+def same_task(title: str, tasks: list[dict], days: int = 7) -> dict | None:
+    """La tarea del proyecto que ya hace (o hizo hace poco) eso mismo. Más estricto que similar_to: no solo avisa, evita
+    crear otra. Los números tienen que coincidir: «Nivel 2» no es «Nivel 3»."""
+    words, numbers = _words(title), re.findall(r"\d+", title or "")
+    for t in tasks:
+        other = _words(t.get("title") or "")
+        if t.get("status") == "archived" or not words or not other or re.findall(r"\d+", t.get("title") or "") != numbers:
+            continue
+        if t.get("status") == "done" and (t.get("completed") or 0) < time.time() - days * 86400:
+            continue
+        if len(words & other) / len(words | other) >= SAME:
+            return t
+    return None
 
 
 def new_code_since(history: list[dict], since: float, analysis_title=None) -> bool:

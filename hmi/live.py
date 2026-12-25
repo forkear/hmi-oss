@@ -226,6 +226,11 @@ def poll(task_id: str, cursor: dict) -> dict:
         return {"found": False, "items": [], "oc": [], "finished": True}
     steps, cursor["msg"] = hermes_steps(info["profile"], info["session"], cursor.get("msg", 0), workspace=info["workspace"])
     oc, cursor["oc"] = opencode_steps(info["workspace"], info["started"], cursor.get("oc", 0))
+    from . import worker
+    job = worker.jobs.get(task_id)                  # lo que avisa la HMI: cambió de modelo, espera lugar…
+    said = job.said[cursor.get("said", 0):] if job else []
+    cursor["said"] = cursor.get("said", 0) + len(said)
+    oc = [{"id": f"h{at}", "kind": "say", "text": text, "ts": at} for at, text in said] + oc
     finished = info["status"] not in ("running", "claimed")
     return {"found": True, "items": steps, "oc": oc, "finished": finished, "status": info["status"],
             "agent": info["profile"], "title": info["title"], "has_session": bool(info["session"])}

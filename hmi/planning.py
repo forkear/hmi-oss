@@ -66,16 +66,19 @@ def agents() -> list[dict]:
     out = []
     for name in sorted(existing_profiles()):
         card = worker.agent_card(name)
-        mid = worker.model_for(name)
-        where = nodes.agent_node(name)
+        where = nodes.place(name)                 # con el que puede trabajar ahora, que no siempre es el elegido
+        mid = where["id"]
         node = nodes.find(where["url"]) if where["url"] else None
         problem = ""
         if where["url"]:
             problem = nodes.cannot_code(node, where["model"]) if node else "su servidor no está dado de alta"
         elif not mid:
             problem = "no tiene modelo elegido"
+        elif where["why"] and mid == where["chosen"]:
+            problem = where["why"]
         out.append({"name": name, "role": card["role"], "does": card["description"], "model": mid, "url": where["url"],
                     "outside": not where["url"] or nodes.outside(where["url"]), "server": node.name if node else ("" if where["url"] else "internet"), "problem": problem,
+                    "instead": f"{nodes.short_model(where['chosen'])}, que ahora no puede: {where['why']}" if mid != where["chosen"] else "",
                     "reads": worker.read_only(card), "record": _record(models, mid),
                     **load.get(name, {"now": 0, "queued": 0})})
     return out
@@ -95,6 +98,7 @@ def resources() -> str:
         where = ("internet" + (f" ({a['server']})" if a["url"] else "")) if a["outside"] else a["server"] or a["url"]
         out.append(f"- {a['name']} [{a['role'] or 'sin rol'}{', solo lee: entrega informes' if a['reads'] else ''}] "
                    f"{a['does'][:160]} · modelo {nodes.short_model(a['model']) or 'sin elegir'} en {where} · {a['record']} · {state}"
+                   + (f" · en lugar de {a['instead']}" if a.get("instead") else "")
                    + (f" · NO PUEDE TRABAJAR: {a['problem']}" if a["problem"] else ""))
     out.append("\nServidores propios (el código no sale de la red):")
     for n in nodes.listing():
