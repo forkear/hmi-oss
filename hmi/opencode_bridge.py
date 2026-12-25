@@ -60,7 +60,7 @@ def parse_events(lines) -> dict:
 
 def run_opencode(workdir: str, model: str, message: str, session: str = "", title: str = "",
                  timeout: float = RUN_TIMEOUT, agent: str = "", name: str = "", extra_env: dict | None = None,
-                 variant: str = "", give_up=None) -> dict:
+                 variant: str = "", give_up=None, read: Path | None = None) -> dict:
     """Corre OpenCode en la carpeta de la tarea, dentro del entorno aislado (ver sandbox.py). give_up: ver sandbox.run."""
     from . import i18n, sandbox
     message = i18n.prompt(message)                     # en qué idioma contestar: el de la instalación
@@ -86,7 +86,7 @@ def run_opencode(workdir: str, model: str, message: str, session: str = "", titl
     if extra_env:
         env = {**(env or {}), **extra_env}
     try:
-        r = sandbox.run(cmd, workdir, timeout=timeout, opencode=True, env=env, give_up=give_up,
+        r = sandbox.run(cmd, workdir, timeout=timeout, opencode=True, env=env, give_up=give_up, read=read,
                         name=name or f"hmi-oc-{sandbox.safe_name(Path(workdir).name)}-{os.getpid()}")
     except sandbox.SandboxError as e:
         raise BridgeError(str(e)) from None

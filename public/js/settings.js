@@ -54,6 +54,7 @@ export function installSettings(TeamView, k) {
     if (page === "users") return { title: T("Cuentas y permisos"), body: [this.usersSection()].flat(), action: this.helpBtn("guia", "6-cuentas-y-roles") };
     if (page === "help") return this.vHelp();
     if (page === "voices") return this.vVoices();
+    if (page === "skills") return this.vSkills();
     return this.vModels();
   };
 

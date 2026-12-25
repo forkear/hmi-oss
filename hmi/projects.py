@@ -664,6 +664,8 @@ def delete(slug: str) -> None:
     forget_project(slug)
     from .project_import import forget
     forget(slug)
+    from . import skills
+    skills.forget_project(slug)
     log.info("equipo: proyecto %s eliminado", slug)
 
 

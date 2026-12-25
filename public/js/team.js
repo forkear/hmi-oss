@@ -12,6 +12,7 @@ import { renderMarkdown, renderMarkdownDoc, headingSlug } from "./markdown.js";
 import { toolName } from "./monitor.js";
 import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
+import { installSkills } from "./skills.js";
 import { installVoices } from "./voices.js";
 import { installUsage } from "./usage.js";
 import { installModelTrack } from "./modeltrack.js";
@@ -514,7 +515,7 @@ export class TeamView {
       home: () => this.vHome(), projects: () => this.vProjects(), tasks: () => this.vTasks(), agents: () => this.vHome(),
       project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s),
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
-      doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s),
+      doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
     }[s.kind];
     const out = fn ? fn() : { title: T("Equipo"), body: [] };
@@ -1108,6 +1109,7 @@ export class TeamView {
         () => [this.rumboSection(slug, p)]),
       this.fold(slug, "meet", T("Reuniones automáticas"), this.meetSummary(slug), () => [this.autoMeetSection(slug, p)]),
       this.fold(slug, "team", T("Cómo trabaja el equipo"), flowSum, () => [flowSec]),
+      this.fold(slug, "skills", "Skills", this.skillsSummary(slug), () => this.projectSkills(slug)),
       this.fold(slug, "code", T("Código"), repoSum, () => p.imported ? [...this.importedSection(slug, p, busy, act), repoSec] : [repoSec, syncSec, branchSec]),
       this.fold(slug, "end", archived ? T("Archivado · eliminar") : T("Archivar o eliminar"), "", () => [archSec, delSec]),
     ];
@@ -2238,6 +2240,7 @@ export class TeamView {
             ["cad", T("Piezas 3D y planos"), T("Piezas a medida: las ves en 3D y descargás el STL para imprimir. También planos 2D.")],
           ].map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(kindOf(st) === id),
             on: { click: () => { st.kind = id; this.drafts.set(`form:${s.form}`, st); this.render(); } } }, h("b", label), h("small", desc))))),
+          this.newProjectSkills(st),
           !st.kind && kindOf(st) !== "static" ? h("p.tv-hint", T("Elegido por lo que dice el objetivo. Si no es así, tocá otro tipo.")) : null,
           h("p.tv-hint", ["static", "docs", "cad"].includes(kindOf(st))
             ? T("Se crea una carpeta con git en ~/equipo/proyectos. Todas las tareas del proyecto trabajan ahí y cada una queda como un cambio en el historial.")
@@ -2248,7 +2251,7 @@ export class TeamView {
           if (this.subagents.length && !(st.members || []).length) return this.d.toast(T("Elegí quiénes trabajan en el proyecto."));
           this.busy = true; this.render();
           this.d.send({ type: "team_project", name: st.name, description: st.description, kind: kindOf(st),
-            fuera: st.fuera || "", terminado: st.terminado || "", members: st.members || [] });
+            fuera: st.fuera || "", terminado: st.terminado || "", members: st.members || [], skills: st.skills || {} });
         }, { disabled: this.busy }),
       };
     }
@@ -2427,4 +2430,5 @@ installVoices(TeamView, { h, svg, display, mainName, field });
 installUsage(TeamView, { h, svg, display });
 installModelTrack(TeamView, { h, svg });
 installSettings(TeamView, { h, svg, display, mainName, field, kib });
+installSkills(TeamView, { h, svg, mainName, field, size, grow });
 installProjectAuto(TeamView, { h, svg, display, grow, mainName });

@@ -2011,7 +2011,7 @@ const teamView = new TeamView($("teamApp"), {
   },
 });
 // Más: una pantalla por tema
-for (const [id, page] of [["openMain", "main"], ["openTeamNotify", "notify"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"], ["openHelp", "help"], ["openVoxBtn", "voices"]]) {
+for (const [id, page] of [["openMain", "main"], ["openTeamNotify", "notify"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"], ["openHelp", "help"], ["openVoxBtn", "voices"], ["openSkills", "skills"]]) {
   $(id).addEventListener("click", () => setSection("more", `team-settings:${page}`));
 }
 
@@ -2208,6 +2208,10 @@ handlers.opencode_test = (m) => teamView.ocTested(m);
 
 handlers.help = (m) => teamView.setHelp(m);
 for (const k of ["import_options", "import_browse", "import_inspect", "import_key", "import_done"]) handlers[k] = (m) => teamView.onImport(m);
+handlers.skills = (m) => teamView.setSkills(m);
+handlers.skill_view = (m) => teamView.setSkill(m);
+handlers.skill_found = (m) => teamView.skillsFound(m);
+handlers.skill_done = (m) => teamView.skillDone(m);
 handlers.voices = (m) => teamView.setVoices(m);
 handlers.voice_current = () => { el.voiceBtn.hidden = false; if (teamView.vox) send({ type: "voices" }); };
 handlers.stt = (m) => teamView.sttDone(m);

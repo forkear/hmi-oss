@@ -20,6 +20,7 @@ import asyncio
 import json
 import logging
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -752,7 +753,11 @@ def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dic
     # oauth: False — si no, OpenCode intenta un registro OAuth que en el contenedor falla y da el servidor por caído
     mcp = {"hmi": {"type": "remote", "url": f"http://{MCP_HOST}:{mcp_server.INTERNAL_PORT}/mcp", "enabled": True,
                    "oauth": False, "headers": {"Authorization": f"Bearer {key}"}}}
-    return {"OPENCODE_CONFIG_CONTENT": json.dumps({"mcp": mcp, "permission": PERMISSIONS, **(extra or {})})}, None
+    extra = dict(extra or {})
+    more = extra.pop("permission", {})                     # las skills de la tarea: lo que pueden usar y dónde está
+    rules = {k: {**PERMISSIONS.get(k, {}), **more[k]} if k in more and isinstance(PERMISSIONS.get(k, {}), dict) else v
+             for k, v in {**more, **PERMISSIONS}.items()}
+    return {"OPENCODE_CONFIG_CONTENT": json.dumps({"mcp": mcp, "permission": rules, **extra})}, None
 
 
 def run_task(job: Job, task: dict) -> dict:
@@ -777,12 +782,15 @@ def run_task(job: Job, task: dict) -> dict:
     key = mcp_server.new_key("agente", job.agent, task["id"], {"task": task["id"], "workspace": workspace,
                                                                "slug": task.get("slug") or ""})
 
+    from . import skills
+    skilled, skills_at = skills.for_task(task.get("slug") or "", Path(workspace), job.container)
+
     def setup() -> tuple[dict, str]:
         level, thinks, variant = effort.for_run(job.agent, job.model)            # cuánto piensa (Ajustes del agente)
         usage.set_effort(task["id"], level)
         if sandbox.enabled():
-            return run_config(workspace, key, thinks)[0], variant
-        return ({"OPENCODE_CONFIG_CONTENT": json.dumps(thinks)} if thinks else {}), variant
+            return run_config(workspace, key, {**(thinks or {}), **skilled})[0], variant
+        return {"OPENCODE_CONFIG_CONTENT": json.dumps({**(thinks or {}), **skilled})}, variant
     env, variant = setup()
     watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
     watcher.start()
@@ -795,7 +803,7 @@ def run_task(job: Job, task: dict) -> dict:
             job.step, job.silent = "work", False
             res = run_opencode(workspace, job.model, message, session=session, title=task["title"], timeout=RUN_TIMEOUT,
                                agent="plan" if read_only(card) else "", name=job.container, extra_env=env,
-                               variant=variant, give_up=refused)
+                               variant=variant, give_up=refused, read=skills_at)
             worked = bool(res.get("text") or res.get("tools"))
             kind, detail = ("", "") if job.why_stopped or job.stop.is_set() else _trouble(refused, res)
             job.step = "check"
@@ -868,6 +876,8 @@ def run_task(job: Job, task: dict) -> dict:
     finally:
         job.stop.set()
         mcp_server.revoke_token(key)
+        if skills_at:
+            shutil.rmtree(skills_at, ignore_errors=True)
     final = (texts[-1] if texts else "").strip()
     return {"ok": ok, "summary": final[:3000], "report": report,
             "reason": "" if ok else ("; ".join(report)[:600] or T("no se pudo verificar el trabajo"))}

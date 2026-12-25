@@ -1191,3 +1191,27 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 .tk-when { font-size: 13px; color: var(--muted); }
 .tk-why { font-size: 14px; line-height: 1.45; margin: 3px 0 !important; }
 .tk-task { min-height: 36px; font-size: 13.5px; }
+
+/* ---------- skills ---------- */
+.sk-row[hidden] { display: none; }
+.sk-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; align-self: stretch; justify-content: center; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sk-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sk-row:has(.sk-sel) .sy-row__top { flex-wrap: wrap; }
+.sk-row:has(.sk-sel) .sk-open { flex-basis: 100%; }
+.sk-row:has(.sk-sel) .sy-row__r { width: 100%; }
+.cfg-grp .tv-hint + .tv-input, .cfg-grp .tv-input + .more__group { margin-top: 12px; }
+.sk-verdict { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.sk-find { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-top: 1px solid var(--li-stroke); }
+.sk-find__h { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; font-size: 14.5px; line-height: 1.4; }
+.sk-find__h b { font-weight: 500; color: #eef4ff; }
+.sk-find__h .sy-chip { flex: none; }
+.sk-line { margin: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.sk-line small { font: 12px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.sk-line code { font: 13px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+.sk-raw { margin: 0; max-height: 60vh; overflow: auto; padding: 12px; border: 1px solid var(--li-stroke); border-radius: 8px; background: rgba(0, 0, 0, 0.3); font: 13px/1.55 var(--mono); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sk-md { padding: 4px 2px; }
+.sk-seg { position: static; }
+.sk-edit { min-height: 50vh; max-height: none; font: 14px/1.55 var(--mono); }
+.sk-approve { display: flex; flex-direction: column; gap: 12px; margin-top: 22px; }
+.sk-approve p { margin: 0; }
+.sk-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }

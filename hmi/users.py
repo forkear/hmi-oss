@@ -31,7 +31,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,30}$")
 VIEW = {
     "hello", "ping", "sessions", "open_session", "team", "team_watch", "team_queue",
     "team_project_detail", "team_task_detail", "team_context", "nodes", "opencode", "services", "usage", "model_log", "agent_effort",
-    "voices", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
+    "voices", "skills", "skill_view", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
     "meeting_get", "meeting_listen", "meeting_minutes", "meeting_replay", "users", "ui_lang", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
 }
@@ -42,6 +42,7 @@ DEV = {
     "model_test",
 }
 LEAD = {
+    "skill_project", "skill_analyze",
     "team_project", "import_options", "import_clone", "import_key", "team_request", "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",
     "meeting_start", "meeting_stop", "meeting_close", "meeting_proposal", "meeting_voice", "meeting_schedule",
     "meeting_schedule_draft", "meeting_schedule_set", "meeting_forget", "agent_voice", "agent_opencode", "agent_effort_set",

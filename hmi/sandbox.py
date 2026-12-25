@@ -137,8 +137,9 @@ _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,60}")
 
 
 def run_args(workdir: str | Path, *, name: str = "", env: dict | None = None, opencode: bool = False,
-             detach: bool = False, memory: str = MEMORY) -> list[str]:
-    """Argumentos de `docker run` para correr algo en la carpeta de un proyecto, aislado."""
+             detach: bool = False, memory: str = MEMORY, read: Path | None = None) -> list[str]:
+    """Argumentos de `docker run` para correr algo en la carpeta de un proyecto, aislado. `read`: otra carpeta, solo de lectura
+    (las skills de la tarea)."""
     work = _check_workdir(workdir)
     args = [_docker(), "run", "--rm", "--init", "--network", settings.sandbox_network,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -146,6 +147,8 @@ def run_args(workdir: str | Path, *, name: str = "", env: dict | None = None, op
             "-v", f"{work}:{work}", "-w", str(work), *common_mounts()]
     if opencode:
         args += opencode_mounts()
+    if read:
+        args += ["-v", f"{read}:{read}:ro"]
     if name:
         args += ["--name", name]
     if detach:
@@ -170,7 +173,7 @@ def kill(name: str) -> None:
 
 
 def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict | None = None,
-        opencode: bool = False, name: str = "", give_up: Callable[[str], bool] | None = None) -> Result:
+        opencode: bool = False, name: str = "", give_up: Callable[[str], bool] | None = None, read: Path | None = None) -> Result:
     """Corre `cmd` en la carpeta, aislado, y espera. Con el entorno apagado (HMI_SANDBOX=off) corre acá.
     give_up: mira cada línea de la salida y de los errores, y dice si ya no vale la pena seguir."""
     if not enabled():
@@ -184,7 +187,7 @@ def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict 
             return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
     check()
     name = name or f"hmi-run-{os.getpid()}-{int(time.time() * 1000) % 10**9}"
-    full = run_args(workdir, name=name, env=env, opencode=opencode) + list(cmd)
+    full = run_args(workdir, name=name, env=env, opencode=opencode, read=read) + list(cmd)
     if give_up:
         return _watched(full, name, timeout, give_up)
     try:

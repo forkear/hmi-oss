@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import binascii
 import json
 import logging
 import mimetypes
@@ -33,13 +34,14 @@ from .conversations import (HIDDEN_SOURCES, clear_current_session, conversation_
 from urllib.parse import quote
 
 from .forget import ForgetError
+from .llm import LLMError
 from .memory import MemoryUnavailable, start_context
 from .media import serve_headers
 from .runtime import (Client, context_info, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name,
                       pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, bench, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
+from . import agents, app_update, bench, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .nodes import NodeError, short_model as nodes_short
@@ -107,6 +109,7 @@ async def lifespan(_app: FastAPI):
     work_loop = asyncio.create_task(worker.loop()) if os.environ.get("HMI_WORKER", "1") != "0" else None
     from . import usage
     versions_check = asyncio.create_task(versions.report())      # qué OpenCode trae la imagen y si hay versiones nuevas
+    skills_loop = asyncio.create_task(skills.loop())          # que nadie haya tocado las aprobadas
     usage_loop = asyncio.create_task(usage.loop())            # el libro de tokens al día (usage.py)
     # MCP: el agente principal usa las herramientas de la HMI (puerto interno, sin TLS, solo redes de Docker)
     from . import mcp_server
@@ -121,6 +124,7 @@ async def lifespan(_app: FastAPI):
     if starters:
         starters.cancel()
     usage_loop.cancel()
+    skills_loop.cancel()
     if mcp_internal:
         mcp_internal.cancel()
     watcher.cancel()
@@ -652,6 +656,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(project_view(client, kind, msg))
             elif kind == "agent_voice":
                 await set_agent_voice(client, str(msg.get("agent") or "")[:40], str(msg.get("key") or "")[:200], msg.get("speaker"))
+            elif kind == "skills" or kind.startswith("skill_"):
+                asyncio.create_task(skills_action(client, kind, msg))
             elif kind in ("services", "service_limit"):
                 asyncio.create_task(services_info(client, kind, msg))
             elif kind == "opencode":
@@ -1368,6 +1374,12 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                     await asyncio.to_thread(members.set_members, r["slug"], picked)
                 except members.MembersError as e:
                     raise team_actions.TeamError(str(e)) from None
+                chosen = msg.get("skills") if isinstance(msg.get("skills"), dict) else {}
+                for sk, on in list(chosen.items())[:100]:          # las que se cambiaron respecto de lo general
+                    try:
+                        await asyncio.to_thread(skills.set_project, r["slug"], str(sk)[:64], bool(on))
+                    except skills.SkillError as e:
+                        log.warning("skills del proyecto nuevo: %s", e)
                 extra = {k: s(k, 1200) for k in ("prioridades", "fuera", "terminado")}
                 if any(extra.values()):        # el rumbo que se escribió al crearlo
                     try:
@@ -1637,6 +1649,80 @@ async def run_flow(t: dict, mode: str) -> None:
         await asyncio.to_thread(team_requests.add_news, T("El flujo de {0} no pudo seguir con {1}: {2}.", slug, t["id"], e))
     except Exception:  # noqa: BLE001
         log.exception("equipo: flujo de %s", slug)
+
+
+async def skills_action(client: Client, kind: str, msg: dict) -> None:
+    """Las skills del agente principal y de los que programan (ver skills.py). Prender, aprobar, instalar y quitar son de un Dueño;
+    un Líder elige, entre las aprobadas, cuáles usa cada proyecto."""
+    def s(key: str, n: int) -> str:
+        return str(msg.get(key) or "")[:n]
+    name, project, where = s("name", 64), s("project", 60), s("where", 10)
+    who, note, extra = client.user or owner_name(), "", {}
+
+    async def do(fn, *a):
+        return await asyncio.to_thread(fn, *a)
+    try:
+        if kind == "skills":
+            pass
+        elif kind == "skill_view":
+            await client.send({"type": "skill_view", **await do(skills.view, where, name, project)})
+            return
+        elif kind == "skill_analyze":
+            await skills.analyze(where, name, project)
+            await client.send({"type": "skill_view", **await do(skills.view, where, name, project)})
+            return
+        elif kind == "skill_fetch":
+            if s("url", 500).strip():
+                got = await do(skills.from_repo, s("url", 500), s("token", 400).strip())
+            else:
+                data = str(msg.get("data") or "")
+                if not data or len(data) > skills.MAX_ZIP * 4 // 3 + 8:
+                    raise skills.SkillError(T("el archivo pesa más de {0} MB", skills.MAX_ZIP // 1_000_000) if data else T("elegí un archivo o pegá un enlace"))
+                got = await do(skills.from_file, s("filename", 200), base64.b64decode(data, validate=True))
+            await client.send({"type": "skill_found", **got})
+            return
+        elif kind == "skill_install":
+            names = await do(skills.install, s("stage", 20), [str(x)[:64] for x in msg.get("names") or []][:skills.MAX_PACK], who)
+            note = T("{0} instalada: revisala y aprobala para prenderla.", names[0]) if len(names) == 1 \
+                else T("{0} instaladas: revisalas y aprobalas para prenderlas.", len(names))
+            extra = {"names": names}
+        elif kind == "skill_write":
+            extra = {"names": [await do(skills.write, s("name", 80), s("description", 1000), str(msg.get("body") or "")[:skills.MAX_TEXT + 1], who)]}
+            note = T("Guardada: revisala y aprobala para prenderla.")
+        elif kind == "skill_edit":
+            await do(skills.edit, name, str(msg.get("text") or "")[:skills.MAX_TEXT + 1], who)
+            note = T("Guardada: como cambió, hay que aprobarla de nuevo.")
+        elif kind == "skill_approve":
+            await do(skills.approve, name, s("hash", 64), who)
+            for w in ("main", "code"):
+                if msg.get(w):
+                    await do(skills.switch, name, w, True)
+            note = T("{0} aprobada.", name)
+        elif kind == "skill_switch":
+            if where == "bundled":
+                await do(skills.bundled_switch, name, bool(msg.get("on")))
+            else:
+                await do(skills.switch, name, where, bool(msg.get("on")))
+        elif kind == "skill_remove":
+            await do(skills.remove, name)
+            note = T("{0} quitada.", name)
+        elif kind == "skill_project":
+            await do(skills.set_project, project, name, None if msg.get("on") is None else bool(msg.get("on")))
+        elif kind == "skill_own":
+            await do(skills.set_own, project, name, s("hash", 64))
+        else:
+            raise skills.SkillError(T("acción desconocida"))
+        out = {"type": "skills", **await do(skills.listing, project)}
+    except (skills.SkillError, projects.ProjectError, LLMError, binascii.Error) as e:
+        await client.send({"type": "skill_done", "action": kind, "ok": False, "message": T("no se pudo leer el archivo") if isinstance(e, binascii.Error) else str(e)})
+        return
+    except Exception as e:  # noqa: BLE001
+        log.exception("skills: %s", kind)
+        await client.send({"type": "skill_done", "action": kind, "ok": False, "message": T("falló ({0})", type(e).__name__)})
+        return
+    await client.send(out)
+    if kind != "skills":
+        await client.send({"type": "skill_done", "action": kind, "ok": True, "message": note, "name": name, **extra})
 
 
 async def services_info(client: Client, kind: str, msg: dict) -> None:
