@@ -75,6 +75,14 @@ function revive() {
   old?.close?.().catch(() => {});
   return unlockAudio();
 }
+/** En cada toque: habilita el audio si está frenado, y si dice que anda pero su reloj no avanzó desde el toque
+    anterior, abre otro (en iPhone tiene que ser dentro de un toque). */
+let seen = { ctx: null, t: 0, at: 0 };
+export function tapAudio() {
+  if (!audioRunning()) unlockAudio();
+  else if (!micOpen && seen.ctx === ctx && performance.now() - seen.at > 300 && ctx.currentTime === seen.t) revive();
+  seen = { ctx, t: ctx?.currentTime ?? 0, at: performance.now() };
+}
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Dos tonos cortos, para saber si este dispositivo suena. "ok" · "blocked" (el navegador no deja) · "none" (no hay audio). */
@@ -235,7 +243,7 @@ export class VoicePlayer {
       this.onstart?.();
     }
     this.onsentence?.(item.text);
-    const c = this._ensureGraph(), t0 = c.currentTime;
+    const c = this._ensureGraph();
     const src = c.createBufferSource();
     src.buffer = buffer;
     src.connect(this.analyser);
@@ -245,14 +253,17 @@ export class VoicePlayer {
     };
     this.current = src;
     src.start();
-    setTimeout(() => {
-      if (gen !== this.generation || this.current !== src || c !== ctx || c.state !== "running" || document.hidden || c.currentTime - t0 > 0.05) return;
+    const watch = (last) => setTimeout(() => {
+      if (gen !== this.generation || this.current !== src) return;               // terminó o la cortaron
+      const stuck = c !== ctx || (c.state === "running" && !document.hidden && c.currentTime - last < 0.05);
+      if (!stuck) return watch(c.currentTime);
       src.onended = null;                      // el reloj no avanza: la misma frase, en un audio nuevo
       this.current = null;
-      revive();
+      if (c === ctx) revive();
       this.queue.unshift({ ready: Promise.resolve(buffer), text: item.text, cues: [] });
       this._next();
     }, 1200);
+    watch(c.currentTime);
   }
 
   /** Baja (o restaura) el volumen del agente principal sin cortarla. */

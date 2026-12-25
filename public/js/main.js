@@ -4,7 +4,7 @@
 
 import { T, LANG, LOCALE, translateMessage, translatePage } from "./i18n.js";
 import { Avatar } from "./avatar.js";
-import { VoicePlayer, Recorder, unlockAudio, resumeAudio, audioRunning, onAudioBlocked, micSupported, blobToBase64 } from "./audio.js";
+import { VoicePlayer, Recorder, unlockAudio, resumeAudio, tapAudio, onAudioBlocked, micSupported, blobToBase64 } from "./audio.js";
 import { VoiceLoop } from "./conversation.js";
 import { renderMarkdown, setGallery } from "./markdown.js";
 import { Monitor, splitMonitorBlocks, toolName } from "./monitor.js";
@@ -2862,7 +2862,7 @@ async function init() {
 // El audio se habilita con un toque, sea donde sea. En pantallas táctiles vale recién al soltar (pointerdown no
 // cuenta), y puede volver a frenarse (una llamada, otra app): por eso se intenta en cada toque hasta que ande.
 for (const ev of ["pointerup", "touchend", "click", "keydown"]) {
-  document.addEventListener(ev, () => { if (state.tts && !audioRunning()) unlockAudio(); }, { capture: true, passive: true });
+  document.addEventListener(ev, () => { if (state.tts) tapAudio(); }, { capture: true, passive: true });
 }
 const soundAsk = mk("button", "sound-ask", T("Tocá para escuchar"));
 soundAsk.type = "button";

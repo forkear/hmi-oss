@@ -196,6 +196,8 @@ export function installMeeting(TeamView, k) {
         this._mtBusy = true;
         this._mtStarting = true;
         this._mtPlayer.stop();
+        this._mt.muted = false;                  // lo silenciado era la reunión anterior
+        this._mtPlayer.setMuted(false);
         this.d.send({ type: "meeting_start", project: st.project, agents: [...st.agents] });
         this.render();
       }, { disabled: this._mtBusy || !n }),
