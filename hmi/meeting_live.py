@@ -335,9 +335,17 @@ async def snapshot(client: Client) -> None:
         await client.send({"type": "meeting", "id": "", "phase": "none"})
 
 
-async def listen(client: Client) -> None:
-    """Que las voces suenen en este dispositivo (desde la próxima intervención)."""
+def _scores(slug: str) -> list[float]:
+    """Los puntajes de las propuestas de las últimas reuniones: para elegir desde cuál se aprueban solas."""
+    return [p.get("score") or 0 for m in minutes.load(slug)[-10:] for p in m.get("proposals") or [] if not p.get("carried")]
+
+
+async def listen(client: Client, if_free: bool = False) -> None:
+    """Que las voces suenen en este dispositivo (desde la próxima intervención). if_free: solo si no suenan en otro
+    (al entrar a una reunión que arrancó sola, sin nadie escuchando)."""
     global listener
+    if if_free and _target() not in (None, client):
+        return
     old, listener = listener, client
     if old and old is not client:
         await old.send({"type": "meeting_listen", "id": current.id if current else "", "on": False})
@@ -510,7 +518,8 @@ async def send_schedule(client: Client, slug: str) -> None:
     if not projects.exists(slug):
         return
     busy = await asyncio.to_thread(sched.team_busy)
-    await client.send({"type": "meeting_schedule", "slug": slug, "schedule": sched.status(slug), "busy": busy})
+    await client.send({"type": "meeting_schedule", "slug": slug, "schedule": sched.status(slug), "busy": busy,
+                       "scores": await asyncio.to_thread(_scores, slug)})
 
 
 async def set_schedule(client: Client, slug: str, cfg: dict) -> None:
@@ -590,7 +599,7 @@ async def handle(client: Client, kind: str, msg: dict) -> None:
         elif kind == "meeting_schedule_draft":
             await schedule_draft(client, msg)
         elif kind == "meeting_listen":
-            await listen(client)
+            await listen(client, bool(msg.get("if_free")))
         elif kind == "meeting_replay":
             await replay(client, str(msg.get("project") or "")[:60], str(msg.get("id") or "")[:40])
         elif kind == "meeting_voice":

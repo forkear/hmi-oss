@@ -43,7 +43,8 @@ def test_next_slot_skips_weekend():
 
 def test_clean_config():
     c = S.clean_config({"enabled": True, "times": ["8:00", "08:00", "25:00", "12:30"], "days": [1, "3", 9], "top": 9, "min_score": 3.7, "cap": "6"})
-    assert c == {"enabled": True, "mode": "horario", "times": ["08:00", "12:30"], "days": [1, 3], "top": 5, "min_score": 3.5}
+    assert c == {"enabled": True, "mode": "horario", "times": ["08:00", "12:30"], "days": [1, 3], "top": 5, "min_score": 3.7}
+    assert [S.clean_config({"min_score": v})["min_score"] for v in (0, 1, "2.25", 9)] == [1.0, 1.0, 2.2, 5.0]
     with pytest.raises(ValueError):
         S.clean_config({"enabled": True, "times": [], "days": [1]})
     # cuando no hay trabajo: no hacen falta horarios, pero alguna propuesta tiene que aprobarse sola
@@ -289,3 +290,10 @@ def test_free_mode_meeting_without_new_tasks_rests(monkeypatch, tmp_path):
     cfg = S.get(slug)
     assert cfg["state"] == "resting" and "esperan tu decisión" in cfg["history"][-1]["text"]
     N.forget(slug)
+
+
+def test_a_low_bar_lets_weak_ideas_in_but_not_repeated_ones():
+    p = lambda n, score, **k: {"n": n, "score": score, "status": "pending", **k}      # noqa: E731
+    ranked = [p(0, 3.2, similar={"title": "x"}), p(1, 2.0), p(2, 1.5, similar={"title": "x"}), p(3, 1.4), p(4, 1.4, carried=True)]
+    assert [x["n"] for x in S.pick_auto(ranked, 5, 1)] == [0, 1, 3]
+    assert [x["n"] for x in S.pick_auto(ranked, 5, 3)] == [0]

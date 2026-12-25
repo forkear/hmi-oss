@@ -63,7 +63,7 @@ El equipo se reúne solo a horarios fijos, sin voz; quedan minutas y las mejores
 - `equipo reuniones SLUG` → cómo están.
 - "Quiero reuniones de lunes a viernes a las 8 y a las 12" → `equipo reuniones SLUG --dias lun-vie --horarios 08:00,12:00` (prende solas). Días: `lun-vie`, `lun,mie,vie`, `todos`, `finde`.
 - "Que se reúnan cuando no tengan nada que hacer / hasta terminar el proyecto" → `equipo reuniones SLUG --sin-trabajo`: cada vez que el proyecto se queda sin tareas, se reúnen, votan, las mejores pasan a tareas y siguen; si una reunión no propone nada, el proyecto queda terminado.
-- "Que se aprueben solas solo las 2 mejores" → `--aprobar 2`; "más exigentes" → `--puntaje 4`. No hay tope de tareas por día. "Apagá las reuniones" → `--apagar`.
+- "Que se aprueben solas solo las 2 mejores" → `--aprobar 2`; "más exigentes" → `--puntaje 4`; "que aprueben más cosas" → `--puntaje 2` (va de 1 a 5). No hay tope de tareas por día. "Apagá las reuniones" → `--apagar`.
 - Si para prenderlas falta el rumbo (fuera de alcance o terminado cuando), el comando te lo dice: preguntale al usuario esa parte, guardala con `rumbo-cambio` y volvé a prenderlas.
 - Las minutas y lo que se decidió las podés contar si te pregunta ("¿qué decidieron en la reunión de las 8?"): las ve en la app, en la reunión del proyecto.
 

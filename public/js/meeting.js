@@ -7,7 +7,7 @@
    ============================================================ */
 
 import { T, LOCALE } from "./i18n.js";
-import { VoicePlayer } from "./audio.js";
+import { VoicePlayer, testSound } from "./audio.js";
 import { can } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
 // (la respuesta de «decidir con la voz» la muestra main.js; acá se libera el botón)
@@ -90,7 +90,8 @@ export function installMeeting(TeamView, k) {
       if (!m.id) { mt.data = null; mt.shown.clear(); mt.minutes.clear(); this._mtAsked = null; this._mtPlayer.stop(); this._mtBusy = false; this._mtSoft(); this._badgeMeeting(); return; }
       const fresh = mt.data?.id !== m.id;
       mt.data = m;
-      if (fresh) { mt.shown.clear(); this._mtPlayer.stop(); }
+      if (fresh || m.replay) { mt.shown.clear(); this._mtPlayer.stop(); }
+      if (m.replay) { mt.autoTab = false; mt.tab = "room"; }
       if ("listening" in m) mt.listening = m.listening;
       // lo que ya se dijo (al abrir la pantalla o al reconectar) se muestra entero
       if (!fresh || m.lines.length) m.lines.forEach((l) => mt.shown.add(l.n));
@@ -105,6 +106,7 @@ export function installMeeting(TeamView, k) {
         mt.noVoice = m.id;
         this.d.toast(T("No se pudo generar la voz: revisá que haya una instalada en Más → Voz."), 6000);
       }
+      if (m.audio?.length) mt.heard = m.id;
       const cue = [{ say: m.n, agent: m.agent }];
       if (m.audio?.length) m.audio.forEach((b64, i) => this._mtPlayer.enqueue(b64, (m.parts || [])[i] || "", i ? [] : cue));
       else this._mtPlayer.enqueue(null, "", cue);        // en orden: espera a que termine de sonar lo anterior
@@ -263,7 +265,12 @@ export function installMeeting(TeamView, k) {
       .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { mt.tab = id; this.renderTab(); } } }, label)));
 
     let content;
-    if (tab === "room") content = this._mtGrid(d, phase, live || pending);
+    // arrancó sola (o en un dispositivo que ya no está) y nadie la escucha: con la voz prendida, suena acá
+    if (live && !mt.listening && !mt.muted && this.d.voiceOn() && mt.freeAsked !== d.id) {
+      mt.freeAsked = d.id;
+      this.d.send({ type: "meeting_listen", if_free: true });
+    }
+    if (tab === "room") content = [...this._mtGrid(d, phase, live || pending), this._mtSound(d, live, pending)];
     else if (tab === "log") content = this._mtLog(d, live);
     else {
       // las decididas se van de la lista (quedan resumidas abajo); cuando no queda ninguna, la reunión se cierra sola
@@ -376,6 +383,29 @@ export function installMeeting(TeamView, k) {
       h("div.mt-caption", { "aria-live": "polite" },
         cap ? [h("b", speaker.name), h("span.mt-caption__txt", cap)] : h("span.mt-caption__status", status || " ")),
     ];
+  };
+
+  /** Por qué se escucha o no, y cómo arreglarlo: sin esto no se sabe si falló la voz, el navegador o el volumen. */
+  P._mtSound = function (d, live, pending) {
+    const mt = this._mt, over = !live && !pending;
+    const canReplay = over && d.lines.length && (d.summary || d.saved) && mt.heard !== d.id;
+    const text = mt.noVoice === d.id ? T("La HMI no pudo generar las voces: revisá que haya una instalada en Más → Voz.")
+      : canReplay ? T("Esta reunión se hizo sin voz en este dispositivo.")
+        : mt.muted || !this.d.voiceOn() ? T("La voz está apagada: tocá «Activar voz».")
+          : live && !mt.listening ? T("Las voces están sonando en otro dispositivo.")
+            : live || pending ? T("Las voces suenan en este dispositivo.") : "";
+    return h("div.mt-sound", text ? h("p.tv-hint", text) : null, h("div.tv-actions",
+      canReplay ? this.btn(h("span", { html: T`${svg("sound")} Escuchar la reunión` }), "tv-btn--sm tv-btn--primary", () => {
+        mt.muted = false;
+        this._mtPlayer.setMuted(false);
+        this.d.enableVoice();
+        this.d.send({ type: "meeting_replay", project: d.project || "", id: d.id });
+      }) : null,
+      this.btn(T("Probar el sonido"), "tv-btn--sm", async () => {
+        const r = await testSound();
+        this.d.toast(r === "ok" ? T("Sonaron dos tonos. Si no los escuchaste, subí el volumen o fijate si el sonido va a unos auriculares.")
+          : r === "blocked" ? T("El navegador tiene frenado el sonido. Tocá de nuevo; si sigue igual, cerrá la app y volvé a abrirla.") : T("Este navegador no puede reproducir sonido."), 6000);
+      })));
   };
 
   P._mtLog = function (d, live) {
@@ -515,7 +545,7 @@ export function installProjectAuto(TeamView, k) {
       return;
     }
     if (m.type === "meeting_schedule") {
-      (this._sched ??= new Map()).set(m.slug, { ...m.schedule, busy: m.busy, at: Date.now() });
+      (this._sched ??= new Map()).set(m.slug, { ...m.schedule, busy: m.busy, scores: m.scores, at: Date.now() });
       const d = this._schedDraft?.get(m.slug);
       if (d?.saving) this._schedDraft.delete(m.slug);
     } else if (m.type === "project_rumbo") {
@@ -644,7 +674,7 @@ export function installProjectAuto(TeamView, k) {
     const put = (patch) => { drafts.set(slug, { ...d, ...patch }); this.render(); };
     const changed = ["enabled", "mode", "top", "min_score"].some((x) => d[x] !== (cur[x] ?? (x === "mode" ? "horario" : undefined)))
       || d.times.join() !== cur.times.join() || d.days.join() !== cur.days.join();
-    const free = d.mode === "libre";
+    const free = d.mode === "libre", scores = cur.scores || [], score = (v) => Number(v).toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const save = () => { drafts.set(slug, { ...d, saving: true }); this.d.send({ type: "meeting_schedule_set", slug, config: d }); this.render(); };
     const r = p?.rumbo || {};
     const ready = !!(r.fuera || r.terminado) || cur.enabled;
@@ -726,7 +756,13 @@ export function installProjectAuto(TeamView, k) {
         h("div.am-nums",
           num(T("Aprobar solas"), "top", [[0, T("Ninguna")], [1, T("La mejor")], [2, T("Las 2 mejores")], [3, T("Las 3 mejores")], [4, T("Las 4 mejores")], [5, T("Las 5 mejores")]]
             .filter(([v]) => !free || v > 0)),
-          num(T("Con puntaje desde"), "min_score", [3, 3.5, 4, 4.5].map((v) => [v, v.toFixed(1).replace(".", ",")]))),
+          h("label.tv-field.am-num", h("span.tv-field__label", T("Con puntaje desde (1 a 5)")),
+            h("input.tv-input", { type: "text", inputmode: "decimal", autocomplete: "off", maxLength: 4, value: score(d.min_score), on: { change: (e) => {
+              const v = Number.parseFloat(e.target.value.replace(",", "."));
+              put({ min_score: Number.isFinite(v) ? Math.round(Math.min(5, Math.max(1, v)) * 10) / 10 : d.min_score });
+            } } }))),
+        scores.length ? h("p.tv-hint", T`En las últimas reuniones hubo ${scores.length} propuestas: ${scores.filter((x) => x >= d.min_score).length} llegan a ${score(d.min_score)}.`) : null,
+        d.min_score < 3 ? h("p.tv-hint", T("Por debajo de 3 entran ideas que el propio equipo ve flojas o que no urgen. Las que se parecen a otra te siguen esperando a vos.")) : null,
         h("p.tv-hint", T("Sin tope por día. Las propuestas que no se aprueban solas quedan para que las decidas vos.")),
       ] : null,
       changed ? h("div.tv-actions", this.btn(d.saving ? T("Guardando…") : T("Guardar"), "tv-btn--primary", save, { disabled: !!d.saving }),

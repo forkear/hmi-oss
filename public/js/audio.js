@@ -67,6 +67,38 @@ export function unlockAudio() {
   return ctx;
 }
 
+/** A veces (sobre todo en iPhone, después de una llamada o de otra app) el audio dice que anda pero su reloj está
+    parado: no suena nada y nunca termina. Se tira y se abre otro. */
+function revive() {
+  const old = ctx;
+  ctx = null;
+  old?.close?.().catch(() => {});
+  return unlockAudio();
+}
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Dos tonos cortos, para saber si este dispositivo suena. "ok" · "blocked" (el navegador no deja) · "none" (no hay audio). */
+export async function testSound() {
+  if (!unlockAudio()) return "none";
+  for (let i = 0; i < 10 && ctx.state !== "running"; i++) await pause(100);
+  if (ctx.state !== "running") return "blocked";
+  const t0 = ctx.currentTime;
+  await pause(250);
+  if (ctx.currentTime - t0 < 0.05) { revive(); await pause(300); }
+  if (ctx.state !== "running") return "blocked";
+  [[523, 0], [784, 0.22]].forEach(([hz, at]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + 0.05 + at;
+    o.frequency.value = hz;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.25, t + 0.02);
+    g.gain.linearRampToValueAtTime(0, t + 0.2);
+    o.connect(g).connect(ctx.destination);
+    o.start(t);
+    o.stop(t + 0.22);
+  });
+  return "ok";
+}
+
 /** Reanudar el audio ya desbloqueado (al volver a la app). No crea un contexto nuevo. */
 export function resumeAudio() {
   if (ctx && ctx.state !== "running") ctx.resume().catch(() => {});
@@ -104,7 +136,7 @@ export class VoicePlayer {
   _ensureGraph() {
     const c = unlockAudio();
     if (!c) return null;
-    if (!this.analyser) {
+    if (!this.analyser || this.analyser.context !== c) {      // la primera vez, o se abrió otro contexto
       this.analyser = c.createAnalyser();
       this.analyser.fftSize = 1024;
       this.analyser.smoothingTimeConstant = 0.45;   // espectro ágil para la forma de la boca
@@ -203,7 +235,8 @@ export class VoicePlayer {
       this.onstart?.();
     }
     this.onsentence?.(item.text);
-    const src = ctx.createBufferSource();
+    const c = this._ensureGraph(), t0 = c.currentTime;
+    const src = c.createBufferSource();
     src.buffer = buffer;
     src.connect(this.analyser);
     src.onended = () => {
@@ -212,6 +245,14 @@ export class VoicePlayer {
     };
     this.current = src;
     src.start();
+    setTimeout(() => {
+      if (gen !== this.generation || this.current !== src || c !== ctx || c.state !== "running" || document.hidden || c.currentTime - t0 > 0.05) return;
+      src.onended = null;                      // el reloj no avanza: la misma frase, en un audio nuevo
+      this.current = null;
+      revive();
+      this.queue.unshift({ ready: Promise.resolve(buffer), text: item.text, cues: [] });
+      this._next();
+    }, 1200);
   }
 
   /** Baja (o restaura) el volumen del agente principal sin cortarla. */

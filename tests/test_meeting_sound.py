@@ -81,3 +81,14 @@ def test_says_when_there_is_no_voice(room, monkeypatch):
     c.tts = False                         # con la voz apagada no es una falla
     asyncio.run(L._say(LINE))
     assert "no_voice" not in c.sent[-1]
+
+
+def test_entering_a_meeting_nobody_hears_makes_it_sound_there(room):
+    a, b = room(Dev(device="d1")), room(Dev(user="beto", device="d2"))
+    asyncio.run(L.listen(a, if_free=True))                       # arrancó sola: la escucha el primero que entra
+    assert L.listener is a and a.sent[-1]["on"]
+    asyncio.run(L.listen(b, if_free=True))                       # ya suena en otro: no se la saca
+    assert L.listener is a and not b.sent
+    a.tts = False                                                # lo silenció: queda libre
+    asyncio.run(L.listen(b, if_free=True))
+    assert L.listener is b

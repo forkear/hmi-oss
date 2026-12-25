@@ -768,7 +768,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--horarios", help="08:00,12:00 (pasa a horarios fijos)")
     p.add_argument("--dias", help="lun-vie | lun,mie,vie | todos | finde")
     p.add_argument("--aprobar", type=int, help="cuántas propuestas se aprueban solas (0 a 5)")
-    p.add_argument("--puntaje", type=float, help="puntaje mínimo para aprobarse sola (3 a 4.5)")
+    p.add_argument("--puntaje", type=float, help="puntaje mínimo para aprobarse sola (1 a 5, con un decimal)")
     p.add_argument("--sin-trabajo", action="store_true",
                    help="reunirse cada vez que el proyecto se queda sin tareas, hasta terminarlo (en vez de horarios)")
     p.add_argument("--prender", action="store_true")

@@ -118,7 +118,7 @@ def clean_config(cfg: dict) -> dict:
     mode = cfg.get("mode") if cfg.get("mode") in MODES else "horario"
     try:
         top = max(0, min(5, int(cfg.get("top", DEFAULTS["top"]))))
-        score = max(1.0, min(5.0, round(float(cfg.get("min_score", DEFAULTS["min_score"])) * 2) / 2))
+        score = max(1.0, min(5.0, round(float(cfg.get("min_score", DEFAULTS["min_score"])), 1)))
     except (TypeError, ValueError):
         raise ValueError(T("valores inválidos")) from None
     if cfg.get("enabled") and mode == "horario" and (not times or not days):
@@ -181,8 +181,10 @@ def changed_since(minutes_list: list[dict], tasks: list[dict], commits: list[dic
 
 
 def pick_auto(ranked: list[dict], top: int, min_score: float) -> list[dict]:
-    """Las que se aprueban solas: las `top` mejores (no traídas de antes) con puntaje suficiente."""
-    ok = [p for p in ranked if not p.get("carried") and p.get("status") == "pending" and (p.get("score") or 0) >= min_score]
+    """Las que se aprueban solas: las `top` mejores (no traídas de antes) con puntaje suficiente. Por debajo de 3
+    (que el equipo pone a lo repetido o que no urge) no entran las que se parecen a otra: sería hacer lo mismo dos veces."""
+    ok = [p for p in ranked if not p.get("carried") and p.get("status") == "pending" and (p.get("score") or 0) >= min_score
+          and ((p.get("score") or 0) >= 3 or not p.get("similar"))]
     return ok[:max(0, top)]
 
 
@@ -320,7 +322,7 @@ async def loop(interval: float = 30) -> None:
 # ------------------------------------------------------------ dicho con palabras
 
 DRAFT_PROMPT = """Convertí lo que dice el usuario sobre las reuniones automáticas de su equipo en una configuración. Respondé SOLO con JSON válido:
-{{"mode": "horario" | "libre", "days": [<días de la semana: 0 = lunes … 6 = domingo>], "times": ["HH:MM", …], "top": <cuántas propuestas se aprueban solas, 1 a 5, o null>, "min_score": <puntaje mínimo 3 a 4.5, o null>}}
+{{"mode": "horario" | "libre", "days": [<días de la semana: 0 = lunes … 6 = domingo>], "times": ["HH:MM", …], "top": <cuántas propuestas se aprueban solas, 1 a 5, o null>, "min_score": <puntaje mínimo de 1 a 5, con un decimal, o null>}}
 - "libre" si pide que se reúnan cuando no tengan nada que hacer, al terminar las tareas o "hasta terminar el proyecto" (entonces days y times no importan: dejá los actuales). Si da días u horas, "horario".
 - Los horarios son de INICIO, en 24 h ("a las 3 de la tarde" = "15:00", "9 y media" = "09:30"). Las reuniones no tienen hora de fin: terminan cuando terminan. Un rango NO son dos reuniones: «de 9 a 18» = ["09:00"] (el 18 es hasta cuándo trabaja, no otra reunión); «a las 9 y a las 18» = ["09:00", "18:00"].
 - "de lunes a viernes" = [0,1,2,3,4]; "todos los días" = [0..6]; "fines de semana" = [5,6]. Si no dice días, usá los actuales: {days}.
