@@ -167,3 +167,11 @@ def test_database_tool_writes_the_address(tmp_path, monkeypatch):
     assert all("DATABASE_URL=postgres://tienda" in (d / ".env").read_text() for d in (main, copy))
     with pytest.raises(M.ToolError):
         asyncio.run(M.a_base({}, {"slug": "", "workspace": str(copy)}))
+
+
+def test_notes_and_skills_do_not_count_as_doing_it():
+    """«Listo, creado» habiendo usado solo la memoria: hay que pedírselo de nuevo."""
+    from hmi.turn import acts
+    assert not acts("memory", "Creá un proyecto") and not acts("skill_view", "Creá un proyecto")
+    assert acts("mcp__hmi__proyecto_crear", "Creá un proyecto")
+    assert acts("memory", "Agregá a tu memoria que me gusta el verde")

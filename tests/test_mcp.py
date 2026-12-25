@@ -79,6 +79,12 @@ def test_unblock_tool_for_leads_only():
 MAIN = {"kind": "principal", "owner": "principal"}
 
 
+def refused(r):
+    """Se le dice que no, pero nunca como error: Hermes corta las herramientas de todos tras tres seguidos."""
+    assert not r.get("isError")
+    return r["content"][0]["text"].startswith("NO SE HIZO")
+
+
 def test_two_people_at_once_never_lend_their_role(monkeypatch):
     """Hermes no dice de qué charla viene un pedido: con un Desarrollador hablando a la vez, el del Dueño no vale."""
     roles(monkeypatch, {"leo": "dev", "ana": "dueno"})
@@ -88,7 +94,7 @@ def test_two_people_at_once_never_lend_their_role(monkeypatch):
     M.turn_begin("3", "ana")                       # aunque el último en hablar sea el Dueño
     assert M.role_for(MAIN) == ("leo", "dev")
     r = call(MAIN, "tools/call", {"name": "proyecto_crear", "arguments": {"nombre": "x", "descripcion": "y"}})
-    assert r["result"]["isError"] and "más de una persona" in r["result"]["content"][0]["text"]
+    assert refused(r["result"]) and "más de una persona" in r["result"]["content"][0]["text"]
     M.turn_end("2")
     assert M.role_for(MAIN) == ("ana", "dueno")
 
@@ -97,7 +103,7 @@ def test_outside_a_conversation_it_can_only_look(monkeypatch):
     roles(monkeypatch, {"ana": "dueno"})
     assert M.role_for(MAIN) == ("", "observador")
     r = call(MAIN, "tools/call", {"name": "agente_baja", "arguments": {"nombre": "x"}})
-    assert r["result"]["isError"] and "Fuera de una charla" in r["result"]["content"][0]["text"]
+    assert refused(r["result"]) and "Fuera de una charla" in r["result"]["content"][0]["text"]
     assert "agente_baja" in {t["name"] for t in call(MAIN, "tools/list")["result"]["tools"]}      # Hermes la pide al arrancar
 
 
@@ -116,7 +122,7 @@ def test_commands_need_the_same_role_as_the_button(monkeypatch, role, command, o
     monkeypatch.setattr(M, "_text", text)
     M.turn_begin("1", "leo")
     r = call(MAIN, "tools/call", {"name": "equipo", "arguments": {"comando": command}})["result"]
-    assert (not r.get("isError")) is ok, r
+    assert refused(r) is not ok, r
 
 
 def test_every_command_has_its_permission():
@@ -174,3 +180,22 @@ def test_a_cut_turn_keeps_counting_for_a_while(monkeypatch):
     now = M.time.time()
     monkeypatch.setattr(M.time, "time", lambda: now + M.CUT_SECONDS + 1)
     assert M.role_for(MAIN) == ("ana", "dueno")
+
+
+def test_creating_a_project_asks_for_the_team_by_its_field(monkeypatch):
+    """El aviso de la terminal (`--equipo`) no le decía a qué campo se refería, y repetía el mismo pedido."""
+    from hmi import team_cli
+    roles(monkeypatch, {"ana": "dueno"})
+    monkeypatch.setattr(team_cli, "_subagent_ids", lambda: {"nova", "iris"})
+    sent = []
+
+    async def text(argv):
+        sent.append(argv)
+        return "hecho"
+    monkeypatch.setattr(M, "_text", text)
+    M.turn_begin("1", "ana")
+    ask = {"nombre": "x", "descripcion": "y"}
+    r = call(MAIN, "tools/call", {"name": "proyecto_crear", "arguments": ask})["result"]
+    assert refused(r) and '"equipo": ["iris"]' in r["content"][0]["text"] and not sent
+    assert not refused(call(MAIN, "tools/call", {"name": "proyecto_crear", "arguments": {**ask, "equipo": ["nova"]}})["result"])
+    assert sent[0][-2:] == ["--equipo", "nova"]

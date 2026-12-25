@@ -73,8 +73,16 @@ _ASKED = re.compile(r"\b(cre[aá]|sum[aáe]|agreg|dar?(?:le|me)? de (?:alta|baja
 _CLAIMED = re.compile(r"\b(cre[eé]|cread[oa]|sum[eé]|sumad[oa]|asign[eé]|asignad[oa]|mand[eé]|envi[eé]|enviad[oa]|encargu[eé]|cambi[eé]|"
                       r"cambiad[oa]|elimin[eé]|eliminad[oa]|borr[eé]|aprob[eé]|aprobad[oa]|di de (?:alta|baja)|te (?:lleg[oó]|va a llegar|aparece)|"
                       r"created|added|assigned|sent|removed|deleted|approved|changed)(?!\w)", re.I)
-_REDO = ("[Control de la HMI: en tu respuesta no usaste ninguna herramienta, así que NO se hizo nada de lo que dijiste. "
+# mirar su skill, anotar en su memoria o hacerse una lista no es hacer lo que le pidieron
+_ASIDE = ("memory", "skill_view", "skills_list", "todo_list", "lancedb_recall", "lancedb_remember")
+_MEMORY = re.compile(r"\b(memoria|record[aá]|acord[aá]te|anot[aá]|memory|remember)", re.I)
+_REDO = ("[Control de la HMI: en tu respuesta no usaste ninguna herramienta que lo haga, así que NO se hizo nada de lo que dijiste. "
          "Hacelo ahora con la herramienta que corresponda (mcp__hmi__…) y contá en una frase cómo quedó de verdad.]")
+
+
+def acts(tool: str, asked: str) -> bool:
+    """¿Con esa herramienta pudo hacer lo que le pidieron?"""
+    return tool not in _ASIDE or bool(_MEMORY.search(asked))
 
 
 def empty_promise(asked: str, answer: str, used_tools: bool) -> bool:
@@ -145,7 +153,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
 
     last_thinking = 0.0
     t_start = t_first = None
-    used_tools = False
+    used_tools = acted = False
     try:
         mcp_server.turn_begin(turn.id, _who()["username"])  # las herramientas MCP del agente principal usan su rol
         if image:
@@ -166,7 +174,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
         async def events():
             async for ev in hermes.stream_chat(state.session_id, user_text):
                 yield ev
-            if settings.stack and empty_promise(said, turn.text, used_tools):
+            if settings.stack and empty_promise(said, turn.text, acted):
                 log.warning("turno %s: dijo que lo hizo sin usar herramientas; se lo pido de nuevo", turn.id)
                 await emit([("text", "\n\n")])
                 async for ev in hermes.stream_chat(state.session_id, _REDO):
@@ -177,6 +185,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                 t_first = time.monotonic()
             if ev.kind == "tool":
                 used_tools = True
+                acted = acted or acts(str(ev.data.get("tool") or ""), said)
             if ev.kind == "id":
                 turn.run_id = ev.data
             elif ev.kind == "text":

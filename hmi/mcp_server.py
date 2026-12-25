@@ -155,6 +155,14 @@ def speaking() -> tuple[str, str]:
     return user, _rank(user)[0]
 
 
+def _refused(key: dict, text: str) -> dict:
+    """Un pedido que no se hizo. Al agente principal le llega como respuesta común: tras tres errores seguidos Hermes
+    le corta todas las herramientas unos 45 s, y los rechazos de una persona dejarían sin ellas a las demás."""
+    if key["kind"] == "principal":
+        return {"content": [{"type": "text", "text": f"NO SE HIZO: {text}"}]}
+    return {"isError": True, "content": [{"type": "text", "text": text}]}
+
+
 def _why_not(key: dict) -> str:
     """Por qué el agente principal no puede algo que la persona quizá sí: para que lo explique bien."""
     if key["kind"] != "principal":
@@ -229,8 +237,16 @@ async def t_proyecto_crear(a: dict) -> str:
     argv = ["proyecto-nuevo", _s(a.get("nombre"), 80), "--descripcion", _s(a.get("descripcion"), 1000)]
     if a.get("tipo"):
         argv += ["--tipo", _s(a["tipo"], 20)]
-    if a.get("equipo"):
-        argv += ["--equipo", ",".join(_s(x, 40) for x in a["equipo"])]
+    team = a.get("equipo") or []
+    team = [_s(x, 40) for x in (team if isinstance(team, list) else str(team).split(","))]
+    if team:
+        argv += ["--equipo", ",".join(team)]
+    else:
+        from .team_cli import _subagent_ids
+        names = sorted(await asyncio.to_thread(_subagent_ids))
+        if len(names) > 1:                                # con uno solo (o ninguno), no hay que elegir
+            raise ToolError(f'falta el campo «equipo» de esta herramienta, por ejemplo "equipo": ["{names[0]}"]. Si la persona ya dijo '
+                            f"quiénes, volvé a llamarla con ese campo; si no, preguntale contándole qué hace cada uno ({', '.join(names)})")
     for k in ("prioridades", "fuera", "terminado"):
         if a.get(k):
             argv += [f"--{k}", _s(a[k], 1200)]
@@ -592,7 +608,7 @@ TOOLS: list[Tool] = [
                                        "static: web sin servidor; flask, django y fastapi: con servidor y base SQLite"},
                "equipo": {"type": "array", "items": S, "description": "agentes que trabajan en él (de equipo_estado)"},
                "prioridades": S, "fuera": {**S, "description": "qué NO hacer"}, "terminado": {**S, "description": "cuándo está listo"}},
-              ["nombre", "descripcion"]), "team_project", t_proyecto_crear),
+              ["nombre", "descripcion", "equipo"]), "team_project", t_proyecto_crear, soft=("equipo",)),
     Tool("proyecto_equipo", "Quiénes trabajan en un proyecto; suma o saca agentes, solo si la persona lo pidió o dijo que sí. Un plan aprobado "
          "ya suma a los suyos.", _obj({"slug": S, "sumar": {"type": "array", "items": S}, "quitar": {"type": "array", "items": S}}, ["slug"]),
          "team_project_action", t_proyecto_equipo),
@@ -799,12 +815,11 @@ async def handle(msg: dict, key: dict) -> dict | None:
         tool = BY_NAME.get(p.get("name") or "")
         if tool is None or tool not in allowed_tools(key):
             user, role = role_for(key)
-            return _ok(rid, {"isError": True, "content": [{"type": "text", "text":
-                       f"«{p.get('name')}» no está disponible para {user or 'esta clave'} (rol {role}).{_why_not(key)}"}]})
+            return _ok(rid, _refused(key, f"«{p.get('name')}» no está disponible para {user or 'esta clave'} (rol {role}).{_why_not(key)}"))
         args = p.get("arguments") or {}
         missing = [r for r in tool.schema.get("required", []) if r not in getattr(tool, "soft", ()) and not str(args.get(r) or "").strip()]
         if missing:
-            return _ok(rid, {"isError": True, "content": [{"type": "text", "text": f"Faltan datos: {', '.join(missing)}."}]})
+            return _ok(rid, _refused(key, f"Faltan datos: {', '.join(missing)}."))
         _caller.set(key["kind"])
         try:
             out = tool.run(args, key) if tool in AGENT_TOOLS else tool.run(args)
@@ -812,10 +827,10 @@ async def handle(msg: dict, key: dict) -> dict | None:
             log.info("mcp: %s (%s) → ok", tool.name, role_for(key)[0])
             return _ok(rid, {"content": [{"type": "text", "text": str(text)[:20000]}]})
         except ToolError as e:
-            return _ok(rid, {"isError": True, "content": [{"type": "text", "text": str(e)}]})
+            return _ok(rid, _refused(key, str(e)))
         except Exception as e:  # noqa: BLE001
             log.exception("mcp: %s falló", tool.name)
-            return _ok(rid, {"isError": True, "content": [{"type": "text", "text": f"Error interno: {e}"}]})
+            return _ok(rid, _refused(key, f"Error interno: {e}"))
     return _err(rid, -32601, f"método desconocido: {method}")
 
 
