@@ -75,6 +75,28 @@ def _args(raw) -> tuple[str, dict]:
     return _clip(json.dumps(a, ensure_ascii=False), 240), a
 
 
+def work_folder(task_id: str, workspace: str | None, since: float | None) -> str | None:
+    """Dónde trabaja (o trabajó) OpenCode: la carpeta del proyecto, o la rama aparte de la tarea si le tocó una."""
+    if not workspace:
+        return workspace
+    from . import worker
+    job = worker.jobs.get(task_id)
+    if job and job.folder:
+        return job.folder
+    p = Path(workspace)
+    branch = str(p.parent / worker.BRANCHES / f"{p.name}--{task_id}")
+    con = _ro(opencode_db())
+    if con is None:
+        return workspace
+    try:
+        return branch if con.execute("SELECT 1 FROM session WHERE directory = ? AND time_updated >= ? LIMIT 1",
+                                     (branch, int((since or 0) * 1000) - 5000)).fetchone() else workspace
+    except sqlite3.Error:
+        return workspace
+    finally:
+        con.close()
+
+
 def run_info(task_id: str, home: Path | None = None) -> dict | None:
     home = home or settings.hermes_home
     con = _ro(home / "kanban.db")
@@ -100,7 +122,7 @@ def run_info(task_id: str, home: Path | None = None) -> dict | None:
             # primer mensaje ("# Kanban task <id>: …") entre las sesiones que empezaron con esta ejecución.
             session = find_session(profile, t["id"], r["started_at"], home)
         return {"task": t["id"], "title": t["title"], "status": t["status"], "profile": profile,
-                "workspace": t["workspace_path"] if t["workspace_kind"] == "dir" else None,
+                "workspace": work_folder(t["id"], t["workspace_path"], r["started_at"] if r else None) if t["workspace_kind"] == "dir" else None,
                 "session": session, "started": (r["started_at"] if r else None),
                 "ended": (r["ended_at"] if r else None), "run_status": r["status"] if r else None}
     except sqlite3.Error as e:
@@ -233,7 +255,8 @@ def poll(task_id: str, cursor: dict) -> dict:
     oc = [{"id": f"h{at}", "kind": "say", "text": text, "ts": at} for at, text in said] + oc
     finished = info["status"] not in ("running", "claimed")
     return {"found": True, "items": steps, "oc": oc, "finished": finished, "status": info["status"],
-            "agent": info["profile"], "title": info["title"], "has_session": bool(info["session"])}
+            "agent": info["profile"], "title": info["title"], "has_session": bool(info["session"] or job or cursor["oc"]),
+            "now": worker.doing(task_id, info["status"])}
 
 
 def opencode_used(task_id: str) -> bool | None:

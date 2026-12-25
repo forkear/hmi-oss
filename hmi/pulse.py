@@ -11,6 +11,7 @@ Con eso cada tarea en curso tiene un "pulso":
   ok        hizo algo hace poco (o OpenCode está trabajando)
   quieto    no hace nada hace QUIET s: puede estar pensando una respuesta larga
   trabado   no hace nada hace STALL s, o su proceso ya no existe
+  espera    no puede avanzar todavía: el servidor de su modelo está ocupado (ver worker.doing)
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from .config import settings
 log = logging.getLogger("hmi.pulse")
 
 QUIET = 120          # s sin actividad → "quieto"
-STALL = 600          # s sin actividad → "trabado"
+STALL = 780          # s sin actividad → "trabado" (antes, a los 600, el trabajador la corta y la retoma: worker.SILENT)
 OPEN = ("running", "claimed", "ready", "todo", "triage", "blocked", "review", "scheduled")
 RECENT_DONE = 30 * 60
 EVENT_KINDS = {     # eventos del tablero que valen la pena (el latido no)
@@ -110,18 +111,18 @@ def _session_stats(profile: str, session: str | None, home: Path) -> dict:
     return out
 
 
-def _opencode_active(workspace: str | None, window: float = 45) -> bool:
-    """OpenCode escribió algo en la carpeta en los últimos `window` segundos."""
+def _opencode_last(workspace: str | None) -> float:
+    """Cuándo escribió algo OpenCode en esa carpeta por última vez (0 = nunca)."""
     if not workspace:
-        return False
+        return 0
     con = _ro(live.opencode_db())
     if con is None:
-        return False
+        return 0
     try:
         row = con.execute("SELECT MAX(time_updated) FROM session WHERE directory = ?", (workspace,)).fetchone()
-        return bool(row and row[0] and time.time() - row[0] / 1000 < window)
+        return row[0] / 1000 if row and row[0] else 0
     except sqlite3.Error:
-        return False
+        return 0
     finally:
         con.close()
 
@@ -129,7 +130,10 @@ def _opencode_active(workspace: str | None, window: float = 45) -> bool:
 def classify(now: float, run: dict) -> str:
     if run.get("alive") is False:
         return "trabado"
-    if run.get("opencode"):
+    kind = (run.get("now") or {}).get("kind")
+    if kind == "wait":
+        return "espera"
+    if run.get("opencode") or kind == "check":
         return "ok"
     last = max([x for x in (run.get("last_at"), run.get("heartbeat"), run.get("started")) if x] or [now])
     idle = now - last
@@ -142,6 +146,7 @@ def classify(now: float, run: dict) -> str:
 
 def board(home: Path | None = None) -> dict:
     """Agentes, tareas abiertas (y las terminadas hace poco), su pulso y los últimos eventos del tablero."""
+    from . import worker
     from .team import is_paused, profiles, project_of
     home = home or settings.hermes_home
     now = time.time()
@@ -188,7 +193,7 @@ def board(home: Path | None = None) -> dict:
         t = {"id": r["id"], "title": _clip(r["title"], 120), "agent": r["assignee"], "status": r["status"],
              "project": project_of(ws) if ws else None, "created": r["created_at"], "started": r["started_at"],
              "completed": r["completed_at"], "failures": r["consecutive_failures"] or 0, "block": r["block_kind"],
-             "paused": is_paused(r)}
+             "paused": is_paused(r), "now": worker.doing(r["id"], r["status"])}
         run = runs.get(r["id"])
         if run:
             info = live.run_info(r["id"], home) or {}
@@ -197,7 +202,11 @@ def board(home: Path | None = None) -> dict:
             pid = run["worker_pid"] or r["worker_pid"]
             rd = {"started": run["started_at"], "heartbeat": run["last_heartbeat_at"] or r["last_heartbeat_at"],
                   "pid": pid, "alive": _alive(pid), "session": bool(info.get("session")),
-                  "opencode": _opencode_active(ws), **stats}
+                  "now": t["now"], **stats}
+            oc = _opencode_last(info.get("workspace") or ws)
+            if oc >= (run["started_at"] or 0):
+                rd["last_at"] = max(rd.get("last_at") or 0, oc)
+            rd["opencode"] = now - oc < 45
             rd["pulse"] = classify(now, rd)
             rd["idle"] = int(now - max([x for x in (rd.get("last_at"), rd.get("heartbeat"), rd.get("started")) if x] or [now]))
             t["run"] = rd
@@ -215,7 +224,7 @@ def board(home: Path | None = None) -> dict:
         p["blocked"] = sum(t["status"] == "blocked" for t in mine)
         p["review"] = sum(t["status"] == "review" for t in mine)
         if cur and cur.get("run"):
-            p["state"] = {"ok": "trabajando", "quieto": "quieto", "trabado": "trabado"}[cur["run"]["pulse"]]
+            p["state"] = {"ok": "trabajando", "quieto": "quieto", "trabado": "trabado", "espera": "esperando"}[cur["run"]["pulse"]]
         elif cur:
             p["state"] = "arrancando"
         elif p["blocked"]:

@@ -145,6 +145,7 @@ def dependents(ids: list[str], home: Path | None = None) -> list[dict]:
 
 def tasks(home: Path | None = None, limit: int = 40) -> list[dict]:
     """Tareas recientes del tablero (las activas primero), con su última ejecución."""
+    from . import worker
     con = _db(home or settings.hermes_home)
     if con is None:
         return []
@@ -179,7 +180,7 @@ def tasks(home: Path | None = None, limit: int = 40) -> list[dict]:
                 took = int(run["ended_at"]) - int(run["started_at"])
             out.append({
                 "id": r["id"], "title": r["title"], "body": _clip(r["body"], 800), "assignee": r["assignee"],
-                "status": r["status"], "paused": is_paused(r), "created_by": r["created_by"], "created": r["created_at"],
+                "status": r["status"], "now": worker.doing(r["id"], r["status"]), "paused": is_paused(r), "created_by": r["created_by"], "created": r["created_at"],
                 "started": r["started_at"], "completed": r["completed_at"],
                 "workspace": r["workspace_path"] if r["workspace_kind"] == "dir" else (r["workspace_kind"] or ""),
                 "project": project_of(r["workspace_path"]) if r["workspace_kind"] == "dir" else None,
@@ -200,6 +201,7 @@ def tasks(home: Path | None = None, limit: int = 40) -> list[dict]:
 
 def task_detail(task_id: str, home: Path | None = None) -> dict | None:
     """Una tarea completa: pedido, resultado, todos los comentarios y sus ejecuciones."""
+    from . import worker
     if not re.match(r"^t_[A-Za-z0-9]{4,40}$", task_id or ""):
         return None
     con = _db(home or settings.hermes_home)
@@ -220,7 +222,7 @@ def task_detail(task_id: str, home: Path | None = None) -> dict | None:
         last = runs[0] if runs else None
         return {
             "id": r["id"], "title": r["title"], "body": _clip(r["body"], 8000), "assignee": r["assignee"],
-            "status": r["status"], "paused": is_paused(r), "created_by": r["created_by"], "created": r["created_at"],
+            "status": r["status"], "now": worker.doing(r["id"], r["status"]), "paused": is_paused(r), "created_by": r["created_by"], "created": r["created_at"],
             "started": r["started_at"], "completed": r["completed_at"],
             "workspace": r["workspace_path"] if r["workspace_kind"] == "dir" else (r["workspace_kind"] or ""),
             "project": project_of(r["workspace_path"]) if r["workspace_kind"] == "dir" else None,

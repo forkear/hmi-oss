@@ -21,6 +21,7 @@ import { voiceStatus } from "./voicefx.js";
 
 const STATUS = {
   running: [T("Trabajando"), "run"], claimed: [T("Arrancando"), "run"], ready: [T("En cola"), "wait"], todo: [T("En cola"), "wait"],
+  waiting: [T("Espera lugar"), "wait"], checking: [T("Verificando"), "run"],
   triage: [T("Por definir"), "bad"], scheduled: [T("Programada"), "wait"], review: [T("A revisar"), "review"],
   blocked: [T("Bloqueada"), "bad"], paused: [T("Pausada"), "muted"], done: [T("Hecha"), "ok"], archived: [T("Archivada"), "muted"], failed: [T("Falló"), "bad"],
 };
@@ -39,7 +40,9 @@ const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.des
   : /\b(cad|stl|openscad|dxf|impresi[oó]n 3d|impresora 3d|imprimir en 3d|piezas? 3d|3d print\w*)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "cad"
   : /^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "docs" : "static");
 const fileUrl = (slug, path) => `/api/project/${encodeURIComponent(slug)}/file?path=${encodeURIComponent(path)}`;
-const pillOf = (t) => (t.paused ? "paused" : t.status);
+/** Una tomada puede estar esperando lugar en el servidor o verificándose: lo dice el servidor en `now`, igual para todas las pantallas. */
+const pillOf = (t) => (t.paused ? "paused" : WORKING.has(t.status) && t.now?.kind === "wait" ? "waiting" : WORKING.has(t.status) && t.now?.kind === "check" ? "checking" : t.status);
+const waitText = (t) => (!t.paused && t.now?.kind === "wait" && (WORKING.has(t.status) || t.status === "ready") ? t.now.text : "");
 /** Cómo se nombra el rol con que se dio de alta a cada agente. */
 const AGENT_ROLE = { lead: T("Líder"), dev: T("Desarrollo"), security: T("Seguridad"), research: T("Investigación"), writer: T("Redacción"), vision: T("Visión"), custom: T("Especial") };
 /** Agrupa las tareas en flujos: cada una que espera a otra de la lista va debajo de ella (si espera a varias, debajo
@@ -666,9 +669,9 @@ export class TeamView {
     const deps = nested ? [t.waits > 1 ? T`↑ espera a esta y ${t.waits - 1} más` : T("↑ espera a la de arriba")]
       : [t.waits ? T`⛓ espera ${t.waits === 1 ? T("a otra tarea") : T`a ${t.waits} tareas`}` : null,
         t.needed ? `⛓ ${t.needed === 1 ? T("otra la espera") : T`${t.needed} la esperan`}` : null];
-    const meta = [showAgent ? display(p || { id: t.assignee || "?" }) : null, showProject && t.project ? this.projectName(t.project) : null, when(t), ...deps]
+    const meta = [showAgent ? display(p || { id: t.assignee || "?" }) : null, showProject && t.project ? this.projectName(t.project) : null, when(t), waitText(t), ...deps]
       .filter(Boolean).join(" · ");
-    return h(`button.tv-row.tv-row--${(STATUS[t.status] || [])[1] || "muted"}`, { type: "button", on: { click: () => this.push({ kind: "task", id: t.id }) } },
+    return h(`button.tv-row.tv-row--${(STATUS[pillOf(t)] || [])[1] || "muted"}`, { type: "button", on: { click: () => this.push({ kind: "task", id: t.id }) } },
       showAgent ? this.avatar(p || { id: t.assignee }, "sm") : null,
       h("span.tv-row__main", h("span.tv-row__title", t.title), h("span.tv-row__meta", meta)),
       this.pill(pillOf(t)));
@@ -1564,6 +1567,7 @@ export class TeamView {
       t.project ? [h("dt", T("Proyecto")), h("dd", h("button.tv-link", { type: "button", on: { click: () => this.push({ kind: "project", id: t.project }) } }, this.projectName(t.project)))] : null,
       h("dt", T("Pedida")), h("dd", `${ago(t.created)}${t.created_by ? T` · por ${creator(t.created_by)}` : ""}`),
       took != null ? [h("dt", T("Tardó")), h("dd", dur(took))] : WORKING.has(t.status) ? [h("dt", T("Trabajando")), h("dd", ago(t.started))] : null,
+      waitText(t) ? [h("dt", T("Ahora")), h("dd", waitText(t))] : null,
       t.workspace && !t.project ? [h("dt", T("Carpeta")), h("dd.tv-mono", t.workspace.replace(/^\/home\/[^/]+/, "~"))] : null);
     const comments = t.comments || [];
     const key = `task:${t.id}`;
@@ -1756,7 +1760,7 @@ export class TeamView {
       bar: live ? h("div.tv-actions.tv-actions--wide", this.stopBtn(s.id)) : null,
       body: [
         h("div.tv-live__bar", h(`span.tv-live__dot${live ? ".is-on" : ""}`),
-          h("span", live ? T`${display({ id: f.agent || t.assignee || "?" })} está trabajando · se actualiza solo` : f ? T`Terminó (${STATUS[f.status]?.[0] || f.status})` : ""),
+          h("span", live ? f.now?.kind === "wait" ? T`${f.now.text} · sigue sola` : T`${display({ id: f.agent || t.assignee || "?" })} está trabajando · se actualiza solo` : f ? T`Terminó (${STATUS[f.status]?.[0] || f.status})` : ""),
           rows.length ? h("small", T`${f.items.filter((x) => x.kind !== "say").length} pasos`) : null),
         note,
         rows.length ? h("div.tv-live", rows) : null,

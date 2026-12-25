@@ -131,6 +131,21 @@ def test_without_a_substitute_the_reason_is_clear(house, monkeypatch, tmp_path):
     assert n == [FREE] and not res["ok"] and "cupo gratis" in res["reason"] and "Orion" in res["reason"]
 
 
+def test_silence_is_picked_up_and_then_changes_model(house, monkeypatch, tmp_path):
+    monkeypatch.setattr(worker, "model_for", lambda agent, body="": FREE)
+    used = []
+
+    def fake(work, model, message, session="", give_up=None, **k):
+        used.append((model, session))
+        if model == FREE:
+            job.silent = True                                                # lo cortó _watch_loops
+            return {"session": "s1", "text": [], "tools": [("read", "completed")], "errors": [], "timed_out": False, "code": 137}
+        Path(work, "b.py").write_text("y = 1\n")
+        return {"session": "s1", "text": ["hecho"], "tools": [], "errors": [], "timed_out": False}
+    job, go = _run(monkeypatch, tmp_path, fake)
+    assert go()["ok"] and used == [(FREE, ""), (FREE, "s1"), (LOCAL, "s1")]
+
+
 def test_two_waiting_do_not_block_each_other(house):
     a, b = (worker.Job(task=t, agent=t, node="") for t in "ab")
     worker.jobs.update(a=a, b=b)
@@ -152,11 +167,12 @@ def test_new_tasks_start_with_the_substitute_and_wait_without_one(house, monkeyp
     assert worker.pick(ready)[0]["model"] == FREE
     D.mark(FREE, "quota", "sin cupo")
     t = worker.pick(ready)[0]
-    assert t["model"] == LOCAL and t["node"] == house.url and "sin cupo" in t["instead"] and not t["problem"]
+    assert t["model"] == LOCAL and t["node"] == house.url and "sin cupo" in t["instead"]
     house.info["qwen"]["context"] = 8192
     assert worker.pick(ready) == []                                          # sin cupo ni reemplazo: espera en la cola
     monkeypatch.setattr(worker, "model_for", lambda a, body="": LOCAL)
-    assert "8K" in worker.pick(ready)[0]["problem"]                          # con poco contexto: se avisa enseguida
+    assert worker.pick(ready) == [] and "8K" in worker.held["t"]["text"]    # con poco contexto: espera, y se ve por qué
+    assert worker.held["t"]["needs"] and "8K" in worker.doing("t", "ready")["text"]
 
 
 def test_output_and_errors_are_watched_apart(monkeypatch):

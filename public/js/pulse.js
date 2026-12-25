@@ -30,7 +30,8 @@ const STATE = {           // estado del agente → [color fijo o null (usa su to
   arrancando: [null, 0.75, 0.6, T("arrancando")],
   trabajando: [null, 1, 0.9, T("trabajando")],
   quieto: ["#ffb020", 0.8, 0.35, T("quieto")],
-  trabado: ["#ff2a6d", 1, 1.2, T("trabado")],
+  esperando: ["#4d8dff", 0.6, 0.3, T("espera lugar")],
+  trabado: ["#ff2a6d", 1, 1.2, T("sin señales")],
   bucle: ["#ff2a6d", 1.1, 3, T("en bucle")],
   bloqueado: ["#ff5050", 0.55, 0, T("bloqueado")],
 };
@@ -38,7 +39,7 @@ const TASK_COLORS = { running: null, claimed: null, ready: "#4d8dff", todo: "#4d
   blocked: "#ff2a6d", review: "#fcee0a", done: "#39ff88" };
 const TASK_LABELS = { running: T("trabajando"), claimed: T("tomada"), ready: T("lista"), todo: T("en cola"), triage: T("por definir (se trabó dos veces)"),
   scheduled: T("programada"), blocked: T("bloqueada"), review: T("a revisar"), done: T("terminada") };
-const PULSE_TEXT = { ok: T("avanza"), quieto: T("quieto"), trabado: T("trabado"), bucle: T("en bucle") };
+const PULSE_TEXT = { ok: T("avanza"), quieto: T("quieto"), espera: T("espera lugar"), trabado: T("sin señales"), bucle: T("en bucle") };
 const TOOL_VERBS = {       // herramienta de Hermes → qué está haciendo, en criollo
   terminal: T("terminal"), read_file: T("lee"), write_file: T("escribe"), patch: T("edita"), search_files: T("busca"),
   execute_code: T("ejecuta código"), browser_exec: T("navegador"), web_search: T("busca en la web"), web_extract: T("lee una página"),
@@ -555,7 +556,7 @@ export class PulseView {
         const r = t?.run;
         if (r) {
           // lo importante a la vista: qué tarea, qué paso y hace cuánto se movió
-          s.textContent = r.alive === false ? T("trabado · proceso caído")
+          s.textContent = r.pulse === "espera" ? t.now?.text || st[3] : r.alive === false ? T("trabado · proceso caído")
             : `${st[3]} · ${r.idle < 20 ? T("ahora") : T`hace ${ago(r.idle)}`}`;
           task.textContent = `▸ ${t.title}`;
           if (r.tool) step.textContent = `› ${verb(r.tool)}${r.tool_args ? ` ${r.tool_args}` : ""}`;
@@ -568,7 +569,7 @@ export class PulseView {
       } else if (n.kind === "task") {
         const d = n.data || {};
         b.textContent = d.title || n.task;
-        s.textContent = d.run?.pulse === "bucle" ? T("en bucle") : d.run?.pulse === "trabado" ? T("trabada") : T("bloqueada");
+        s.textContent = d.run?.pulse === "bucle" ? T("en bucle") : d.run?.pulse === "trabado" ? T("sin señales") : T("bloqueada");
         n.label.dataset.tone = "bad";
       } else if (n.kind === "svc") {
         const sv = n.data || {};
@@ -598,9 +599,10 @@ export class PulseView {
       chips.push(c);
     };
     chip("pv-chip--ok", T`● ${count("ok")} avanzan`);
+    if (count("espera")) chip("", T`◷ ${count("espera")} esperando lugar`);
     if (count("quieto")) chip("pv-chip--warn", T`◐ ${count("quieto")} quieto${count("quieto") > 1 ? "s" : ""}`);
     const bad = count("trabado") + count("bucle");
-    if (bad) chip("pv-chip--bad", T`▲ ${bad} trabad${bad > 1 ? "as" : "a"}`);
+    if (bad) chip("pv-chip--bad", T`▲ ${bad} sin señales`);
     const queued = (m.tasks || []).filter((t) => ["ready", "todo", "scheduled"].includes(t.status) && !t.paused).length;
     if (queued) chip("", T`${queued} en cola`);
     const paused = (m.tasks || []).filter((t) => t.paused).length;
@@ -709,7 +711,7 @@ export class PulseView {
       if (this.selected) this.select(null, false);
       const next = () => {
         if (!this.touring) return;
-        const order = { bucle: 0, trabado: 1, quieto: 2, trabajando: 3, arrancando: 4 };
+        const order = { bucle: 0, trabado: 1, quieto: 2, trabajando: 3, arrancando: 4, esperando: 5 };
         const busy = [...this.nodes.values()].filter((n) => n.kind === "agent" && WORKING.includes(n.data?.state))
           .sort((a, b) => order[a.data.state] - order[b.data.state] || a.id.localeCompare(b.id));
         const list = busy.length ? busy : [this.nodes.get("main")];
@@ -779,6 +781,7 @@ export class PulseView {
       const r = t.run;
       if (!r) return;
       row(T("Pulso"), T`${PULSE_TEXT[r.pulse] || r.pulse} · sin actividad hace ${ago(r.idle)}`, `is-${r.pulse}`);
+      if (t.now?.text) row(T("Ahora"), t.now.text);
       if (r.tool) row(T("Último paso"), `${r.tool}${r.tool_args ? ` · ${r.tool_args}` : ""}`);
       if (r.activity) row(T("Hermes dice"), r.activity);
       if (r.tools != null) row(T("Pasos"), T`${plural(r.tools, T("herramienta"))} · ${plural(r.calls, T("llamada"))} al modelo`);
@@ -820,7 +823,7 @@ export class PulseView {
       const who = this.byAgent.get(t.agent)?.name || t.agent || T("sin asignar");
       sub = `${who}${t.project ? ` · ${t.project}` : ""} · ${t.id}`;
       tone = t.run?.pulse || t.status;
-      row(T("Estado"), t.paused ? T("en pausa (no se ejecuta hasta reanudarla)") : TASK_LABELS[t.status] || t.status, t.status === "blocked" || t.status === "triage" ? "is-trabado" : "");
+      row(T("Estado"), t.paused ? T("en pausa (no se ejecuta hasta reanudarla)") : t.now?.kind === "wait" && t.now.text ? t.now.text : TASK_LABELS[t.status] || t.status, t.status === "blocked" || t.status === "triage" ? "is-trabado" : "");
       runRows(t);
       if (t.failures) row(T("Fallos seguidos"), String(t.failures), "is-quieto");
       if (t.block) row(T("Bloqueo"), t.block);
@@ -1052,6 +1055,7 @@ export class PulseView {
     const base = fixed ? new Color(fixed) : (owner.kind === "agent" ? owner.base.clone().lerp(new Color(0xffffff), 0.45) : new Color(0xffffff));
     if (d.run?.pulse === "trabado" || d.run?.pulse === "bucle") base.set("#ff2a6d");
     else if (d.run?.pulse === "quieto") base.set("#ffb020");
+    else if (d.run?.pulse === "espera") base.set("#4d8dff");
     let k = running ? 1 : d.paused ? 0.3 : d.status === "done" ? Math.max(0.15, 1 - (this.data.at - (d.completed || 0)) / 1800) : 0.55;
     if (running) k *= 0.75 + 0.25 * Math.sin(t * 5 + n.phase);
     n.color.copy(base);

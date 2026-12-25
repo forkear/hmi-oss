@@ -160,3 +160,104 @@ async def test_al_reiniciar_se_corta_el_contenedor_de_antes_y_vuelve_a_la_cola(h
     monkeypatch.setattr(team_actions, "run_hermes", hermes)
     await worker.recover()
     assert did == [worker.container_name("nova", "t_0d23b912"), ("kanban", "reclaim", "t_0d23b912")]
+
+
+def test_the_same_state_everywhere(monkeypatch):
+    """Lista, detalle y mapa dicen lo mismo: antes una que esperaba lugar figuraba «trabada» en uno y «trabajando» en otro."""
+    from hmi import nodes, pulse
+    monkeypatch.setattr(nodes, "find", lambda url: None)
+    worker.jobs.clear()
+    a, b = worker.Job(task="t_a", agent="nova", node="casa"), worker.Job(task="t_b", agent="orion", node="casa", waiting=True)
+    worker.jobs.update(t_a=a, t_b=b)
+    now = worker.doing("t_b", "running")
+    assert now["kind"] == "wait" and "Nova" in now["text"]
+    assert pulse.classify(10_000, {"started": 1, "now": now}) == "espera"           # por más que lleve horas
+    a.step = "check"
+    assert pulse.classify(10_000, {"started": 1, "now": worker.doing("t_a", "running")}) == "ok"
+    a.step = "work"
+    assert pulse.classify(10_000, {"started": 1, "now": worker.doing("t_a", "running")}) == "trabado"
+    assert worker.doing("t_a", "done") is None
+    worker.jobs.clear()
+
+
+def test_live_view_follows_the_branch(home, monkeypatch):
+    import sqlite3
+    import time
+
+    from hmi import live
+    db = home / "oc.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE session (id TEXT, directory TEXT, time_updated INTEGER)")
+    monkeypatch.setattr(live, "opencode_db", lambda: db)
+    worker.jobs.clear()
+    assert live.work_folder("t_1", "/p/demo", 5) == "/p/demo"
+    con.execute("INSERT INTO session VALUES ('s', '/p/.ramas/demo--t_1', ?)", (int(time.time() * 1000),))
+    con.commit()
+    assert live.work_folder("t_1", "/p/demo", 5) == "/p/.ramas/demo--t_1"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_task_goes_back_to_the_queue_by_itself(home, monkeypatch):
+    from hmi import team_actions
+    did = []
+
+    async def hermes(*args):
+        did.append(args[1])
+        return ""
+    monkeypatch.setattr(team_actions, "run_hermes", hermes)
+    job, task, bad = worker.Job(task="t_1", agent="nova", node=""), {"id": "t_1"}, {"ok": False, "reason": "fallan los tests", "report": []}
+    for n in (1, 2):
+        assert await worker._again(job, task, bad, True)
+        assert worker._tries()["t_1"]["n"] == n and f"{n + 1} de 3" in worker.doing("t_1", "ready")["text"]
+    assert did == ["reclaim", "comment"] * 2
+    assert not await worker._again(job, task, bad, True)                               # a la tercera, que decida una persona
+    await worker._finish(job, task, {**bad, "branched": True})
+    assert did[-1] == "block" and worker._tries()["t_1"] == {"n": 0, "waits": 0, "why": "fallan los tests", "branch": True, "fresh": False}
+    for _ in range(worker.MODEL_WAITS):                                                  # sin modelo no gasta intentos
+        assert await worker._again(job, task, {**bad, "wait": True}, True)
+    assert worker._tries()["t_1"]["n"] == 0 and not await worker._again(job, task, {**bad, "wait": True}, True)
+    job.halted = True
+    worker._set_try("t_1", None)
+    assert not await worker._again(job, task, bad, True)                               # la detuvo una persona
+
+
+def test_a_retry_goes_on_from_what_was_done(tmp_path, monkeypatch):
+    import subprocess
+    from hmi import projects
+    monkeypatch.setattr(projects, "root", lambda: tmp_path)
+    base = tmp_path / "demo"
+    base.mkdir()
+    git = lambda path, *a, check=True: subprocess.run(  # noqa: E731
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(path), *a], capture_output=True, text=True, check=check).stdout
+    monkeypatch.setattr(worker, "_git", git)
+    git(base, "init", "-q", "-b", "main")
+    (base / "a.txt").write_text("uno\n")
+    git(base, "add", "-A"), git(base, "commit", "-qm", "inicio")
+    task = {"id": "t_1", "title": "Agregar b"}
+    wt = worker.open_branch(base, "t_1")
+    (wt / "b.txt").write_text("a medias\n")
+    worker.close_branch(base, wt, task, "nova", False)
+    assert not wt.exists() and not (base / "b.txt").exists()                           # no entra al proyecto…
+    wt = worker.open_branch(base, "t_1", resume=True)
+    assert (wt / "b.txt").read_text() == "a medias\n"                                  # …y no se pierde
+    assert worker.close_branch(base, wt, task, "nova", True) == "" and (base / "b.txt").exists()
+    (base / "c.txt").write_text("x")
+    assert worker._left_in(base) == ["c.txt"]
+
+
+def test_silent_run_is_cut_and_picked_up(monkeypatch, tmp_path):
+    from hmi import live, sandbox
+    monkeypatch.setattr(worker, "SILENT", 0)
+    monkeypatch.setattr(live, "opencode_steps", lambda *a: ([], 0))
+    killed = []
+    monkeypatch.setattr(sandbox, "kill", killed.append)
+    job = worker.Job(task="t", agent="nova", node="", container="c", step="work")
+    ticks = iter([False, False, True])
+    job.stop = type("S", (), {"wait": lambda self, s: next(ticks), "is_set": lambda self: False})()
+    worker._watch_loops(job, str(tmp_path))
+    assert job.silent and killed == ["c"]
+    # con un comando en marcha no es silencio
+    monkeypatch.setattr(live, "opencode_steps", lambda *a: ([{"id": "1", "kind": "call", "status": "running", "tool": "bash", "args": "pytest"}], 0))
+    job.silent, ticks = False, iter([False, False, True])
+    worker._watch_loops(job, str(tmp_path))
+    assert not job.silent and killed == ["c"]

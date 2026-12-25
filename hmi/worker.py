@@ -35,7 +35,11 @@ TICK = 5                    # segundos entre vueltas del despachador
 MAX_ROUNDS = 3              # vueltas de corregir después de una verificación fallida
 RUN_TIMEOUT = 25 * 60       # una corrida de OpenCode
 SHORT_WAITS = 3             # veces que se le hace caso a un «esperá un momento» antes de cambiar de modelo
-PLACE_WAIT = 2 * 3600       # esperar lugar en el servidor del modelo que reemplaza al suyo
+PLACE_WAIT = 600            # esperar lugar en el servidor del modelo que reemplaza al suyo; después vuelve a la cola
+SILENT = 600                # sin ninguna señal de OpenCode: se corta y se retoma
+RETRIES = 2                 # reintentos solos de una tarea que no salió, antes de pedir ayuda
+MODEL_WAITS = 10            # veces que vuelve a la cola a esperar un modelo que atiende y se cae
+NEEDS_YOU = 900             # sin modelo por algo que arregla una persona: a los tantos segundos se avisa
 CLAIM_TTL = 4 * 3600        # que el despachador de Hermes no la dé por abandonada mientras trabaja
 LOOP_TIMES = 5              # la misma acción seguida tantas veces = trabado
 READ_ONLY_ROLES = {"security", "review", "research"}
@@ -121,15 +125,19 @@ def busy_workspaces(exclude: str) -> set[str]:
     return out | {j.workspace for j in jobs.values() if j.task != exclude and j.workspace}
 
 
-def open_branch(base: Path, task_id: str) -> Path:
+def open_branch(base: Path, task_id: str, resume: bool = False) -> Path:
+    """`resume`: sigue la rama del intento anterior, si quedó."""
     from . import projects
     wt = projects.root() / BRANCHES / f"{base.name}--{task_id}"
     wt.parent.mkdir(exist_ok=True)
     if wt.exists():
         _git(base, "worktree", "remove", "--force", str(wt), check=False)
     _git(base, "worktree", "prune", check=False)
-    _git(base, "branch", "-D", f"tarea/{task_id}", check=False)
-    _git(base, "worktree", "add", "-q", "-b", f"tarea/{task_id}", str(wt), "HEAD")
+    if resume and _git(base, "branch", "--list", f"tarea/{task_id}", check=False).strip():
+        _git(base, "worktree", "add", "-q", str(wt), f"tarea/{task_id}")
+    else:
+        _git(base, "branch", "-D", f"tarea/{task_id}", check=False)
+        _git(base, "worktree", "add", "-q", "-b", f"tarea/{task_id}", str(wt), "HEAD")
     from .project_import import for_branch
     for_branch(base, wt)
     return wt
@@ -158,11 +166,11 @@ def _notes_union(base: Path) -> None:
         f.write_text(text + ("" if not text or text.endswith("\n") else "\n") + line + "\n")
 
 
-def _commit_branch(wt: Path, task: dict, agent: str) -> None:
+def _commit_branch(wt: Path, task: dict, agent: str, how: str = "hecha") -> None:
     if _git(wt, "status", "--porcelain", check=False).strip():
         _git(wt, "add", "-A")
         title = re.sub(r"\s+", " ", task.get("title") or "")[:90]
-        _git(wt, "commit", "-q", "-m", f"{task['id']}: {title} ({agent}, hecha)")
+        _git(wt, "commit", "-q", "-m", f"{task['id']}: {title} ({agent}, {how})")
 
 
 def bring_changes(base: Path, wt: Path, task: dict, agent: str) -> list[str]:
@@ -226,6 +234,12 @@ def close_branch(base: Path, wt: Path, task: dict, agent: str, ok: bool, notes: 
                     _git(base, "merge", "--abort", check=False)
                     problem = (T("el trabajo quedó en la rama {0} pero no se pudo integrar al proyecto ({1}): choca con "
                                  "cambios de otra tarea. Reintentala para que lo rehaga sobre lo nuevo.", branch, e))
+        else:                                         # lo hecho queda en la rama, para el próximo intento
+            _git(wt, "merge", "--abort", check=False)
+            try:
+                _commit_branch(wt, task, agent, "a medias")
+            except Exception as e:  # noqa: BLE001
+                log.warning("trabajador: no pude guardar lo hecho en %s: %s", task["id"], e)
     finally:
         _git(base, "worktree", "remove", "--force", str(wt), check=False)
         if ok and not problem:
@@ -245,8 +259,13 @@ class Job:
     why_stopped: str = ""
     model: str = ""                      # con cuál trabaja ahora (puede cambiar a mitad de la tarea)
     cut: dict | None = None              # su modelo llegó al tope por día mientras trabajaba
-    problem: str = ""                    # por qué no puede ni arrancar
+    problem: str = ""                    # se quedó sin modelo para seguir: por qué…
+    lost: str = ""                       # …y qué clase de problema es (ver model_down)
     waiting: bool = False                # cambió de modelo y espera lugar en ese servidor
+    folder: str = ""                     # dónde trabaja de verdad: el proyecto o su rama aparte
+    step: str = "start"                  # start · work (OpenCode) · check (verificación) · rest (el servicio pidió esperar)
+    silent: bool = False                 # se cortó porque OpenCode no daba señales
+    halted: bool = False                 # la detuvo una persona
     said: list = field(default_factory=list)      # avisos de la HMI sobre la corrida: [(cuándo, texto)]
 
     def say(self, text: str) -> None:
@@ -255,6 +274,100 @@ class Job:
 
 
 jobs: dict[str, Job] = {}            # tarea → trabajo en curso
+
+
+held: dict[str, dict] = {}           # tarea en la cola → {"text", "since", "needs"}: por qué todavía no arranca
+
+
+def _who(url: str, but: str = "") -> str:
+    return ", ".join(sorted({j.agent.capitalize() for j in list(jobs.values()) if j.node == url and not j.waiting and j.task != but}))
+
+
+def _server(url: str) -> str:
+    from .nodes import find
+    return getattr(find(url), "name", "") or url
+
+
+def doing(task_id: str, status: str) -> dict | None:
+    """En qué está una tarea abierta: {"kind": "wait"|"check"|"work", "text"}. Lo muestran igual la lista, el detalle y
+    el mapa de Estado: el tablero solo sabe que está «tomada»."""
+    job = jobs.get(task_id)
+    if job and status in ("running", "claimed"):
+        if job.waiting:
+            who = _who(job.node, task_id)
+            return {"kind": "wait", "text": T("Espera lugar en {0}: lo está usando {1}", _server(job.node), who) if who
+                    else T("Espera lugar en {0}", _server(job.node))}
+        if job.step == "rest":
+            return {"kind": "wait", "text": T("El servicio pidió esperar un poco")}
+        if job.step == "check":
+            return {"kind": "check", "text": T("Verificando el trabajo")}
+        return {"kind": "work", "text": ""}
+    if status != "ready":
+        return None
+    why, n = (held.get(task_id) or {}).get("text", ""), (_tries().get(task_id) or {}).get("n", 0)
+    again = T("Intento {0} de {1}", n + 1, RETRIES + 1) if n else ""
+    text = ". ".join(x for x in (again, why) if x)
+    return {"kind": "wait", "text": text} if text else None
+
+
+# ---------------------------------------------------------------- reintentos
+_tries_lock = threading.Lock()
+
+
+def _tries() -> dict[str, dict]:
+    """tarea → {"n": intentos que no salieron, "waits", "why", "branch", "fresh"}. Se olvida al terminar o bloquearse."""
+    try:
+        d = json.loads((settings.data_dir / "retries.json").read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _set_try(task_id: str, value: dict | None) -> None:
+    with _tries_lock:
+        d = _tries()
+        if value is None and task_id not in d:
+            return
+        d.pop(task_id, None)
+        if value is not None:
+            d[task_id] = value
+        p = settings.data_dir / "retries.json"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False))
+        tmp.replace(p)
+
+
+async def _again(job: Job, task: dict, res: dict, branched: bool) -> bool:
+    """La tarea no salió: vuelve sola a la cola, con lo hecho guardado. False = ya se intentó bastante: que decida
+    una persona. Si lo que faltó fue el modelo no gasta un intento: arranca cuando haya con qué (ver pick)."""
+    from .team_actions import run_hermes
+    if job.halted or res["reason"] == "detenida":
+        return False
+    old = _tries().get(task["id"]) or {}
+    n, waits = old.get("n", 0), old.get("waits", 0)
+    if res.get("wait"):
+        waits += 1
+        note = T("Vuelve a la cola y sigue sola cuando haya un modelo: {0}", job.problem or res["reason"])
+    else:
+        n += 1
+        note = T("El intento {0} no salió: {1}. Lo reintenta solo.", n, res["reason"])
+    if n > RETRIES or waits > MODEL_WAITS:
+        return False
+    _set_try(task["id"], {"n": n, "waits": waits, "why": res["reason"][:1500], "branch": branched, "fresh": bool(res.get("fresh"))})
+    said = "".join(f"{text}\n" for _, text in job.said)
+    try:
+        await run_hermes("kanban", "reclaim", task["id"])
+    except Exception as e:  # noqa: BLE001
+        log.warning("trabajador: no pude devolver %s a la cola: %s", task["id"], e)
+        _set_try(task["id"], old or None)
+        return False
+    log.info("trabajador: %s %s: %s", task["id"], job.agent, note[:300])
+    try:
+        await run_hermes("kanban", "comment", task["id"], said + note, "--author", job.agent)
+    except Exception as e:  # noqa: BLE001 — es solo el comentario
+        log.warning("trabajador: no pude comentar %s: %s", task["id"], e)
+    return True
 
 
 # ---------------------------------------------------------------- qué hay para hacer
@@ -322,28 +435,44 @@ def node_slots() -> dict[str, int]:
 
 
 def pick(ready: list[dict]) -> list[dict]:
-    """Las que pueden arrancar ya: una por agente, y en cada servidor hasta sus lugares libres."""
+    """Las que pueden arrancar ya: una por agente, y en cada servidor hasta sus lugares libres. De las demás anota en
+    `held` qué esperan."""
+    from . import model_down
     from .nodes import place, short_model, NodeError
+    waiting: dict[str, dict] = {}
+
+    def hold(t: dict, text: str, needs: bool = False) -> None:
+        waiting[t["id"]] = {"text": text, "needs": needs, "since": (held.get(t["id"]) or {}).get("since") or time.time(),
+                            "told": (held.get(t["id"]) or {}).get("told", False)}
     slots, busy = node_slots(), running_by_node()
     busy_agents = {j.agent for j in jobs.values()}
     out = []
     for t in ready:
         a = t["assignee"]
-        if a in busy_agents or t["id"] in jobs:
+        if t["id"] in jobs:
+            continue
+        if a in busy_agents:
+            hold(t, T("{0} está con otra tarea", a.capitalize()))
             continue
         try:
             now = place(a, t.get("body") or "")
         except (NodeError, Exception):  # noqa: BLE001
             continue
         url, stuck = now["url"], now.get("why") if now["id"] == now.get("chosen") else ""
-        if stuck and not url:                                    # sin cupo y sin reemplazo: espera a que vuelva
+        if stuck:                                                # no atiende y no hay reemplazo: espera a que vuelva
+            kind = (model_down.down(now["id"]) or {}).get("kind", "")
+            hold(t, T("Espera a su modelo: {0}", stuck), needs=kind not in ("quota", "limit"))
             continue
         if url and busy.get(url, 0) >= slots.get(url, 1):        # url "": modelo de internet, sin cupo de servidor
+            who = ", ".join(x for x in [_who(url), *(o["assignee"].capitalize() for o in out if o["node"] == url)] if x)
+            hold(t, T("Espera lugar en {0}: lo está usando {1}", _server(url), who) if who else T("Espera lugar en {0}", _server(url)))
             continue
         busy[url] = busy.get(url, 0) + 1
         busy_agents.add(a)
-        out.append({**t, "node": url, "model": now["id"], "problem": stuck or "",
-                    "instead": T("{0}: trabajo con {1}", now["why"], short_model(now["id"])) if now.get("why") and not stuck else ""})
+        out.append({**t, "node": url, "model": now["id"],
+                    "instead": T("{0}: trabajo con {1}", now["why"], short_model(now["id"])) if now.get("why") else ""})
+    held.clear()
+    held.update(waiting)
     return out
 
 
@@ -448,7 +577,7 @@ def _take_place(job: Job, url: str) -> bool:
                 job.waiting = False
                 return True
         if not told:
-            job.say(T("Espera su turno: ese servidor está ocupado con otra tarea."))
+            job.say(T("Espera lugar en {0}. Sigue sola apenas se libere.", _server(url)))
             told = True
         if time.time() > end or job.stop.wait(TICK):
             job.waiting = False
@@ -488,7 +617,7 @@ def _change_model(job: Job, v: dict, tried: set[str]) -> str:
         _tell_people(T("Un modelo de internet necesita tu atención"), f"{nodes.short_model(job.model)}: {why}", job.task)
     other = model_down.substitute(job.model, free_places(), tried)
     if not other:
-        job.problem = why
+        job.problem, job.lost = why, v["kind"]
         model_log.stopped(job.agent, job.task, model_for(job.agent), job.model, why)
         return ""
     model_log.switched(job.agent, job.task, model_for(job.agent), other, v["kind"], why)
@@ -505,10 +634,11 @@ def _change_model(job: Job, v: dict, tried: set[str]) -> str:
 # ---------------------------------------------------------------- correr y verificar
 
 def _watch_loops(job: Job, workspace: str) -> None:
-    """Mira los pasos de OpenCode mientras trabaja; si repite la misma acción, corta la corrida."""
+    """Mira los pasos de OpenCode mientras trabaja; si repite la misma acción o no da señales, corta la corrida."""
     from . import live, sandbox, services
     after, looks = 0, 0
     calls: list[tuple] = []
+    seen, using = time.time(), {}                 # última señal, y en qué anda cada herramienta
     while not job.stop.wait(10):
         looks += 1
         if looks % 3 == 0 and not job.waiting and not job.cut:
@@ -518,7 +648,19 @@ def _watch_loops(job: Job, workspace: str) -> None:
                 log.exception("trabajador: no pude mirar el tope")
             if job.cut and job.container:
                 sandbox.kill(job.container)
+        before = after
         items, after = live.opencode_steps(workspace, job.started, after)
+        using.update({it["id"]: it.get("status") for it in items if it.get("kind") == "call"})
+        if job.waiting or job.step != "work":
+            seen = time.time()
+            using.clear()
+        elif after != before or any(s in ("running", "pending") for s in using.values()):    # un comando largo no es silencio
+            seen = time.time()
+        elif time.time() - seen > SILENT and not job.silent:
+            job.silent, seen = True, time.time()
+            log.warning("trabajador: %s %s: OpenCode sin señales hace %d s: lo corto", job.task, job.agent, SILENT)
+            if job.container:
+                sandbox.kill(job.container)
         for it in items:
             if it.get("kind") == "call" and it.get("status") in ("completed", "error"):
                 calls.append((it.get("tool"), it.get("args")))
@@ -529,6 +671,7 @@ def _watch_loops(job: Job, workspace: str) -> None:
             if job.container:
                 sandbox.kill(job.container)
             calls.clear()
+            using.clear()
 
 
 def verify(workspace: str, changed: list[str], card: dict, slug: str = "", known: set[str] | None = None) -> tuple[bool, list[str]]:
@@ -582,6 +725,11 @@ PERMISSIONS = {
 }
 
 
+AGAIN = """
+
+Esta tarea ya se intentó y no salió: {why}
+No empieces de cero: mirá qué quedó hecho en la carpeta (git status, git log, git diff) y seguí desde ahí. Si lo que falló fue la \
+forma de hacerlo, probá otra."""
 CARRY_ON = """El modelo que venía haciendo esta tarea dejó de responder y seguís vos (o volvió, y seguís). Mirá qué quedó hecho en la carpeta (git
 status, git diff), completá lo que falte del pedido y cerrá con el resumen corto."""
 
@@ -616,13 +764,10 @@ def run_task(job: Job, task: dict) -> dict:
     kind = project_kind(task.get("slug") or "")
     card["writes"] = kind == "docs" and card["role"] == "research"      # ahí el informe es el trabajo, no un comentario
     own, wanted = model_for(job.agent), model_for(job.agent, task.get("body") or "")
-    if job.problem:                          # su modelo no puede trabajar y no hay otro: que se sepa ya
-        model_log.stopped(job.agent, job.task, own, job.model or wanted, job.problem)
-        return {"ok": False, "summary": "", "report": [job.problem], "reason": _no_model(job)}
     job.model = job.model or wanted
     why = model_down.problem(wanted) if job.model != wanted else ""
     model_log.started(job.agent, job.task, own, wanted, job.model, (model_down.down(wanted) or {}).get("kind", "") if why else "", why)
-    prompt = build_prompt(task, card)
+    prompt = build_prompt(task, card) + (AGAIN.format(why=task["again"]) if task.get("again") else "")
     known = None                             # importado: qué fallaba ya, para no cargárselo a esta tarea
     if task.get("slug") and project_import.info(task["slug"]) and not read_only(card):
         known = known_failures(workspace)
@@ -641,17 +786,27 @@ def run_task(job: Job, task: dict) -> dict:
     env, variant = setup()
     watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
     watcher.start()
-    session, texts, report, ok, round_, tried, waits = "", [], [], False, 1, {job.model}, 0
+    session, texts, report, ok, round_, tried, waits, quiet = "", [], [], False, 1, {job.model}, 0, 0
     try:
         message = prompt
         while True:
             job.why_stopped = ""
             refused = model_down.Refused(job.model)
+            job.step, job.silent = "work", False
             res = run_opencode(workspace, job.model, message, session=session, title=task["title"], timeout=RUN_TIMEOUT,
                                agent="plan" if read_only(card) else "", name=job.container, extra_env=env,
                                variant=variant, give_up=refused)
             worked = bool(res.get("text") or res.get("tools"))
             kind, detail = ("", "") if job.why_stopped or job.stop.is_set() else _trouble(refused, res)
+            job.step = "check"
+            if job.silent and not kind and not job.stop.is_set():
+                quiet += 1
+                if quiet == 1:                              # la primera vez, el mismo: suele alcanzar
+                    job.say(T("No daba señales hace {0} min: lo corté y lo retomo.", SILENT // 60))
+                    session = res.get("session") or session
+                    message = CARRY_ON if session else prompt
+                    continue
+                kind, detail = "down", T("no contestó nada en {0} min", SILENT // 60)
             cut, job.cut = job.cut, None
             if cut and not job.stop.is_set() and (res.get("code") or res.get("errors")):      # si justo terminó, vale
                 kind = "limit"
@@ -667,6 +822,7 @@ def run_task(job: Job, task: dict) -> dict:
                         waits += 1
                         rest = max(1, round(v["until"] - time.time()))
                         job.say(T("El servicio pidió esperar un poco: sigo en {0} s.", rest))
+                        job.step = "rest"
                         job.stop.wait(rest)
                         continue
                     v = {"kind": "down", "why": T("el servicio corta a cada rato"), "until": time.time() + model_down.REST["down"]}
@@ -674,7 +830,8 @@ def run_task(job: Job, task: dict) -> dict:
                     if job.stop.is_set():
                         return {"ok": False, "reason": "detenida", "summary": "", "report": report}
                     report = [job.problem or T("no hubo lugar en el servidor para seguir con otro modelo")]
-                    return {"ok": False, "summary": (texts[-1] if texts else "")[:3000], "report": report, "reason": _no_model(job)}
+                    return {"ok": False, "summary": (texts[-1] if texts else "")[:3000], "report": report, "reason": _no_model(job),
+                            "wait": job.lost != "context"}         # no entró en el contexto: esperar no lo arregla
                 env, variant = setup()
                 continue
             if worked and not res.get("errors"):
@@ -684,7 +841,7 @@ def run_task(job: Job, task: dict) -> dict:
                 texts.append(res["text"][-1])
             if job.stop.is_set() and not job.why_stopped:
                 return {"ok": False, "reason": "detenida", "summary": "", "report": report}
-            changed = changed_files(workspace, before)
+            changed = sorted({*changed_files(workspace, before), *(task.get("had") or [])})
             problems = []
             if res.get("timed_out"):
                 problems.append(T("OpenCode tardó más de {0} min", RUN_TIMEOUT // 60))
@@ -736,15 +893,21 @@ async def _finish(job: Job, task: dict, res: dict) -> None:
         elif res["reason"] == "detenida":
             pass                                     # la detuvo una persona: ya la bloqueó quien la detuvo
         else:
-            await run_hermes("kanban", "block", task["id"], T("No pude terminarla: {0}", res['reason']))
+            n = (_tries().get(task["id"]) or {}).get("n", 0)
+            await run_hermes("kanban", "block", task["id"], T("Lo intenté {0} veces y no salió: {1}", n + 1, res["reason"]) if n
+                             else T("No pude terminarla: {0}", res["reason"]))
     except TeamError as e:
         log.warning("trabajador: no pude cerrar %s: %s", task["id"], e)
+    # si la desbloquean, sigue desde lo que quedó hecho, con los intentos de nuevo en cero
+    _set_try(task["id"], None if res["ok"] else {"n": 0, "waits": 0, "why": res["reason"][:1500], "branch": bool(res.get("branched")),
+                                                 "fresh": bool(res.get("fresh"))})
 
 
 async def _work(t: dict) -> None:
     from . import team
-    job = Job(task=t["id"], agent=t["assignee"], node=t["node"], model=t.get("model") or "", problem=t.get("problem") or "")
+    job = Job(task=t["id"], agent=t["assignee"], node=t["node"], model=t.get("model") or "")
     jobs[t["id"]] = job
+    held.pop(t["id"], None)
     if t.get("instead"):
         job.say(t["instead"][0].upper() + t["instead"][1:] + ".")
     try:
@@ -765,12 +928,22 @@ async def _work(t: dict) -> None:
         from . import projects
         base = Path(task["workspace"]).resolve()
         job.workspace = str(base)
+        job.folder = job.workspace
         branch, notes = None, ""
+        old = _tries().get(t["id"]) or {}
+        if old:
+            task["again"] = old.get("why") or ""
         if base.parent == projects.root().resolve():
             task["slug"] = base.name
-            if await asyncio.to_thread(shares_project, base, t["id"], job.agent):
-                branch = await asyncio.to_thread(open_branch, base, t["id"])
-                task["workspace"] = str(branch)
+            left = await asyncio.to_thread(_left_in, base) if old and not old.get("branch") else []
+            if left and not any(j is not job and j.folder == str(base) for j in list(jobs.values())):
+                task["had"] = left                       # lo del intento anterior está sin guardar en el proyecto: sigue ahí
+            elif old.get("branch") or await asyncio.to_thread(shares_project, base, t["id"], job.agent):
+                resume = bool(old.get("branch")) and not old.get("fresh")
+                branch = await asyncio.to_thread(open_branch, base, t["id"], resume)
+                if resume:
+                    task["had"] = (await asyncio.to_thread(_git, base, "diff", "--name-only", f"HEAD...tarea/{t['id']}", check=False)).splitlines()
+                task["workspace"] = job.folder = str(branch)
                 notes = _read(branch / projects.guide_names(branch)[1])
         log.info("trabajador: %s empieza %s («%s») en %s%s", job.agent, t["id"], task["title"][:60], job.node,
                  " (en una rama aparte)" if branch else "")
@@ -783,7 +956,9 @@ async def _work(t: dict) -> None:
                 res = {**res, "ok": False, "reason": problem}
         log.info("trabajador: %s %s: %s en %d s", job.agent, t["id"], "terminó" if res["ok"] else "no pudo",
                  int(time.time() - job.started))
-        await _finish(job, task, res)
+        if not res["ok"] and await _again(job, task, res, branch is not None):
+            return
+        await _finish(job, task, {**res, "branched": branch is not None})
     except Exception:  # noqa: BLE001 — una tarea rota no frena al trabajador
         log.exception("trabajador: %s falló", t["id"])
         try:                                     # si no, quedaría "trabajando" para siempre, y frenado lo que la espera
@@ -793,6 +968,12 @@ async def _work(t: dict) -> None:
             log.exception("trabajador: no pude bloquear %s", t["id"])
     finally:
         jobs.pop(t["id"], None)
+
+
+def _left_in(base: Path) -> list[str]:
+    """Archivos con cambios sin guardar en el proyecto."""
+    out = _git(base, "status", "--porcelain", "-uall", check=False).splitlines()
+    return [ln[3:].split(" -> ")[-1].strip('"') for ln in out if ln[3:].strip()]
 
 
 def _join(job: Job, task: dict, base: Path, wt: Path, res: dict) -> dict:
@@ -809,7 +990,7 @@ def _join(job: Job, task: dict, base: Path, wt: Path, res: dict) -> dict:
     if not again["ok"] or left:
         if again["reason"] == "detenida":
             return again
-        return {**again, "ok": False, "summary": res["summary"],
+        return {**again, "ok": False, "summary": res["summary"], "fresh": True,      # rehacerla sobre lo nuevo
                 "reason": T("chocó con otra tarea en {0} y no se pudo juntar solo", ", ".join(left or files))
                 + (f": {again['reason']}" if again["reason"] else "")}
     note = T("Chocaba con otra tarea en {0}: quedó junto lo de las dos.", ", ".join(files))
@@ -822,6 +1003,7 @@ async def stop(task_id: str) -> bool:
     job = jobs.get(task_id)
     if not job:
         return False
+    job.halted = True
     job.stop.set()
     if job.container:
         await asyncio.to_thread(sandbox.kill, job.container)
@@ -831,6 +1013,14 @@ async def stop(task_id: str) -> bool:
 def container_name(agent: str, task_id: str) -> str:
     from . import sandbox
     return f"hmi-w-{sandbox.safe_name(agent)}-{task_id[-8:]}"
+
+
+def _ask_for_help() -> None:
+    """Tareas que esperan un modelo por algo que no se arregla esperando (servidor apagado, clave, saldo): se avisa una vez."""
+    for tid, h in list(held.items()):
+        if h["needs"] and not h["told"] and time.time() - h["since"] > NEEDS_YOU:
+            h["told"] = True
+            _tell_people(T("Una tarea espera un modelo"), h["text"], tid)
 
 
 async def recover() -> None:
@@ -867,6 +1057,7 @@ async def loop() -> None:
         try:
             for t in await asyncio.to_thread(lambda: pick(ready_tasks(crew.names()))):
                 asyncio.create_task(_work(t))
+            await asyncio.to_thread(_ask_for_help)
         except Exception:  # noqa: BLE001
             log.exception("trabajador")
         await asyncio.sleep(TICK)

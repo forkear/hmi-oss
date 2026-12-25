@@ -827,7 +827,6 @@
  "chocó con otra tarea en {0} y no se pudo juntar solo": "it clashed with another task in {0} and couldn't be combined automatically",
  "está en internet: elegilo vos en cada agente": "it's on the internet: choose it yourself for each agent",
  "hubo un error interno; reintentala": "there was an internal error; try it again",
- "Espera su turno: ese servidor está ocupado con otra tarea.": "Waiting its turn: that server is busy with another task.",
  "No la creé de nuevo: ya está la tarea {0}.": "I did not create it again: there is already the task {0}.",
  "bloqueada": "blocked",
  "en cola": "queued",
@@ -867,5 +866,18 @@
  "sin modelo elegido": "no model chosen",
  "su servidor no responde": "its server is not responding",
  "{0} tokens": "{0} tokens",
- "{0} {1}. Sigo con {2}.": "{0} {1}. Going on with {2}."
+ "{0} {1}. Sigo con {2}.": "{0} {1}. Going on with {2}.",
+ "Espera lugar en {0}: lo está usando {1}": "Waiting for a slot on {0}: {1} is using it",
+ "Espera lugar en {0}": "Waiting for a slot on {0}",
+ "El servicio pidió esperar un poco": "The service asked to wait a bit",
+ "Verificando el trabajo": "Checking the work",
+ "Intento {0} de {1}": "Attempt {0} of {1}",
+ "Vuelve a la cola y sigue sola cuando haya un modelo: {0}": "Back in the queue; it goes on by itself when there is a model: {0}",
+ "El intento {0} no salió: {1}. Lo reintenta solo.": "Attempt {0} didn't work: {1}. It retries by itself.",
+ "{0} está con otra tarea": "{0} is on another task",
+ "Espera a su modelo: {0}": "Waiting for its model: {0}",
+ "Espera lugar en {0}. Sigue sola apenas se libere.": "Waiting for a slot on {0}. It goes on as soon as there is one.",
+ "No daba señales hace {0} min: lo corté y lo retomo.": "No signal for {0} min: I stopped it and I'm picking it up again.",
+ "Lo intenté {0} veces y no salió: {1}": "I tried {0} times and it didn't work: {1}",
+ "Una tarea espera un modelo": "A task is waiting for a model"
 }
