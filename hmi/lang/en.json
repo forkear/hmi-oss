@@ -851,5 +851,21 @@
  "vuelve el {0} cerca de las {1}": "back on {0} at about {1}",
  "Un modelo de internet necesita tu atención": "An internet model needs your attention",
  "El servicio pidió esperar un poco: sigo en {0} s.": "The service asked to wait a little: going on in {0} s.",
- "el servicio corta a cada rato": "the service keeps cutting off"
+ "el servicio corta a cada rato": "the service keeps cutting off",
+ "A la clave le quedan US$ {0} de su tope": "The key has US$ {0} left of its cap",
+ "Gratis de OpenCode": "Free from OpenCode",
+ "La clave no tiene tope puesto en OpenRouter": "The key has no cap set in OpenRouter",
+ "Saldo: {0}": "Balance: {0}",
+ "Sin tope.": "No cap.",
+ "Tope guardado.": "Cap saved.",
+ "con cupo": "quota available",
+ "con cupo · {0}% del tope de hoy": "quota available · {0}% of today's cap",
+ "en lugar de {0}: {1}": "instead of {0}: {1}",
+ "ese servicio no está en la lista": "that service is not on the list",
+ "llegó al tope por día que le pusiste ({0})": "reached the daily cap you set ({0})",
+ "no atendía": "it was not answering",
+ "sin modelo elegido": "no model chosen",
+ "su servidor no responde": "its server is not responding",
+ "{0} tokens": "{0} tokens",
+ "{0} {1}. Sigo con {2}.": "{0} {1}. Going on with {2}."
 }

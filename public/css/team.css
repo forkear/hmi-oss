@@ -930,6 +930,11 @@ button.ag:hover { border-color: var(--stroke-hi); background: var(--surface-hi);
 .ag--still .ag__state > span { white-space: normal; }
 .ag--still .ag__state { align-items: flex-start; }
 .ag--still .ag__dot { margin-top: 6px; }
+.ag__runs { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.ag__runs i { flex: none; padding: 0 7px; border: 1px solid currentColor; border-radius: 999px; font: 600 11px/1.5 var(--font); color: var(--ok); }
+.ag__runs.is-sub i { color: var(--yel); }
+.ag__runs.is-bad i, .ag__runs.is-bad span { color: var(--mag-2); }
+.ag__runs span { min-width: 0; overflow-wrap: anywhere; }
 .ag__state em { font-style: normal; color: var(--cyan); }
 .ag__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); }
 .ag.is-ready { --dot: #39ff88; }

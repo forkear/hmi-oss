@@ -189,7 +189,7 @@ export function installSettings(TeamView, k) {
       this.visionSection(),
       m ? this._internet(m) : null,
       h("button.sys-btn.cfg-wide", { type: "button", disabled: !!this.nodesBusy, on: { click: () => {
-        this.nodesBusy = true; this.d.send({ type: "nodes", refresh: true }); this.d.send({ type: "opencode", refresh: true }); this.render();
+        this.nodesBusy = true; this.d.send({ type: "services", refresh: true }); this.d.send({ type: "nodes", refresh: true }); this.d.send({ type: "opencode", refresh: true }); this.render();
       } } }, this.nodesBusy ? T("Consultando…") : T("Volver a consultar los servidores")),
     ].flat() };
   };
@@ -286,12 +286,15 @@ export function installSettings(TeamView, k) {
     const free = (m.models || []).filter((id) => id.startsWith("opencode/"));
     const have = new Set((m.accounts || []).map((a) => a.id)), left = (m.catalog || []).filter((c) => !have.has(c.id));
     const st = this.accDraft ??= {};
+    if (!this._svcAsked) { this._svcAsked = true; this.d.send({ type: "services" }); }
+    const svc = new Map((this.services || []).map((s) => [s.id, s]));
     if (!left.some((c) => c.id === st.provider)) st.provider = left[0]?.id || "";
-    const rows = [line("chip", T("Gratis de OpenCode"), free.length ? T`${free.length} modelos, sin cuenta: ${free.map((id) => id.slice(9)).join(", ")}` : T("No aparecen: hace falta salir a internet"))];
+    const rows = [line("chip", T("Gratis de OpenCode"), free.length ? T`${free.length} modelos, sin cuenta: ${free.map((id) => id.slice(9)).join(", ")}` : T("No aparecen: hace falta salir a internet"), null, this._service(svc.get("opencode-free")))];
+    for (const s of svc.values()) if (s.id !== "opencode-free" && !have.has(s.id)) rows.push(line("chip", s.name, T("Servidor cargado por su dirección"), null, this._service(s)));
     for (const a of m.accounts || []) rows.push(line("chip", a.name, T`${count(a.id)} modelos`, can("opencode_account_remove") ? h("button.sys-btn.sys-btn--danger", { type: "button", on: { click: () => {
       if (st.sure !== a.id) { st.sure = a.id; this.render(); return; }
       st.sure = ""; this.d.send({ type: "opencode_account_remove", provider: a.id });
-    } } }, st.sure === a.id ? T("¿Seguro?") : T("Quitar")) : null));
+    } } }, st.sure === a.id ? T("¿Seguro?") : T("Quitar")) : null, this._service(svc.get(a.id))));
     if (left.length && can("opencode_account_add")) {
       if (!st.open) rows.push(tap("note", T("Agregar una cuenta"), T("OpenRouter, DeepSeek, Anthropic, OpenAI…"), () => { st.open = true; this.render(); }));
       else {
@@ -308,6 +311,38 @@ export function installSettings(TeamView, k) {
       }
     }
     return [grp(T("De internet"), rows), h("p.tv-hint", T("Con estos, el código de la tarea sale de tu red. Se eligen en «Para programar» o en los ajustes de cada agente."))];
+  };
+
+  /** Un servicio: lo que gastó la HMI, lo que queda (si el servicio lo dice) y el tope por día. */
+  P._service = function (s) {
+    if (!s) return null;
+    const num = (n) => n1(Math.round(n), 0);
+    const say = (x) => [T`${num(x.tokens)} tokens`, x.usd >= 0.005 ? `US$ ${x.usd.toFixed(2)}` : null].filter(Boolean).join(" · ");
+    const cap = s.limit, mine = can("service_limit"), d = this.svcDraft?.id === s.id ? this.svcDraft : null;
+    const pct = cap ? Math.min(100, 100 * s.today[cap.unit] / cap.value) : 0;
+    const save = (value) => { this.d.send({ type: "service_limit", id: s.id, unit: d?.unit || "tokens", value }); this.svcDraft = null; this.render(); };
+    const val = d ? h("input.tv-input", { "data-keep": `svc-${s.id}`, type: "number", inputmode: "decimal", min: "0", step: "any", value: d.value, placeholder: d.unit === "usd" ? "2" : "500000", "aria-label": T("Tope por día"), on: { input: (e) => { d.value = e.target.value; } } }) : null;
+    return [
+      s.trouble ? bad(s.trouble[0].toUpperCase() + s.trouble.slice(1)) : null,
+      h("p.sy-row__s", T`Gastó la HMI hoy: ${say(s.today)}. Este mes: ${say(s.month)}.`),
+      s.left ? h("p.sy-row__s", s.left) : null,
+      cap ? h(`div.sy-gauge.is-${s.full ? "bad" : pct > 80 ? "wait" : "ok"}.cfg-cap`, h("div.sy-gauge__bar", { role: "img", "aria-label": T`${Math.round(pct)}% del tope de hoy` }, h("i", { style: `width:${pct}%` }))) : null,
+      cap ? h("p.sy-row__s", s.full ? T`Llegó al tope de hoy (${cap.unit === "usd" ? `US$ ${cap.value}` : T`${num(cap.value)} tokens`}): los agentes siguen con otro modelo hasta mañana.`
+        : T`Tope por día: ${cap.unit === "usd" ? `US$ ${cap.value}` : T`${num(cap.value)} tokens`}`) : null,
+      d ? [h("div.tv-row2.cfg-capform", field(T("Tope por día"), val), field(T("En"), h("select.tv-input", { on: { change: (e) => { d.unit = e.target.value; e.target.blur(); this.render(); } } },
+        [["tokens", T("tokens")], ["usd", T("dólares")]].map(([v, t]) => h("option", { value: v, selected: v === d.unit }, t))))),
+        h("p.sy-row__s", d.unit === "usd" ? T("Solo cuenta si OpenCode conoce el precio del modelo. Si el gasto queda en cero, usá tokens.") : T("Cuenta lo nuevo que lee el modelo y lo que escribe. Vale para los agentes, no para charlar.")),
+        h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "button", on: { click: () => save(Number(val.value) || 0) } }, T("Guardar")),
+          cap ? h("button.sys-btn.sys-btn--danger", { type: "button", on: { click: () => save(0) } }, T("Sacar el tope")) : null,
+          h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: () => { this.svcDraft = null; this.render(); } } }, T("Cancelar")))]
+        : mine ? h("div.sy-acts", h("button.sys-btn", { type: "button", on: { click: () => { this.svcDraft = { id: s.id, unit: cap?.unit || "tokens", value: cap?.value || "" }; this.render(); } } }, cap ? T("Cambiar el tope") : T("Poner un tope por día"))) : null,
+    ];
+  };
+  P.setServices = function (m) {
+    if (m.error) { this.d.toast(m.error); return; }
+    this.services = m.items || this.services;
+    if (m.message) this.d.toast(m.message);
+    if (on(this, "models")) this._soft();
   };
 
   // ============================================================ un modelo

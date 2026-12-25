@@ -1905,6 +1905,9 @@ a.tv-btn { text-decoration: none; }
 .sy-gauge__v { font: 600 21px/1.3 var(--font); font-variant-numeric: tabular-nums; color: #fff; white-space: nowrap; }
 .sy-gauge__v small { font-size: 13px; font-weight: 500; color: var(--muted); }
 .sy-gauge__bar { height: 4px; margin: 6px 0; border-radius: 2px; background: rgba(130, 160, 220, 0.16); overflow: hidden; }
+.cfg-capform { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.cfg-capform > * { flex: 1 1 0; min-width: 0; }
+.cfg-cap { flex: none; padding: 0; }
 .sy-gauge__bar i { display: block; height: 100%; border-radius: 2px; background: var(--cyan); }
 .sy-gauge:not(.is-ok) .sy-gauge__bar i { background: var(--st); }
 .sy-gauge:not(.is-ok) .sy-gauge__v { color: var(--st); }

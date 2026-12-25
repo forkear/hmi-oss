@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from hmi import model_down as D, nodes, opencode_bridge, proposals, sandbox, team, worker
+from hmi import model_down as D, nodes, opencode_bridge, proposals, sandbox, services, team, usage, worker
 
 LIMIT = ('timestamp=x level=ERROR message="stream error" providerID=opencode modelID=m small=false agent=build '
          'error.error="AI_APICallError: Free usage limit reached. Free models work in OpenCode (https://opencode.ai)"\n')
@@ -30,6 +30,12 @@ def house(tmp_path, monkeypatch):
     monkeypatch.setattr(team, "_models_cache", (time.time(), [FREE, "opencode/mimo-free", "opencode/pago"]))
     monkeypatch.setattr(worker, "node_slots", lambda: {node.url: 1})
     monkeypatch.setattr(worker, "TICK", 0.05)
+    monkeypatch.setattr(services, "settings", D.settings)
+    monkeypatch.setattr(usage, "settings", D.settings)
+    monkeypatch.setattr(usage, "sync", lambda force=False: None)
+    monkeypatch.setattr(services, "_spent", (0.0, {}))
+    monkeypatch.setattr(services, "_left", {})
+    monkeypatch.setattr(team, "_auth", lambda: {})
     monkeypatch.setattr(D, "_ask", lambda model: None)                       # ningún test sale a internet
     monkeypatch.setattr("hmi.team_requests.add_news", lambda text: None)
     worker.jobs.clear()
@@ -251,3 +257,96 @@ def test_no_credit_warns_people_once(house, monkeypatch):
     for t in "ab":
         assert worker._change_model(worker.Job(task=t, agent=t, node="", model="deepseek/chat"), v, set()) == LOCAL
     assert len(told) == 1 and "sin saldo" in told[0][1]
+
+
+# ---------------------------------------------------------------- gasto, saldo y tope de cada servicio
+
+def _spend(model, tokens, usd=0.0, ago=0):
+    with usage._db() as con:
+        usage._put(con, id=f"{model}{tokens}{ago}", at=int(time.time() - ago), kind="task", model=model, input=tokens - 10, cached=9999, output=10, cost=usd)
+    services._spent = (0.0, {})
+
+
+def test_spent_today_per_service_without_the_house(house):
+    _spend(FREE, 1000)
+    _spend("opencode/mimo-free", 500)
+    _spend("deepseek/chat", 300, 0.25)
+    _spend(LOCAL, 7000)
+    _spend(FREE, 90_000, ago=40 * 86400)
+    by = services.spent()
+    assert by[services.FREE]["today"]["tokens"] == 1500 and by["deepseek"]["today"] == {"tokens": 300, "usd": 0.25}
+    assert set(by) == {services.FREE, "deepseek"}
+
+
+def test_daily_cap_moves_agents_and_lifts_when_raised(house, monkeypatch):
+    _spend(FREE, 1000)
+    assert D.problem(FREE) == ""
+    services.set_limit(services.FREE, "tokens", 1000)
+    assert "tope" in D.problem(FREE) and "1.000 tokens" in D.problem(FREE) and D.problem(LOCAL) == ""
+    assert D.substitute(FREE) == LOCAL
+    v = services.over(FREE)
+    assert 0 < v["until"] - time.time() <= 86400 + 3600
+    D.mark(FREE, **v)
+    services.set_limit(services.FREE, "tokens", 5000)
+    assert D.problem(FREE) == ""                                             # subirlo vale enseguida
+    services.set_limit(services.FREE, "tokens", 0)
+    assert services.limits() == {}
+    for bad in (("nada", "tokens", 5), (services.FREE, "pesos", 5), (services.FREE, "usd", "x"), (services.FREE, "usd", "nan"), (services.FREE, "usd", -1)):
+        with pytest.raises(services.ServiceError):
+            services.set_limit(*bad)
+
+
+def test_cap_reached_while_working(house, monkeypatch, tmp_path):
+    used = []
+
+    def fake(work, model, message, session="", **k):
+        used.append(model)
+        Path(work, f"{len(used)}.py").write_text("x = 1\n")
+        if len(used) == 1:
+            worker.jobs["t_1"].cut = {"kind": "limit", "why": "llegó al tope", "until": time.time() + 60}
+            return {"session": "s", "text": ["empecé"], "tools": [], "errors": [], "timed_out": False, "code": 137}
+        return {"session": "s", "text": ["hecho"], "tools": [], "errors": [], "timed_out": False, "code": 0}
+    job, go = _run(monkeypatch, tmp_path, fake)
+    assert go()["ok"] and used == [FREE, LOCAL] and "tope" in job.said[0][1]
+
+
+def test_what_is_left_only_where_the_service_says_it(house, monkeypatch):
+    monkeypatch.setattr(team, "_auth", lambda: {k: {"key": f"sk-{k}"} for k in ("deepseek", "openrouter", "openai")})
+    asked = []
+
+    def get(url, headers, timeout):
+        asked.append((url, headers["Authorization"]))
+        body = ({"is_available": True, "balance_infos": [{"currency": "USD", "total_balance": "12.50"}]} if "deepseek" in url
+                else {"data": {"limit": 10, "limit_remaining": 3.2, "usage": 6.8}})
+        return D.httpx.Response(200, json=body)
+    monkeypatch.setattr(services.httpx, "get", get)
+    assert "US$ 12.50" in services.left("deepseek") and "3.20" in services.left("openrouter") and services.left("openai") == ""
+    services.left("deepseek")
+    assert asked == [("https://api.deepseek.com/user/balance", "Bearer sk-deepseek"), ("https://openrouter.ai/api/v1/key", "Bearer sk-openrouter")]
+    names = {s["id"]: s for s in services.listing()}
+    assert set(names) == {services.FREE, "deepseek", "openrouter", "openai"} and "sk-" not in str(names)
+    monkeypatch.setattr(services.httpx, "get", lambda *a, **k: D.httpx.Response(200, text="<html>"))
+    assert services.left("deepseek", refresh=True) == "" and D.problem("deepseek/chat") == ""
+    monkeypatch.setattr(services.httpx, "get", lambda *a, **k: D.httpx.Response(401, text="no"))
+    assert services.left("deepseek", refresh=True) == "" and "clave" in D.problem("deepseek/chat")
+
+
+def test_only_the_owner_sets_caps():
+    from hmi import users
+    assert users.required("service_limit") == "dueno" and users.required("services") == "observador"
+
+
+def test_team_shows_what_each_agent_runs_on(house, monkeypatch):
+    chosen = {"nova": LOCAL, "orion": FREE}
+    monkeypatch.setattr(worker, "model_for", lambda a, body="": chosen[a])
+    run = lambda a: team.runs_on({"id": a, "main": False})          # noqa: E731
+    assert run("nova") == {"model": "qwen", "local": True, "server": "Casa", "state": "ok", "note": ""}
+    assert run("orion")["state"] == "ok" and not run("orion")["local"] and run("orion")["note"] == "con cupo"
+    _spend(FREE, 500)
+    services.set_limit(services.FREE, "tokens", 1000)
+    assert "50%" in run("orion")["note"]
+    D.mark(FREE, "quota", "sin cupo")
+    r = run("orion")
+    assert r["state"] == "sub" and r["local"] and r["model"] == "qwen" and "deepseek-free" in r["note"] and "sin cupo" in r["note"]
+    house.ok = False
+    assert run("orion")["state"] == "bad" and run("orion")["note"] == "sin cupo" and run("nova")["state"] == "bad"

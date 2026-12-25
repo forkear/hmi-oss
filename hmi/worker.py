@@ -244,6 +244,7 @@ class Job:
     stop: threading.Event = field(default_factory=threading.Event)
     why_stopped: str = ""
     model: str = ""                      # con cuál trabaja ahora (puede cambiar a mitad de la tarea)
+    cut: dict | None = None              # su modelo llegó al tope por día mientras trabajaba
     problem: str = ""                    # por qué no puede ni arrancar
     waiting: bool = False                # cambió de modelo y espera lugar en ese servidor
     said: list = field(default_factory=list)      # avisos de la HMI sobre la corrida: [(cuándo, texto)]
@@ -490,7 +491,8 @@ def _change_model(job: Job, v: dict, tried: set[str]) -> str:
         job.problem = why
         return ""
     before, after = nodes.short_model(job.model), nodes.short_model(other)
-    text = T("{0} dejó de atender: {1}. Sigue con {2}.", before, why, after)
+    text = (T("{0} {1}. Sigo con {2}.", before, why, after) if v["kind"] == "limit"
+            else T("{0} dejó de atender: {1}. Sigue con {2}.", before, why, after))
     job.say(text)
     team_requests.add_news(T("{0}, en la tarea {1}: ", job.agent.capitalize(), job.task) + text)
     job.model = other
@@ -502,10 +504,18 @@ def _change_model(job: Job, v: dict, tried: set[str]) -> str:
 
 def _watch_loops(job: Job, workspace: str) -> None:
     """Mira los pasos de OpenCode mientras trabaja; si repite la misma acción, corta la corrida."""
-    from . import live, sandbox
-    after = 0
+    from . import live, sandbox, services
+    after, looks = 0, 0
     calls: list[tuple] = []
     while not job.stop.wait(10):
+        looks += 1
+        if looks % 3 == 0 and not job.waiting and not job.cut:
+            try:
+                job.cut = services.over(job.model)
+            except Exception:  # noqa: BLE001 — contar nunca frena un trabajo
+                log.exception("trabajador: no pude mirar el tope")
+            if job.cut and job.container:
+                sandbox.kill(job.container)
         items, after = live.opencode_steps(workspace, job.started, after)
         for it in items:
             if it.get("kind") == "call" and it.get("status") in ("completed", "error"):
@@ -636,11 +646,16 @@ def run_task(job: Job, task: dict) -> dict:
                                variant=variant, give_up=refused)
             worked = bool(res.get("text") or res.get("tools"))
             kind, detail = ("", "") if job.why_stopped or job.stop.is_set() else _trouble(refused, res)
+            cut, job.cut = job.cut, None
+            if cut and not job.stop.is_set() and (res.get("code") or res.get("errors")):      # si justo terminó, vale
+                kind = "limit"
+            else:
+                cut = None
             if kind:                                  # falló el modelo, no el trabajo: sigue otro y no gasta una vuelta
                 if worked:
                     session = res.get("session") or session
                     message = CARRY_ON
-                v = refused.verdict or model_down.verdict(job.model, kind, detail)
+                v = cut or refused.verdict or model_down.verdict(job.model, kind, detail)
                 if v["kind"] == "brief":
                     if waits < SHORT_WAITS:                 # un límite por minuto, o ya contesta: sigue el mismo
                         waits += 1
@@ -839,7 +854,7 @@ async def loop() -> None:
     await recover()
     while True:
         try:
-            for t in pick(await asyncio.to_thread(ready_tasks, crew.names())):
+            for t in await asyncio.to_thread(lambda: pick(ready_tasks(crew.names()))):
                 asyncio.create_task(_work(t))
         except Exception:  # noqa: BLE001
             log.exception("trabajador")

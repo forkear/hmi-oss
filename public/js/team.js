@@ -746,7 +746,9 @@ export class TeamView {
     const kids = [this.avatar(p, still ? "lg" : "md"),
       h("span.ag__main",
         h("span.ag__top", h("b", still ? role : display(p)), still ? null : h("small", role)),
-        h("span.ag__state", h("i.ag__dot", { "aria-hidden": "true" }), h("span", state === "work" ? h("em", T("Trabajando · ")) : null, text))),
+        h("span.ag__state", h("i.ag__dot", { "aria-hidden": "true" }), h("span", state === "work" ? h("em", T("Trabajando · ")) : null, text)),
+        p.runs ? h(`span.ag__runs.is-${p.runs.state}`, h("i", p.runs.local ? T("Local") : T("Internet")),
+          h("span", [p.runs.model, p.runs.local && p.runs.server && p.runs.state !== "sub" ? p.runs.server : null, p.runs.note].filter(Boolean).join(" · "))) : null),
       still ? null : h("span.tv-chev", { html: svg("chev") }),
       state === "work" ? h("span.ag__scan", { "aria-hidden": "true" }) : null];
     return still ? h(`div.ag.ag--still.is-${state}`, { role: "group", "aria-label": `${display(p)}, ${role}` }, ...kids)
@@ -1772,8 +1774,7 @@ export class TeamView {
     const top = [
       this.agentRow(p, queued, { still: true }),
       h("p.tv-lead.tv-agent__about", p.main ? T("Coordina al equipo: reparte tareas, sigue el avance y te cuenta.") : p.description || T("Sin descripción.")),
-      p.trouble ? h("p.tv-hint.tv-hint--err", p.trouble.with ? T`Su modelo no puede trabajar ahora: ${p.trouble.why}. Mientras tanto usa ${p.trouble.with}.`
-        : T`Su modelo no puede trabajar ahora: ${p.trouble.why}. Elegile otro en Ajustes.`) : null,
+      p.trouble && !p.trouble.with ? h("p.tv-hint.tv-hint--err", T`Su modelo no puede trabajar ahora: ${p.trouble.why}. Elegile otro en Ajustes.`) : null,
       h("div.tv-actions.tv-actions--wide",
         p.main ? null : this.btn(h("span", { html: T`${svg("plus")} Asignar tarea` }), "tv-btn--add", () => this.form("task", { agent: p.id }), { needs: "team_assign" })),
     ];

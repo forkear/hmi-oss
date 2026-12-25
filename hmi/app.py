@@ -650,6 +650,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(project_view(client, kind, msg))
             elif kind == "agent_voice":
                 await set_agent_voice(client, str(msg.get("agent") or "")[:40], str(msg.get("key") or "")[:200], msg.get("speaker"))
+            elif kind in ("services", "service_limit"):
+                asyncio.create_task(services_info(client, kind, msg))
             elif kind == "opencode":
                 asyncio.create_task(send_opencode(client, refresh=bool(msg.get("refresh"))))
             elif kind == "opencode_model":
@@ -1621,6 +1623,23 @@ async def run_flow(t: dict, mode: str) -> None:
         await asyncio.to_thread(team_requests.add_news, T("El flujo de {0} no pudo seguir con {1}: {2}.", slug, t["id"], e))
     except Exception:  # noqa: BLE001
         log.exception("equipo: flujo de %s", slug)
+
+
+async def services_info(client: Client, kind: str, msg: dict) -> None:
+    """Los servicios de internet: gasto, saldo (si lo informan) y tope por día."""
+    from . import services
+    note = error = ""
+    try:
+        if kind == "service_limit":
+            await asyncio.to_thread(services.set_limit, str(msg.get("id") or "")[:60], str(msg.get("unit") or ""), msg.get("value"))
+            note = T("Tope guardado.") if msg.get("value") else T("Sin tope.")
+        items = await asyncio.to_thread(services.listing, bool(msg.get("refresh")))
+    except services.ServiceError as e:
+        error, items = str(e), None
+    except Exception as e:  # noqa: BLE001
+        log.exception("servicios")
+        error, items = T("falló ({0})", type(e).__name__), None
+    await client.send({"type": "services", "message": note, "error": error, **({"items": items} if items is not None else {})})
 
 
 async def send_opencode(client: Client, refresh: bool = False) -> None:

@@ -282,6 +282,10 @@ def team(home: Path | None = None) -> dict:
                 p["programs"] = p.get("programs") or ""
             if p["programs"]:
                 p["model"] = re.sub(r"-0000\d-of-0000\d\.gguf$|\.gguf$", "", p["programs"].split("/", 1)[-1])
+        try:
+            p["runs"] = runs_on(p)
+        except Exception:  # noqa: BLE001 — sin este dato la pantalla se ve igual
+            log.exception("equipo: no pude saber con qué trabaja %s", p["id"])
         p["class"] = role_of(p)
         if not p["main"]:
             from .team_actions import custom_soul
@@ -293,6 +297,40 @@ def team(home: Path | None = None) -> dict:
                       for k, v in ROLES.items()],
             "trash": trash_listing(), "projects": project_listing(),
             "notify": _notify_mode()}
+
+
+def runs_on(p: dict) -> dict | None:
+    """Con qué trabaja un agente ahora, para verlo de un vistazo: {"model", "local", "server", "state", "note"}.
+    state: ok · sub (otro reemplaza al suyo) · bad (no puede trabajar)."""
+    from . import nodes, services, system, worker
+    if p["main"]:
+        m = system.models().get("main") or {}
+        url, model, chosen, why = nodes.norm_url(m["url"]) if m.get("url") else "", m.get("model") or "", "", ""
+        n = nodes.find(url) if url else None
+        why = T("su servidor no responde") if n and not n.ok else ""
+        if not model:
+            return None
+    else:
+        now = worker.model_now(p["id"])
+        job = next((j for j in list(worker.jobs.values()) if j.agent == p["id"] and j.model), None)
+        mid, chosen, why = (job.model if job else now["id"]), now["chosen"], now["why"]
+        if not mid:
+            return {"model": "", "local": True, "server": "", "state": "bad", "note": T("sin modelo elegido")}
+        spot = nodes.place_of(mid)
+        url, model = spot["url"], mid
+        n = nodes.find(url) if url else None
+    local = bool(url) and not nodes.outside(url)
+    out = {"model": short_model(model), "local": local, "server": n.name if n else "", "state": "ok", "note": ""}
+    if chosen and model != chosen:
+        return {**out, "state": "sub", "note": T("en lugar de {0}: {1}", short_model(chosen), why or T("no atendía"))}
+    if why:
+        return {**out, "state": "bad", "note": why}
+    if not local and not p["main"]:
+        sid = services.service_of(model)
+        cap = services.limits().get(sid)
+        used = (services.spent().get(sid) or {}).get("today", {}).get(cap["unit"], 0) if cap else 0
+        out["note"] = T("con cupo · {0}% del tope de hoy", round(100 * used / cap["value"])) if cap else T("con cupo")
+    return out
 
 
 def done_counts(home: Path | None = None) -> dict[str, int]:

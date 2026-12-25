@@ -30,7 +30,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,30}$")
 # Lo mínimo que hace falta para cada mensaje de la app. Lo que no está acá es solo del Dueño.
 VIEW = {
     "hello", "ping", "sessions", "open_session", "team", "team_watch", "team_queue",
-    "team_project_detail", "team_task_detail", "team_context", "nodes", "opencode", "usage", "agent_effort",
+    "team_project_detail", "team_task_detail", "team_context", "nodes", "opencode", "services", "usage", "agent_effort",
     "voices", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
     "meeting_get", "meeting_listen", "meeting_minutes", "meeting_replay", "users", "ui_lang", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",

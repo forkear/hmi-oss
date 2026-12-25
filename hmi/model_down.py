@@ -204,6 +204,8 @@ def _keys(model: str) -> list[str]:
 
 
 def mark(model: str, kind: str, why: str, until: float = 0) -> None:
+    if kind == "limit":                       # el tope se vuelve a calcular cada vez: si lo suben, vale enseguida
+        return
     whole = kind == "quota" if is_free(model) else kind in ("balance", "key")          # el cupo gratis o la cuenta son de todos
     key = _keys(model)[1 if whole else 0]
     with _lock:
@@ -222,8 +224,9 @@ def clear(model: str) -> None:
 
 def down(model: str) -> dict | None:
     """{"kind", "why", "until"} si está anotado como caído."""
+    from . import services
     d = _load()
-    return next((d[k] for k in _keys(model) if k in d), None)
+    return next((d[k] for k in _keys(model) if k in d), None) or services.over(model)
 
 
 # ---------------------------------------------------------------- con cuál trabajar
