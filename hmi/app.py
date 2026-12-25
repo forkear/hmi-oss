@@ -35,7 +35,8 @@ from urllib.parse import quote
 from .forget import ForgetError
 from .memory import MemoryUnavailable, start_context
 from .media import serve_headers
-from .runtime import (Client, context_info, current_user, forgetter, health, hermes, hub, limiter, media, memory, owner_name,
+from .runtime import (Client, context_info, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name,
+                      pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
 from . import agents, app_update, bench, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
@@ -423,6 +424,8 @@ async def ws_endpoint(ws: WebSocket):
             kind = msg.get("type")
             if kind != "ping":
                 hub.active = client
+            if kind != "hello":
+                heard_from(client)
             i18n.use(ui_lang(client.user))          # los avisos de este pedido, en el idioma de su cuenta
             if not users_allowed(client.role, str(kind), str(msg.get("action") or "")):
                 await client.send({"type": "error", "message": T("Tu rol ({0}) no permite eso. Pedíselo a un Dueño o a un Líder.", T(ROLES.get(client.role, client.role)))})
@@ -459,6 +462,8 @@ async def ws_endpoint(ws: WebSocket):
                 await client.send(reqs)
                 await client.send(team_summary(await asyncio.to_thread(team.tasks),
                                                sum(r["status"] == "pending" for r in reqs["items"])))
+                for late in pending_results(client):
+                    await client.send(late)
             elif kind == "team_notify":
                 mode = str(msg.get("mode") or "")
                 if mode in NOTIFY_MODES:
@@ -748,12 +753,12 @@ async def test_model(client: Client, url: str, model: str) -> None:
         await client.send({"type": "model_test", "url": url, "model": model, "step": text})
     try:
         r = await bench.run(url, model, step)
-        await client.send({"type": "model_test", "url": url, "model": model, "result": r})
+        await send_result(client, {"type": "model_test", "url": url, "model": model, "result": r})
     except (bench.BenchError, OSError) as e:
-        await client.send({"type": "model_test", "url": url, "model": model, "error": str(e)})
+        await send_result(client, {"type": "model_test", "url": url, "model": model, "error": str(e)})
     except Exception:  # noqa: BLE001
         log.exception("prueba de %s", model)
-        await client.send({"type": "model_test", "url": url, "model": model, "error": T("la prueba falló")})
+        await send_result(client, {"type": "model_test", "url": url, "model": model, "error": T("la prueba falló")})
 
 
 async def set_main_model(client: Client, url: str, model: str) -> None:
@@ -1684,7 +1689,7 @@ async def opencode_test(client: Client, model: str) -> None:
         result = await team.test_opencode_model(model)
     finally:
         _opencode_testing.discard(model)
-    await client.send({"type": "opencode_test", "model": model, **result})
+    await send_result(client, {"type": "opencode_test", "model": model, **result})
 
 
 async def send_voices(client: Client) -> None:
@@ -1767,13 +1772,13 @@ async def stt_server(client: Client, kind: str, msg: dict) -> None:
         else:
             result = await (hearing.use_server if saved else hearing.test)(s("url", 300), s("key", 500), s("model", 120))
     except voice_services.ServiceError as e:
-        await client.send({"type": "stt", "ok": False, "message": str(e)})
+        await send_result(client, {"type": "stt", "ok": False, "message": str(e)})
         return
     except OSError as e:
         log.exception("servidor de transcripción")
-        await client.send({"type": "stt", "ok": False, "message": T("no pude guardarlo ({0})", type(e).__name__)})
+        await send_result(client, {"type": "stt", "ok": False, "message": T("no pude guardarlo ({0})", type(e).__name__)})
         return
-    await client.send({"type": "stt", "ok": True, "saved": saved, **result})
+    await send_result(client, {"type": "stt", "ok": True, "saved": saved, **result})
     if saved:
         await send_voices(client)
 
@@ -1784,13 +1789,13 @@ async def vision_model(client: Client, kind: str, msg: dict) -> None:
     try:
         result = await (eyes.use if saved else eyes.test)(str(msg.get("url") or "")[:300], str(msg.get("model") or "")[:300])
     except (VisionError, NodeError) as e:
-        await client.send({"type": "vision", "ok": False, "message": str(e)})
+        await send_result(client, {"type": "vision", "ok": False, "message": str(e)})
         return
     except OSError as e:
         log.exception("modelo de visión")
-        await client.send({"type": "vision", "ok": False, "message": T("no pude guardarlo ({0})", type(e).__name__)})
+        await send_result(client, {"type": "vision", "ok": False, "message": T("no pude guardarlo ({0})", type(e).__name__)})
         return
-    await client.send({"type": "vision", "ok": True, "saved": saved, **result, "vision": await asyncio.to_thread(eyes.public)})
+    await send_result(client, {"type": "vision", "ok": True, "saved": saved, **result, "vision": await asyncio.to_thread(eyes.public)})
 
 
 async def set_ui_lang(client: Client, lang: str) -> None:

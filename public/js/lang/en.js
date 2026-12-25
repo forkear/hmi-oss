@@ -1258,6 +1258,7 @@ export default {
  "Modelo de OpenCode": "OpenCode model",
  "El predeterminado{0}": "The default one{0}",
  "Probando {0}… (puede tardar un minuto)": "Testing {0}… (it may take a minute)",
+  "no llegó la respuesta: probá de nuevo": "no answer came back: try again",
  "✓ Respondió en {0} s.": "✓ Replied in {0} s.",
  "modelo": "model",
  "modelos": "models",

@@ -477,6 +477,8 @@
  "no responde ({0})": "it isn't responding ({0})",
  "no parece una API compatible con OpenAI": "it doesn't look like an OpenAI-compatible API",
  "no respondió en {0} s": "it didn't respond within {0} s",
+ "el servicio no lo atiende: {0}": "the service refuses it: {0}",
+ "sin explicación": "no explanation",
  "salió con código {0}": "it exited with code {0}",
  "respuesta inesperada": "unexpected answer",
  "tiene el modelo predeterminado para programar: elegí otro antes de quitarlo": "it has the default model for coding: choose another before removing it",

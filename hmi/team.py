@@ -348,13 +348,13 @@ def opencode_available() -> bool:
     return bool(_opencode_bin())
 
 
-async def _opencode_cmd(args: list[str], timeout: float) -> tuple[int | None, str]:
+async def _opencode_cmd(args: list[str], timeout: float, give_up=None) -> tuple[int | None, str]:
     """Corre `opencode ARGS` donde vive OpenCode, en una carpeta vacía ({dir} se reemplaza por ella).
     Devuelve (código, salida sin colores); código None si no está o no terminó a tiempo."""
     if settings.stack:
         from . import sandbox
         try:
-            r = await asyncio.to_thread(sandbox.run_tool, ["opencode", *args], timeout=timeout)
+            r = await asyncio.to_thread(sandbox.run_tool, ["opencode", *args], timeout=timeout, **({"give_up": give_up} if give_up else {}))
         except sandbox.SandboxError as e:
             return None, str(e)
         if r.timed_out:
@@ -715,19 +715,41 @@ def remove_server(pid: str) -> None:
     log.info("OpenCode: servidor %s quitado (copia %s)", pid, backup)
 
 
-async def test_opencode_model(model: str, timeout: float = 180) -> dict:
+class _Refused:
+    """OpenCode reintenta más de un minuto cuando el servicio rechaza el pedido: a la tercera vez ya se sabe."""
+
+    TIMES = 3
+
+    def __init__(self):
+        self.count, self.why = 0, ""
+
+    def __call__(self, line: str) -> bool:
+        if 'message="stream error"' not in line or "small=true" in line:
+            return False
+        self.count += 1
+        if m := re.search(r'error\.error="((?:[^"\\]|\\.)*)', line):
+            self.why = m[1].removeprefix("AI_APICallError: ").replace('\\"', '"').strip()[:200]
+        return self.count >= self.TIMES
+
+
+async def test_opencode_model(model: str, timeout: float = 120) -> dict:
     """Le pide al modelo una respuesta mínima con `opencode run` en una carpeta vacía: ¿responde, en cuánto?"""
     if not _MODEL.match(model or "") or model not in await opencode_models():
         return {"ok": False, "error": T("ese modelo no está en la lista de OpenCode")}
     if not opencode_available():
         return {"ok": False, "error": T("OpenCode no está instalado")}
     t0 = time.monotonic()
-    code, text = await _opencode_cmd(["run", "--dir", "{dir}", "-m", model, "Respondé solamente con la palabra: LISTO"],
-                                     timeout)
+    refused = _Refused()
+    code, text = await _opencode_cmd(["run", *(["--print-logs"] if settings.stack else []), "--dir", "{dir}", "-m", model,
+                                      "Respondé solamente con la palabra: LISTO"], timeout, refused if settings.stack else None)
+    if refused.count >= refused.TIMES:
+        return {"ok": False, "error": T("el servicio no lo atiende: {0}", refused.why or T("sin explicación"))}
+    text = "\n".join(ln for ln in (text or "").splitlines() if not ln.startswith("timestamp="))
     if code is None:
         return {"ok": False, "error": text or T("no respondió en {0} s", int(timeout))}
     took = round(time.monotonic() - t0, 1)
     text = text.strip()
     ok = code == 0 and "LISTO" in text.upper()
     return {"ok": ok, "took": took, "output": _clip(text, 400),
-            "error": None if ok else (T("salió con código {0}", code) if code else T("respuesta inesperada"))}
+            "error": None if ok else (why[1].strip()[:200] if (why := re.search(r"^Error: (.+)", text, re.M)) else
+                                      T("salió con código {0}", code) if code else T("respuesta inesperada"))}

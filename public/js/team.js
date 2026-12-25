@@ -403,7 +403,9 @@ export class TeamView {
   ocTested(m) {
     this.ocResult = m;
     this.ocTesting = null;
-    if (this.screen.kind === "settings") this._soft();
+    clearTimeout(this._ocTimer);
+    // el botón está en la pantalla del agente; el desplegable que quedó con el foco no es «escribiendo»
+    if (document.activeElement?.tagName === "SELECT" && this.isOpen) this.render(); else this._soft();
   }
 
   /** Resultado de una acción (team_done). Devuelve true si no hace falta avisar (ya se mostró al tocar). */
@@ -1986,7 +1988,7 @@ export class TeamView {
         + T(" De tus servidores, gratis de OpenCode o de tus cuentas (Más → Modelos).")),
       sel,
       h("div.tv-actions",
-        this.btn(this.ocTesting === effective ? T("Probando…") : T("Probar"), "", () => this.test(effective), { disabled: !!this.ocTesting }),
+        this.btn(this.ocTesting === effective ? T("Probando…") : T("Probar"), "", () => this.test(effective), { disabled: this.ocTesting === effective }),
         changed ? this.btn(T("Guardar"), "tv-btn--primary", () => { this.d.send({ type: "agent_opencode", agent: p.id, model: chosen || "" }); this.drafts.delete(key); }) : null),
       this.testResult(effective));
   }
@@ -2071,6 +2073,8 @@ export class TeamView {
     this.ocTesting = model;
     this.ocResult = null;
     this.d.send({ type: "opencode_test", model });
+    clearTimeout(this._ocTimer);              // el servidor corta a los 120 s: si no llegó nada, no queda trabado
+    this._ocTimer = setTimeout(() => this.ocTested({ model, ok: false, error: T("no llegó la respuesta: probá de nuevo") }), 140000);
     this.render();
   }
 

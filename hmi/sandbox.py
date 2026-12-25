@@ -21,7 +21,9 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -204,9 +206,11 @@ def image_ready() -> bool:
     return ok
 
 
-def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path] | None = None) -> Result:
+def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path] | None = None,
+             give_up: Callable[[str], bool] | None = None) -> Result:
     """Corre una herramienta suelta con OpenCode (`opencode models`, una prueba de modelo) en una
-    carpeta vacía que se borra al terminar: no toca ningún proyecto."""
+    carpeta vacía que se borra al terminar: no toca ningún proyecto. give_up: mira cada línea y dice si ya no vale la
+    pena seguir (la salida y los errores vienen juntos en stdout)."""
     check()
     d = _state("scratch", f"t-{os.getpid()}-{int(time.time() * 1000) % 10**9}")
     name = f"hmi-tool-{d.name}"
@@ -216,6 +220,8 @@ def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path
             "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(opencode), "--name", name, settings.sandbox_image,
             *[str(c).replace("{dir}", str(d)) for c in cmd]]
     try:
+        if give_up:
+            return _watched(args, name, timeout, give_up)
         r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
         return Result(r.returncode, r.stdout, r.stderr)
     except subprocess.TimeoutExpired as e:
@@ -223,6 +229,30 @@ def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path
         return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
     finally:
         shutil.rmtree(d, ignore_errors=True)
+
+
+def _watched(args: list[str], name: str, timeout: float, give_up: Callable[[str], bool]) -> Result:
+    late = threading.Event()
+
+    def expire() -> None:
+        late.set()
+        kill(name)
+        p.kill()
+    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, errors="replace")
+    timer = threading.Timer(timeout, expire)
+    timer.start()
+    out = []
+    try:
+        for line in p.stdout:
+            out.append(line)
+            if give_up(line):
+                kill(name)
+                p.kill()
+                break
+        code = p.wait()
+    finally:
+        timer.cancel()
+    return Result(-9 if late.is_set() else code, "".join(out), "", late.is_set())
 
 
 def _txt(b) -> str:

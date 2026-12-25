@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import secrets
+import time
 from dataclasses import dataclass, field
 
 from fastapi import WebSocket
@@ -201,6 +202,32 @@ class Hub:
 
 
 hub = Hub()
+
+RESULT_TTL = 300
+_results: dict[tuple[str, str], dict[str, tuple[float, dict]]] = {}     # (usuario, dispositivo) → tipo → (cuándo, mensaje)
+
+
+async def send_result(client: Client, msg: dict) -> None:
+    """El resultado de algo que tarda (probar un modelo). Si el teléfono se bloqueó o se reconectó mientras tanto, va a su
+    conexión nueva; y si se mandó a una que ya estaba muerta, se repite cuando vuelve."""
+    if client.device:
+        _results.setdefault((client.user, client.device), {})[msg["type"]] = (time.time(), msg)
+    room = hub.rooms.get(client.user)
+    same = [c for c in (room.clients if room else ()) if client.device and c.device == client.device]
+    for c in same or [client]:
+        await c.send(msg)
+
+
+def pending_results(client: Client) -> list[dict]:
+    """Lo que ese dispositivo quizá no recibió (al volver a conectarse)."""
+    now = time.time()
+    return [m for at, m in _results.pop((client.user, client.device), {}).values() if now - at < RESULT_TTL]
+
+
+def heard_from(client: Client) -> None:
+    """Mandó algo: su conexión anda, así que lo que se le mandó antes le llegó."""
+    if client.device:
+        _results.pop((client.user, client.device), None)
 
 
 # ================================================================ salud
