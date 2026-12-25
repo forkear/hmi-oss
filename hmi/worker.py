@@ -459,6 +459,16 @@ FAILED = re.compile(r"FALLÓ|FAILED|prueba en el navegador|browser test|inválid
 MCP_HOST = "hmi"            # el servicio de la HMI visto desde los contenedores de trabajo
 
 
+# Lo que OpenCode preguntaría a una persona. Acá no hay nadie: da el pedido por rechazado y corta la tarea en ese punto
+# («The user rejected permission»). /tmp es del contenedor y se borra con él; el resto de afuera del proyecto (su
+# configuración, claves, otros proyectos) se niega, que para el agente es un error más y sigue trabajando.
+PERMISSIONS = {
+    "external_directory": {"*": "deny", "/tmp": "allow", "/tmp/*": "allow", "/tmp/**": "allow"},
+    "read": {"*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"},
+    "doom_loop": "allow",                  # repetir lo mismo lo corta _watch_loops, que además le explica por qué
+}
+
+
 def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dict, Path | None]:
     """Para esta corrida, OpenCode suma el servidor MCP de la HMI con la clave de la tarea (captura, mirar imágenes,
     base de datos). Va en la variable OPENCODE_CONFIG_CONTENT (se combina con la configuración del equipo): no queda
@@ -467,7 +477,7 @@ def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dic
     # oauth: False — si no, OpenCode intenta un registro OAuth que en el contenedor falla y da el servidor por caído
     mcp = {"hmi": {"type": "remote", "url": f"http://{MCP_HOST}:{mcp_server.INTERNAL_PORT}/mcp", "enabled": True,
                    "oauth": False, "headers": {"Authorization": f"Bearer {key}"}}}
-    return {"OPENCODE_CONFIG_CONTENT": json.dumps({"mcp": mcp, **(extra or {})})}, None
+    return {"OPENCODE_CONFIG_CONTENT": json.dumps({"mcp": mcp, "permission": PERMISSIONS, **(extra or {})})}, None
 
 
 def run_task(job: Job, task: dict) -> dict:

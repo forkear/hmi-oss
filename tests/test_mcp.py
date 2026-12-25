@@ -199,3 +199,14 @@ def test_creating_a_project_asks_for_the_team_by_its_field(monkeypatch):
     assert refused(r) and '"equipo": ["iris"]' in r["content"][0]["text"] and not sent
     assert not refused(call(MAIN, "tools/call", {"name": "proyecto_crear", "arguments": {**ask, "equipo": ["nova"]}})["result"])
     assert sent[0][-2:] == ["--equipo", "nova"]
+
+
+def test_agents_never_wait_for_a_permission_nobody_will_give():
+    """OpenCode da por rechazado lo que preguntaría y termina ahí la tarea: nada puede quedar en «ask»."""
+    import json
+
+    from hmi import worker as W
+    p = json.loads(W.run_config("/x", "clave", {"provider": {}})[0]["OPENCODE_CONFIG_CONTENT"])["permission"]
+    assert "ask" not in json.dumps(p)
+    out = p["external_directory"]
+    assert out["/tmp/*"] == "allow" and out["*"] == "deny" and list(out)[0] == "*"        # gana la última que coincide
