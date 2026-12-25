@@ -559,7 +559,8 @@ export class TeamView {
   }
 
   /** Cambió la pestaña de adentro de la pantalla: la barra de pestañas queda donde estaba, sin saltar arriba. */
-  renderTab(bar = ".tv-seg") {
+  renderTab(bar = ".tv-seg", go = false) {
+    this._tabGo = go;             // se eligió desde otro lado (no tocando la pestaña): llevar hasta ella
     this._tabBar = bar;
     this._tabKey = this._key();
     this._tabMoved = true;
@@ -576,8 +577,10 @@ export class TeamView {
       b.scrollTop = 0;
       if (bar) {
         const stuck = (parseFloat(getComputedStyle(bar).top) || 0) + parseFloat(getComputedStyle(b).paddingTop);     // a qué altura se pega
-        y = Math.min(y, Math.max(0, Math.ceil(bar.getBoundingClientRect().top - b.getBoundingClientRect().top - stuck)));
+        const at = Math.max(0, Math.ceil(bar.getBoundingClientRect().top - b.getBoundingClientRect().top - stuck));
+        y = this._tabGo ? at : Math.min(y, at);
       }
+      this._tabGo = false;
     }
     // se mide dónde termina lo escrito: si no llena la pantalla, scrollHeight no lo dice
     const hold = h("div.tv-hold", { "aria-hidden": "true" });
@@ -1246,7 +1249,7 @@ export class TeamView {
         p.finished && !st.active ? h("div.tv-card.tv-finished",
           h("p", h("b", T("Terminado")), ` · ${p.finished.why || T("el equipo no ve nada más para hacer.")}`),
           h("p.tv-hint", T("No hay reuniones automáticas mientras esté terminado. Para seguir, pedile algo nuevo (una tarea o un cambio de rumbo) y se reabre solo.")),
-          h("div.tv-actions", this.btn(T("Ver el balance"), "tv-btn--sm", () => { this.projectTab.set(s.id, "usage"); this.render(); }),
+          h("div.tv-actions", this.btn(T("Ver el balance"), "tv-btn--sm", () => { this.projectTab.set(s.id, "usage"); this.renderTab(".tv-seg", true); }),
             this.btn(T("Reabrir"), "tv-btn--sm", () => this.d.send({ type: "team_project_action", slug: s.id, action: "reopen" }), { needs: "team_project_action" }))) : null,
         this.previewCard(s.id, p),
         this.subagents.length ? this.crewSection(s.id) : null,
