@@ -204,3 +204,10 @@ def test_a_fresh_copy_without_settings_can_build(hmi):
     shutil.copy(ROOT / "deploy/construir.sh", hmi.repo / "deploy/construir.sh")
     out = hmi.run("deploy/construir.sh", "todo", HMI_HOME=str(hmi.home))
     assert "hmi-sandbox:1" in out
+
+
+def test_time_zone_of_the_machine(hmi):
+    r = subprocess.run(["bash", "-c", ". deploy/lib.sh; zona_horaria"], cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0 and (not r.stdout or "\n" not in r.stdout.strip())
+    assert (ROOT / "deploy" / "compose.yaml").read_text().count("TZ: ${HMI_TZ:-UTC}") == 2
+    assert "set_env HMI_TZ" in (ROOT / "instalar").read_text()

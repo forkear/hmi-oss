@@ -30,6 +30,7 @@ def house(tmp_path, monkeypatch):
     monkeypatch.setattr(team, "_models_cache", (time.time(), [FREE, "opencode/mimo-free", "opencode/pago"]))
     monkeypatch.setattr(worker, "node_slots", lambda: {node.url: 1})
     monkeypatch.setattr(worker, "TICK", 0.05)
+    monkeypatch.setattr(D, "_ask", lambda model: None)                       # ningún test sale a internet
     monkeypatch.setattr("hmi.team_requests.add_news", lambda text: None)
     worker.jobs.clear()
     yield node
@@ -164,3 +165,89 @@ def test_meetings_do_not_create_the_same_task_twice():
     assert proposals.same_task("Nivel 3 con escenario propio, enemigos y tiempo", have) is None
     assert proposals.same_task("Página web de matches activos con conversación entre agentes", have) is None
     assert proposals.same_task("Probar las mecánicas del juego", have) is None          # hecha hace un mes: se puede repetir
+
+
+def _says(monkeypatch, code, text="", **headers):
+    monkeypatch.setattr(D, "_ask", lambda model: (code, D._wait({k.replace("_", "-"): v for k, v in headers.items()}, text), text))
+
+
+def test_the_service_says_when_it_comes_back(house, monkeypatch):
+    _says(monkeypatch, 429, "Free usage limit reached", retry_after="4400")
+    v = D.verdict(FREE, "quota")
+    assert v["kind"] == "quota" and abs(v["until"] - time.time() - 4400) < 5 and "cupo gratis" in v["why"] and "cerca de las" in v["why"]
+    D.mark(FREE, **v)
+    assert abs(D.down("opencode/mimo-free")["until"] - v["until"]) < 1
+
+
+@pytest.mark.parametrize("model, code, text, headers, kind", [
+    ("openai/gpt", 429, "Rate limit reached. Please try again in 6.2s.", {}, "brief"),
+    ("openai/gpt", 429, '{"error":{"type":"insufficient_quota","message":"check your plan and billing details"}}', {}, "balance"),
+    ("google/gemini", 429, 'check your plan and billing details "retryDelay": "34s"', {}, "brief"),
+    ("anthropic/claude", 429, "rate_limit_error", {"retry_after": "40"}, "brief"),
+    ("anthropic/claude", 400, "Your credit balance is too low", {}, "balance"),
+    ("deepseek/chat", 402, "Insufficient Balance", {}, "balance"),
+    ("deepseek/chat", 401, "nope", {}, "key"),
+    ("groq/x", 429, "Rate limit reached. Please try again in 1h2m3s", {}, "quota"),
+    ("groq/x", 200, "hola", {}, "brief"),
+])
+def test_each_service_in_its_own_words(house, monkeypatch, model, code, text, headers, kind):
+    _says(monkeypatch, code, text, **headers)
+    assert D.verdict(model, "quota")["kind"] == kind
+
+
+def test_waits_in_every_format():
+    from email.utils import formatdate
+    assert D._wait({"retry-after-ms": "1500"}, "") == 1.5 and D._wait({}, "try again in 1h2m3s") == 3723
+    assert D._wait({}, "try again in 250ms") == 0.25 and D._wait({}, "sin datos") is None
+    assert 50 < D._wait({"retry-after": formatdate(time.time() + 60, usegmt=True)}, "") <= 60
+
+
+def test_account_troubles_reach_all_its_models(house):
+    D.mark("openai/gpt", "balance", "sin saldo")
+    assert D.down("openai/otro") and not D.down("deepseek/chat")
+    D.clear("openai/otro")
+    D.mark("openai/gpt", "quota", "límite")
+    assert D.down("openai/gpt") and not D.down("openai/otro")                 # los límites suelen ser por modelo
+    D.mark("opencode/pago", "balance", "sin saldo")
+    assert not D.down(FREE)
+
+
+def test_the_key_goes_only_to_its_own_service(house, monkeypatch):
+    monkeypatch.undo()
+    sent = []
+    monkeypatch.setattr(team, "provider_urls", lambda: {"casa": "http://192.168.0.5:1/v1"})
+    monkeypatch.setattr(team, "_auth", lambda: {"openai": {"key": "sk-o"}, "anthropic": {"key": "sk-a"}})
+
+    def post(url, json, headers, timeout):
+        sent.append((url, headers))
+        return D.httpx.Response(200, text="ok")
+    monkeypatch.setattr(D.httpx, "post", post)
+    for m in ("openai/gpt", "anthropic/claude", "deepseek/chat", "casa/qwen", FREE):
+        D._ask(m)
+    assert [u for u, _ in sent] == ["https://api.openai.com/v1/chat/completions", "https://api.anthropic.com/v1/messages",
+                                    "https://opencode.ai/zen/v1/chat/completions"]          # sin clave o de la casa: no se pregunta
+    assert "sk-o" in str(sent[0][1]) and "sk-a" in str(sent[1][1]) and "sk-" not in str(sent[2][1])
+
+
+def test_a_short_limit_waits_and_keeps_the_same_model(house, monkeypatch, tmp_path):
+    used = []
+    monkeypatch.setattr(D, "verdict", lambda *a: {"kind": "brief", "why": "", "until": time.time() + 0.1})
+
+    def fake(work, model, message, session="", give_up=None, **k):
+        used.append(model)
+        if len(used) == 1:
+            [give_up(LIMIT) for _ in range(3)]
+            return {"session": "s", "text": [], "tools": [], "errors": [], "timed_out": False}
+        Path(work, "a.py").write_text("x = 1\n")
+        return {"session": "s", "text": ["hecho"], "tools": [], "errors": [], "timed_out": False}
+    job, go = _run(monkeypatch, tmp_path, fake)
+    assert go()["ok"] and used == [FREE, FREE] and D.down(FREE) is None and "esperar" in job.said[0][1]
+
+
+def test_no_credit_warns_people_once(house, monkeypatch):
+    told = []
+    monkeypatch.setattr(worker, "_tell_people", lambda *a: told.append(a))
+    v = {"kind": "balance", "why": "sin saldo", "until": time.time() + 60}
+    for t in "ab":
+        assert worker._change_model(worker.Job(task=t, agent=t, node="", model="deepseek/chat"), v, set()) == LOCAL
+    assert len(told) == 1 and "sin saldo" in told[0][1]

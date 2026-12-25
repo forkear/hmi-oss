@@ -1,5 +1,11 @@
 # Funciones compartidas por construir.sh, hmictl e instalar (se cargan desde la carpeta de la HMI).
 env_de()     { [ ! -f deploy/.env ] || sed -n "s/^$1=//p" deploy/.env | tail -1; }     # recién bajada todavía no hay .env
+# La zona horaria de esta máquina ("" = no se sabe): sin ella los contenedores viven en UTC y las reuniones de las 8 son a otra hora
+zona_horaria() {
+  local z; z="$(cat /etc/timezone 2>/dev/null || true)"
+  [ -n "$z" ] || z="$(readlink /etc/localtime 2>/dev/null | sed -n 's#.*/zoneinfo/##p' || true)"
+  printf '%s' "$z" | grep -xE '[A-Za-z0-9_+/-]{1,60}' || true
+}
 version_de() { sed -n "s/^$1=//p" deploy/versions | tail -1; }
 poner_env()  {
   local t; t="$(mktemp deploy/.env.XXXXXX)"; chmod 600 "$t"

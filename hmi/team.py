@@ -726,15 +726,13 @@ async def test_opencode_model(model: str, timeout: float = 120) -> dict:
         return {"ok": False, "error": T("OpenCode no está instalado")}
     t0 = time.monotonic()
     from . import model_down
-    refused = model_down.Refused()
+    refused = model_down.Refused(model)
     code, text = await _opencode_cmd(["run", *(["--print-logs"] if settings.stack else []), "--dir", "{dir}", "-m", model,
                                       "Respondé solamente con la palabra: LISTO"], timeout, refused if settings.stack else None)
     if refused.gave_up:
-        kind = model_down.kind_of(refused.why)
-        if kind in ("quota", "balance"):
-            why = model_down.explain(kind, model, refused.why)
-            model_down.mark(model, kind, why)
-            return {"ok": False, "error": why}
+        if (v := refused.verdict) and v["kind"] != "brief":
+            model_down.mark(model, **v)
+            return {"ok": False, "error": v["why"][0].upper() + v["why"][1:]}
         return {"ok": False, "error": T("el servicio no lo atiende: {0}", refused.why or T("sin explicación"))}
     text = "\n".join(ln for ln in (text or "").splitlines() if not ln.startswith("timestamp="))
     if code is None:

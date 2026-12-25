@@ -147,6 +147,7 @@ fi
 touch deploy/.env; chmod 600 deploy/.env
 set_env() { if grep -q "^$1=" deploy/.env; then sed -i.bak "s#^$1=.*#$1=$2#" deploy/.env && rm -f deploy/.env.bak; else echo "$1=$2" >> deploy/.env; fi; }
 set_env HMI_HOME "$HMI_HOME"; set_env HMI_UID "$(id -u)"; set_env HMI_GID "$(id -g)"
+[ -n "$(env_de HMI_TZ)" ] || set_env HMI_TZ "$(zona_horaria)"
 set_env HMI_LANG "$IDIOMA"; set_env HMI_PORT "$PORT"; set_env HMI_IMAGE "hmi:$VERSION"
 if [ -n "$ANSWERS" ]; then
   docker run --rm --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HMI_LANG="$IDIOMA" -e HMI_SETUP_FILE=/respuestas.yaml \

@@ -34,6 +34,7 @@ log = logging.getLogger("hmi.worker")
 TICK = 5                    # segundos entre vueltas del despachador
 MAX_ROUNDS = 3              # vueltas de corregir después de una verificación fallida
 RUN_TIMEOUT = 25 * 60       # una corrida de OpenCode
+SHORT_WAITS = 3             # veces que se le hace caso a un «esperá un momento» antes de cambiar de modelo
 PLACE_WAIT = 2 * 3600       # esperar lugar en el servidor del modelo que reemplaza al suyo
 CLAIM_TTL = 4 * 3600        # que el despachador de Hermes no la dé por abandonada mientras trabaja
 LOOP_TIMES = 5              # la misma acción seguida tantas veces = trabado
@@ -467,11 +468,23 @@ def _trouble(refused, res: dict) -> tuple[str, str]:
     return "", ""
 
 
-def _change_model(job: Job, kind: str, detail: str, tried: set[str]) -> str:
+def _tell_people(title: str, text: str, task: str) -> None:
+    """Aviso a los teléfonos: esto no se arregla esperando (cargar saldo, cambiar la clave)."""
+    from . import push
+    try:
+        asyncio.run(push.notify_all(title, text, {"kind": "task", "task": task}))
+    except Exception:  # noqa: BLE001 — sin avisos se trabaja igual
+        log.exception("trabajador: no pude avisar")
+
+
+def _change_model(job: Job, v: dict, tried: set[str]) -> str:
     """Anota que el modelo no atiende y pasa la tarea a otro ("" = no hay con qué seguir)."""
     from . import model_down, nodes, team_requests
-    why = model_down.explain(kind, job.model, detail)
-    model_down.mark(job.model, kind, why)
+    why = v["why"] or T("el modelo no atiende")
+    known = model_down.down(job.model)
+    model_down.mark(job.model, v["kind"], why, v["until"])
+    if v["kind"] in ("balance", "key") and not known:
+        _tell_people(T("Un modelo de internet necesita tu atención"), f"{nodes.short_model(job.model)}: {why}", job.task)
     other = model_down.substitute(job.model, free_places(), tried)
     if not other:
         job.problem = why
@@ -557,7 +570,7 @@ PERMISSIONS = {
 }
 
 
-CARRY_ON = """El modelo que venía haciendo esta tarea dejó de responder y seguís vos. Mirá qué quedó hecho en la carpeta (git
+CARRY_ON = """El modelo que venía haciendo esta tarea dejó de responder y seguís vos (o volvió, y seguís). Mirá qué quedó hecho en la carpeta (git
 status, git diff), completá lo que falte del pedido y cerrá con el resumen corto."""
 
 
@@ -612,12 +625,12 @@ def run_task(job: Job, task: dict) -> dict:
     env, variant = setup()
     watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
     watcher.start()
-    session, texts, report, ok, round_, tried = "", [], [], False, 1, {job.model}
+    session, texts, report, ok, round_, tried, waits = "", [], [], False, 1, {job.model}, 0
     try:
         message = prompt
         while True:
             job.why_stopped = ""
-            refused = model_down.Refused()
+            refused = model_down.Refused(job.model)
             res = run_opencode(workspace, job.model, message, session=session, title=task["title"], timeout=RUN_TIMEOUT,
                                agent="plan" if read_only(card) else "", name=job.container, extra_env=env,
                                variant=variant, give_up=refused)
@@ -627,7 +640,16 @@ def run_task(job: Job, task: dict) -> dict:
                 if worked:
                     session = res.get("session") or session
                     message = CARRY_ON
-                if not _change_model(job, kind, detail, tried):
+                v = refused.verdict or model_down.verdict(job.model, kind, detail)
+                if v["kind"] == "brief":
+                    if waits < SHORT_WAITS:                 # un límite por minuto, o ya contesta: sigue el mismo
+                        waits += 1
+                        rest = max(1, round(v["until"] - time.time()))
+                        job.say(T("El servicio pidió esperar un poco: sigo en {0} s.", rest))
+                        job.stop.wait(rest)
+                        continue
+                    v = {"kind": "down", "why": T("el servicio corta a cada rato"), "until": time.time() + model_down.REST["down"]}
+                if not _change_model(job, v, tried):
                     if job.stop.is_set():
                         return {"ok": False, "reason": "detenida", "summary": "", "report": report}
                     report = [job.problem or T("no hubo lugar en el servidor para seguir con otro modelo")]

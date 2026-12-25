@@ -20,6 +20,7 @@ x-common: &common
   environment: &env
     HMI_HOME: ${HMI_HOME}
     HMI_LANG: ${HMI_LANG:-es}
+    TZ: ${HMI_TZ:-UTC}
     HMI_HERMES_HOME: ${HMI_HOME}/hermes
     HMI_DATA: ${HMI_HOME}/data
     HMI_CERT: ${HMI_HOME}/certs/server.crt
@@ -86,6 +87,7 @@ services:
     environment:
       HMI_HOME: ${HMI_HOME}
       HMI_LANG: ${HMI_LANG:-es}
+      TZ: ${HMI_TZ:-UTC}
       HMI_HERMES_HOME: ${HMI_HOME}/hermes
       DOCKER_HOST: ""
     volumes:

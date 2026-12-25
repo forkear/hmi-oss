@@ -17,6 +17,9 @@ import logging
 import re
 import threading
 import time
+from email.utils import parsedate_to_datetime
+
+import httpx
 
 from .config import settings
 from .i18n import T
@@ -24,9 +27,10 @@ from .i18n import T
 log = logging.getLogger("hmi.model_down")
 
 FREE = "opencode/*free*"                # anotación que vale para todos los gratis
-REST = {"quota": 3600, "balance": 3600, "context": 600, "down": 600}        # cuánto se lo deja descansar
+REST = {"quota": 1800, "balance": 3600, "key": 3600, "context": 600, "down": 600}     # sin hora de vuelta: cada cuánto se reintenta
 _QUOTA = re.compile(r"(free )?usage limit|quota|too many requests|rate.?limit|\b429\b|limit reached", re.I)
-_BALANCE = re.compile(r"insufficient.{0,20}(balance|credit|fund)|out of credit|billing|payment required|\b402\b", re.I)
+_BALANCE = re.compile(r"insufficient.{0,20}(balance|credit|fund|quota)|out of credit|credit.balance|spend(ing)?.{0,3}(cap|limit)|"
+                      r"organization_usage_limit|billing|payment required|\b402\b", re.I)
 _CONTEXT = re.compile(r"exceed_context_size|exceeds the available context|context.?length.?exceeded|maximum context length", re.I)
 _DOWN = re.compile(r"upstream request failed|model is unavailable|model.{0,40}not (?:found|loaded)|unable to connect|"
                    r"connection (?:refused|error|reset)|econnrefused|cannot connect|fetch failed|\b50[0234]\b|overloaded|"
@@ -50,7 +54,9 @@ def explain(kind: str, model: str, detail: str = "") -> str:
     if kind == "quota":
         return T("se terminó el cupo gratis de OpenCode") if is_free(model) else T("el servicio llegó a su límite de uso")
     if kind == "balance":
-        return T("la cuenta del servicio se quedó sin saldo")
+        return T("la cuenta del servicio se quedó sin saldo o llegó a su tope de gasto")
+    if kind == "key":
+        return T("el servicio rechaza la clave de la cuenta")
     if kind == "context":
         m = re.search(r"\((\d+) tokens\).*?\((\d+) tokens\)", detail)
         return (T("el pedido ocupa {0} tokens y el modelo está cargado con {1}", m[1], m[2]) if m
@@ -58,14 +64,98 @@ def explain(kind: str, model: str, detail: str = "") -> str:
     return T("el modelo no atiende ({0})", detail[:120]) if detail else T("el modelo no atiende")
 
 
+def _when(until: float) -> str:
+    t = time.localtime(until)
+    if t[:3] == time.localtime()[:3]:
+        return T("vuelve cerca de las {0}", time.strftime("%H:%M", t))
+    return T("vuelve el {0} cerca de las {1}", time.strftime("%d/%m", t), time.strftime("%H:%M", t))
+
+
+# ---------------------------------------------------------------- preguntarle al servicio
+# OpenCode muestra el error pero no la hora en que se renueva el cupo, que viene en la respuesta (retry-after). Ante un
+# rechazo, la HMI hace un pedido mínimo por su cuenta y la lee. Así no hay que conocer las reglas de cada empresa.
+
+SERVICES = {
+    "opencode": "https://opencode.ai/zen/v1", "openrouter": "https://openrouter.ai/api/v1", "deepseek": "https://api.deepseek.com/v1",
+    "openai": "https://api.openai.com/v1", "groq": "https://api.groq.com/openai/v1", "mistral": "https://api.mistral.ai/v1",
+    "xai": "https://api.x.ai/v1", "google": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "anthropic": "https://api.anthropic.com/v1",
+}
+BRIEF = 180                             # hasta tantos segundos conviene esperar en vez de cambiar de modelo
+_UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
+
+
+def _wait(headers, body: str) -> float | None:
+    """En cuántos segundos dice el servicio que se puede volver (None = no lo dice)."""
+    try:
+        if v := headers.get("retry-after-ms"):
+            return float(v) / 1000
+        if v := headers.get("retry-after"):
+            return float(v) if re.fullmatch(r"[\d.]+", v) else max(0.0, parsedate_to_datetime(v).timestamp() - time.time())
+    except (TypeError, ValueError):
+        pass
+    m = re.search(r'(?:try again in|retry in|"retryDelay":\s*")\s*((?:[\d.]+\s*(?:ms|h|m|s))+)', body, re.I)
+    return sum(float(n) * _UNITS[u.lower()] for n, u in re.findall(r"([\d.]+)\s*(ms|h|m|s)", m[1], re.I)) if m else None
+
+
+def _ask(model: str) -> tuple[int, float | None, str] | None:
+    """(código, espera, texto) de un pedido mínimo a ese servicio; None si no se le puede preguntar. La clave viaja solo
+    a la dirección de su propio servicio."""
+    from .nodes import find, outside
+    from .team import _auth, provider_urls
+    pid, _, name = model.partition("/")
+    url, key = provider_urls().get(pid, ""), ""
+    if url:
+        if not outside(url):
+            return None
+        key = getattr(find(url), "key", "") or ""
+    elif pid in SERVICES:
+        url, key = SERVICES[pid], str((_auth().get(pid) or {}).get("key") or ("public" if is_free(model) else ""))
+    if not url or not key:
+        return None
+    ask = {"model": name, "messages": [{"role": "user", "content": "hola"}],
+           "max_completion_tokens" if pid == "openai" else "max_tokens": 16}
+    path, headers = "/chat/completions", {"Authorization": f"Bearer {key}"}
+    if pid == "anthropic":
+        path, headers = "/messages", {"x-api-key": key, "anthropic-version": "2023-06-01"}
+    try:
+        r = httpx.post(url.rstrip("/") + path, json=ask, headers=headers, timeout=12)
+    except httpx.HTTPError:
+        return None
+    return r.status_code, _wait(r.headers, r.text), r.text[:2000]
+
+
+def verdict(model: str, kind: str, detail: str = "") -> dict:
+    """Qué pasa de verdad con ese modelo: {"kind", "why", "until"}. kind "brief": pasajero, se espera hasta `until`."""
+    now = time.time()
+    got = _ask(model) if kind in ("quota", "balance", "down") else None
+    if got:
+        code, wait, text = got
+        if code < 300:
+            return {"kind": "brief", "why": "", "until": now + 5}
+        if _BALANCE.search(text) and not (code == 429 and wait):         # con hora de vuelta no es falta de saldo
+            kind = "balance"
+        elif code in (401, 403):
+            kind = "key"
+        elif code == 429:
+            if wait is not None and wait <= BRIEF:
+                return {"kind": "brief", "why": "", "until": now + max(wait, 1)}
+            kind = "quota"
+            if wait:
+                until = now + min(wait, 31 * 86400)
+                return {"kind": kind, "why": f"{explain(kind, model)}; {_when(until)}", "until": until}
+    return {"kind": kind, "why": explain(kind, model, detail), "until": now + REST.get(kind, 600)}
+
+
 class Refused:
     """Mira el registro de OpenCode línea por línea y dice cuándo ya no vale la pena esperar: sin cupo o sin saldo, a la
-    primera (se queda esperando horas); lo demás puede ser pasajero, a la tercera seguida."""
+    primera (se queda esperando horas); lo demás puede ser pasajero, a la tercera seguida. Con `model`, ante un límite
+    le pregunta al servicio: si se levanta enseguida, deja que OpenCode espere."""
 
     TIMES = 3
 
-    def __init__(self):
-        self.count, self.why, self.gave_up = 0, "", False
+    def __init__(self, model: str = ""):
+        self.model, self.count, self.why, self.gave_up, self.verdict = model, 0, "", False, None
 
     def __call__(self, line: str) -> bool:
         if line.startswith("{"):                       # un paso del trabajo: el modelo contesta
@@ -76,7 +166,12 @@ class Refused:
         self.count += 1
         if m := re.search(r'error\.error="((?:[^"\\]|\\.)*)', line):
             self.why = m[1].removeprefix("AI_APICallError: ").replace('\\"', '"').strip()[:200]
-        self.gave_up = self.count >= self.TIMES or ("usage limit" in self.why.lower() or kind_of(self.why) == "balance")
+        kind = kind_of(self.why)
+        if self.model and kind in ("quota", "balance"):
+            self.verdict = verdict(self.model, kind, self.why)
+            self.gave_up = self.verdict["kind"] != "brief" or self.count >= self.TIMES
+        else:
+            self.gave_up = self.count >= self.TIMES or "usage limit" in self.why.lower() or kind == "balance"
         return self.gave_up
 
 
@@ -103,18 +198,24 @@ def _save(d: dict) -> None:
     tmp.replace(p)
 
 
-def mark(model: str, kind: str, why: str) -> None:
-    key = FREE if kind == "quota" and is_free(model) else model
+def _keys(model: str) -> list[str]:
+    """Las anotaciones que lo alcanzan: la suya y la de todos los que comparten su cupo o su cuenta."""
+    return [model, FREE if is_free(model) else model.partition("/")[0] + "/*"]
+
+
+def mark(model: str, kind: str, why: str, until: float = 0) -> None:
+    whole = kind == "quota" if is_free(model) else kind in ("balance", "key")          # el cupo gratis o la cuenta son de todos
+    key = _keys(model)[1 if whole else 0]
     with _lock:
-        _save({**_load(), key: {"kind": kind, "why": why, "until": time.time() + REST.get(kind, 600)}})
+        _save({**_load(), key: {"kind": kind, "why": why, "until": until or time.time() + REST.get(kind, 600)}})
     log.info("modelos: %s no atiende: %s", key, why)
 
 
 def clear(model: str) -> None:
-    """Contestó: deja de estar caído (y si era gratis, hay cupo otra vez)."""
+    """Contestó: deja de estar caído (y los que comparten su cupo o su cuenta, también)."""
     with _lock:
         d = _load()
-        left = {k: v for k, v in d.items() if k != model and not (k == FREE and is_free(model))}
+        left = {k: v for k, v in d.items() if k not in _keys(model)}
         if left != d:
             _save(left)
 
@@ -122,7 +223,7 @@ def clear(model: str) -> None:
 def down(model: str) -> dict | None:
     """{"kind", "why", "until"} si está anotado como caído."""
     d = _load()
-    return d.get(model) or (d.get(FREE) if is_free(model) else None)
+    return next((d[k] for k in _keys(model) if k in d), None)
 
 
 # ---------------------------------------------------------------- con cuál trabajar

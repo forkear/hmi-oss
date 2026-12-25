@@ -838,12 +838,18 @@
  "el pedido no entra en el contexto del modelo": "the request does not fit in the model's context",
  "el pedido ocupa {0} tokens y el modelo está cargado con {1}": "the request takes {0} tokens and the model is loaded with {1}",
  "el servicio llegó a su límite de uso": "the service reached its usage limit",
- "la cuenta del servicio se quedó sin saldo": "the service account ran out of credit",
  "no contestó nada en {0} min": "it gave no answer in {0} min",
  "no hubo lugar en el servidor para seguir con otro modelo": "there was no room on the server to go on with another model",
  "se terminó el cupo gratis de OpenCode": "OpenCode's free quota ran out",
  "{0} dejó de atender: {1}. Sigue con {2}.": "{0} stopped answering: {1}. Going on with {2}.",
  "{0}, en la tarea {1}: ": "{0}, on task {1}: ",
  "{0}, y no hay otro modelo para seguir. Elegile otro a {1} o reintentala más tarde.": "{0}, and there is no other model to go on with. Choose another one for {1} or retry it later.",
- "{0}: trabajo con {1}": "{0}: working with {1}"
+ "{0}: trabajo con {1}": "{0}: working with {1}",
+ "la cuenta del servicio se quedó sin saldo o llegó a su tope de gasto": "the service account ran out of credit or reached its spending limit",
+ "el servicio rechaza la clave de la cuenta": "the service rejects the account's key",
+ "vuelve cerca de las {0}": "back at about {0}",
+ "vuelve el {0} cerca de las {1}": "back on {0} at about {1}",
+ "Un modelo de internet necesita tu atención": "An internet model needs your attention",
+ "El servicio pidió esperar un poco: sigo en {0} s.": "The service asked to wait a little: going on in {0} s.",
+ "el servicio corta a cada rato": "the service keeps cutting off"
 }
