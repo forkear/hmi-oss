@@ -556,7 +556,7 @@ async def remove_account(pid: str) -> None:
     log.info("OpenCode: cuenta de %s quitada", pid)
 
 
-async def set_opencode_model(model: str) -> str:
+async def set_opencode_model(model: str, who: str = "") -> str:
     """Cambia el modelo por defecto de OpenCode. Devuelve el anterior."""
     if not _MODEL.match(model or "") or model not in await opencode_models():
         raise OpenCodeError(T("ese modelo no está en la lista de OpenCode"))
@@ -567,6 +567,11 @@ async def set_opencode_model(model: str) -> str:
         return before
     cfg["model"] = model
     backup = _write_opencode(cfg, raw)
+    from . import crew, model_log
+    from .team_actions import agent_opencode
+    for name in crew.names():                     # los que usan el predeterminado cambian con él
+        if not agent_opencode(name):
+            model_log.chose(name, before, model, "default", who)
     log.info("OpenCode: modelo por defecto %s → %s (copia %s)", before, model, backup)
     return before
 

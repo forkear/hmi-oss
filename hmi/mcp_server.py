@@ -574,7 +574,8 @@ async def t_agente_modelo(a: dict) -> str:
     from . import team_actions
     model = await _match_model(a.get("modelo"))
     try:
-        r = await team_actions.set_agent_opencode(_agent_name(a.get("agente")), model)
+        r = await team_actions.set_agent_opencode(_agent_name(a.get("agente")), model,
+                                                  speaking()[0] if _caller.get() == "principal" else "", "asked")
     except team_actions.TeamError as e:
         raise ToolError(f"No se pudo: {e}") from None
     return f"{r['name']} trabaja ahora con {r['model'] or 'el modelo predeterminado'}. Vale desde su próxima tarea."

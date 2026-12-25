@@ -14,6 +14,7 @@ import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
 import { installVoices } from "./voices.js";
 import { installUsage } from "./usage.js";
+import { installModelTrack } from "./modeltrack.js";
 import { installSettings } from "./settings.js";
 import { can, applyNeeds } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
@@ -1785,8 +1786,8 @@ export class TeamView {
     if (tab === "settings" && !can("team_role")) tab = "summary";
     const open = mine.filter((t) => ACTIVE.has(t.status)), done = mine.filter((t) => !ACTIVE.has(t.status));
     const tabs = h("div.tv-seg.tv-seg--agent", { role: "tablist", "aria-label": T`Secciones de ${display(p)}` },
-      [["summary", T("Resumen")], ["tasks", T`Tareas${open.length ? ` ${open.length}` : ""}`], ["usage", T("Consumo")], ["settings", T("Ajustes")]]
-        .filter(([id]) => ["summary", "tasks", "usage"].includes(id) || can("team_role"))
+      [["summary", T("Resumen")], ["tasks", T`Tareas${open.length ? ` ${open.length}` : ""}`], ["usage", T("Consumo")], ["models", T("Seguimiento")], ["settings", T("Ajustes")]]
+        .filter(([id]) => ["summary", "tasks", "usage", "models"].includes(id) || can("team_role"))
         .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id),
           on: { click: () => { this.agentTab.set(p.id, id); this.renderTab(); } } }, label)));
     let content;
@@ -1805,6 +1806,8 @@ export class TeamView {
       ] : [this.empty(T("Todavía no tiene tareas."))];
     } else if (tab === "usage") {
       content = this.usageBoard({ agent: p.id });
+    } else if (tab === "models") {
+      content = this.modelTrack(p);
     } else {
       content = [this.agentRole(p), this.agentModel(p), this.agentEffort(p), this.agentEyes(p), voice, this.dangerZone(p)];   // Programa con · Mira con
     }
@@ -2415,5 +2418,6 @@ function size(n) {
 installMeeting(TeamView, { h, svg, display, hue, mainName });
 installVoices(TeamView, { h, svg, display, mainName, field });
 installUsage(TeamView, { h, svg, display });
+installModelTrack(TeamView, { h, svg });
 installSettings(TeamView, { h, svg, display, mainName, field, kib });
 installProjectAuto(TeamView, { h, svg, display, grow, mainName });

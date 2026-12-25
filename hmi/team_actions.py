@@ -438,8 +438,9 @@ def agent_opencode(name: str) -> str:
     return m[1] if m else ""
 
 
-async def set_agent_opencode(name: str, model: str) -> dict:
-    """Elige con qué modelo programa ese agente: queda escrito en su personalidad (cada tarea nueva la lee)."""
+async def set_agent_opencode(name: str, model: str, who: str = "", how: str = "choice") -> dict:
+    """Elige con qué modelo programa ese agente: queda escrito en su personalidad (cada tarea nueva la lee).
+    who y how: quién lo cambió y por dónde, para el Seguimiento (model_log.py)."""
     name = check_name(name)
     if name not in existing_profiles():
         raise TeamError(T("ese subagente no existe"))
@@ -447,7 +448,11 @@ async def set_agent_opencode(name: str, model: str) -> dict:
         from .team import opencode_models
         if model not in await opencode_models():
             raise TeamError(T("ese modelo no está en la lista de OpenCode"))
+    from . import model_log
+    from .worker import model_for
+    before = model_for(name)
     _write_agent_model(name, model)
+    model_log.chose(name, before, model_for(name), how, who)
     log.info("equipo: %s programa con %s", name, model or "el modelo predeterminado de OpenCode")
     return {"name": name, "model": model}
 

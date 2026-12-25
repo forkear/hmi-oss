@@ -263,7 +263,7 @@ async def resolve(req_id: str, approve: bool, busy: bool = False) -> dict:
             if r.get("model"):
                 from .nodes import short_model
                 try:
-                    await set_agent_opencode(r["name"], r["model"])
+                    await set_agent_opencode(r["name"], r["model"], how="asked")
                     msg += T(" Trabaja con {0}.", short_model(r["model"]))
                 except TeamError as e:               # ya está creado: no es una falla del alta
                     msg += T(" Quedó con el modelo predeterminado: {0}.", e)

@@ -480,7 +480,7 @@ def _tell_people(title: str, text: str, task: str) -> None:
 
 def _change_model(job: Job, v: dict, tried: set[str]) -> str:
     """Anota que el modelo no atiende y pasa la tarea a otro ("" = no hay con qué seguir)."""
-    from . import model_down, nodes, team_requests
+    from . import model_down, model_log, nodes, team_requests
     why = v["why"] or T("el modelo no atiende")
     known = model_down.down(job.model)
     model_down.mark(job.model, v["kind"], why, v["until"])
@@ -489,7 +489,9 @@ def _change_model(job: Job, v: dict, tried: set[str]) -> str:
     other = model_down.substitute(job.model, free_places(), tried)
     if not other:
         job.problem = why
+        model_log.stopped(job.agent, job.task, model_for(job.agent), job.model, why)
         return ""
+    model_log.switched(job.agent, job.task, model_for(job.agent), other, v["kind"], why)
     before, after = nodes.short_model(job.model), nodes.short_model(other)
     text = (T("{0} {1}. Sigo con {2}.", before, why, after) if v["kind"] == "limit"
             else T("{0} dejó de atender: {1}. Sigue con {2}.", before, why, after))
@@ -607,15 +609,19 @@ def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dic
 
 def run_task(job: Job, task: dict) -> dict:
     """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
-    from . import effort, model_down, project_import, sandbox, usage
+    from . import effort, model_down, model_log, project_import, sandbox, usage
     from .opencode_bridge import changed_files, known_failures, run_opencode, snapshot
     workspace = task["workspace"]
     card = agent_card(job.agent)
     kind = project_kind(task.get("slug") or "")
     card["writes"] = kind == "docs" and card["role"] == "research"      # ahí el informe es el trabajo, no un comentario
+    own, wanted = model_for(job.agent), model_for(job.agent, task.get("body") or "")
     if job.problem:                          # su modelo no puede trabajar y no hay otro: que se sepa ya
+        model_log.stopped(job.agent, job.task, own, job.model or wanted, job.problem)
         return {"ok": False, "summary": "", "report": [job.problem], "reason": _no_model(job)}
-    job.model = job.model or model_for(job.agent, task.get("body") or "")
+    job.model = job.model or wanted
+    why = model_down.problem(wanted) if job.model != wanted else ""
+    model_log.started(job.agent, job.task, own, wanted, job.model, (model_down.down(wanted) or {}).get("kind", "") if why else "", why)
     prompt = build_prompt(task, card)
     known = None                             # importado: qué fallaba ya, para no cargárselo a esta tarea
     if task.get("slug") and project_import.info(task["slug"]) and not read_only(card):
@@ -850,8 +856,13 @@ async def recover() -> None:
 
 
 async def loop() -> None:
-    from . import crew
+    from . import crew, model_log
     await recover()
+    for a in sorted(crew.names()):
+        try:
+            await asyncio.to_thread(lambda: model_log.seed(a, model_for(a)))
+        except Exception:  # noqa: BLE001 — es solo el historial
+            log.exception("trabajador: no pude anotar el modelo de %s", a)
     while True:
         try:
             for t in await asyncio.to_thread(lambda: pick(ready_tasks(crew.names()))):

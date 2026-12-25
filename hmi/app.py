@@ -633,6 +633,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(team_tuning(client, kind, msg))
             elif kind == "usage":
                 asyncio.create_task(send_usage(client, msg))
+            elif kind == "model_log":
+                asyncio.create_task(send_model_log(client, msg))
             elif kind in ("agent_effort", "agent_effort_set"):
                 asyncio.create_task(agent_effort(client, kind, msg))
             elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_eyes", "node_rename", "node_load"):
@@ -811,7 +813,7 @@ async def spread_team(client: Client) -> None:
     try:
         plan = await asyncio.to_thread(nodes.spread)
         for m in plan["moves"]:
-            await team_actions.set_agent_opencode(m["agent"], m["model"])
+            await team_actions.set_agent_opencode(m["agent"], m["model"], client.user, "spread")
     except (team_actions.TeamError, team.OpenCodeError, OSError) as e:
         await client.send({"type": "nodes", "error": str(e)})
         return
@@ -1189,6 +1191,17 @@ async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> 
             await team_tuning(client, "team_context", {})
     except (nodes.NodeError, team.OpenCodeError, ValueError, TypeError) as e:
         await client.send({"type": "nodes", "error": str(e), "failed": kind})
+
+
+async def send_model_log(client: Client, msg: dict) -> None:
+    """Con qué modelos trabajó un agente y por qué cambió (model_log.py)."""
+    from . import model_log
+    try:
+        days = min(3650, max(0, int(msg.get("days") or 0)))
+    except (TypeError, ValueError):
+        days = 30
+    agent = str(msg.get("agent") or "")[:40]
+    await client.send({"type": "model_log", "key": str(msg.get("key") or "")[:120], **await asyncio.to_thread(model_log.report, agent, days)})
 
 
 async def send_usage(client: Client, msg: dict) -> None:
@@ -1656,7 +1669,7 @@ async def send_opencode(client: Client, refresh: bool = False) -> None:
 
 async def opencode_model(client: Client, model: str) -> None:
     try:
-        before = await team.set_opencode_model(model)
+        before = await team.set_opencode_model(model, client.user)
     except (team.OpenCodeError, OSError, ValueError) as e:
         await client.send({"type": "error", "message": T("No pude cambiar el modelo de OpenCode: {0}.", e)})
         return
@@ -1687,7 +1700,7 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
             await team.remove_account(s("provider", 40))
             message = "Cuenta quitada."
         else:
-            r = await team_actions.set_agent_opencode(s("agent", 40), s("model", 200))
+            r = await team_actions.set_agent_opencode(s("agent", 40), s("model", 200), client.user)
             message = T("{0} programa con {1}.", agents.label(r['name']), r['model'] or T("el modelo predeterminado"))
     except (team.OpenCodeError, team_actions.TeamError, OSError, ValueError) as e:
         await client.send({"type": "team_done", "action": kind, "ok": False, "message": str(e)})

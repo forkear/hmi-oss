@@ -68,7 +68,7 @@ def test_approving_creates_it_with_its_model(monkeypatch):
     async def create(name, role, description="", soul=""):
         done.append((name, role))
 
-    async def model(name, m):
+    async def model(name, m, **k):
         done.append(m)
     monkeypatch.setattr(team_actions, "create_agent", create)
     monkeypatch.setattr(team_actions, "set_agent_opencode", model)

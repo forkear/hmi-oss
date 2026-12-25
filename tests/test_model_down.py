@@ -87,6 +87,7 @@ def _run(monkeypatch, tmp_path, fake):
 
 
 def test_task_goes_on_with_the_local_model_when_there_is_room(house, monkeypatch, tmp_path):
+    monkeypatch.setattr(worker, "model_for", lambda agent, body="": FREE)
     used = []
 
     def fake(work, model, message, session="", give_up=None, **k):
@@ -111,6 +112,9 @@ def test_task_goes_on_with_the_local_model_when_there_is_room(house, monkeypatch
     assert out["ok"] and out["summary"] == "hecho"
     assert [u[0] for u in used] == [FREE, LOCAL]
     assert used[1][1] == "s1" and used[1][2] == worker.CARRY_ON              # sigue lo empezado
+    from hmi import model_log
+    now = model_log.report("orion", 0)["items"][0]                           # y queda en su seguimiento
+    assert (now["kind"], now["model"], now["task"], now["side"]) == ("quota", LOCAL, "t_1", True) and now["why"]
     assert job.node == house.url and "cupo gratis" in job.said[0][1] and "qwen" in job.said[0][1]
 
 
