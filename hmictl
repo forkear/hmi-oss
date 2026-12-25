@@ -53,7 +53,7 @@ ayuda() {
   cmd "actualizar hermes" "$(L "prueba la nueva y la pone" "try the new Hermes and switch to it")"
   cmd "volver hermes" "$(L "la anterior, con sus datos de entonces" "back to the previous one, with its data")"
   grupo "$(L "Respaldos" "Backups")"
-  cmd "respaldar" "$(L "guarda todo (también se hace solo al actualizar)" "save everything (also done on every update)")"
+  cmd "respaldar" "$(L "copia completa, con tus proyectos (al actualizar se hace una rápida, sin ellos)" "full copy, with your projects (updates make a quick one, without them)")"
   cmd "respaldos" "$(L "los que hay" "list them")"
   cmd "restaurar NOMBRE" "$(L "vuelve a uno" "go back to one")"
   grupo "$(L "Mantenimiento" "Maintenance")"

@@ -7,7 +7,9 @@ cd "$(dirname "$0")/.."
 . deploy/lib.sh
 DC=(docker compose -f deploy/compose.yaml --env-file deploy/.env)
 falla() { MOTIVO="$1"; printf '%s✗ %s%s\n' "$M" "$1" "$O" >&2; exit 1; }
-paso()  { printf '\n%s▸ %s%s\n' "$C" "$1" "$O"; estado_app actualizando "$1"; }
+# cada paso dice cuánto tardó el anterior, para que se vea en qué se va el tiempo
+tardo() { [ -z "${DESDE:-}" ] || printf '  %s%s%s\n' "$D" "$(duracion $((SECONDS - DESDE)))" "$O"; DESDE=$SECONDS; }
+paso()  { tardo; printf '\n%s▸ %s%s\n' "$C" "$1" "$O"; estado_app actualizando "$1"; }
 IMAGEN="$(env_de HMI_IMAGE)"; ETAPA=nada; MOTIVO=""; RESPALDO_HECHO=""
 NOTA="$(mktemp)"
 
@@ -53,6 +55,7 @@ paso "$(L "Instalo la versión nueva" "Installing the new version")"
 ETAPA=cambiando
 if [ -t 0 ] && [ -t 1 ]; then ./instalar; else ./instalar --si </dev/null; fi
 sana || falla "$(L "la versión nueva no responde" "the new version isn't responding")"
-ETAPA=lista
+ETAPA=lista; tardo
 estado_app listo "$(L "HMI actualizada." "HMI updated.")"
-printf '%s✓%s %s\n' "$C" "$O" "$(L "Respaldo de antes de actualizar: $RESPALDO_HECHO (./hmictl respaldos)" "Backup from before the update: $RESPALDO_HECHO (./hmictl respaldos)")"
+printf '%s✓%s %s\n' "$C" "$O" "$(L "Actualizada en $(duracion $SECONDS)." "Updated in $(duracion $SECONDS).")"
+printf '  %s\n' "$(L "Respaldo de antes de actualizar: $RESPALDO_HECHO (./hmictl respaldos)" "Backup from before the update: $RESPALDO_HECHO (./hmictl respaldos)")"

@@ -34,7 +34,7 @@ mirar() {       # deja en SITUACION, MENSAJE y CAMBIOS qué hay de nuevo
   if [ -n "$CAMBIOS" ]; then SITUACION=hay; else SITUACION=al_dia; fi
 }
 
-if [ "$QUE" = mirar ]; then mirar; estado_app "$SITUACION" "$MENSAJE"; exit 0; fi
+if [ "$QUE" = mirar ]; then deploy/respaldo.sh anotar || true; mirar; estado_app "$SITUACION" "$MENSAJE"; exit 0; fi
 
 estado_app actualizando "$(L "Busco la versión nueva" "Looking for the new version")"
 if ! SALIDA="$(timeout 120 git pull --ff-only 2>&1)"; then

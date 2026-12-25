@@ -29,6 +29,13 @@ def test_reads_what_is_new(d):
     assert not U.state()["available"]                 # el servicio ya no está
 
 
+def test_last_full_backup(d):
+    assert U.full_backup() is None
+    for text, want in (("1766600000\n", 1766600000), ("0", 0), ("ayer", None), ("", None)):
+        (d / "completo").write_text(text)
+        assert U.full_backup() == want
+
+
 def test_asking(d):
     with pytest.raises(U.UpdateError):
         U.ask("actualizar")                           # sin servicio

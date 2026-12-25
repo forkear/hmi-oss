@@ -204,7 +204,7 @@ export class SystemView {
       !running && u.message && u.status !== "al_dia" ? h(`p.sy-note${u.status === "fallo" ? ".is-bad" : ""}`, u.message) : null,
       u.status === "hay" && u.changes.length ? h("ul.sy-list", u.changes.slice(0, 8).map((c) => h("li", c)), u.changes.length > 8 ? h("li", T`y ${u.changes.length - 8} más`) : null) : null,
       again && !running && this.ask !== "app-up" ? h("div.sy-acts", this.btn(u.status === "hay" ? T("Actualizar la HMI") : T("Probar de nuevo"), () => this.confirm("app-up"), "go")) : null,
-      this.asking("app-up", T("Primero se guarda un respaldo de todo. La HMI se corta unos minutos y vuelve sola. Si la versión nueva no arranca, volvés a esta con tus datos."),
+      this.asking("app-up", T("Primero se guarda una copia rápida de los datos de la HMI; tus proyectos no se tocan. La HMI se corta un momento y vuelve sola. Si la versión nueva no arranca, volvés a esta con tus datos."),
         T("Actualizar"), () => { this.ver = { ...this.ver, update: { ...u, status: "actualizando", message: T("Empezando…") } }; this.d.send({ type: "app_update" }); }, "go")];
     return this.row("box", "HMI", sub, state, below.some(Boolean) ? h("div.sy-below", below) : null);
   }
@@ -240,6 +240,14 @@ export class SystemView {
       }, "warn", this.restarting),
       this.ask === "restart" ? h("div.sy-below", this.asking("restart", T`${name} se corta unos segundos. Las tareas que estén usando Hermes se interrumpen.`, T("Reiniciar"),
         () => this.d.send({ type: "restart_gateway" }), "warn")) : null));
+    const full = this.ver?.full_backup;                          // null: la máquina no lo informó
+    if (full != null) {
+      const old = Date.now() / 1000 - full > 7 * 86400;
+      rows.push(this.fold("backup", "box", T("Copia completa"), full ? T`Con tus proyectos · ${ago(full)}` : T("Con tus proyectos · todavía no hay ninguna"),
+        old ? chip(T("Conviene hacerla"), "new") : chip(T("Al día"), "ok"), () => [
+          h("p", T("Al actualizar se copian los datos de la HMI, no tus proyectos. Para guardar todo, corré en la máquina, en la carpeta de la HMI:")),
+          h("div.sy-cmd", h("code", "./hmictl respaldar"))]));
+    }
     if (can("system_config")) rows.push(this.fold("config", "file", T("Configuración de Hermes"), T("Solo lectura, con las claves ocultas"), null, () => {
       if (this.config == null) { this.config = ""; this.d.send({ type: "system_config" }); }
       return this.config ? h("pre.sys-config", { tabindex: "0" }, this.config) : h("p", T("Leyendo…"));

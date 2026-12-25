@@ -721,6 +721,7 @@ async def send_versions(client: Client, check: bool = False) -> None:
     data = await versions.report(check)
     if mine:
         data["update"] = await asyncio.to_thread(app_update.state)
+        data["full_backup"] = await asyncio.to_thread(app_update.full_backup)
     await client.send({"type": "versions", **data})
 
 

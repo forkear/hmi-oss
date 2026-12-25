@@ -41,6 +41,9 @@ limpiar_imagenes() {
   echo "$n"
 }
 
+# 75 → «1 min 15 s»
+duracion() { if [ "$1" -lt 60 ]; then echo "$1 s"; else echo "$(($1 / 60)) min $(($1 % 60)) s"; fi; }
+
 # Colores solo en una terminal (y nunca con NO_COLOR), para que la salida se pueda guardar o filtrar.
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then C=$'\033[96m'; M=$'\033[95m'; G=$'\033[93m'; D=$'\033[2m'; B=$'\033[1m'; O=$'\033[0m'
 else C= M= G= D= B= O=; fi

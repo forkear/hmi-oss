@@ -3,6 +3,8 @@
 import os
 import shutil
 import subprocess
+import tarfile
+import time
 from pathlib import Path
 
 import pytest
@@ -34,11 +36,15 @@ def hmi(tmp_path):
     (repo / "instalar").write_text('#!/bin/bash\n[ ! -f "$FAKE_LOG.instalar_falla" ] || exit 1\necho nuevo > "$(sed -n s/^HMI_HOME=//p deploy/.env)/data/migrado"\n')
     (repo / "instalar").chmod(0o755)
     (repo / "deploy" / "construir.sh").write_text("#!/bin/bash\nexit 0\n")
-    for d in ("data", "hermes", "equipo/proyectos/kaka", ".cache", "sandbox/cache"):
+    for d in ("data", "hermes", "equipo/proyectos/kaka/.venv", ".cache", "sandbox/cache", "sandbox/opencode", "voices"):
         (home / d).mkdir(parents=True)
     (home / "data" / "users.json").write_text("original")
     (home / "equipo/proyectos/kaka/game.js").write_text("juego")
     (home / ".cache" / "grande").write_text("x")
+    (home / "equipo/proyectos/kaka/.venv/lib.py").write_text("x")
+    (home / "voices/v.onnx").write_text("x")
+    (home / "sandbox/opencode/opencode.db").write_text("sesiones")
+    (home / "sandbox/pg-admin-password").write_text("clave")
     (repo / "deploy" / ".env").write_text(f"HMI_HOME={home}\nHMI_IMAGE=hmi:0.9.0\nHMI_LANG=es\nHMI_PORT=9999\n")
     bin_.mkdir()
     (bin_ / "docker").write_text(FAKE)
@@ -67,21 +73,47 @@ def flag(h, name, text=""):
     Path(f"{h.log}.{name}").write_text(text)
 
 
-def test_backup_and_restore_bring_everything_back(hmi):
+def names(b):
+    f = next(b.glob("datos.tar.*"))
+    data = subprocess.run(["zstd" if f.suffix == ".zst" else "gzip", "-dc", f], capture_output=True, check=True).stdout
+    return subprocess.run(["tar", "-tf", "-"], input=data, capture_output=True, check=True).stdout.decode()
+
+
+@pytest.fixture(params=["zstd", "gzip"])
+def packer(request, hmi):
+    """Con zstd y en una máquina que no lo tiene."""
+    if request.param == "zstd" and not shutil.which("zstd"):
+        pytest.skip("sin zstd")
+    if request.param == "gzip":
+        only = hmi.home.parent / "sin-zstd"
+        only.mkdir()
+        for d in os.environ["PATH"].split(":"):
+            for p in Path(d).glob("*") if Path(d).is_dir() else ():
+                if p.name != "zstd" and not (only / p.name).exists():
+                    (only / p.name).symlink_to(p)
+        run, path = hmi.run, f"{hmi.home.parent / 'bin'}:{only}"
+        hmi.run = lambda *a, **k: run(*a, PATH=path, **k)
+    return {"zstd": ".zst", "gzip": ".gz"}[request.param]
+
+
+def test_backup_and_restore_bring_everything_back(hmi, packer):
     hmi.run("./hmictl", "respaldar")
     b = next(hmi.backups.iterdir())
     assert b.stat().st_mode & 0o077 == 0 and hmi.backups.stat().st_mode & 0o077 == 0        # tiene claves
-    names = subprocess.run(["tar", "-tzf", b / "datos.tar.gz"], capture_output=True, text=True).stdout
-    assert "game.js" in names and "grande" not in names
+    assert (b / f"datos.tar{packer}").exists()
+    inside = names(b)
+    assert all(x in inside for x in ("game.js", "opencode.db", "pg-admin-password", "users.json"))
+    assert not any(x in inside for x in ("grande", ".venv", "v.onnx"))
+    assert abs(int((hmi.home / "actualizador/completo").read_text()) - time.time()) < 60
     assert b.name in hmi.run("./hmictl", "respaldos")
     (hmi.home / "data/users.json").write_text("roto")
-    (hmi.home / "actualizador").mkdir()
     with open(hmi.repo / "deploy/.env", "a") as f:
         f.write("HMI_COMMIT=nuevo\n")
     shutil.rmtree(hmi.home / "equipo")
     hmi.run("./hmictl", "restaurar", b.name)
     assert (hmi.home / "data/users.json").read_text() == "original"
     assert (hmi.home / "equipo/proyectos/kaka/game.js").exists() and (hmi.home / ".cache/grande").exists()
+    assert (hmi.home / "voices/v.onnx").exists()
     assert (hmi.home / "actualizador").is_dir() and hmi.home.stat().st_mode & 0o077 == 0
     assert "HMI_COMMIT=nuevo" in (hmi.repo / "deploy/.env").read_text()
     assert "CREATE DATABASE kaka" in Path(f"{hmi.log}.sql").read_text()
@@ -100,7 +132,7 @@ def test_backup_waits_for_running_tasks_and_restore_checks_the_name(hmi):
 def test_a_damaged_backup_touches_nothing(hmi):
     hmi.run("./hmictl", "respaldar")
     b = next(hmi.backups.iterdir())
-    (b / "datos.tar.gz").write_bytes(b"nada")
+    next(b.glob("datos.tar.*")).write_bytes(b"nada")
     assert "no toqué nada" in hmi.run("./hmictl", "restaurar", b.name, ok=False)
     assert (hmi.home / "data/users.json").read_text() == "original"
 
@@ -110,6 +142,56 @@ def test_update_saves_a_backup_first(hmi):
     b = next(hmi.backups.iterdir())
     assert b.name.endswith("-auto") and hmi.status()["situacion"] == "listo" and hmi.status()["respaldo"] == b.name
     assert (hmi.home / "data/migrado").exists()
+    assert (hmi.home / "actualizador/completo").read_text() == "0\n"          # la rápida no cuenta como completa
+
+
+def test_quick_backup_leaves_the_projects_as_they_are_now(hmi):
+    hmi.run("deploy/actualizar.sh")
+    b = next(hmi.backups.iterdir())
+    inside = names(b)
+    assert "users.json" in inside and "pg-admin-password" in inside
+    assert not any(x in inside for x in ("equipo", "voices", "grande", "sandbox/cache"))
+    assert "sin los proyectos" in hmi.run("./hmictl", "respaldos")
+    (hmi.home / "data/users.json").write_text("roto")
+    (hmi.home / "equipo/proyectos/kaka/game.js").write_text("juego mejorado")
+    (hmi.home / "sandbox/opencode/nueva").write_text("x")
+    Path(f"{hmi.log}.sql").unlink(missing_ok=True)
+    hmi.run("./hmictl", "restaurar", b.name)
+    assert (hmi.home / "data/users.json").read_text() == "original" and not (hmi.home / "data/migrado").exists()
+    assert (hmi.home / "equipo/proyectos/kaka/game.js").read_text() == "juego mejorado"
+    assert all((hmi.home / p).exists() for p in ("voices/v.onnx", ".cache/grande", "sandbox/cache", "sandbox/opencode/opencode.db",
+                                                 "sandbox/pg-admin-password", "equipo/proyectos/kaka/.venv/lib.py"))
+    assert not Path(f"{hmi.log}.sql").exists()                                  # sus bases tampoco se tocan
+
+
+def test_quick_backup_takes_opencode_only_when_its_version_changes(hmi):
+    git(hmi.repo, "init", "-q")
+    git(hmi.repo, "add", "deploy/versions")
+    git(hmi.repo, "commit", "-qm", "x")
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=hmi.repo, capture_output=True, text=True).stdout
+    with open(hmi.repo / "deploy/.env", "a") as f:
+        f.write(f"HMI_COMMIT={head}\n")
+    hmi.run("deploy/respaldo.sh", "crear", "-auto")
+    first = next(hmi.backups.iterdir())
+    assert "opencode.db" not in names(first)
+    shutil.rmtree(first)
+    v = hmi.repo / "deploy/versions"
+    v.write_text(v.read_text().replace("OPENCODE_VERSION=", "OPENCODE_VERSION=9"))
+    hmi.run("deploy/respaldo.sh", "crear", "-auto")
+    assert "opencode.db" in names(next(hmi.backups.iterdir()))
+
+
+def test_restores_backups_made_before_quick_ones_existed(hmi):
+    old = hmi.backups / "hmi-20260101-000000-auto"
+    old.mkdir(parents=True)
+    with tarfile.open(old / "datos.tar.gz", "w:gz") as t:
+        t.add(hmi.home, ".")
+    (old / "info").write_text(f"carpeta={hmi.home}\nversion=0.9.0\n")
+    shutil.copy(hmi.repo / "deploy/.env", old / "env")
+    subprocess.run(f"echo 'CREATE DATABASE kaka;' | gzip > '{old}/postgres.sql.gz'", shell=True, check=True)
+    (hmi.home / "equipo/proyectos/kaka/game.js").write_text("otro")
+    hmi.run("./hmictl", "restaurar", old.name)
+    assert (hmi.home / "equipo/proyectos/kaka/game.js").read_text() == "juego"
 
 
 @pytest.mark.parametrize("how", ["instalar_falla", "enferma"])
@@ -130,6 +212,17 @@ def test_only_automatic_backups_are_rotated(hmi):
     hmi.run("deploy/respaldo.sh", "crear", "-auto")
     left = sorted(p.name for p in hmi.backups.iterdir())
     assert "hmi-20260101-000000" in left and sum(n.endswith("-auto") for n in left) == 3
+
+
+def test_the_last_full_backup_is_never_rotated(hmi):
+    for i in range(1, 6):
+        d = hmi.backups / f"hmi-2026010{i}-000000-auto"
+        d.mkdir(parents=True)
+        (d / "info").write_text("fecha=1766600000\n" + ("tipo=rapido\n" if i > 1 else ""))
+    hmi.run("deploy/respaldo.sh", "crear", "-auto")
+    left = sorted(p.name for p in hmi.backups.iterdir())
+    assert left[0] == "hmi-20260101-000000-auto" and len(left) == 4
+    assert (hmi.home / "actualizador/completo").read_text().strip() == "1766600000"
 
 
 # ---------------------------------------------------------------- pedidos de la app

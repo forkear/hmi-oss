@@ -70,6 +70,15 @@ def state() -> dict:
     return out
 
 
+def full_backup() -> int | None:
+    """Cuándo se hizo la última copia completa (con los proyectos): 0 = nunca, None = no se sabe. La anota respaldo.sh."""
+    try:
+        text = (folder() / "completo").read_text()[:20].strip() if settings.stack else ""
+    except (OSError, ValueError):
+        return None
+    return int(text) if text.isdecimal() else None
+
+
 def _asked() -> tuple[str, float] | None:
     p = folder() / "pedido"
     try:
