@@ -73,7 +73,7 @@ lo que verificaste. Máximo 400 palabras."""
 # terminar bien se integra al proyecto. Sola, trabaja en la carpeta del proyecto como siempre.
 
 BRANCHES = ".ramas"
-MERGE_WAIT = 15 * 60        # esperar a que el proyecto quede sin cambios a medio hacer para integrar
+MERGE_WAIT = 40 * 60        # esperar a que el proyecto quede sin cambios a medio hacer para integrar
 
 
 def _git(path: Path, *args: str, check: bool = True) -> str:
@@ -86,6 +86,24 @@ def _read(f: Path) -> str:
         return f.read_text(errors="replace")
     except OSError:
         return ""
+
+
+def shares_project(base: Path, task_id: str, agent: str) -> bool:
+    """Si otra tarea trabaja en ese proyecto, o está por arrancar con otro agente: cada una va en su rama, así ninguna
+    espera a que la otra deje la carpeta limpia para integrar."""
+    if str(base) in busy_workspaces(task_id):
+        return True
+    con = _kanban()
+    if con is None:
+        return False
+    try:
+        rows = con.execute("SELECT workspace_path FROM tasks WHERE status = 'ready' AND workspace_kind = 'dir' "
+                           "AND id != ? AND assignee != ?", (task_id, agent)).fetchall()
+    except sqlite3.Error:
+        return False
+    finally:
+        con.close()
+    return any(r["workspace_path"] and Path(r["workspace_path"]).resolve() == base for r in rows)
 
 
 def busy_workspaces(exclude: str) -> set[str]:
@@ -115,6 +133,76 @@ def open_branch(base: Path, task_id: str) -> Path:
     return wt
 
 
+_merging: dict[str, threading.Lock] = {}          # por proyecto: de a una integración por vez
+_merging_guard = threading.Lock()
+
+
+def _merge_lock(base: Path) -> threading.Lock:
+    with _merging_guard:
+        return _merging.setdefault(str(base), threading.Lock())
+
+
+def _notes_union(base: Path) -> None:
+    """Todas las tareas agregan su renglón al final de las notas: que git junte los dos en vez de dar un choque.
+    Va en .git/info (no en el proyecto)."""
+    from . import projects
+    f = base / ".git" / "info" / "attributes"
+    if any(p.is_symlink() for p in (f, f.parent, f.parent.parent)):       # el proyecto lo pudo cambiar: no escribir afuera
+        return
+    line = f"/{projects.NOTES} merge=union"
+    text = _read(f)
+    if line not in text.splitlines():
+        f.parent.mkdir(exist_ok=True)
+        f.write_text(text + ("" if not text or text.endswith("\n") else "\n") + line + "\n")
+
+
+def _commit_branch(wt: Path, task: dict, agent: str) -> None:
+    if _git(wt, "status", "--porcelain", check=False).strip():
+        _git(wt, "add", "-A")
+        title = re.sub(r"\s+", " ", task.get("title") or "")[:90]
+        _git(wt, "commit", "-q", "-m", f"{task['id']}: {title} ({agent}, hecha)")
+
+
+def bring_changes(base: Path, wt: Path, task: dict, agent: str) -> list[str]:
+    """Trae a la rama lo que otras tareas ya integraron. Devuelve los archivos que chocan (quedan marcados en la
+    carpeta de la tarea, para que quien la hizo los resuelva); [] si se juntó solo."""
+    _commit_branch(wt, task, agent)
+    _notes_union(base)
+    head = _git(base, "rev-parse", "HEAD").strip()
+    try:
+        _git(wt, "merge", "-q", "--no-edit", "-m", f"{task['id']}: suma lo último del proyecto", head)
+        return []
+    except Exception:  # noqa: BLE001 — sin archivos en conflicto fue otro problema: lo dice close_branch
+        files = unmerged(wt)
+        if not files:
+            _git(wt, "merge", "--abort", check=False)
+        return files
+
+
+def unmerged(wt: Path) -> list[str]:
+    return [f for f in _git(wt, "diff", "--name-only", "--diff-filter=U", check=False).splitlines() if f.strip()]
+
+
+_MARKS = re.compile(r"^(?:<{7}|>{7})(?: |$)", re.M)
+
+
+def leftover_marks(wt: Path, files: list[str]) -> list[str]:
+    """Los archivos donde quedaron marcas de choque sin resolver."""
+    return [f for f in files if (wt / f).is_file() and _MARKS.search(_read(wt / f))]
+
+
+CLASH = """Tu trabajo en esta tarea ya está hecho, pero mientras tanto otra tarea del proyecto cambió los mismos archivos. \
+Estos quedaron con las dos versiones marcadas (<<<<<<<, =======, >>>>>>>):
+{files}
+
+Lo ÚNICO que tenés que hacer ahora es juntarlas: dejá cada archivo funcionando con lo de las dos (lo tuyo y lo de la \
+otra tarea), sin marcas y sin perder nada de ninguna. No uses git: del commit se encarga el sistema.
+
+Para saber qué buscaba tu tarea, este fue el pedido original:
+
+{body}"""
+
+
 def close_branch(base: Path, wt: Path, task: dict, agent: str, ok: bool, notes: str = "") -> str:
     """Integra la rama al proyecto (si salió bien) y borra la copia. Devuelve "" o el problema. `notes`: las notas de
     un importado como estaban al empezar (no están en git: lo agregado vuelve aparte)."""
@@ -124,19 +212,18 @@ def close_branch(base: Path, wt: Path, task: dict, agent: str, ok: bool, notes: 
         if ok:
             from .project_import import notes_back
             notes_back(base, wt, notes)
-            if _git(wt, "status", "--porcelain", check=False).strip():
-                _git(wt, "add", "-A")
-                title = re.sub(r"\s+", " ", task.get("title") or "")[:90]
-                _git(wt, "commit", "-q", "-m", f"{task['id']}: {title} ({agent}, hecha)")
+            _commit_branch(wt, task, agent)
             deadline = time.time() + MERGE_WAIT
             while _git(base, "status", "--porcelain", check=False).strip() and time.time() < deadline:
                 time.sleep(20)                       # otra tarea tiene cambios a medio hacer: se integra cuando termine
-            try:
-                _git(base, "merge", "-q", "--no-ff", "--no-edit", "-m", f"Integra {task['id']}: {task.get('title', '')[:80]}", branch)
-            except Exception as e:  # noqa: BLE001
-                _git(base, "merge", "--abort", check=False)
-                problem = (T("el trabajo quedó en la rama {0} pero no se pudo integrar al proyecto ({1}): choca con "
-                             "cambios de otra tarea. Reintentala para que lo rehaga sobre lo nuevo.", branch, e))
+            _notes_union(base)
+            with _merge_lock(base):
+                try:
+                    _git(base, "merge", "-q", "--no-ff", "--no-edit", "-m", f"Integra {task['id']}: {task.get('title', '')[:80]}", branch)
+                except Exception as e:  # noqa: BLE001
+                    _git(base, "merge", "--abort", check=False)
+                    problem = (T("el trabajo quedó en la rama {0} pero no se pudo integrar al proyecto ({1}): choca con "
+                                 "cambios de otra tarea. Reintentala para que lo rehaga sobre lo nuevo.", branch, e))
     finally:
         _git(base, "worktree", "remove", "--force", str(wt), check=False)
         if ok and not problem:
@@ -178,7 +265,7 @@ def ready_tasks(agents: set[str]) -> list[dict]:
         return []
     try:
         q = ",".join("?" * len(agents))
-        rows = con.execute(f"SELECT id, title, assignee, priority, created_at FROM tasks WHERE status = 'ready' "
+        rows = con.execute(f"SELECT id, title, body, assignee, priority, created_at FROM tasks WHERE status = 'ready' "
                            f"AND claim_lock IS NULL AND assignee IN ({q}) ORDER BY priority DESC, created_at", (*agents,)).fetchall()
         return [dict(r) for r in rows]
     except sqlite3.Error as e:
@@ -195,7 +282,7 @@ def running_by_node() -> dict[str, int]:
     if con is None:
         return {}
     try:
-        rows = con.execute("SELECT assignee FROM tasks WHERE status IN ('running', 'claimed')").fetchall()
+        rows = con.execute("SELECT assignee, body FROM tasks WHERE status IN ('running', 'claimed')").fetchall()
     except sqlite3.Error:
         rows = []
     finally:
@@ -203,7 +290,7 @@ def running_by_node() -> dict[str, int]:
     out: dict[str, int] = {}
     for r in rows:
         try:
-            url = agent_node(r["assignee"] or "")["url"]
+            url = agent_node(r["assignee"] or "", r["body"] or "")["url"]
             url = norm_url(url) if url else ""
         except (NodeError, Exception):  # noqa: BLE001
             continue
@@ -213,12 +300,11 @@ def running_by_node() -> dict[str, int]:
 
 def node_slots() -> dict[str, int]:
     """Cuántas tareas puede atender cada servidor a la vez (sus sesiones, menos la que queda para la charla)."""
-    from .nodes import capacity
+    from .nodes import slots
     try:
-        cap = capacity()
+        return slots()
     except Exception:  # noqa: BLE001
         return {}
-    return {n["url"]: max(1, int(n.get("usable") or 0)) if n.get("sessions") else 0 for n in cap.get("by_node", [])}
 
 
 def pick(ready: list[dict]) -> list[dict]:
@@ -232,7 +318,7 @@ def pick(ready: list[dict]) -> list[dict]:
         if a in busy_agents or t["id"] in jobs:
             continue
         try:
-            url = agent_node(a)["url"]
+            url = agent_node(a, t.get("body") or "")["url"]
             url = norm_url(url) if url else ""
         except (NodeError, Exception):  # noqa: BLE001
             continue
@@ -284,7 +370,7 @@ def build_prompt(task: dict, card: dict) -> str:
     done_parents = [p for p in task.get("parents") or [] if p.get("status") == "done" and p.get("summary")]
     if done_parents:
         parts.append("\n## Lo que dejaron las tareas anteriores\n" + "\n".join(
-            f"- «{p['title']}»: {p['summary'][:700]}" for p in done_parents[:4]))
+            f"- «{p['title']}»: {p['summary'][:700]}" for p in done_parents[:8]))
     notes = [c for c in task.get("comments") or [] if c.get("author") not in (card["name"], "hmi")]
     if notes:
         parts.append("\n## Comentarios (tenelos en cuenta: si piden cambios, eso es lo que hay que hacer)\n" + "\n".join(
@@ -504,7 +590,7 @@ async def _work(t: dict) -> None:
         branch, notes = None, ""
         if base.parent == projects.root().resolve():
             task["slug"] = base.name
-            if str(base) in busy_workspaces(t["id"]):            # otra tarea trabaja en el mismo proyecto
+            if await asyncio.to_thread(shares_project, base, t["id"], job.agent):
                 branch = await asyncio.to_thread(open_branch, base, t["id"])
                 task["workspace"] = str(branch)
                 notes = _read(branch / projects.guide_names(branch)[1])
@@ -512,6 +598,8 @@ async def _work(t: dict) -> None:
                  " (en una rama aparte)" if branch else "")
         res = await asyncio.to_thread(run_task, job, task)
         if branch is not None:
+            if res["ok"]:
+                res = await asyncio.to_thread(_join, job, task, base, branch, res)
             problem = await asyncio.to_thread(close_branch, base, branch, task, job.agent, res["ok"], notes)
             if problem:
                 res = {**res, "ok": False, "reason": problem}
@@ -520,8 +608,33 @@ async def _work(t: dict) -> None:
         await _finish(job, task, res)
     except Exception:  # noqa: BLE001 — una tarea rota no frena al trabajador
         log.exception("trabajador: %s falló", t["id"])
+        try:                                     # si no, quedaría "trabajando" para siempre, y frenado lo que la espera
+            from .team_actions import run_hermes
+            await run_hermes("kanban", "block", t["id"], T("No pude terminarla: {0}", T("hubo un error interno; reintentala")))
+        except Exception:  # noqa: BLE001
+            log.exception("trabajador: no pude bloquear %s", t["id"])
     finally:
         jobs.pop(t["id"], None)
+
+
+def _join(job: Job, task: dict, base: Path, wt: Path, res: dict) -> dict:
+    """Junta la rama con lo que otras tareas integraron mientras tanto. Si chocan, el mismo agente lo resuelve (una
+    vez) y se vuelve a verificar: nadie tiene que rehacer la tarea."""
+    files = bring_changes(base, wt, task, job.agent)
+    if not files:
+        return res
+    log.info("trabajador: %s choca con otra tarea en %s: lo resuelve %s", task["id"], ", ".join(files), job.agent)
+    job.stop = threading.Event()
+    body = CLASH.format(files="\n".join(f"- {f}" for f in files), body=(task.get("body") or "")[:3000])
+    again = run_task(job, {**task, "body": body, "parents": []})
+    left = leftover_marks(wt, files)
+    if not again["ok"] or left:
+        if again["reason"] == "detenida":
+            return again
+        return {**again, "ok": False, "summary": res["summary"],
+                "reason": T("chocó con otra tarea en {0} y no se pudo juntar solo", ", ".join(left or files))}
+    note = T("Chocaba con otra tarea en {0}: quedó junto lo de las dos.", ", ".join(files))
+    return {**again, "summary": f"{res['summary']}\n\n{note}".strip()}
 
 
 async def stop(task_id: str) -> bool:

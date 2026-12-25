@@ -49,7 +49,7 @@ def test_pick_respects_agent_and_server_slots(monkeypatch):
     monkeypatch.setattr(worker, "node_slots", lambda: {"http://a/v1": 1, "http://b/v1": 2})
     monkeypatch.setattr(worker, "running_by_node", lambda: {})
     where = {"nova": "http://a/v1", "dev": "http://a/v1", "iris": "http://b/v1"}
-    monkeypatch.setattr(nodes, "agent_node", lambda a: {"url": where[a], "model": "m"})
+    monkeypatch.setattr(nodes, "agent_node", lambda a, body="": {"url": where[a], "model": "m"})
     ready = [{"id": "t1", "assignee": "nova", "title": "a"}, {"id": "t2", "assignee": "nova", "title": "b"},
              {"id": "t3", "assignee": "dev", "title": "c"}, {"id": "t4", "assignee": "iris", "title": "d"}]
     got = [t["id"] for t in worker.pick(ready)]

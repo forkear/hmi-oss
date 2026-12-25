@@ -1452,7 +1452,7 @@ async def watch_team(every: float = 5) -> None:
             for t in changes:
                 no_oc = False
                 try:
-                    commit = await asyncio.to_thread(projects.commit_task, t)
+                    commit = await asyncio.to_thread(projects.commit_task, t) or await asyncio.to_thread(projects.merge_of, t)
                 except Exception:  # noqa: BLE001 — sin commit no se pierde nada: queda para la próxima
                     log.exception("equipo: no pude commitear %s", t["id"])
                     commit = None

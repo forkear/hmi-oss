@@ -13,6 +13,7 @@ Claves en data/mcp-keys.json (se guarda la huella, no la clave).
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import hashlib
 import json
 import logging
@@ -116,6 +117,14 @@ def set_speaker(user: str) -> None:
     _speaker.update(user=user or "", at=time.time())
 
 
+_caller: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")      # qué tipo de clave llama
+
+
+def turn_started() -> float:
+    """Cuándo empezó el turno de la charla en curso (0 si no llama el agente principal)."""
+    return _speaker["at"] if _caller.get() == "principal" else 0.0
+
+
 def role_for(key: dict) -> tuple[str, str]:
     """(usuario, rol) con que se ejecuta un pedido. El agente principal actúa con el rol de quien le habla."""
     from .runtime import owner_name, users
@@ -183,6 +192,14 @@ async def t_proyecto_crear(a: dict) -> str:
     return await _text(argv)
 
 
+async def t_proyecto_equipo(a: dict) -> str:
+    argv = ["proyecto-equipo", _s(a.get("slug"), 60)]
+    for k in ("sumar", "quitar"):
+        if a.get(k):
+            argv += [f"--{k}", ",".join(_s(x, 40) for x in (a[k] if isinstance(a[k], list) else [a[k]]))]
+    return await _text(argv)
+
+
 async def t_proyecto_importar(a: dict) -> str:
     """Solo clonar: leer carpetas de la máquina y cargar claves lo hace la persona en la pantalla."""
     from . import members, project_import, projects
@@ -198,13 +215,63 @@ async def t_proyecto_importar(a: dict) -> str:
             + (f"{first} está haciendo el reconocimiento. " if first else "") + "Preguntá en una frase qué quiere avanzar y qué no tocar.")
 
 
+def _named_project(text: str) -> str:
+    """El proyecto que un pedido nombra como tal («proyecto tienda», «en Tienda (tienda)»), o ""."""
+    from . import projects
+    for p in projects.listing():
+        for n in {p["slug"], p["name"]}:
+            if re.search(rf"\bproyecto\s+[«\"'`*]*{re.escape(n)}\b|\({re.escape(n)}\)", text, re.I):
+                return p["slug"]
+    return ""
+
+
+def _works_outside(agent: str) -> bool:
+    from . import nodes
+    try:
+        url = nodes.agent_node(agent)["url"]
+    except nodes.NodeError:
+        return False
+    return not url or nodes.outside(url)
+
+
 async def t_tarea(a: dict) -> str:
     argv = ["tarea", _s(a.get("agente"), 40), "--titulo", _s(a.get("titulo"), 140), "--pedido", _s(a.get("pedido"), 6000)]
-    if a.get("proyecto"):
-        argv += ["--proyecto", _s(a["proyecto"], 60)]
+    # sin el slug iría a una carpeta aparte, y lo que haga no quedaría en el proyecto que nombra
+    project = _s(a.get("proyecto"), 60) or await asyncio.to_thread(_named_project, f"{a.get('titulo')} {a.get('pedido')}")
+    if project and project.lower() not in ("suelta", "ninguno", "nada"):
+        argv += ["--proyecto", project]
     if a.get("despues_de"):
-        argv += ["--origen", _s(a["despues_de"], 40)]
-    return await _text(argv)
+        after = a["despues_de"]
+        argv += ["--origen", _s(",".join(map(str, after)) if isinstance(after, list) else after, 600)]
+    said = await _text(argv)
+    if await asyncio.to_thread(_works_outside, _s(a.get("agente"), 40).lower()):
+        said += " Contale a la persona que ese agente usa un modelo de internet: el código que lee sale de la red."
+    return said
+
+
+async def t_recursos(_: dict) -> str:
+    from . import planning
+    return await asyncio.to_thread(planning.resources)
+
+
+async def t_plan_proponer(a: dict) -> str:
+    from . import planning
+    from .team_actions import TeamError
+    try:
+        return await planning.propose(_s(a.get("proyecto"), 60), a.get("tareas"), _s(a.get("acordado"), 2000),
+                                      a.get("independientes") is True, _match_model)
+    except TeamError as e:
+        # no como error: Hermes deja de usar las herramientas de la HMI un minuto si varias seguidas dan error
+        return f"El plan todavía no está listo: {e}. Corregilo y volvé a llamar a plan_proponer."
+
+
+async def t_plan_arrancar(a: dict) -> str:
+    from . import planning
+    from .team_actions import TeamError
+    try:
+        return await planning.start(_s(a.get("id"), 20), turn_started())
+    except TeamError as e:
+        raise ToolError(f"No se pudo: {e}") from None
 
 
 async def t_tarea_ver(a: dict) -> str:
@@ -428,12 +495,32 @@ TOOLS: list[Tool] = [
                "equipo": {"type": "array", "items": S, "description": "agentes que trabajan en él (de equipo_estado)"},
                "prioridades": S, "fuera": {**S, "description": "qué NO hacer"}, "terminado": {**S, "description": "cuándo está listo"}},
               ["nombre", "descripcion"]), "team_project", t_proyecto_crear),
-    Tool("tarea_asignar", "Le encarga una tarea a UN agente. Si el pedido es para varios, una tarea por agente según lo que "
-         "hace cada uno (despues_de encadena: arranca cuando termine la anterior).",
+    Tool("proyecto_equipo", "Quiénes trabajan en un proyecto; suma o saca agentes, solo si la persona lo pidió o dijo que sí. Un plan aprobado "
+         "ya suma a los suyos.", _obj({"slug": S, "sumar": {"type": "array", "items": S}, "quitar": {"type": "array", "items": S}}, ["slug"]),
+         "team_project_action", t_proyecto_equipo),
+    Tool("recursos", "Con qué contás para trabajar: qué hace cada agente, con qué modelo y dónde corre, cómo le fue, quién está "
+         "libre y cuántos pueden trabajar a la vez. Miralo SIEMPRE antes de armar un plan: cambia.", _obj({}, []), "team", t_recursos),
+    Tool("plan_proponer", "Arma el plan de un trabajo que lleva varias tareas: las que no se esperan van en paralelo y las demás arrancan "
+         "solas cuando termina lo que esperan. Lo revisa contra lo que hay y te dice qué mostrarle a la persona; no arranca nada. "
+         "Mirá antes `recursos`.",
+         _obj({"proyecto": {**S, "description": "slug de un proyecto que ya existe"},
+               "acordado": {**S, "description": "en qué tienen que coincidir las partes que van a la vez: rutas, nombres, formatos, medidas. Concreto; lo recibe cada agente. «nada» si no comparten nada"},
+               "independientes": {"type": "boolean", "description": "true solo si son trabajos sueltos que no se tocan entre sí"},
+               "tareas": {"type": "array", "items": _obj({
+                   "clave": {**S, "description": "nombre corto para referirte a ella en despues_de (ej. «datos»)"},
+                   "agente": {**S, "description": "uno de `recursos`"}, "titulo": S,
+                   "pedido": {**S, "description": "qué hacer, con todo el contexto, y cómo se sabe que está bien: el agente no ve esta charla"},
+                   "toca": {**S, "description": "archivos o carpetas que le corresponden solo a esta tarea"},
+                   "despues_de": {"type": "array", "items": S, "description": "claves que tienen que terminar antes; vacío si puede empezar ya. Un plano, manual, resumen o revisión espera a lo que describe"},
+                   "modelo": {**S, "description": "solo para usar en esta tarea otro modelo de un servidor propio"}},
+                   ["clave", "agente", "titulo", "pedido"])}}, ["proyecto", "acordado", "tareas"]), "team_assign", t_plan_proponer, soft=("acordado",)),
+    Tool("plan_arrancar", "Arranca un plan que ya mostraste y te aprobaron en un mensaje posterior.", _obj({"id": {**S, "description": "p_… de plan_proponer"}}, ["id"]),
+         "team_assign", t_plan_arrancar),
+    Tool("tarea_asignar", "Le encarga UNA tarea suelta a UN agente. Si el trabajo lleva varias, usá plan_proponer.",
          _obj({"agente": {**S, "description": "nombre de un agente de equipo_estado (no el nombre de la tarea)"},
                "titulo": S, "pedido": {**S, "description": "qué hacer, con todo el contexto: el agente no ve esta charla"},
-               "proyecto": {**S, "description": "slug del proyecto"}, "despues_de": {**S, "description": "id t_… de la tarea anterior"}},
-              ["agente", "titulo", "pedido"]), "team_assign", t_tarea),
+               "proyecto": {**S, "description": "slug del proyecto donde queda el trabajo; «suelta» solo si no es de ningún proyecto"}, "despues_de": {**S, "description": "id t_… de la tarea anterior (varias: separadas por coma, espera a todas)"}},
+              ["agente", "titulo", "pedido", "proyecto"]), "team_assign", t_tarea, soft=("proyecto",)),
     Tool("tarea_ver", "Todo sobre una tarea: pedido, estado, resultado, problema.", _obj({"id": S}, ["id"]), "team", t_tarea_ver),
     Tool("tarea_comentar", "Deja un comentario en una tarea.", _obj({"id": S, "texto": S}, ["id", "texto"]), "team_task",
          t_comentar, action="comment"),
@@ -615,6 +702,7 @@ async def handle(msg: dict, key: dict) -> dict | None:
         missing = [r for r in tool.schema.get("required", []) if r not in getattr(tool, "soft", ()) and not str(args.get(r) or "").strip()]
         if missing:
             return _ok(rid, {"isError": True, "content": [{"type": "text", "text": f"Faltan datos: {', '.join(missing)}."}]})
+        _caller.set(key["kind"])
         try:
             out = tool.run(args, key) if tool in AGENT_TOOLS else tool.run(args)
             text = await out if asyncio.iscoroutine(out) else out

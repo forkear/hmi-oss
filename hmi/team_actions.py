@@ -521,7 +521,7 @@ def agent_role(agent: str, folder: Path | None = None) -> str:
     return role_of({"id": agent, "soul": soul, "description": desc})
 
 
-async def assign_task(agent: str, title: str, body: str, opencode_model: str = "", parent: str = "",
+async def assign_task(agent: str, title: str, body: str, opencode_model: str = "", parent: "str | list[str]" = "",
                       created_by: str = "hmi", project: str = "") -> dict:
     """Crea la tarea en el kanban. Con proyecto, trabaja en la carpeta (git) del proyecto; sin proyecto,
     en una carpeta propia de la tarea (~/equipo/<agente>/<título>-<fecha>)."""
@@ -544,7 +544,8 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
         from .team import opencode_models
         if opencode_model not in await opencode_models():
             raise TeamError(T("ese modelo de OpenCode no está disponible"))
-    if parent and not TASK_ID.match(parent):
+    parents = [p for p in ([parent] if isinstance(parent, str) else parent) if p]
+    if any(not TASK_ID.match(p) for p in parents):
         raise TeamError(T("tarea de origen inválida"))
     if project:
         from . import projects
@@ -569,8 +570,8 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
         body += f"\n\n{TASK_MODEL} {opencode_model}"
     args = ["kanban", "create", title, "--assignee", agent, "--workspace", f"dir:{work}", "--body", body,
             "--created-by", created_by, "--max-runtime", "1800", "--max-retries", "2", "--json"]
-    if parent:
-        args += ["--parent", parent]
+    for p in parents:
+        args += ["--parent", p]
     out = await run_hermes(*args)
     try:
         task_id = json.loads(out[out.index("{"):]).get("id")

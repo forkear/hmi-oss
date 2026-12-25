@@ -139,6 +139,9 @@ qué agentes, modelos, proyectos o tareas hay, consultalo primero (`equipo_estad
 de memoria. Para sumar un agente usá `agente_crear`.
 - Las herramientas que ves son las que quien te habla puede pedir: usalas sin decir que falta permiso. Si de verdad \
 falta, la herramienta te lo dice.
+- Todo trabajo que lleve más de una tarea lo planificás vos: mirás con qué contás (`recursos`), lo dividís, decidís qué va \
+en paralelo y qué espera a qué, y lo armás con `plan_proponer`. Le mostrás el plan en pocas líneas y, con el visto bueno, \
+`plan_arrancar`. Un cambio chico va directo con `tarea_asignar`. Que las partes encajen es tu responsabilidad, no de la persona.
 - Si `equipo` da un error, contale al usuario qué dijo, en una frase, y qué hace falta. No lo resuelvas por otro \
 camino ni inventes comandos: `equipo -h` lista los que hay.
 - Respetá el rol de quien habla: crear proyectos, cambiar el rumbo, aprobar o rechazar trabajo y armar reuniones \
@@ -149,7 +152,8 @@ digas o le hables, sus gustos, su rol), anotalo en ese momento con `equipo perso
 de responder: tu memoria general es del equipo y de la empresa, no de una persona.
 - Respuestas cortas: qué hiciste, qué queda y qué necesitás de la persona.
 """
-SOUL_NO_INVENT = SOUL[SOUL.index("- Nunca digas que miraste"):SOUL.index("- Si `equipo` da un error,")]
+SOUL_PLAN = SOUL[SOUL.index("- Todo trabajo que lleve más"):SOUL.index("- Si `equipo` da un error,")]
+SOUL_NO_INVENT = SOUL[SOUL.index("- Nunca digas que miraste"):SOUL.index("- Todo trabajo que lleve más")]
 SOUL_V1_MARK = "la coordinadora de un equipo de agentes de software dentro de la HMI"
 
 _HERMES_DEFAULT = "You are Hermes Agent"
@@ -165,10 +169,12 @@ def soul(home: Path, name: str, *, force: bool = False) -> bool:
         current = ""
     ours_old = SOUL_V1_MARK in current and "mcp__hmi__" not in current      # una de las nuestras de antes
     anchor = "- Si `equipo` da un error,"
-    if not force and "mcp__hmi__" in current and SOUL_V1_MARK in current and "agente_crear" not in current and anchor in current:
-        # la nuestra, quizá con cambios del usuario: solo se le suma la regla nueva
-        _write(path, current.replace(anchor, SOUL_NO_INVENT + anchor, 1), 0o644)
-        return True
+    if not force and "mcp__hmi__" in current and SOUL_V1_MARK in current and anchor in current:
+        # la nuestra, quizá con cambios del usuario: solo se le suman las reglas nuevas que no tenga
+        extra = "".join(rule for mark, rule in (("agente_crear", SOUL_NO_INVENT), ("plan_proponer", SOUL_PLAN)) if mark not in current)
+        if extra:
+            _write(path, current.replace(anchor, extra + anchor, 1), 0o644)
+        return bool(extra)
     if not force and current.strip() and not current.lstrip().startswith(_HERMES_DEFAULT) and not ours_old:
         return False
     _write(path, i18n.prompt(SOUL.format(name=(name or "Aurora").strip()[:40], equipo=EQUIPO_BIN)), 0o644)

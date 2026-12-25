@@ -819,5 +819,9 @@
  "no está cargado": "it isn't loaded",
  "Listo: ahora se llama {0}.": "Done: it's now called {0}.",
  "hay un agente trabajando con ese servidor: probá cuando termine": "an agent is working with that server: try again when it finishes",
- "Listo: {0} quedó cargado con {1}K de contexto.": "Done: {0} is now loaded with {1}K of context."
+ "Listo: {0} quedó cargado con {1}K de contexto.": "Done: {0} is now loaded with {1}K of context.",
+ "Chocaba con otra tarea en {0}: quedó junto lo de las dos.": "It clashed with another task in {0}: both changes are now combined.",
+ "chocó con otra tarea en {0} y no se pudo juntar solo": "it clashed with another task in {0} and couldn't be combined automatically",
+ "está en internet: elegilo vos en cada agente": "it's on the internet: choose it yourself for each agent",
+ "hubo un error interno; reintentala": "there was an internal error; try it again"
 }

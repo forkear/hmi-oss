@@ -536,6 +536,14 @@ def commit_task(task: dict) -> str | None:
     return h
 
 
+def merge_of(task: dict) -> str | None:
+    """El commit con que se integró una tarea que trabajó en su propia rama."""
+    slug = project_of(task.get("workspace"))
+    if not slug or task.get("status") != "done":
+        return None
+    return _git(path_of(slug), "log", "-1", "--format=%h", "--fixed-strings", f"--grep=Integra {task['id']}:", check=False).strip() or None
+
+
 def task_preamble(slug: str) -> str:
     path = path_of(slug)
     title, _ = _title_and_description(path)

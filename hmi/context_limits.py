@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import json
+import secrets
 import logging
 import time
 from pathlib import Path
@@ -125,7 +126,7 @@ def write_team_opencode() -> Path | None:
         m["limit"] = lim
     p = team_opencode_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".tmp")
+    tmp = p.with_suffix(f".{secrets.token_hex(4)}.tmp")       # propio: dos agentes pueden arrancar en el mismo instante
     tmp.write_text(json.dumps(team, ensure_ascii=False, indent=1))
     tmp.chmod(0o644)
     tmp.replace(p)

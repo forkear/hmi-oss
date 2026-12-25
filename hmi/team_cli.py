@@ -126,8 +126,12 @@ def cmd_roles(_a) -> str:
         f"- {k}: {v['label']}. {v['description'] or '(describilo con --descripcion)'}" for k, v in ROLES.items())
 
 
+def _ids(text: str | None) -> list[str]:
+    return [x for x in re.split(r"[,\s]+", text or "") if x]
+
+
 def cmd_tarea(a) -> str:
-    r = asyncio.run(assign_task(a.nombre, a.titulo, a.pedido, a.modelo or "", a.origen or "", created_by="principal",
+    r = asyncio.run(assign_task(a.nombre, a.titulo, a.pedido, a.modelo or "", _ids(a.origen), created_by="principal",
                                 project=a.proyecto or ""))
     where = f" en el proyecto {r['project']}" if r.get("project") else " (tarea suelta, en una carpeta propia)"
     start = ("Como es de análisis, primero OpenCode revisa el código (unos minutos, cuando nadie esté trabajando) y le "
@@ -662,7 +666,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--pedido", required=True)
     p.add_argument("--proyecto", help="slug del proyecto (trabaja en su carpeta compartida)")
     p.add_argument("--modelo")
-    p.add_argument("--origen", help="tarea anterior de la que sigue (t_…)")
+    p.add_argument("--origen", help="tarea anterior de la que sigue (t_…); si son varias, separadas por coma: arranca cuando terminen todas")
     p.set_defaults(fn=cmd_tarea)
     p = sub.add_parser("tarea-ver", help="todo sobre una tarea (sin preguntarle al agente)")
     p.add_argument("id")

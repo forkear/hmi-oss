@@ -805,12 +805,13 @@ No copies valores de los .env. Tu respuesta final: qué es el proyecto, en qué 
 
 def cloud_agents() -> list[str]:
     """Agentes que programan con un modelo de internet: el código de sus tareas sale de la casa."""
-    from .nodes import agent_node
+    from .nodes import agent_node, outside
     from .team_actions import existing_profiles
     out = []
     for a in sorted(existing_profiles()):
         try:
-            if not agent_node(a)["url"]:
+            url = agent_node(a)["url"]
+            if not url or outside(url):
                 out.append(a)
         except Exception:  # noqa: BLE001 — sin configuración legible, no se sabe: no se marca
             continue

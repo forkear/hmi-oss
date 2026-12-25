@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import re
+import socket
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -113,6 +114,37 @@ def reachable(url: str) -> bool | None:
     except ValueError:
         private = "." not in p.hostname or p.hostname.endswith((".lan", ".local", ".home", ".internal"))
     return not private or f"{p.hostname}:{p.port or (443 if p.scheme == 'https' else 80)}" in allowed
+
+
+_outside: dict[str, tuple[float, bool]] = {}
+NET_SESSIONS = 16               # un servicio de internet no informa cupo: atiende varios pedidos a la vez
+
+
+def outside(url: str) -> bool:
+    """¿Esa dirección está en internet? Entonces lo que lee un agente ahí sale de la red, aunque se haya cargado
+    como un servidor más. Un nombre con dominio propio que apunta a una máquina de la casa no cuenta."""
+    host = urlparse(url).hostname or ""
+    if not host:
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        pass
+    if "." not in host or host.endswith((".lan", ".local", ".home", ".internal")):
+        return False
+    hit = _outside.get(host)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    try:
+        out = any(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in socket.getaddrinfo(host, None))
+    except (OSError, ValueError):
+        out = True                                  # no se sabe: mejor avisar de más
+    _outside[host] = (time.time(), out)
+    return out
+
+
+def _sessions(n: "Node") -> int:
+    return n.sessions or (NET_SESSIONS if outside(n.url) else 1)
 
 
 def short_model(model: str) -> str:
@@ -555,13 +587,14 @@ def profile_node(agent: str) -> dict:
     return {"url": str(m.get("base_url") or ""), "model": str(m.get("default") or "")}
 
 
-def agent_node(agent: str) -> dict:
+def agent_node(agent: str, body: str = "") -> dict:
     """{"url", "model"} con que trabaja un subagente: el servidor de su modelo para programar;
-    url "" si ese modelo está en internet (gratis de OpenCode o una cuenta): no ocupa lugar en ningún servidor."""
+    url "" si ese modelo está en internet (gratis de OpenCode o una cuenta): no ocupa lugar en ningún servidor.
+    `body`: el pedido de una tarea, que puede traer su propio modelo."""
     _profile_cfg(agent)                                   # que exista
     from .team import provider_urls
     from .worker import model_for
-    mid = model_for(agent)
+    mid = model_for(agent, body)
     pid, _, model = mid.partition("/")
     url = provider_urls().get(pid, "")
     if not url:
@@ -617,6 +650,12 @@ def vision_models() -> list[tuple[Node, str]]:
 
 # ---------------------------------------------------------------- cuántos trabajan a la vez
 
+def slots() -> dict[str, int]:
+    """Cuántas tareas atiende cada servidor a la vez, lo use hoy un agente o no: una tarea puede llevar otro modelo."""
+    main_url = _main_url()
+    return {n.url: 0 if not n.ok else max(1, _sessions(n) - (1 if n.url == main_url else 0)) for n in listing()}
+
+
 def capacity() -> dict:
     """Cuántos subagentes pueden trabajar a la vez sin hacerse esperar: las sesiones de los servidores que usan,
     menos una en el servidor del agente principal (la charla con las personas no espera detrás de una tarea).
@@ -648,7 +687,7 @@ def capacity() -> dict:
             notes.append(T("{0} no responde: {1} no van a poder trabajar.", name, ', '.join(names)))
             by_node.append({"url": url, "name": name, "sessions": 0, "reserved": 0, "agents": names, "usable": 0})
             continue
-        sessions = n.sessions or 1
+        sessions = _sessions(n)
         reserved = 1 if url == main_url and sessions > 1 else 0
         if url == main_url and sessions == 1:
             notes.append(T("{0} tiene una sola sesión y la comparte con la charla: mientras un subagente trabaja, "
@@ -657,7 +696,7 @@ def capacity() -> dict:
         total += usable
         by_node.append({"url": url, "name": name, "sessions": sessions, "reserved": reserved, "agents": names,
                         "usable": usable})
-        if n.sessions is None:
+        if n.sessions is None and not outside(url):
             notes.append(T("{0} no informa cuántas sesiones atiende: cuento 1 (declaralo si son más).", name))
     return {"total": max(total, 1) if agents or cloud else 0, "by_node": by_node, "notes": notes}
 
@@ -697,11 +736,16 @@ def spread() -> dict:
         except NodeError:
             pass
     held = {n["url"]: list(n["agents"]) for n in cap["by_node"] if n["url"]}
+    away = {u: held.pop(u) for u in list(held) if outside(u)}
     main_url = next((n["url"] for n in cap["by_node"] if n["url"] and n["reserved"]), "") or _main_url()
     used = {a: model_for(a).partition("/")[2] for names in held.values() for a in names}
     spots, cant = {}, []
     for n in listing():
         why = {m: cannot_code(n, m) for m in n.models}
+        if outside(n.url):      # mandar código a internet lo decide una persona, agente por agente: ni se suma ni se saca a nadie
+            if n.url not in away:
+                cant.append({"name": n.name, "url": n.url, "kind": n.kind, "model": "", "why": T("está en internet: elegilo vos en cada agente")})
+            continue
         good = [m for m in n.models if not why[m]]
         if not good or n.url not in pids:
             chat = [m for m in n.models if (n.info.get(m) or {}).get("chat") is not False]
@@ -730,7 +774,7 @@ def spread() -> dict:
         frm["agents"].remove(a)
         to["agents"].append(a)
         moved[a] = to
-    cloud = sum(n["usable"] for n in cap["by_node"] if not n["url"])
+    cloud = sum(n["usable"] for n in cap["by_node"] if not n["url"] or n["url"] in away)
     best = cloud + sum(min(len(s["agents"]), s["slots"]) for s in spots.values())
     moves = [{"agent": a, "model": _opencode_id(pids[s["node"].url], s["model"]), "node": s["node"].name,
               "short": short_model(s["model"])} for a, s in sorted(moved.items())]
