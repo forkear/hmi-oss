@@ -5,7 +5,10 @@ poner_env()  {
   local t; t="$(mktemp deploy/.env.XXXXXX)"; chmod 600 "$t"
   { grep -v "^$1=" deploy/.env 2>/dev/null || true; [ -z "$2" ] || echo "$1=$2"; } > "$t" && mv "$t" deploy/.env
 }
-mas_nueva()  { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "${1#v}" "${2#v}" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "${1#v}" ]; }
+# De vieja a nueva (una versión vX.Y.Z por línea). Hermes numeraba por fecha (v2026.9.24) y después volvió a empezar en
+# v1.0.0: las de fecha son las más viejas, aunque el número sea más grande.
+ordenar_versiones() { awk -F. '{m=$1; sub(/^v/,"",m); print (m>=2000 ? 0 : 1), m, $2, $3, $0}' | sort -k1,1n -k2,2n -k3,3n -k4,4n | awk '{print $5}'; }
+mas_nueva()  { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | ordenar_versiones | tail -1)" = "$1" ]; }
 
 # La versión de Hermes que corresponde: la elegida por el usuario, salvo que la HMI ya traiga una más nueva.
 elegir_hermes() {

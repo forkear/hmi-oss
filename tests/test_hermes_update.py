@@ -101,3 +101,17 @@ def test_a_newer_hmi_wins_over_an_old_choice(sim):
     assert out() == "v1.0.8"
     v.write_text("HERMES_REF=v1.1.0\nHERMES_COMMIT=y\n")
     assert out() == "v1.1.0"
+
+
+def test_versions_by_date_are_older_than_the_numbered_ones():
+    """Hermes pasó de v2026.9.24 a v1.0.0: ordenando por número, «actualizar» instalaba una de meses atrás."""
+    import subprocess
+    from pathlib import Path
+
+    from hmi.versions import key
+    lib = Path(__file__).resolve().parent.parent
+    sh = lambda c: subprocess.run(["bash", "-c", f". deploy/lib.sh; {c}"], cwd=lib, capture_output=True, text=True)  # noqa: E731
+    out = sh(r"printf '%s\n' v1.0.8 v2026.9.24 v1.1.1 v2026.10.2 v1.0.10 | ordenar_versiones").stdout.split()
+    assert out == ["v2026.9.24", "v2026.10.2", "v1.0.8", "v1.0.10", "v1.1.1"]
+    assert sh("mas_nueva v1.0.5 v2026.9.24").returncode == 0 and sh("mas_nueva v2026.9.24 v1.0.5").returncode == 1
+    assert key("1.0.0") > key("2026.9.24") and key("1.1.1") > key("1.0.5")

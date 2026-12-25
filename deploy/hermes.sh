@@ -36,7 +36,7 @@ case "${1:-}" in
   actualizar)
     paso "$(L "Versiones" "Versions")"
     TAGS="$(git ls-remote --tags "$REPO")" || falla "$(L "no pude consultar las versiones publicadas" "I couldn't check the published versions")"
-    NUEVA="${2:-$(printf '%s\n' "$TAGS" | sed -nE 's#.*refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)}"
+    NUEVA="${2:-$(printf '%s\n' "$TAGS" | sed -nE 's#.*refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | ordenar_versiones | tail -1)}"
     [[ "$NUEVA" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || falla "$(L "versión inválida: ${NUEVA:-ninguna}" "invalid version: ${NUEVA:-none}")"
     # una etiqueta anotada apunta a su commit en la línea ^{}
     COMMIT="$(printf '%s\n' "$TAGS" | awk -v t="refs/tags/$NUEVA" '$2==t"^{}"{c=$1} $2==t&&!c{b=$1} END{print c?c:b}')"

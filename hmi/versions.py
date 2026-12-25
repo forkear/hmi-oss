@@ -57,7 +57,8 @@ class VersionError(Exception):
 
 def key(v: str) -> tuple:
     m = VERSION.search(v or "")
-    return tuple(int(x) for x in m[0].split(".")) if m else (0, 0, 0)
+    v = tuple(int(x) for x in m[0].split(".")) if m else (0, 0, 0)
+    return (0, *v) if v[0] >= 2000 else v          # las de Hermes por fecha (2026.9.24) son anteriores a la 1.0.0
 
 
 # ---------------------------------------------------------------- qué está anotado
