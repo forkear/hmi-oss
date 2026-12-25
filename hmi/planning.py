@@ -107,7 +107,7 @@ def resources() -> str:
         used = busy.get(n.url, 0)
         able = [m for m in n.models if not nodes.cannot_code(n, m)]
         out.append(f"- {n.name}: {total} tarea{'s' if total != 1 else ''} a la vez, {max(0, total - used)} libre{'s' if total - used != 1 else ''} ahora · "
-                   + (f"modelos para trabajar: X" if able else "ningún modelo sirve para que trabaje un agente"))
+                   + ("modelos para trabajar: " + ", ".join(dict.fromkeys(nodes.short_model(m) for m in able[:6])) if able else "ningún modelo sirve para que trabaje un agente"))
     if any(a["outside"] and a["model"] for a in team):
         out.append("\nLos modelos de internet no ocupan lugar en los servidores propios, pero lo que lee el agente (código, "
                    "documentos) sale de la red y puede costar plata.")

@@ -143,11 +143,12 @@ def test_resources_counts_what_really_fits(monkeypatch):
     monkeypatch.setattr(P, "agents", lambda: [
         {**base, "name": "a", "url": "http://a/v1", "server": "Gpu"}, {**base, "name": "b", "url": "http://a/v1", "server": "Gpu"},
         {**base, "name": "c", "url": "", "server": "internet", "outside": True}])
-    monkeypatch.setattr(nodes, "listing", lambda: [])
+    monkeypatch.setattr(nodes, "listing", lambda: [nodes.Node(id="a", url="http://a/v1", name="Gpu", ok=True, models=["/m/Qwen-9B.gguf"])])
     monkeypatch.setattr(nodes, "find", lambda u: None)
     monkeypatch.setattr(worker, "node_slots", lambda: {"http://a/v1": 1})
     monkeypatch.setattr(worker, "running_by_node", lambda: {})
     text = P.resources()
+    assert "modelos para trabajar: Qwen-9B" in text
     assert "hasta 2 a la vez" in text and "los demás esperan turno" in text and "sale de la red" in text
 
 
