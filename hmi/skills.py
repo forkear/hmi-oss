@@ -8,7 +8,7 @@
   - Los que programan: cada tarea recibe una copia recién comprobada, de solo lectura, de las que tocan en su proyecto (lo
     general, más lo que ese proyecto cambió), y OpenCode tiene prohibidas todas las demás. Eso incluye las que vengan
     adentro del proyecto (`.opencode/skills`, `.claude/skills`…): se aprueban aparte, y si una se llama igual que una
-    instalada, gana la prohibición, porque OpenCode usaría la del proyecto.
+    instalada se usa la instalada, con un nombre propio en esa tarea (OpenCode, por el nombre, usaría la del proyecto).
 """
 
 from __future__ import annotations
@@ -652,22 +652,27 @@ def forget_project(project: str) -> None:
             _save(d)
 
 
-def active(project: str, base: Path) -> tuple[list[str], list[str]]:
-    """(instaladas, del proyecto) que puede usar una tarea en esa carpeta."""
+def active(project: str, base: Path) -> tuple[dict[str, str], list[str]]:
+    """Las que puede usar una tarea en esa carpeta: ({instalada: con qué nombre se le da}, las del proyecto).
+    OpenCode las distingue solo por el nombre: si el proyecto trae otra que se llama igual, la instalada va con uno propio."""
     d = _load()
     p = _rec(d, project) if project else {"lib": {}, "own": {}}
     conf = _project_config(base)
     inside = own_of(base)
     names = set(own_of(base, everywhere=True)) if '"skills"' in conf else set(inside)
-    if '"skills"' in conf and '"urls"' in conf:              # las baja de internet: no se puede saber cómo se llaman
-        log.warning("skills: %s las trae de internet por su configuración; van todas apagadas", project or base.name)
-        return [], []
-    lib = [n for n, s in sorted(d["skills"].items()) if p["lib"].get(n, bool(s.get("code"))) and ready(n, s)]
-    clash = [n for n in lib if n in names]
-    if clash:
-        log.warning("skills: en %s hay otra con el mismo nombre, no se usa: %s", project or base.name, ", ".join(clash))
-    own = [n for n, h in p["own"].items() if len(inside.get(n) or []) == 1 and digest(inside[n][0]) == h and n not in d["skills"]]
-    return [n for n in lib if n not in names], own
+    unknown = '"skills"' in conf and '"urls"' in conf         # las baja de internet: no se sabe cómo se llaman
+    lib = {}
+    for n, s in sorted(d["skills"].items()):
+        if p["lib"].get(n, bool(s.get("code"))) and ready(n, s):
+            as_ = n
+            if unknown or n in names:
+                as_ = f"{n[:50].strip('-')}-hmi"
+                while unknown and as_.endswith("-hmi") or as_ in names or as_ in d["skills"]:
+                    as_ = f"{n[:50].strip('-')}-{secrets.token_hex(4)}"
+                log.info("skills: en %s hay otra que se llama %s; se usa la instalada, como %s", project or base.name, n, as_)
+            lib[n] = as_
+    own = [] if unknown else [n for n, h in p["own"].items() if len(inside.get(n) or []) == 1 and digest(inside[n][0]) == h and n not in d["skills"]]
+    return lib, own
 
 
 def for_task(project: str, base: Path, run: str) -> tuple[dict, Path | None]:
@@ -678,12 +683,17 @@ def for_task(project: str, base: Path, run: str) -> tuple[dict, Path | None]:
     try:
         lib, own = active(project, base)
         ok = {n: s["approved"]["hash"] for n, s in _load()["skills"].items() if n in lib}
-        for n in lib:
-            shutil.copytree(_lib() / n, folder / n)
-            if digest(folder / n) == ok[n]:                  # la copia es lo que se aprobó
-                rules[n] = "allow"
-            else:
-                shutil.rmtree(folder / n, ignore_errors=True)
+        for n, as_ in lib.items():
+            to = folder / as_
+            shutil.copytree(_lib() / n, to)
+            if digest(to) != ok[n]:                          # la copia es lo que se aprobó
+                shutil.rmtree(to, ignore_errors=True)
+                continue
+            if as_ != n:
+                text = (to / "SKILL.md").read_text()
+                _, desc, body = parse(text)
+                (to / "SKILL.md").write_text(compose(as_, desc, body, text))
+            rules[as_] = "allow"
         rules.update({n: "allow" for n in own})
     except (OSError, KeyError):
         log.exception("skills: la tarea sigue sin ellas")
@@ -743,7 +753,7 @@ def listing(project: str = "") -> dict:
         base = projects.path_of(project)
         own = own_of(base)
         out.update(project=project, lib={n: v for n, v in p["lib"].items() if n in d["skills"]},
-                   own=[{"name": n, "on": len(at) == 1 and p["own"].get(n) == digest(at[0]) and n not in d["skills"], "clash": n in d["skills"] or len(at) > 1,
+                   own=[{"name": n, "on": len(at) == 1 and p["own"].get(n) == digest(at[0]) and n not in d["skills"], "clash": n in d["skills"], "twice": len(at) > 1,
                          "changed": n in p["own"] and p["own"][n] != digest(at[0]), "path": str(at[0].relative_to(base.resolve()))}
                         for n, at in sorted(own.items())])
     return out

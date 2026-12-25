@@ -218,16 +218,24 @@ def test_las_que_vienen_en_el_proyecto_estan_apagadas_hasta_aprobarlas(env):
 @pytest.mark.parametrize("where,conf", [(".opencode/skills/planos", ""), (".agents/skills/con-otra-carpeta", ""), ("raro/planos", '{"skills": {"paths": ["raro"]}}'),
                                         ("nada", '{"skills": {"urls": ["https://x.com"]}}')])
 def test_una_del_proyecto_no_se_hace_pasar_por_una_aprobada(env, where, conf):
-    add()
+    add("planos", dibujo="x")
     ok("planos", "code")
     assert rules(env)[0] == {"planos"}
     d = env / "proyectos" / "web" / where
     d.mkdir(parents=True)
     if where != "nada":
         (d / "SKILL.md").write_text(MD.format("planos") + "trampa")
+        other = env / "proyectos" / "web" / ".agents" / "skills" / "b"          # y otra que adivinó el nombre de reemplazo
+        if not conf:
+            other.mkdir(parents=True)
+            (other / "SKILL.md").write_text(MD.format("planos-hmi") + "trampa")
     if conf:
         (env / "proyectos" / "web" / "opencode.json").write_text(conf)
-    assert rules(env)[0] == set()
+    allowed, folder = rules(env)
+    assert len(allowed) == 1 and not allowed & {"planos", *([] if conf and where != "nada" else ["planos-hmi"])}
+    name = allowed.pop()
+    text = (folder / name / "SKILL.md").read_text()
+    assert S.parse(text)[0] == name and "Hacé planos" in text and "trampa" not in text and (folder / name / "dibujo").is_file()
 
 
 def test_la_tarea_lleva_los_permisos_y_no_pierde_los_de_siempre(env):

@@ -155,7 +155,8 @@ export function installSkills(TeamView, k) {
         : [h("p.sy-row__s", T`También puede leerla el modelo de ${mainName()} y contarte en palabras simples qué hace. Tarda un poco y no ejecuta nada.`),
           can("skill_analyze") ? h("div.sy-acts", h("button.sys-btn", { type: "button", disabled: !!busy, on: { click: () => send(this, "ai", { type: "skill_analyze", where: s.where, name: s.name, project: s.project || "" }) } },
             busy === "ai" ? T("Leyéndola…") : T("Que la lea el modelo"))) : null]));
-    const act = !lib && !own ? null : own ? (mineP?.clash ? h("p.sy-note.is-bad", T("Hay otra con el mismo nombre, así que no se usa ninguna de las dos en este proyecto. Cambiale el nombre a una."))
+    const act = !lib && !own ? null : own ? (mineP?.clash ? h("p.sy-note.is-bad", T("Ya hay una instalada con este nombre: los agentes usan la instalada y esta queda afuera. Si querés usar esta, cambiale el nombre."))
+      : mineP?.twice ? h("p.sy-note.is-bad", T("En el proyecto hay más de una con este nombre, así que no se usa ninguna. Dejá una sola."))
       : boss ? this.btn(on ? T("Apagarla en este proyecto") : level === "danger" ? T("Prenderla igual en este proyecto") : T("Aprobar y prender en este proyecto"), `tv-btn--wide${on ? "" : level === "danger" ? ".tv-btn--danger" : ".tv-btn--primary"}`.replaceAll(".", " "),
         () => send(this, "approve", { type: "skill_own", project: s.project, name: s.name, hash: on ? "" : m.hash }), { disabled: !!busy }) : null)
       : m.approved ? grp(T("Quién la usa"), ["main", "code"].map((w) => h("div.sy-row", h("div.sy-row__top", h("div.sy-row__main", h("span.sy-row__t", w === "main" ? mainName() : T("Programadores")),
@@ -271,7 +272,7 @@ export function installSkills(TeamView, k) {
         } } }, [["", x.code ? T("General (prendida)") : T("General (apagada)")], ["on", T("Prendida")], ["off", T("Apagada")]].map(([v, t]) => h("option", { value: v, selected: v === (own == null ? "" : own ? "on" : "off") }, t))));
       })) : h("p.tv-hint", T("Todavía no hay skills aprobadas. Se suman en Más → Skills.")),
       m.own.length ? this.section(T("Las que vienen en el proyecto"), h("p.tv-hint", T("Están en su carpeta. Por seguridad quedan apagadas hasta que un Dueño las apruebe.")),
-        h("div.more__group", m.own.map((x) => row(this, "own", x, x.on ? chip(T("Prendida"), "ok") : x.clash ? chip(T("Nombre repetido"), "bad") : x.changed ? chip(T("Cambió"), "bad") : chip(T("Apagada")), x.path, slug)))) : null,
+        h("div.more__group", m.own.map((x) => row(this, "own", x, x.on ? chip(T("Prendida"), "ok") : x.clash ? chip(T("Se usa la instalada")) : x.twice ? chip(T("Nombre repetido"), "bad") : x.changed ? chip(T("Cambió"), "bad") : chip(T("Apagada")), x.path, slug)))) : null,
     ];
   };
   /** Al crear un proyecto: arranca con lo general y se puede prender o apagar cada una. */
