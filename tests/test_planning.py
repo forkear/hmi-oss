@@ -206,7 +206,7 @@ def test_main_agent_learns_to_plan_without_losing_changes(tmp_path):
     from hmi import stack_init as S
     f = tmp_path / "hermes" / "SOUL.md"
     f.parent.mkdir()
-    f.write_text(S.SOUL.format(name="Sofía", equipo="equipo").replace(S.SOUL_PLAN, "") + "- Algo mío.\n")
+    f.write_text(S.SOUL.format(name="Sofía").replace(S.SOUL_PLAN, "") + "- Algo mío.\n")
     assert S.soul(tmp_path, "Sofía") and not S.soul(tmp_path, "Sofía")
     text = f.read_text()
     assert text.count("plan_proponer") == 1 and "Algo mío" in text and "Sos Sofía" in text

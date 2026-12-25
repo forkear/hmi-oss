@@ -104,3 +104,14 @@ def test_history_payload_carries_attachments(home):
                            {"role": "user", "text": "MEDIA:/etc/passwd", "ts": 2}])
     assert out[0]["text"] == "Mirá." and out[0]["media"][0]["name"] == "shot.png"
     assert "media" not in out[1]                                      # solo lo que adjunta Aurora
+
+
+def test_with_docker_only_what_its_tools_produce(home, monkeypatch):
+    """En la carpeta de Hermes están las charlas de todos: que alguien le haga adjuntar state.db no puede servir."""
+    import dataclasses
+    h = home / "hermes"
+    monkeypatch.setattr(M, "settings", dataclasses.replace(M.settings, stack=True, hermes_home=h, data_dir=home / "data"))
+    assert check(str(_file(h / "cache" / "images" / "a.png")))
+    for rel in ("hermes/state.db", "hermes/memories/USER.md", "hermes/backups/config.yaml", "equipo/x.txt", "voices/a.onnx"):
+        with pytest.raises(MediaError, match="fuera"):
+            check(str(_file(home / rel)))

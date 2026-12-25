@@ -625,16 +625,23 @@ def cmd_solicitudes(_a) -> str:
         + (f" — {r['message']}" if r.get("message") else "") for r in items[:20])
 
 
-def run_text(argv: list[str]) -> tuple[bool, str]:
-    """Un comando como texto, sin imprimir (lo usa el servidor MCP): (salió bien, respuesta)."""
+def parse(argv: list[str]) -> tuple[argparse.Namespace | None, str]:
+    """(argumentos, "") o (None, qué está mal), sin imprimir ni terminar el proceso."""
     import contextlib
     import io
-    err = io.StringIO()
+    err, out = io.StringIO(), io.StringIO()
     try:
-        with contextlib.redirect_stderr(err):
-            a = parser().parse_args(argv)
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            return parser().parse_args(argv), ""
     except SystemExit:
-        return False, (err.getvalue().strip().splitlines() or ["argumentos inválidos"])[-1]
+        return None, out.getvalue().strip()[:4000] or (err.getvalue().strip().splitlines() or ["argumentos inválidos"])[-1]
+
+
+def run_text(argv: list[str]) -> tuple[bool, str]:
+    """Un comando como texto, sin imprimir (lo usa el servidor MCP): (salió bien, respuesta)."""
+    a, problem = parse(argv)
+    if a is None:
+        return False, problem
     try:
         return True, str(getattr(a, "fn", cmd_lista)(a))
     except TeamError as e:

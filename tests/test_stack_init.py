@@ -22,7 +22,7 @@ def test_init_prepares_everything(tmp_path):
     assert yaml.safe_load((home / "hermes" / "profile.yaml").read_text())["display_name"] == "Aurora"
     assert "equipo" in res["skills"]
     skill = (home / "hermes" / "skills" / "equipo" / "SKILL.md").read_text()
-    assert "{{EQUIPO}}" not in skill and "scripts/equipo" in skill
+    assert "{{EQUIPO}}" not in skill and "scripts/equipo" not in skill
     oc = json.loads((home / ".config" / "opencode" / "opencode.json").read_text())
     assert oc["model"] == "modelos/qwen" and oc["provider"]["modelos"]["options"]["apiKey"] == "k1"
     assert (home / "certs" / "server.crt").exists() and (home / "certs" / "server.key").stat().st_mode & 0o077 == 0

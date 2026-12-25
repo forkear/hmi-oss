@@ -11,7 +11,8 @@ from hmi import mcp_server as M
 @pytest.fixture(autouse=True)
 def data(tmp_path, monkeypatch):
     monkeypatch.setattr(M, "settings", dataclasses.replace(M.settings, data_dir=tmp_path))
-    M._speaker.update(user="", at=0)
+    M._turns.clear()
+    M._cut.clear()
 
 
 def roles(monkeypatch, table):
@@ -50,10 +51,11 @@ def test_tools_follow_the_role(monkeypatch):
 def test_main_agent_acts_with_the_speakers_role(monkeypatch):
     roles(monkeypatch, {"leo": "dev", "ana": "dueno"})
     main = {"kind": "principal", "owner": "principal"}
-    M.set_speaker("leo")
+    M.turn_begin("1", "leo")
     assert M.role_for(main) == ("leo", "dev")
     assert "proyecto_crear" not in {t.name for t in M.allowed_tools(main)}
-    M.set_speaker("ana")
+    M.turn_end("1")
+    M.turn_begin("2", "ana")
     assert "proyecto_crear" in {t.name for t in M.allowed_tools(main)}
 
 
@@ -72,3 +74,103 @@ def test_unblock_tool_for_leads_only():
     from hmi import mcp_server as m
     t = m.BY_NAME["tarea_desbloquear"]
     assert t.action == "unblock" and t.need == "team_task"
+
+
+MAIN = {"kind": "principal", "owner": "principal"}
+
+
+def test_two_people_at_once_never_lend_their_role(monkeypatch):
+    """Hermes no dice de qué charla viene un pedido: con un Desarrollador hablando a la vez, el del Dueño no vale."""
+    roles(monkeypatch, {"leo": "dev", "ana": "dueno"})
+    M.turn_begin("1", "ana")
+    assert M.role_for(MAIN) == ("ana", "dueno")
+    M.turn_begin("2", "leo")
+    M.turn_begin("3", "ana")                       # aunque el último en hablar sea el Dueño
+    assert M.role_for(MAIN) == ("leo", "dev")
+    r = call(MAIN, "tools/call", {"name": "proyecto_crear", "arguments": {"nombre": "x", "descripcion": "y"}})
+    assert r["result"]["isError"] and "más de una persona" in r["result"]["content"][0]["text"]
+    M.turn_end("2")
+    assert M.role_for(MAIN) == ("ana", "dueno")
+
+
+def test_outside_a_conversation_it_can_only_look(monkeypatch):
+    roles(monkeypatch, {"ana": "dueno"})
+    assert M.role_for(MAIN) == ("", "observador")
+    r = call(MAIN, "tools/call", {"name": "agente_baja", "arguments": {"nombre": "x"}})
+    assert r["result"]["isError"] and "Fuera de una charla" in r["result"]["content"][0]["text"]
+    assert "agente_baja" in {t["name"] for t in call(MAIN, "tools/list")["result"]["tools"]}      # Hermes la pide al arrancar
+
+
+@pytest.mark.parametrize("role, command, ok", [
+    ("observador", "parte", True), ("observador", "flujo tienda", True), ("dev", "flujo tienda --apagar", False),
+    ("dev", "detener t_1234", False), ("lider", "detener t_1234", True), ("lider", "memoria --opencode 64K", False),
+    ("dueno", "memoria --opencode 64K", True), ("dev", "tarea nova --titulo x --pedido y", False),
+    ("lider", "alta x --rol dev", False), ("dev", "reuniones tienda --apagar", False), ("lider", "nombre Otra", False),
+    ("dev", "persona ana", False), ("dev", "persona leo", True), ("dev", "nodos --declarar http://x --sesiones 9", False),
+])
+def test_commands_need_the_same_role_as_the_button(monkeypatch, role, command, ok):
+    roles(monkeypatch, {"leo": role, "ana": "dueno"})
+
+    async def text(argv):
+        return "hecho"
+    monkeypatch.setattr(M, "_text", text)
+    M.turn_begin("1", "leo")
+    r = call(MAIN, "tools/call", {"name": "equipo", "arguments": {"comando": command}})["result"]
+    assert (not r.get("isError")) is ok, r
+
+
+def test_every_command_has_its_permission():
+    """Un comando nuevo sin anotar queda solo para el Dueño: que sea a propósito."""
+    import argparse
+    from hmi.team_cli import parser
+    subs = next(a for a in parser()._actions if isinstance(a, argparse._SubParsersAction)).choices
+    for name in subs:
+        assert M.command_needs(argparse.Namespace(cmd=name))[0] != "solo_dueno", name
+
+
+def test_main_agent_has_no_terminal_and_sees_only_its_folder():
+    from pathlib import Path
+
+    import yaml
+
+    from hmi import stack_init as S
+    cfg = {"agent": {"disabled_toolsets": ["tts"]}}
+    S.limit_tools(cfg, True)
+    S.limit_tools(cfg, True)
+    off = cfg["agent"]["disabled_toolsets"]
+    assert {"tts", "terminal", "file", "code_execution", "cronjob", "session_search"} <= set(off) and len(off) == len(set(off))
+    S.limit_tools(cfg, False)
+    assert "session_search" not in cfg["agent"]["disabled_toolsets"]
+    svc = yaml.safe_load((Path(S.__file__).parent.parent / "deploy" / "compose.yaml").read_text())["services"]["hermes"]
+    assert svc["volumes"] == ["${HMI_HOME}/hermes:${HMI_HOME}/hermes"] and not svc["environment"]["DOCKER_HOST"]
+
+
+def test_installed_instructions_stop_mentioning_the_terminal(tmp_path):
+    from hmi import stack_init as S
+    f = tmp_path / "hermes" / "SOUL.md"
+    f.parent.mkdir()
+    f.write_text("""Sos Sofía, la coordinadora de un equipo de agentes de software dentro de la HMI. X
+
+- No programás vos. Los proyectos se crean con `equipo proyecto-nuevo` y el trabajo lo hacen los subagentes con `equipo tarea`. Nunca crees carpetas de proyecto ni escribas código a mano en tu terminal, aunque parezca más rápido: lo que hagas ahí no queda en el proyecto ni lo ve nadie.
+- Para cualquier cosa usá (`mcp__hmi__…`) agente_crear plan_proponer. Para lo que no cubren, el comando `/opt/hmi/scripts/equipo` (también `equipo`).
+- Si `equipo` da un error, contale. No inventes comandos: `equipo -h` lista los que hay.
+- Anotalo con `equipo persona USUARIO --anotar "…"`, antes de responder.
+- Algo mío.
+""")
+    assert S.soul(tmp_path, "Sofía") and not S.soul(tmp_path, "Sofía")
+    text = f.read_text()
+    assert "scripts/equipo" not in text and "equipo -h" not in text and "--anotar" not in text and "proyecto-nuevo" not in text
+    assert "No tenés terminal" in text and "Algo mío" in text and "persona_anotar" in text
+
+
+def test_a_cut_turn_keeps_counting_for_a_while(monkeypatch):
+    """Hermes puede seguir unos segundos después de cortarlo: no puede usar el rol de quien habla después."""
+    roles(monkeypatch, {"leo": "dev", "ana": "dueno"})
+    M.turn_begin("1", "leo")
+    M.turn_end("1", cut=True)
+    assert M.role_for(MAIN) == ("", "observador")
+    M.turn_begin("2", "ana")
+    assert M.role_for(MAIN) == ("leo", "dev")
+    now = M.time.time()
+    monkeypatch.setattr(M.time, "time", lambda: now + M.CUT_SECONDS + 1)
+    assert M.role_for(MAIN) == ("ana", "dueno")

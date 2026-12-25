@@ -92,7 +92,7 @@ def block(user: str, name: str) -> str:
     """El texto que recibe el agente principal sobre quien le habla."""
     items = notes(user)
     how = (f'Si en un mensaje te cuenta algo nuevo de sí (cómo quiere que le digas o le hables, sus gustos, su rol), '
-           f'antes de responder corré `equipo persona {user} --anotar "una frase"`; si no, se pierde al terminar la charla')
+           f'antes de responder usá `persona_anotar` con usuario {user}; si no, se pierde al terminar la charla')
     if not items:
         return f"[De {name} ({user}) todavía no tenés notas. {how}.]\n"
     lines = "\n".join(f"{i}. {n['text']}" for i, n in enumerate(items, 1))

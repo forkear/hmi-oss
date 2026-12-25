@@ -81,6 +81,15 @@ services:
     <<: *common
     container_name: hmi-hermes
     command: ["hermes"]
+    # Lee páginas de internet y le hablan personas con distintos permisos: solo ve su carpeta (charlas, memoria,
+    # configuración). Cuentas, claves, proyectos y Docker quedan afuera; lo demás lo pide a la app, que mira el rol.
+    environment:
+      HMI_HOME: ${HMI_HOME}
+      HMI_LANG: ${HMI_LANG:-es}
+      HMI_HERMES_HOME: ${HMI_HOME}/hermes
+      DOCKER_HOST: ""
+    volumes:
+      - ${HMI_HOME}/hermes:${HMI_HOME}/hermes
     networks: [interna, egress]
     mem_limit: 3g
 

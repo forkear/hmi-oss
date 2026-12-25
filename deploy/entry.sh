@@ -11,7 +11,10 @@ if [ -n "${HMI_HERMES_HOME:-}" ]; then
 fi
 case "${1:-hmi}" in
   hmi)    exec python server.py ;;
-  hermes) exec hermes gateway run ;;
+  hermes)
+    export HOME="$HERMES_HOME/home"            # la carpeta de la HMI no está en este contenedor
+    mkdir -p "$HOME"
+    exec hermes gateway run ;;
   guard)  exec python -m hmi.docker_guard ;;
   setup)  exec python -m hmi.installer ;;
   doctor) exec python -m hmi.doctor ;;

@@ -94,7 +94,6 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
     from . import mcp_server
     from . import voices
     from .runtime import who as _who
-    mcp_server.set_speaker(_who()["username"])          # las herramientas MCP del agente principal usan su rol
     parser = TagParser()
     splitter = SentenceSplitter()
     speech: asyncio.Queue[str | None] = asyncio.Queue()
@@ -148,6 +147,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
     t_start = t_first = None
     used_tools = False
     try:
+        mcp_server.turn_begin(turn.id, _who()["username"])  # las herramientas MCP del agente principal usan su rol
         if image:
             # La foto se describe acá y se descarta: a Hermes solo le llega el texto.
             await hub.broadcast({"type": "looking", "turn": turn.id})
@@ -230,6 +230,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
         log.error("Hermes inaccesible: %r", e)
         error = T("No puedo comunicarme con Hermes.")
     finally:
+        mcp_server.turn_end(turn.id, cut=turn.stopped or bool(error))
         if not turn.stopped:
             for sentence in splitter.flush():
                 speech.put_nowait(sentence)

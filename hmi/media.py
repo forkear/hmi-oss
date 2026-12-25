@@ -4,7 +4,8 @@ desde la HMI: imagen, audio, video, PDF, texto o descarga.
 Seguridad
   - Solo se sirve lo que apareció como MEDIA: en una respuesta del agente principal (el servidor lo registra al
     procesar el texto); el cliente recibe un token, nunca puede pedir una ruta.
-  - Solo debajo de la carpeta personal o /tmp, archivos regulares, hasta MAX_BYTES.
+  - En la instalación con Docker, solo lo que generan sus herramientas (hermes/cache y afines): en el resto de su
+    carpeta están las charlas de todos. Sin Docker, debajo de la carpeta personal o /tmp. Archivos regulares, hasta MAX_BYTES.
   - Lista negra: claves, credenciales, .env, wallets, tokens, certificados privados, datos de la HMI.
     Aunque el agente principal los adjunte (por error o porque una página la engañó) no se sirven.
   - Los tokens vencen (TTL) y se guardan solo en memoria.
@@ -71,9 +72,17 @@ def kind_of(path: Path) -> str:
     return next((k for k, exts in KINDS.items() if ext in exts), "file")
 
 
+def _roots() -> tuple[Path, ...]:
+    if settings.stack:
+        h = settings.hermes_home.resolve()
+        return tuple(h / d for d in ("cache/images", "cache/screenshots", "cache/audio", "cache/videos", "cache/documents",
+                                     "image_cache", "audio_cache"))
+    return Path.home().resolve(), Path("/tmp").resolve()
+
+
 def check(raw: str, roots: tuple[Path, ...] | None = None) -> Path:
     """Ruta real y permitida, o MediaError con el motivo (para mostrarlo)."""
-    roots = roots or (Path.home().resolve(), Path("/tmp").resolve())
+    roots = roots or _roots()
     try:
         if raw == "~" or raw.startswith("~/"):
             raw = str(Path.home() / raw[2:])

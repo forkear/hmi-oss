@@ -1119,6 +1119,9 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
             await asyncio.to_thread(users.remove, s("username"))
             sessions.revoke_user(s("username"))
             note = T("Dado de baja: se cerraron sus sesiones.")
+        if kind in ("user_add", "user_role", "user_remove") and settings.stack:       # si le habla alguien que no es Dueño, no busca en charlas ajenas
+            from . import mcp_server
+            await asyncio.to_thread(mcp_server.connect_main_agent)
         me = users.get(client.user) or {"username": client.user, "name": client.user, "role": client.role}
         from . import people
         await client.send({"type": "users", "me": {**me, "role_label": ROLES.get(me["role"], "")},

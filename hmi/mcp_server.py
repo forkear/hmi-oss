@@ -110,11 +110,60 @@ def who(token: str) -> dict | None:
 
 # ---------------------------------------------------------------- quién actúa y con qué rol
 
-_speaker = {"user": "", "at": 0.0}           # la persona que le está hablando al agente principal
+_turns: dict[str, tuple[str, float]] = {}     # turnos del agente principal en curso: id → (quién habla, desde cuándo)
 
 
-def set_speaker(user: str) -> None:
-    _speaker.update(user=user or "", at=time.time())
+CUT_SECONDS = 60
+_cut: list[tuple[str, float]] = []            # turnos cortados hace poco: (quién hablaba, hasta cuándo cuenta)
+
+
+def turn_begin(turn: str, user: str) -> None:
+    _turns[turn] = (user or "", time.time())
+
+
+def turn_end(turn: str, cut: bool = False) -> None:
+    """cut: se cortó desde acá. Hermes puede tardar en frenar: su rol sigue contando un rato, para que lo que quedó
+    corriendo no aproveche el de quien hable después."""
+    t = _turns.pop(turn, None)
+    if t and cut:
+        _cut.append((t[0], time.time() + CUT_SECONDS))
+
+
+def _talking() -> list[str]:
+    from .runtime import owner_name
+    now = time.time()
+    _cut[:] = [c for c in _cut if c[1] > now]
+    return [u or owner_name() for u in [u for u, _ in _turns.values()] + [u for u, _ in _cut]]
+
+
+def _rank(user: str) -> tuple[str, int]:
+    from .runtime import users
+    from .users import RANK
+    if not users.any():
+        return "dueno", RANK["dueno"]                    # una sola persona (sin cuentas): es la dueña
+    role = (users.get(user) or {}).get("role", "observador")
+    return role, RANK.get(role, 0)
+
+
+def speaking() -> tuple[str, str]:
+    """(usuario, rol) con que actúa el agente principal. Hermes no dice de qué charla viene cada pedido: si hablan
+    varias personas a la vez, vale el rol más bajo. Sin nadie hablando (algo programado o que quedó de antes), solo mirar."""
+    who_ = _talking() if _turns else []
+    if not who_:
+        return "", "observador"
+    user = min(who_, key=lambda u: _rank(u)[1])
+    return user, _rank(user)[0]
+
+
+def _why_not(key: dict) -> str:
+    """Por qué el agente principal no puede algo que la persona quizá sí: para que lo explique bien."""
+    if key["kind"] != "principal":
+        return ""
+    if not _turns:
+        return " Fuera de una charla solo podés mirar: que la persona te lo pida hablando."
+    if len(set(_talking())) > 1:
+        return " Hay más de una persona hablándote a la vez y vale el permiso más bajo: que lo pida de nuevo en un momento."
+    return ""
 
 
 _caller: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default="")      # qué tipo de clave llama
@@ -122,21 +171,17 @@ _caller: contextvars.ContextVar[str] = contextvars.ContextVar("caller", default=
 
 def turn_started() -> float:
     """Cuándo empezó el turno de la charla en curso (0 si no llama el agente principal)."""
-    return _speaker["at"] if _caller.get() == "principal" else 0.0
+    return max((t for _, t in _turns.values()), default=0.0) if _caller.get() == "principal" else 0.0
 
 
 def role_for(key: dict) -> tuple[str, str]:
     """(usuario, rol) con que se ejecuta un pedido. El agente principal actúa con el rol de quien le habla."""
-    from .runtime import owner_name, users
+    from .runtime import users
     if key["kind"] == "cuenta":
         u = users.get(key["owner"])
         return key["owner"], (u or {}).get("role", "observador")
     if key["kind"] == "principal":
-        user = _speaker["user"] or owner_name()
-        u = users.get(user)
-        if u is None and not users.any():
-            return user, "dueno"                       # una sola persona (sin cuentas): es la dueña
-        return user, (u or {}).get("role", "observador")
+        return speaking()
     return key.get("owner", ""), "agente"
 
 
@@ -335,7 +380,7 @@ async def t_reunion(a: dict) -> str:
     """Empieza una reunión en vivo; las voces suenan en el dispositivo de quien la pidió."""
     from . import meeting_live
     from .runtime import hub
-    user = _speaker["user"]
+    user = speaking()[0]
     room = hub.rooms.get(user)
     client = next(iter(room.clients), None) if room and room.clients else None
     if client is None:
@@ -360,7 +405,60 @@ async def t_minutas(a: dict) -> str:
 
 
 async def t_persona(a: dict) -> str:
+    _own_notes(_s(a.get("usuario"), 40))
     return await _text(["persona", _s(a.get("usuario"), 40), "--anotar", _s(a.get("nota"), 300)])
+
+
+def command_needs(a) -> tuple[str, str]:
+    """(mensaje de la app, acción) que hace falta poder mandar para ese comando de `equipo`: el mismo permiso que con
+    el botón. Lo que no está acá, solo un Dueño."""
+    g = lambda *names: any(getattr(a, n, None) not in (None, False, "", []) for n in names)  # noqa: E731
+    look = ("team", "")
+    return {
+        None: look, "lista": look, "parte": look, "roles": look, "tarea-ver": look, "proyectos": look, "proyecto": look,
+        "solicitudes": look, "rumbo": look, "consumo": ("usage", ""),
+        "tarea": ("team_assign", ""), "proyecto-nuevo": ("team_project", ""),
+        "proyecto-equipo": ("team_project_action", "") if g("sumar", "quitar") else look,
+        "memoria": ("team_context_set", "") if g("opencode", "servidor") else ("team_context", ""),
+        "esfuerzo": ("agent_effort_set", "") if g("nivel") else ("agent_effort", ""),
+        "nodos": ("node_eyes", "") if g("ojos") else ("node_declare", "") if g("declarar") else ("nodes", ""),
+        "detener": ("team_task", "stop"), "desbloquear": ("team_task", "unblock"), "reasignar": ("team_task", "reassign"),
+        "pausar": ("team_task", "pause"), "reanudar": ("team_task", "resume"),
+        "flujo": ("team_project_action", "") if g("revisor", "corregir", "reintentar", "vueltas", "apagar") else look,
+        "alta": ("team_create", ""), "baja": ("team_delete", ""),
+        "rumbo-cambio": ("project_rumbo_set", ""), "rumbo-deshacer": ("project_rumbo_set", ""),
+        "reuniones": ("meeting_schedule_set", "") if g("horarios", "dias", "aprobar", "puntaje", "sin_trabajo", "prender", "apagar") else look,
+        "nombre": ("main_name", "") if g("nombre") else look, "persona": look,
+    }.get(getattr(a, "cmd", None), ("solo_dueno", ""))
+
+
+async def t_equipo(a: dict) -> str:
+    """Los comandos de `equipo` que no tienen herramienta propia, con el permiso de quien habla."""
+    import shlex
+    from .team_cli import parse
+    from .users import allowed
+    try:
+        argv = shlex.split(_s(a.get("comando"), 8000))
+    except ValueError as e:
+        raise ToolError(f"comando mal escrito: {e}") from None
+    if argv[:1] == ["equipo"]:
+        argv = argv[1:]
+    args, problem = await asyncio.to_thread(parse, argv)
+    if args is None:
+        raise ToolError(problem)
+    user, role = speaking()
+    if not allowed(role, *command_needs(args)):
+        raise ToolError(f"{user or 'nadie'} (rol {role}) no puede pedir eso.{_why_not({'kind': 'principal'})}")
+    if args.cmd == "persona":
+        _own_notes(args.usuario)
+    return await _text(argv)
+
+
+def _own_notes(user: str) -> None:
+    """Las notas de una persona las ve y las cambia ella (o un Dueño)."""
+    me, role = speaking() if _caller.get() == "principal" else ("", "")
+    if role and role != "dueno" and user != me:
+        raise ToolError(f"las notas de {user} las ve y las cambia solo esa persona")
 
 
 async def t_vista(a: dict) -> str:
@@ -567,6 +665,10 @@ TOOLS: list[Tool] = [
     Tool("reuniones_minutas", "Qué se habló y decidió en las últimas reuniones.", _obj({"proyecto": S}, []), "meeting_minutes", t_minutas),
     Tool("persona_anotar", "Anota algo que una persona contó de sí (cómo quiere que le hables, gustos, su rol).",
          _obj({"usuario": S, "nota": S}, ["usuario", "nota"]), "team", t_persona, who=("principal",)),
+    Tool("equipo", "Lo que no tiene herramienta propia. Comandos: flujo SLUG [--revisor X --corregir --reintentar --vueltas N | --apagar]; "
+         "reuniones SLUG [--dias lun-vie --horarios 08:00,12:00 | --sin-trabajo | --apagar]; detener ID --motivo \"…\"; pausar ID; reanudar ID; "
+         "nodos; memoria; rumbo-deshacer SLUG; persona USUARIO [--olvidar N]; nombre; roles; tarea-ver ID.",
+         _obj({"comando": {**S, "description": "ej. «flujo tienda --revisor iris --corregir»"}}, ["comando"]), "team", t_equipo, who=("principal",)),
     Tool("vista_previa", "La dirección para abrir la app de un proyecto.", _obj({"slug": S}, ["slug"]), "preview_open", t_vista),
 ]
 BY_NAME = {t.name: t for t in TOOLS}
@@ -689,15 +791,16 @@ async def handle(msg: dict, key: dict) -> dict | None:
     if method == "ping":
         return _ok(rid, {})
     if method == "tools/list":
-        return _ok(rid, {"tools": [{"name": t.name, "description": t.description, "inputSchema": t.schema}
-                                   for t in allowed_tools(key)]})
+        # Hermes pide la lista una vez, al arrancar: al principal se le muestran todas y el rol se mira en cada pedido
+        shown = [t for t in TOOLS if "principal" in t.who] if key["kind"] == "principal" else allowed_tools(key)
+        return _ok(rid, {"tools": [{"name": t.name, "description": t.description, "inputSchema": t.schema} for t in shown]})
     if method == "tools/call":
         p = msg.get("params") or {}
         tool = BY_NAME.get(p.get("name") or "")
         if tool is None or tool not in allowed_tools(key):
             user, role = role_for(key)
             return _ok(rid, {"isError": True, "content": [{"type": "text", "text":
-                       f"«{p.get('name')}» no está disponible para {user or 'esta clave'} (rol {role})."}]})
+                       f"«{p.get('name')}» no está disponible para {user or 'esta clave'} (rol {role}).{_why_not(key)}"}]})
         args = p.get("arguments") or {}
         missing = [r for r in tool.schema.get("required", []) if r not in getattr(tool, "soft", ()) and not str(args.get(r) or "").strip()]
         if missing:
@@ -762,6 +865,12 @@ async def serve_internal() -> None:
                                lifespan="off")).serve()
 
 
+def _shared() -> bool:
+    """¿Le habla alguien que no es Dueño? Entonces no puede buscar en las charlas de los demás."""
+    from .runtime import users
+    return any(u["role"] != "dueno" for u in users.listing())
+
+
 def connect_main_agent(service_host: str = "hmi") -> bool:
     """Conecta el Hermes del agente principal a este servidor (mcp_servers.hmi en su config.yaml). Una clave nueva en
     cada arranque (la anterior deja de valer). Devuelve si cambió la configuración."""
@@ -794,6 +903,8 @@ def connect_main_agent(service_host: str = "hmi") -> bool:
     if search is None or (isinstance(search, dict) and "enabled" not in search):
         tools["tool_search"] = {**(search or {}), "enabled": "off"}
         cfg["tools"] = tools
+    from .stack_init import limit_tools
+    limit_tools(cfg, _shared())
     if json.dumps(cfg, sort_keys=True, default=str) == before:
         return False
     tmp = path.with_suffix(".yaml.tmp")

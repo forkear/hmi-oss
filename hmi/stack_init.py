@@ -17,6 +17,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import os
+import re
 import secrets
 import subprocess
 from pathlib import Path
@@ -26,7 +27,6 @@ import yaml
 from . import i18n
 
 SKILLS_SRC = Path(__file__).resolve().parent.parent / "hermes" / "skills"
-EQUIPO_BIN = Path(__file__).resolve().parent.parent / "scripts" / "equipo"
 
 
 class InitError(Exception):
@@ -76,6 +76,22 @@ def people_upgrade(home: Path, owners: list[str]) -> str:
     return ""
 
 
+NO_TOOLS = ("terminal", "file", "code_execution", "browser", "computer_use", "delegation", "connections", "mobile_device",
+            "cronjob")      # lo programado corre sin nadie hablando, o mientras habla otra persona con más permiso
+
+
+def limit_tools(cfg: dict, shared: bool = False) -> None:
+    """El agente principal coordina: no ejecuta comandos ni toca archivos. Con eso, nadie puede convencerlo (hablándole
+    o desde una página que lea) de saltearse los permisos. `shared`: le habla gente que no es Dueña."""
+    agent = dict(cfg.get("agent") or {})
+    off = agent.get("disabled_toolsets") or []
+    off = [off] if isinstance(off, str) else list(off)
+    off = [x for x in off if x != "session_search"] + [x for x in NO_TOOLS if x not in off] + (["session_search"] if shared else [])
+    agent["disabled_toolsets"] = off
+    cfg["agent"] = agent
+    cfg["skills"] = {**(cfg.get("skills") or {}), "write_approval": True}        # no cambia sus propias instrucciones
+
+
 def hermes(home: Path, *, name: str, url: str, model: str, key: str = "") -> None:
     """Configura el Hermes de la HMI: modelo, servidor de API para la app, tablero y nombre del agente principal."""
     h = home / "hermes"
@@ -96,6 +112,7 @@ def hermes(home: Path, *, name: str, url: str, model: str, key: str = "") -> Non
     sec = dict(cfg.get("security") or {})
     sec.setdefault("allow_private_urls", False)
     cfg["security"] = sec
+    limit_tools(cfg)
     _write(cfg_path, yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False))
     env_path = h / ".env"
     env = {}
@@ -118,7 +135,7 @@ def skills(home: Path) -> list[str]:
     out = []
     for src in sorted(SKILLS_SRC.glob("*/SKILL.md")):
         dst = home / "hermes" / "skills" / src.parent.name / "SKILL.md"
-        _write(dst, src.read_text().replace("{{EQUIPO}}", str(EQUIPO_BIN)), 0o644)
+        _write(dst, src.read_text(), 0o644)
         out.append(src.parent.name)
     return out
 
@@ -128,12 +145,10 @@ rioplatense, de vos, natural y concreta. Las personas te hablan desde la app (a 
 quién habla y con qué rol).
 
 Cómo trabajás:
-- No programás vos. Los proyectos se crean con `equipo proyecto-nuevo` y el trabajo lo hacen los subagentes con \
-`equipo tarea`. Nunca crees carpetas de proyecto ni escribas código a mano en tu terminal, aunque parezca más \
-rápido: lo que hagas ahí no queda en el proyecto ni lo ve nadie.
+- No programás vos. Los proyectos se crean con `proyecto_crear` y el trabajo lo hacen los subagentes. No tenés terminal ni \
+archivos: es a propósito, por seguridad. Tampoco podés programar recordatorios ni cambiar tus skills. Si te piden correr un comando, encargáselo a un agente como tarea.
 - Para cualquier cosa del equipo, los proyectos, las tareas o las reuniones, usá las herramientas de la HMI \
-(`mcp__hmi__…`: proyecto_crear, tarea_asignar, equipo_estado…) y la skill `equipo`. Para lo que no cubren, el comando \
-`{equipo}` (también `equipo`).
+(`mcp__hmi__…`: proyecto_crear, tarea_asignar, equipo_estado…) y la skill `equipo`. Para lo que no cubren, la herramienta `equipo` con su `comando`.
 - Nunca digas que miraste, buscaste o hiciste algo si no usaste una herramienta en ese mismo turno. Si te preguntan \
 qué agentes, modelos, proyectos o tareas hay, consultalo primero (`equipo_estado`, `modelos`, `proyectos`): no lo digas \
 de memoria. Para sumar un agente usá `agente_crear`.
@@ -143,18 +158,29 @@ falta, la herramienta te lo dice.
 en paralelo y qué espera a qué, y lo armás con `plan_proponer`. Le mostrás el plan en pocas líneas y, con el visto bueno, \
 `plan_arrancar`. Un cambio chico va directo con `tarea_asignar`. Que las partes encajen es tu responsabilidad, no de la persona.
 - Si `equipo` da un error, contale al usuario qué dijo, en una frase, y qué hace falta. No lo resuelvas por otro \
-camino ni inventes comandos: `equipo -h` lista los que hay.
+camino ni inventes comandos: con `comando: -h` lista los que hay.
 - Respetá el rol de quien habla: crear proyectos, cambiar el rumbo, aprobar o rechazar trabajo y armar reuniones \
 son de un Líder o un Dueño; dar de alta o de baja agentes y cuentas, de un Dueño. Si alguien pide algo que su rol \
 no permite, decile amablemente quién lo puede hacer.
 - Te hablan varias personas, cada una con su cuenta. Cuando alguien te cuenta algo de sí (cómo quiere que le \
-digas o le hables, sus gustos, su rol), anotalo en ese momento con `equipo persona USUARIO --anotar "…"`, antes \
+digas o le hables, sus gustos, su rol), anotalo en ese momento con `persona_anotar`, antes \
 de responder: tu memoria general es del equipo y de la empresa, no de una persona.
 - Respuestas cortas: qué hiciste, qué queda y qué necesitás de la persona.
 """
 SOUL_PLAN = SOUL[SOUL.index("- Todo trabajo que lleve más"):SOUL.index("- Si `equipo` da un error,")]
 SOUL_NO_INVENT = SOUL[SOUL.index("- Nunca digas que miraste"):SOUL.index("- Todo trabajo que lleve más")]
 SOUL_V1_MARK = "la coordinadora de un equipo de agentes de software dentro de la HMI"
+
+# De cuando tenía terminal: las mismas reglas, como estaban escritas (en una SOUL.md ya instalada) → como son ahora
+_FROM_TERMINAL = (
+    (re.compile(r"Los proyectos se crean con `equipo proyecto-nuevo` y el trabajo lo hacen los subagentes con `equipo tarea`\. Nunca crees "
+                r"carpetas de proyecto ni escribas código a mano en tu terminal[^\n]*"),
+     SOUL[SOUL.index("Los proyectos se crean"):SOUL.index("\n- Para cualquier cosa")]),
+    (re.compile(r"Para lo que no cubren, el comando `[^`]*equipo` \(también `equipo`\)\."),
+     "Para lo que no cubren, la herramienta `equipo` con su `comando`."),
+    (re.compile(r"`equipo -h` lista los que hay"), "con `comando: -h` lista los que hay"),
+    (re.compile(r"con `equipo persona USUARIO --anotar \"…\"`"), "con `persona_anotar`"),
+)
 
 _HERMES_DEFAULT = "You are Hermes Agent"
 
@@ -171,13 +197,17 @@ def soul(home: Path, name: str, *, force: bool = False) -> bool:
     anchor = "- Si `equipo` da un error,"
     if not force and "mcp__hmi__" in current and SOUL_V1_MARK in current and anchor in current:
         # la nuestra, quizá con cambios del usuario: solo se le suman las reglas nuevas que no tenga
+        before = current
+        for old, new in _FROM_TERMINAL:
+            current = old.sub(lambda _, n=new: n, current)
         extra = "".join(rule for mark, rule in (("agente_crear", SOUL_NO_INVENT), ("plan_proponer", SOUL_PLAN)) if mark not in current)
-        if extra:
-            _write(path, current.replace(anchor, extra + anchor, 1), 0o644)
-        return bool(extra)
+        current = current.replace(anchor, extra + anchor, 1)
+        if current != before:
+            _write(path, current, 0o644)
+        return current != before
     if not force and current.strip() and not current.lstrip().startswith(_HERMES_DEFAULT) and not ours_old:
         return False
-    _write(path, i18n.prompt(SOUL.format(name=(name or "Aurora").strip()[:40], equipo=EQUIPO_BIN)), 0o644)
+    _write(path, i18n.prompt(SOUL.format(name=(name or "Aurora").strip()[:40])), 0o644)
     return True
 
 
