@@ -272,6 +272,61 @@ class ProjectError(Exception):
     pass
 
 
+def set_kind(slug: str, kind: str) -> tuple[str, str]:
+    """Cambia el tipo de un proyecto: las reglas que leen los agentes, cómo se controla y cómo se ve. Los archivos hechos
+    quedan. Devuelve los nombres del tipo de antes y del nuevo."""
+    from .config import settings
+    if kind not in KINDS:
+        raise ProjectError(T("tipo de proyecto desconocido"))
+    path = path_of(slug)
+    if not exists(slug):
+        raise ProjectError(T("no existe el proyecto «{0}»", slug))
+    if meta(path) != path:
+        raise ProjectError(T("los proyectos importados trabajan con lo que ya traen"))
+    was = _cfg(path, "kind") or "static"
+    old, new = KINDS.get(was, KINDS["static"]), KINDS[kind]
+    if was == kind:
+        raise ProjectError(T("ya es de ese tipo"))
+    guide = path / AGENTS
+    if guide.is_symlink():
+        raise ProjectError(T("ese archivo es un enlace: {0}", AGENTS))
+    text = guide.read_text() if guide.is_file() else f"# {slug}\n"
+    section = f"## Tipo: {new['label']}\n{new['rules'].replace('{domain}', settings.preview_domain)}\n"
+    found = re.search(r"^## Tipo:.*?(?=^## |\Z)", text, re.M | re.S)
+    text = (text[:found.start()] + section + ("\n" + text[found.end():] if text[found.end():] else "")) if found \
+        else text.rstrip() + "\n\n" + section
+    changed = [AGENTS]
+    guide.write_text(text)
+    pv, ignore, req = path / "hmi-preview.json", path / ".gitignore", path / "requirements.txt"
+    if any(f.is_symlink() for f in (pv, ignore, req)):
+        raise ProjectError(T("ese archivo es un enlace: {0}", pv.name))
+    try:
+        ours = json.loads(pv.read_text()) == old["preview"]
+    except (OSError, ValueError):
+        ours = False
+    if new["preview"] and (ours or not pv.exists()):
+        pv.write_text(json.dumps(new["preview"], indent=2, ensure_ascii=False) + "\n")
+        changed.append(pv.name)
+    elif ours and not new["preview"]:           # una que haya cambiado alguien se deja
+        pv.unlink()
+        changed.append(pv.name)
+    if new["preview"]:
+        have = ignore.read_text() if ignore.is_file() else ""
+        extra = [ln for ln in GITIGNORE_BACKEND.splitlines() if ln not in have.splitlines()]
+        if extra:
+            ignore.write_text(have.rstrip("\n") + ("\n" if have else "") + "\n".join(extra) + "\n")
+            changed.append(ignore.name)
+        if not req.exists():
+            req.write_text(new["requirements"])
+            changed.append(req.name)
+    _set_cfg(path, "kind", kind)
+    _git(path, "add", "-A", "--", *changed)
+    if _git(path, "status", "--porcelain", "--", *changed, check=False).strip():
+        _git(path, "commit", "-q", "-m", f"Tipo de proyecto: {old['label']} → {new['label']}", "--", *changed)
+    log.info("equipo: %s pasó de %s a %s", slug, was, kind)
+    return old["label"], new["label"]
+
+
 def root() -> Path:
     return Path.home() / "equipo" / "proyectos"
 

@@ -74,3 +74,43 @@ def test_the_copy_of_a_task_is_seen_as_it_is_now(tmp_path, monkeypatch):
     copy = tmp_path / "copia"
     _write(copy, index_html="x", app_py="from flask import Flask\napp = Flask(__name__)\n")
     assert not preview.config("otra") and preview.config("otra", copy)["detected"] == "flask"
+
+
+def test_changing_the_type_changes_the_rules_and_keeps_the_work(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    projects.create("Casa", "mi casa", "cad")
+    base = projects.path_of("casa")
+    (base / "piezas").mkdir()
+    (base / "piezas" / "casa.scad").write_text("cube(1);")
+    (base / "AGENTS.md").write_text((base / "AGENTS.md").read_text() + "\n## Mío\nno tocar\n")
+    projects.set_kind("casa", "house")
+    guide = (base / "AGENTS.md").read_text()
+    assert projects._cfg(base, "kind") == "house" and guide.count("## Tipo:") == 1 and "revisar_casa" in guide
+    assert "OpenSCAD en `piezas/`" not in guide and "mi casa" in guide and "## Mío\nno tocar" in guide
+    assert (base / "piezas" / "casa.scad").is_file()
+    assert "Tipo de proyecto" in projects._git(base, "log", "-1", "--format=%s")
+    assert "piezas/" in projects._git(base, "status", "--porcelain")            # lo que estaba sin guardar no se mezcla
+    projects.set_kind("casa", "flask")                                          # con servidor: vista previa y datos fuera de git
+    assert (base / "hmi-preview.json").is_file() and "db.sqlite3" in (base / ".gitignore").read_text() and "Flask" in (base / "requirements.txt").read_text()
+    projects.set_kind("casa", "static")
+    assert not (base / "hmi-preview.json").exists() and (base / "requirements.txt").is_file()
+    for slug, kind in (("casa", "static"), ("casa", "otro"), ("no-esta", "docs")):
+        with pytest.raises(projects.ProjectError):
+            projects.set_kind(slug, kind)
+
+
+def test_the_type_does_not_change_under_a_working_task(tmp_path, monkeypatch):
+    import asyncio
+    import pytest
+    from hmi import app as A
+    from hmi.team_actions import TeamError
+    done = []
+    monkeypatch.setattr(projects, "set_kind", lambda *a: done.append(a) or ("", ""))
+    state = {"status": "running", "project": "casa"}
+    monkeypatch.setattr(A.team, "tasks", lambda: [state])
+    with pytest.raises(TeamError):
+        asyncio.run(A.project_action("casa", "kind", {"kind": "house"}))
+    state["status"] = "done"
+    asyncio.run(A.project_action("casa", "kind", {"kind": "house"}))
+    assert done == [("casa", "house")]

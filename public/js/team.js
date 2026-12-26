@@ -35,6 +35,15 @@ const NEEDS_YOU = new Set(["review", "blocked", "triage"]);
 /** Espera una decisión tuya (las que OpenCode está revisando antes de arrancar, no: se liberan solas). */
 const needsYou = (t) => NEEDS_YOU.has(t.status);
 /** Qué pastilla lleva una tarea. */
+const projectKinds = () => [
+  ["static", T("Web estática"), T("HTML, CSS y JavaScript, sin servidor. Guarda datos en el navegador.")],
+  ["django", "Django + SQLite", T("App web con servidor, usuarios y base de datos persistente.")],
+  ["flask", "Flask + SQLite", T("App web liviana con servidor y base de datos.")],
+  ["fastapi", "FastAPI + SQLite", T("API (y web) con servidor y base de datos.")],
+  ["docs", T("Investigación y documentos"), T("Informes con sus fuentes, para leer acá o descargar.")],
+  ["cad", T("Piezas 3D y planos"), T("Piezas a medida: las ves en 3D y descargás el STL para imprimir. También planos 2D.")],
+  ["house", T("Planos de casas"), T("Decís los ambientes y sus medidas: planos en PDF y DXF, y la maqueta en 3D. Es un anteproyecto, para charlar con un profesional.")],
+];
 // Tipo de proyecto: el elegido o, si no se tocó, el que nombra el objetivo ("una app en Flask…").
 const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "django"
   : /\bfastapi\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "fastapi"
@@ -1121,10 +1130,27 @@ export class TeamView {
         () => [this.rumboSection(slug, p)]),
       this.fold(slug, "meet", T("Reuniones automáticas"), this.meetSummary(slug), () => [this.autoMeetSection(slug, p)]),
       this.fold(slug, "team", T("Cómo trabaja el equipo"), flowSum, () => [flowSec]),
+      p.imported ? null : this.fold(slug, "kind", T("Tipo de proyecto"), projectKinds().find(([id]) => id === p.kind)?.[1] || "", () => [this.kindSection(slug, p, busy, act)]),
       this.fold(slug, "skills", "Skills", this.skillsSummary(slug), () => this.projectSkills(slug)),
       this.fold(slug, "code", T("Código"), repoSum, () => p.imported ? [...this.importedSection(slug, p, busy, act), repoSec] : [repoSec, syncSec, branchSec]),
       this.fold(slug, "end", archived ? T("Archivado · eliminar") : T("Archivar o eliminar"), "", () => [archSec, delSec]),
     ];
+  }
+
+  /** Cambiar el tipo: se elige y recién con el botón se aplica. */
+  kindSection(slug, p, busy, act) {
+    const key = `kind:${slug}`, pick = this.drafts.get(key) || p.kind;
+    const working = this.projectTasks(slug).some((t) => t.status === "running" || t.status === "claimed");
+    const to = pick !== p.kind && projectKinds().find(([id]) => id === pick);
+    return h("section.tv-sec",
+      h("p.tv-hint", T("Decide qué instrucciones leen los agentes, qué herramientas usan y cómo se controla lo que hacen.")),
+      h("div.tv-pick.tv-pick--col", projectKinds().map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(pick === id), disabled: !!busy,
+        on: { click: () => { this.drafts.set(key, id); this.render(); } } }, h("b", label), h("small", desc)))),
+      to ? h("p.tv-hint", T("Lo ya hecho no se borra ni se convierte: después pedí de nuevo lo que necesites.")) : null,
+      working ? h("p.tv-hint", T("Hay tareas trabajando: se puede cambiar cuando terminen.")) : null,
+      to ? h("div.tv-actions",
+        this.btn(busy === "kind" ? T("Cambiando…") : T`Cambiar a ${to[1]}`, "tv-btn--primary", () => { this.drafts.delete(key); act("kind", { kind: pick }); }, { disabled: !!busy || working }),
+        this.btn(T("Cancelar"), "", () => { this.drafts.delete(key); this.render(); })) : null);
   }
 
   /** Las reuniones automáticas del proyecto en una línea (las pide si todavía no llegaron). */
@@ -2330,15 +2356,7 @@ export class TeamView {
               this.drafts.set(`form:${s.form}`, st); this.render();
             } } }, this.avatar(a, "sm"), display(a));
           })), T("Solo ellos reciben sus tareas y van a sus reuniones. Lo cambiás cuando quieras desde la ficha del proyecto.")) : null,
-          field(T("Tipo"), h("div.tv-pick.tv-pick--col", [
-            ["static", T("Web estática"), T("HTML, CSS y JavaScript, sin servidor. Guarda datos en el navegador.")],
-            ["django", "Django + SQLite", T("App web con servidor, usuarios y base de datos persistente.")],
-            ["flask", "Flask + SQLite", T("App web liviana con servidor y base de datos.")],
-            ["fastapi", "FastAPI + SQLite", T("API (y web) con servidor y base de datos.")],
-            ["docs", T("Investigación y documentos"), T("Informes con sus fuentes, para leer acá o descargar.")],
-            ["cad", T("Piezas 3D y planos"), T("Piezas a medida: las ves en 3D y descargás el STL para imprimir. También planos 2D.")],
-            ["house", T("Planos de casas"), T("Decís los ambientes y sus medidas: planos en PDF y DXF, y la maqueta en 3D. Es un anteproyecto, para charlar con un profesional.")],
-          ].map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(kindOf(st) === id),
+          field(T("Tipo"), h("div.tv-pick.tv-pick--col", projectKinds().map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(kindOf(st) === id),
             on: { click: () => { st.kind = id; this.drafts.set(`form:${s.form}`, st); this.render(); } } }, h("b", label), h("small", desc))))),
           this.newProjectSkills(st),
           !st.kind && kindOf(st) !== "static" ? h("p.tv-hint", T("Elegido por lo que dice el objetivo. Si no es así, tocá otro tipo.")) : null,

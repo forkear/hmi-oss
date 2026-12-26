@@ -1001,6 +1001,12 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
             extra = [T("{0} tareas archivadas", len(mine)) if mine else "", T("{0} recuerdos borrados de la memoria de {1}", forgot, identity.main_label()) if forgot else ""]
             extra = ", ".join(x for x in extra if x)
             return T("Proyecto eliminado{0}.", f" ({extra})" if extra else "")
+        if action == "kind":
+            if any(t.get("project") == slug and t["status"] in ("running", "claimed") for t in await asyncio.to_thread(team.tasks)):
+                raise team_actions.TeamError(T("hay tareas trabajando en este proyecto: esperá a que terminen"))
+            await preview.runner.stop(slug)
+            await asyncio.to_thread(projects.set_kind, slug, str(msg.get("kind") or "")[:20])
+            return T("Tipo de proyecto cambiado. Vale para las tareas que empiecen desde ahora.")
         if action == "members":            # sumar o sacar un subagente del equipo del proyecto
             who = str(msg.get("agent") or "")[:40]
             add = bool(msg.get("add"))
