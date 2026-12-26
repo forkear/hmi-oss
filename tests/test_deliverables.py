@@ -124,3 +124,59 @@ def test_download_stays_inside_and_hides_secrets(home):
         with pytest.raises(projects.ProjectError):
             projects.download("info", bad)
     assert [o["name"] for o in projects.outputs("info")] == ["a.md"]
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 40
+
+
+def test_report_to_pdf_embeds_only_its_images(home, monkeypatch):
+    projects.create("Informe", "", "docs")
+    base = projects.path_of("informe")
+    (base / "informes/img").mkdir(parents=True)
+    (base / "informes/img/a.png").write_bytes(PNG)
+    (home / "afuera.png").write_bytes(PNG)
+    (base / "informes/a.md").write_text("# Título\n![a](img/a.png) ![b](https://x.org/b.png) ![c](../../../../afuera.png) ![d](img/no.png)")
+    calls = []
+
+    def tool(cmd, **k):
+        calls.append(k)
+        return sandbox.Result(0, "", "", data=b"%PDF-1.4 x")
+    monkeypatch.setattr(sandbox, "run_tool", tool)
+    monkeypatch.setattr(D, "_pdfs", {})
+    assert D.pdf("informe", "informes/a.md").startswith(b"%PDF")
+    data = __import__("json").loads(calls[0]["files"]["in.json"])
+    assert list(data["images"]) == ["img/a.png"] and data["title"] == "Título"
+    D.pdf("informe", "informes/a.md")
+    assert len(calls) == 1                                        # descargar y después compartir: se arma una vez
+    (base / "informes/a.md").write_text("# Otro título distinto")
+    D.pdf("informe", "informes/a.md")
+    assert len(calls) == 2
+    monkeypatch.setattr(sandbox, "run_tool", lambda *a, **k: sandbox.Result(1, "", "se rompió"))
+    (base / "informes/a.md").write_text("# Uno más")
+    for bad in ("informes/a.md", "informes/img/a.png", "../../afuera.png", ".env"):
+        with pytest.raises(projects.ProjectError):
+            D.pdf("informe", bad)
+
+
+def test_reference_photos(home, monkeypatch):
+    import base64
+    projects.create("Tapa", "", "cad")
+    base = projects.path_of("tapa")
+    (base / "a_medias.txt").write_text("otra tarea trabajando")
+    b64 = base64.b64encode(PNG).decode()
+    assert projects.add_photo("tapa", b64) == "fotos/foto-1.png" and projects.add_photo("tapa", b64) == "fotos/foto-2.png"
+    assert projects.detail("tapa")["photos"] == ["fotos/foto-1.png", "fotos/foto-2.png"]
+    assert projects.commit_files("tapa", "HEAD") == ["fotos/foto-2.png"]                     # lo de la otra tarea no se toca
+    assert "a_medias" in projects._git(base, "status", "--porcelain")
+    projects.remove_photo("tapa", "fotos/foto-1.png")
+    assert projects.photos("tapa") == ["fotos/foto-2.png"] and projects.add_photo("tapa", b64) == "fotos/foto-3.png"
+    for bad in (base64.b64encode(b"<svg onload=x>").decode(), "%%%", ""):
+        with pytest.raises(projects.ProjectError):
+            projects.add_photo("tapa", bad)
+    for bad in ("NOTAS.md", "../x", "fotos/no.png"):
+        with pytest.raises(projects.ProjectError):
+            projects.remove_photo("tapa", bad)
+    card = {"name": "nova", "description": "", "soul": "", "role": "dev"}
+    text = worker.build_prompt({"id": "t1", "title": "Tapa", "workspace": str(base)}, card)
+    assert "foto-2.png" in text and "mirar" in text
+    assert "Fotos de referencia" not in worker.build_prompt({"id": "t1", "title": "x", "workspace": str(home)}, card)

@@ -257,16 +257,37 @@ async def media_file(token: str, name: str, request: Request):
         "Cache-Control": "private, max-age=3600"})
 
 
-@app.get("/api/project/{slug}/file")
-async def project_download(slug: str, path: str, request: Request):
-    """Descarga de un archivo de un proyecto (un informe, un STL). Siempre como adjunto: lo escribió un agente y no se
-    puede abrir como página de la HMI."""
+def _no_files(request: Request) -> JSONResponse | None:
+    """La respuesta para quien no puede ver los archivos de los proyectos (None = puede)."""
     token = request.cookies.get(COOKIE_NAME)
     if not sessions.valid(token):
         return JSONResponse({"error": "unauthorized"}, status_code=401)
     user = users.get(sessions.user_of(token) or owner_name())
     if users.any() and not (user and users_allowed(user["role"], "project_file")):
         return JSONResponse({"error": "forbidden"}, status_code=403)
+    return None
+
+
+@app.get("/api/project/{slug}/pdf")
+async def project_pdf(slug: str, path: str, request: Request):
+    """Un informe en Markdown, en PDF."""
+    if no := _no_files(request):
+        return no
+    from . import deliverables, sandbox
+    try:
+        data = await asyncio.to_thread(deliverables.pdf, slug, path[:400], ui_lang(sessions.user_of(request.cookies.get(COOKIE_NAME))))
+    except (projects.ProjectError, sandbox.SandboxError, OSError, ValueError) as e:
+        return JSONResponse({"error": str(e)}, status_code=422)
+    return Response(data, media_type="application/pdf", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(Path(path).stem)}.pdf", "Cache-Control": "private, no-store"})
+
+
+@app.get("/api/project/{slug}/file")
+async def project_download(slug: str, path: str, request: Request):
+    """Descarga de un archivo de un proyecto (un informe, un STL). Siempre como adjunto: lo escribió un agente y no se
+    puede abrir como página de la HMI."""
+    if no := _no_files(request):
+        return no
     try:
         f = await asyncio.to_thread(projects.download, slug, path[:400])
     except (projects.ProjectError, OSError, ValueError):
@@ -652,7 +673,7 @@ async def ws_endpoint(ws: WebSocket):
                 await client.send({"type": "team_project_detail", "slug": slug,
                                    "project": await asyncio.to_thread(projects.detail, slug)})
             elif kind in ("preview_open", "preview_start", "preview_stop", "preview_logs",
-                          "project_tree", "project_file", "project_diff"):
+                          "project_tree", "project_file", "project_diff", "project_photo"):
                 asyncio.create_task(project_view(client, kind, msg))
             elif kind == "agent_voice":
                 await set_agent_voice(client, str(msg.get("agent") or "")[:40], str(msg.get("key") or "")[:200], msg.get("speaker"))
@@ -1964,6 +1985,12 @@ async def project_view(client: Client, kind: str, msg: dict) -> None:
         elif kind == "project_file":
             out["file"] = await asyncio.to_thread(projects.read_file, slug, str(msg.get("path") or "")[:400],
                                                   str(msg.get("version") or "")[:40])
+        elif kind == "project_photo":
+            if msg.get("remove"):
+                await asyncio.to_thread(projects.remove_photo, slug, str(msg["remove"])[:200])
+            else:
+                await asyncio.to_thread(projects.add_photo, slug, str(msg.get("data") or "")[:8_000_000])
+            out["photos"] = await asyncio.to_thread(projects.photos, slug)
         elif kind == "project_diff":
             out["diff"] = await asyncio.to_thread(projects.diff, slug, str(msg.get("hash") or "")[:40])
         if kind in ("preview_start", "preview_stop"):

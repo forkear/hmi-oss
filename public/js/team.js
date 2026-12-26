@@ -41,6 +41,10 @@ const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.des
   : /\bflask\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "flask"
   : /\b(cad|stl|openscad|dxf|impresi[oó]n 3d|impresora 3d|imprimir en 3d|piezas? 3d|3d print\w*)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "cad"
   : /^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "docs" : "static");
+const IMAGE = /\.(svg|png|jpe?g|webp|gif)$/i;
+const MIME = { pdf: "application/pdf", stl: "model/stl", svg: "image/svg+xml", dxf: "image/vnd.dxf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+  webp: "image/webp", gif: "image/gif", csv: "text/csv", md: "text/markdown", txt: "text/plain" };
+const mimeOf = (path) => MIME[path.split(".").pop().toLowerCase()] || "application/octet-stream";
 const fileUrl = (slug, path) => `/api/project/${encodeURIComponent(slug)}/file?path=${encodeURIComponent(path)}`;
 /** Una tomada puede estar esperando lugar en el servidor o verificándose: lo dice el servidor en `now`, igual para todas las pantallas. */
 const pillOf = (t) => (t.paused ? "paused" : WORKING.has(t.status) && t.now?.kind === "wait" ? "waiting" : WORKING.has(t.status) && t.now?.kind === "check" ? "checking" : t.status);
@@ -377,6 +381,7 @@ export class TeamView {
     const p = this.projects.get(m.slug);
     if (m.preview && p) p.preview = m.preview;
     if (m.log != null) this.logs.set(m.slug, m.log);
+    if (m.type === "project_photo") { this.photoBusy = null; if (p && m.photos) p.photos = m.photos; }
     if (m.type === "preview_open" && m.url) {
       const ext = this.pendingExternal;
       if (ext && ext.slug === m.slug) {            // "Navegador": el pase va a la pestaña nueva, no al marco
@@ -392,6 +397,7 @@ export class TeamView {
     }
     if (m.type === "preview_stop") this.d.toast(T("La app se apagó."));
     if (m.type === "project_tree" && m.items) this.trees.set(`${m.slug}:${m.path}`, m.items);
+    if (m.type === "project_file" && m.file) this.readyFiles?.clear();
     if (m.type === "project_file" && m.file) this.files.set(`${m.slug}:${m.file.path}@${m.version || ""}`, m.file);
     if (m.type === "project_diff" && m.diff) this.diffs.set(`${m.slug}:${m.diff.hash}`, m.diff);
     this._soft();
@@ -1396,7 +1402,93 @@ export class TeamView {
         this.push({ kind: "file", id: slug, path: f.path });
       } } }, h("span.tv-file__name", { html: svg("file") }, f.name), h("span.tv-file__size", size(f.size)))))
         : h("small", cad ? T("Pedile una pieza a alguien del equipo, con sus medidas. Cuando termine, aparece acá.")
-          : T("Pedile un informe a alguien del equipo. Cuando termine, aparece acá.")));
+          : T("Pedile un informe a alguien del equipo. Cuando termine, aparece acá.")),
+      cad ? this.photosBox(slug, p) : null);
+  }
+
+  /** Fotos de referencia: el agente las mira antes de hacer la pieza. */
+  photosBox(slug, p) {
+    const list = p.photos || [], busy = this.photoBusy === slug;
+    const input = h("input", { type: "file", accept: "image/*", hidden: true, on: { change: async (e) => {
+      const f = e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      this.photoBusy = slug;
+      this.render();
+      try {
+        this.d.send({ type: "project_photo", slug, data: (await this.d.shrink(f, 1600)).split(",")[1] });
+      } catch { this.photoBusy = null; this.render(); this.d.toast(T("No pude abrir esa imagen.")); }
+    } } });
+    return [list.length ? h("div.tv-photos", list.map((path) => h("button", { type: "button", "aria-label": path.split("/").pop(), on: { click: () => this.push({ kind: "file", id: slug, path }) } },
+      h("img", { src: this.blobSrc(slug, path), alt: "" })))) : null,
+    h("p.tv-hint", list.length ? T("El agente mira estas fotos antes de empezar. En el pedido poné al menos una medida real.")
+      : T("¿Tenés una foto de lo que querés? Sumala y en el pedido poné al menos una medida real.")),
+    can("project_photo") ? h("div.tv-actions", input, this.btn(busy ? T("Subiendo…") : T("Sumar foto"), "", () => input.click(), { disabled: busy })) : null];
+  }
+
+  /** Una imagen del proyecto para un <img>: se baja una vez (el servidor la manda como descarga, no como página). */
+  blobSrc(slug, path) {
+    const key = `${slug}:${path}`, got = (this.blobs ??= new Map()).get(key);
+    if (got) return got;
+    this.blobs.set(key, "");
+    fetch(fileUrl(slug, path)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => {
+      this.blobs.set(key, URL.createObjectURL(new Blob([b], { type: mimeOf(path) })));
+      this.render();
+    }).catch(() => {});
+    return "";
+  }
+
+  /** Las imágenes de un informe, en su lugar. */
+  docView(slug, path, text) {
+    const box = h("div.tv-md.tv-md--doc", { html: renderMarkdownDoc(text) }), dir = path.split("/").slice(0, -1);
+    for (const s of box.querySelectorAll(".md-img[data-src]")) {
+      const parts = [...dir];
+      for (const x of s.dataset.src.split("/")) if (x === "..") parts.pop(); else if (x && x !== ".") parts.push(x);
+      const src = IMAGE.test(s.dataset.src) && this.blobSrc(slug, parts.join("/"));
+      if (src) s.replaceWith(h("img", { src, alt: s.textContent.slice(2).trim() }));
+    }
+    return box;
+  }
+
+  /** Descargar y compartir. Compartir abre lo que tenga el teléfono (WhatsApp, correo…); si no acepta ese tipo de archivo, se avisa. */
+  fileActions(slug, path) {
+    const name = path.split("/").pop(), isDoc = /\.(md|markdown)$/i.test(name);
+    const out = isDoc ? { name: name.replace(/\.\w+$/, ".pdf"), type: "application/pdf", url: `/api/project/${encodeURIComponent(slug)}/pdf?path=${encodeURIComponent(path)}` }
+      : { name, type: mimeOf(name), url: fileUrl(slug, path) };
+    const get = async () => {
+      const r = await fetch(out.url);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+      return new File([await r.blob()], out.name, { type: out.type });
+    };
+    const during = (b, label, run) => async () => {
+      const el = b(), was = el.textContent;
+      el.disabled = true;
+      el.textContent = label;
+      try { await run(el); } catch (e) { this.d.toast(T`No se pudo: ${e.message}`, 6000); }
+      el.disabled = false;
+      if (el.textContent === label) el.textContent = was;
+    };
+    const main = isDoc ? this.btn(T("Descargar PDF"), "tv-btn--primary", during(() => main, T("Armando el PDF…"), async () => {
+      const url = URL.createObjectURL(await get());
+      h("a", { href: url, download: out.name }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    })) : h("a.tv-btn.tv-btn--primary", { href: out.url, download: name }, T`Descargar ${name.split(".").pop().toUpperCase()}`);
+    const files = this.readyFiles ??= new Map();            // sobrevive a los repintados mientras se arma
+    let ok = false;
+    try { ok = !!navigator.canShare?.({ files: [new File(["x"], out.name, { type: out.type })] }); } catch { /* no comparte archivos */ }
+    const share = ok ? this.btn(files.has(out.url) ? T("Listo: tocá para compartir") : T("Compartir"), "", during(() => share, T("Preparando…"), async (el) => {
+      if (!files.has(out.url)) files.set(out.url, await get());
+      try { await navigator.share({ files: [files.get(out.url)], title: out.name }); } catch (e) {
+        if (e.name === "NotAllowedError") el.textContent = T("Listo: tocá para compartir");      // tardó en armarse: el teléfono pide otro toque
+        else if (e.name !== "AbortError") throw e;
+      }
+      if (el.textContent === T("Preparando…")) el.textContent = T("Compartir");
+    })) : null;
+    const photo = path.startsWith("fotos/") && can("project_photo");
+    return [h("div.tv-actions.tv-noprint", main, share,
+      isDoc ? h("a.tv-btn", { href: fileUrl(slug, path), download: name }, T("Descargar el texto (.md)")) : null,
+      photo ? this.btn(T("Quitar foto"), "", () => { this.d.send({ type: "project_photo", slug, remove: path }); this.back(); }) : null),
+    !ok && navigator.share ? h("p.tv-hint.tv-noprint", T("Este navegador no comparte este tipo de archivo directamente: descargalo y adjuntalo en WhatsApp o en un correo.")) : null];
   }
 
   /** Un STL o un plano: se baja una vez y se dibuja. El lienzo se conserva entre repintados. */
@@ -1408,8 +1500,8 @@ export class TeamView {
     const mine = this._piece = { key, box, stop: null };
     fetch(fileUrl(slug, path)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(async (blob) => {
       if (this._piece !== mine) return;
-      if (/\.svg$/i.test(path)) {
-        const url = URL.createObjectURL(new Blob([blob], { type: "image/svg+xml" }));      // como imagen: no corre código
+      if (IMAGE.test(path)) {
+        const url = URL.createObjectURL(new Blob([blob], { type: mimeOf(path) }));      // como imagen: no corre código
         mine.stop = () => URL.revokeObjectURL(url);
         return box.replaceChildren(h("img", { src: url, alt: path.split("/").pop() }));
       }
@@ -1440,7 +1532,7 @@ export class TeamView {
   vFile(s) {
     const f = this.files.get(`${s.id}:${s.path}@${s.version || ""}`);
     let body;
-    if (/\.(stl|svg)$/i.test(s.path) && !s.version && !f?.blocked) body = this.pieceView(s.id, s.path);
+    if (/\.(stl|svg|png|jpe?g|webp|gif)$/i.test(s.path) && !s.version && !f?.blocked) body = this.pieceView(s.id, s.path);
     else if (!f) body = skeleton("text", 14);
     else if (f.blocked) body = this.empty(f.blocked);
     else if (f.binary) body = this.empty(T`Archivo binario (${size(f.size)}): no se muestra.`);
@@ -1452,13 +1544,11 @@ export class TeamView {
         isMd ? h("div.tv-seg", { role: "tablist" }, [[false, T("Vista")], [true, T("Texto")]].map(([val, label]) =>
           h("button", { type: "button", role: "tab", "aria-selected": String(raw === val), on: { click: () => { this.mdRaw = val; this.renderTab(); } } }, label))) : null,
         raw ? h("pre.tv-code", h("code", lines.map((ln, i) => h("span.tv-ln", h("i", String(i + 1)), ln + "\n"))))
-          : h("div.tv-md.tv-md--doc", { html: renderMarkdownDoc(f.text) }),
+          : (s.version ? h("div.tv-md.tv-md--doc", { html: renderMarkdownDoc(f.text) }) : this.docView(s.id, s.path, f.text)),
         f.truncated ? h("p.tv-hint", T("Archivo largo: se muestra el principio.")) : null];
     }
     if (!s.version && f && !f.blocked) {
-      body = [h("div.tv-actions.tv-noprint",
-        h("a.tv-btn.tv-btn--primary", { href: fileUrl(s.id, s.path), download: s.path.split("/").pop() }, T("Descargar")),
-        /\.(md|markdown)$/i.test(s.path) && !f.binary ? this.btn(T("Imprimir o guardar en PDF"), "", () => { this.mdRaw = false; this.render(); requestAnimationFrame(() => window.print()); }) : null), ...[body].flat()];
+      body = [...this.fileActions(s.id, s.path), ...[body].flat()];
     }
     return { title: s.path.split("/").pop(), sub: `${s.id}/${s.path}${s.version ? ` @ ${s.version}` : ""}`, body, full: "code" };
   }

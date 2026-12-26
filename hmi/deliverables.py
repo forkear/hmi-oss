@@ -2,13 +2,17 @@
 
 CAD: cada `piezas/*.scad` se convierte, en el entorno aislado, en `salida/<pieza>.stl` (o SVG y DXF si es plana), y se
 mide el resultado: así el agente y el usuario ven cuánto mide de verdad, sin depender de lo que diga el modelo.
-Documentos: que las imágenes y los enlaces internos de los informes existan.
+Documentos: que las imágenes y los enlaces internos de los informes existan, y el informe en PDF.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import json
 import re
 import struct
+import threading
 from collections import Counter
 from pathlib import Path
 
@@ -144,3 +148,80 @@ def docs(base: Path, changed: list[str]) -> list[tuple[bool, str]]:
             links = len(set(re.findall(r"https?://[^\s)>\]]+", text)))
             out.append((True, T("{0}: {1} palabras, {2} fuentes enlazadas", c, len(text.split()), links)))
     return out
+
+
+# ---------------------------------------------------------------- un informe en PDF
+
+PDF_TIMEOUT = 60
+IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml"}
+MAX_IMAGES = 30_000_000
+_pdfs: dict[tuple, bytes] = {}
+_pdf_lock = threading.Lock()                 # de a uno: abre un navegador
+
+# Corre en el entorno aislado: pasa el Markdown a HTML con el mismo código que lo muestra en la HMI (escapa todo) y ese HTML no
+# puede ejecutar ni traer nada de afuera.
+_TO_HTML = r"""
+import { readFileSync, writeFileSync } from "node:fs";
+globalThis.document = { documentElement: { lang: "es" } };
+const { renderMarkdownDoc } = await import("./markdown.js");
+const { title, lang, images } = JSON.parse(readFileSync("in.json", "utf8"));
+const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const body = renderMarkdownDoc(readFileSync("in.md", "utf8"))
+  .replace(/<span class="md-img" data-src="([^"]*)">([^<]*)<\/span>/g, (all, src, alt) => (images[src] ? `<img src="${images[src]}" alt="${alt}">` : all));
+writeFileSync("out.html", `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy"
+ content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${esc(title)}</title><style>${readFileSync("doc.css", "utf8")}</style></head><body>${body}</body></html>`);
+"""
+
+_CSS = """
+@page { size: A4; margin: 20mm 18mm 20mm; @bottom-right { content: counter(page) " / " counter(pages); font: 9pt sans-serif; color: #777; } }
+body { margin: 0; font: 10.5pt/1.55 "DejaVu Sans", sans-serif; color: #1c1f24; overflow-wrap: anywhere; }
+h1, h2, h3, h4 { line-height: 1.25; break-after: avoid; color: #0c1726; }
+h1 { font-size: 20pt; margin: 0 0 10pt; } h2 { font-size: 14.5pt; margin: 18pt 0 6pt; } h3 { font-size: 12pt; margin: 13pt 0 4pt; }
+p, ul, ol { margin: 0 0 8pt; } a { color: #00607a; text-decoration: none; }
+table { width: 100%; border-collapse: collapse; margin: 8pt 0 12pt; font-size: 9pt; } thead { display: table-header-group; }
+tr, img, pre, blockquote { break-inside: avoid; } th, td { padding: 4pt 6pt; border: 0.6pt solid #c9d0d8; text-align: left; vertical-align: top; } th { background: #eef2f6; }
+img { display: block; max-width: 100%; max-height: 210mm; margin: 8pt auto; }
+pre { padding: 7pt 9pt; background: #f4f6f8; border-radius: 4pt; font-size: 8.5pt; white-space: pre-wrap; } code { font-family: "DejaVu Sans Mono", monospace; font-size: 0.9em; }
+blockquote { margin: 0 0 8pt; padding-left: 9pt; border-left: 2.5pt solid #00869c; color: #4a5462; } hr { border: 0; border-top: 0.6pt solid #c9d0d8; }
+"""
+
+
+def pdf(slug: str, rel: str, lang: str = "es") -> bytes:
+    """Un informe (.md) del proyecto en PDF, con sus imágenes adentro. Los últimos quedan en memoria."""
+    from . import projects, sandbox
+    from .config import settings
+    f = projects.download(slug, rel)
+    if f.suffix.lower() not in (".md", ".markdown"):
+        raise projects.ProjectError(T("solo los informes en Markdown se pasan a PDF"))
+    text, images, room = f.read_text(errors="replace"), {}, MAX_IMAGES
+    base = projects.path_of(slug).resolve()
+    for src in dict.fromkeys(_LINK.findall(text)):
+        kind = IMAGES.get(Path(src).suffix.lower())
+        if not kind or re.match(r"[a-z][a-z0-9+.-]*:|//", src, re.I):
+            continue
+        try:
+            img = projects.download(slug, str((f.parent / src).resolve().relative_to(base)))
+        except (projects.ProjectError, OSError, ValueError):
+            continue
+        if img.stat().st_size > room:
+            continue
+        room -= img.stat().st_size
+        images[src.replace("&", "&amp;")] = f"data:{kind};base64,{base64.b64encode(img.read_bytes()).decode()}"
+    key = (rel, lang, hashlib.sha256(json.dumps([text, images]).encode()).digest())
+    with _pdf_lock:
+        if key in _pdfs:
+            return _pdfs[key]
+        js = settings.public_dir / "js"
+        title = next((ln.lstrip("# ").strip() for ln in text.splitlines() if ln.startswith("# ")), f.stem)
+        r = sandbox.run_tool(["sh", "-c", "cd {dir} && node html.mjs && chromium --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run "
+                              "--user-data-dir={dir}/nav --no-pdf-header-footer --print-to-pdf={dir}/out.pdf file://{dir}/out.html"],
+                             timeout=PDF_TIMEOUT, take="out.pdf", files={
+            "package.json": b'{"type":"module"}', "html.mjs": _TO_HTML.encode(), "doc.css": _CSS.encode(), "in.md": text.encode(),
+            "in.json": json.dumps({"title": title[:200], "lang": lang, "images": images}).encode(),
+            "markdown.js": (js / "markdown.js").read_bytes(), "i18n.js": (js / "i18n.js").read_bytes()})
+        if not r.data.startswith(b"%PDF"):
+            raise projects.ProjectError(T("no se pudo armar el PDF: {0}", T("tardó demasiado") if r.timed_out else ((r.stderr or r.stdout).strip().splitlines() or ["?"])[-1][:200]))
+        while len(_pdfs) >= 6:
+            _pdfs.pop(next(iter(_pdfs)))
+        _pdfs[key] = r.data
+        return r.data

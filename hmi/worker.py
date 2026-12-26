@@ -522,7 +522,12 @@ def build_prompt(task: dict, card: dict) -> str:
     if notes:
         parts.append("\n## Comentarios (tenelos en cuenta: si piden cambios, eso es lo que hay que hacer)\n" + "\n".join(
             f"- {c['author']}: {c['body'][:800]}" for c in notes[-6:]))
-    from .projects import AGENTS, META
+    from .projects import AGENTS, META, PHOTOS
+    shots = sorted(f.name for f in (Path(task.get("workspace") or "/nada") / PHOTOS).glob("*.*"))[:12]
+    if shots:
+        parts.append(f"\n## Fotos de referencia\nLa persona dejó en `{PHOTOS}/`: {', '.join(shots)}. Antes de empezar miralas con la herramienta mirar, con "
+                     "preguntas concretas (qué forma tiene, qué partes, qué medidas o texto se leen, proporción entre los lados). Una foto no dice "
+                     "cuánto mide algo: usá las medidas del pedido y calculá el resto por proporción, marcado como supuesto.")
     if (Path(task.get("workspace") or "/nada") / META / AGENTS).is_file():          # importado: lo de la HMI está aparte
         parts.append(IMPORTED_RULES + (READ_RULES if read_only(card) else WRITE_RULES).replace(
             "El AGENTS.md del proyecto", ".hmi/AGENTS.md").replace("final de NOTAS.md", "final de .hmi/NOTAS.md").replace(

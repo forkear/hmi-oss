@@ -1999,6 +1999,7 @@ const mk = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? 
 const teamView = new TeamView($("teamApp"), {
   send,
   toast,
+  shrink: (file, max) => shrinkImage(file, max),
   // dictar una tarea: el mismo grabador del chat; el audio va al servidor para armar el borrador
   dictation: {
     start: () => { player.stop(); return recorder.start(); },
@@ -2151,7 +2152,7 @@ handlers.meeting_schedule = (m) => teamView.onProjectAuto(m);
 handlers.meeting_schedule_draft = (m) => teamView.onProjectAuto(m);
 handlers.project_rumbo = (m) => teamView.onProjectAuto(m);
 handlers.team_project_detail = (m) => teamView.setProject(m.slug, m.project);
-for (const t of ["preview_open", "preview_start", "preview_stop", "preview_logs", "project_tree", "project_file", "project_diff"]) {
+for (const t of ["preview_open", "preview_start", "preview_stop", "preview_logs", "project_tree", "project_file", "project_diff", "project_photo"]) {
   handlers[t] = (m) => teamView.onProjectMsg(m);
 }
 

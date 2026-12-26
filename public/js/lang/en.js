@@ -306,7 +306,6 @@ export default {
  "Pedile una pieza a alguien del equipo, con sus medidas. Cuando termine, aparece acá.": "Ask someone on the team for a part, with its measurements. When it's done, it shows up here.",
  "Pedile un informe a alguien del equipo. Cuando termine, aparece acá.": "Ask someone on the team for a report. When it's done, it shows up here.",
  "No se pudo mostrar. Probá descargarlo.": "It couldn't be shown. Try downloading it.",
- "Imprimir o guardar en PDF": "Print or save as PDF",
  "{0} × {1} × {2} mm (ancho × profundidad × alto). Girala con el dedo; acercala con dos.": "{0} × {1} × {2} mm (width × depth × height). Turn it with one finger; zoom with two.",
  "Hay una versión nueva de la HMI: Más → Sistema.": "There's a new HMI version: More → System.",
  "Actualizando…": "Updating…",
@@ -2217,5 +2216,19 @@ export default {
  "Gráficos y datos en vivo": "Charts and live data",
  "Cómo se ve Estado": "How Status looks",
  "Dos animaciones o un tablero, en este dispositivo": "Two animations or a dashboard, on this device",
- "Todavía no hay agentes en el equipo": "No agents in the team yet"
+ "Todavía no hay agentes en el equipo": "No agents in the team yet",
+ "{0} hechas": "{0} done",
+ "sin actividad": "no activity",
+ "Sumar foto": "Add photo",
+ "Quitar foto": "Remove photo",
+ "El agente mira estas fotos antes de empezar. En el pedido poné al menos una medida real.": "The agent looks at these photos before starting. In your request, give at least one real measurement.",
+ "¿Tenés una foto de lo que querés? Sumala y en el pedido poné al menos una medida real.": "Got a photo of what you want? Add it, and give at least one real measurement in your request.",
+ "Descargar PDF": "Download PDF",
+ "Armando el PDF…": "Building the PDF…",
+ "Compartir": "Share",
+ "Preparando…": "Preparing…",
+ "Listo: tocá para compartir": "Ready: tap to share",
+ "Descargar el texto (.md)": "Download the text (.md)",
+ "Este navegador no comparte este tipo de archivo directamente: descargalo y adjuntalo en WhatsApp o en un correo.": "This browser can't share this type of file directly: download it and attach it in WhatsApp or an email.",
+ "Descargar {0}": "Download {0}"
 };

@@ -68,7 +68,8 @@ export class DashView extends PulsePanel {
     });
     for (const t of ["pointermove", "pointerdown"]) this.box.addEventListener(t, (e) => this._hover(e));
     this.box.addEventListener("pointerleave", () => this._tip(null));
-    this.box.addEventListener("scroll", () => this._tip(null), { passive: true });
+    this.box.addEventListener("scroll", () => { this.moved = performance.now(); this._tip(null); }, { passive: true });
+    for (const [t, on] of [["touchstart", true], ["touchend", false], ["touchcancel", false]]) this.box.addEventListener(t, () => { this.touching = on; }, { passive: true });
     document.addEventListener("visibilitychange", () => { if (this.open) this.d.send({ type: "pulse_watch", on: !document.hidden }); });
   }
 
@@ -126,8 +127,14 @@ export class DashView extends PulsePanel {
 
   setMainName() { if (this.data) this.setData(this.data); }
 
+  /** Mientras la página se mueve bajo el dedo no se toca nada: la lectura espera a que quede quieta. */
   setData(m) {
-    const first = !this.el;
+    clearTimeout(this.late);
+    if (this.el && this.open && (this.touching || performance.now() - (this.moved || 0) < 250)) {
+      this.late = setTimeout(() => this.setData(m), 200);
+      return;
+    }
+    const first = !this.el, keep = this._hold();
     if (first) this._build();
     this.data = m;
     this.gotAt = performance.now();
@@ -147,8 +154,20 @@ export class DashView extends PulsePanel {
     this.setMainActivity(this.mainAct);
     this._wires();
     this._news(m, first);
+    keep();
     if (this.selected) this.select(this.selected, false);           // si lo que miraba ya no está, se cierra
     this._tick();
+  }
+
+  /** Lo que se está leyendo queda donde estaba, aunque arriba algo cambie de alto (Safari no lo hace solo). */
+  _hold() {
+    const box = this.box, top = box.getBoundingClientRect().top;
+    const mark = box.scrollTop > 0 && [...box.querySelectorAll(".pd-p, .pd-ag, .pd-ev")].find((e) => e.getBoundingClientRect().top >= top);
+    const was = mark && mark.getBoundingClientRect().top;
+    return () => {
+      const by = mark && mark.isConnected ? mark.getBoundingClientRect().top - was : 0;
+      if (Math.abs(by) >= 1) box.scrollTop += by;
+    };
   }
 
   _name(id) { return id === "default" ? mainName() : id === "person" ? T("Vos") : id === "meeting" ? T("Reunión") : cap(this.byAgent.get(id)?.name || id); }
@@ -227,7 +246,7 @@ export class DashView extends PulsePanel {
       b.append(mk("i"), mk("b"), mk("small"), mk("span"));
       return b;
     }, (e, a) => {
-      const t = a.task && this.byTask.get(a.task), r = t?.run, eng = m.telemetry?.engines?.[a.id];
+      const t = a.task && this.byTask.get(a.task), r = t?.run, eng = m.telemetry?.engines?.[a.id], did = m.telemetry?.by?.[a.id];
       const [, name, state, line] = e.children;
       e.dataset.tone = a.state || "libre";
       name.textContent = this._name(a.id);
@@ -235,7 +254,8 @@ export class DashView extends PulsePanel {
       if (r?.started && a.state !== "esperando") { state.prepend(mk("time"), " · "); state.firstChild.dataset.since = r.started; }
       else if (a.queued) state.append(T` · ${a.queued} en cola`);
       line.textContent = t ? (r?.tool ? `${verb(r.tool)} ${r.tool_args || ""}` : a.state === "esperando" && t.now?.text ? t.now.text : t.title)
-        : eng?.state === "bad" || eng?.state === "sub" ? eng.note : "";
+        : eng?.state === "bad" || eng?.state === "sub" ? eng.note
+          : did ? [did.done ? T`${did.done} hechas` : "", T`${tokens(did.tokens)} tokens`].filter(Boolean).join(" · ") : T("sin actividad");
       e.title = t?.title || "";
     });
     const load = new Map((m.load || []).map((s) => [s.name, s]));

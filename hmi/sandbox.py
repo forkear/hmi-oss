@@ -165,6 +165,7 @@ class Result:
     stdout: str
     stderr: str
     timed_out: bool = False
+    data: bytes = b""
 
 
 def kill(name: str) -> None:
@@ -216,10 +217,10 @@ def image_ready() -> bool:
 
 
 def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path] | None = None,
-             give_up: Callable[[str], bool] | None = None) -> Result:
+             give_up: Callable[[str], bool] | None = None, files: dict[str, bytes] | None = None, take: str = "") -> Result:
     """Corre una herramienta suelta con OpenCode (`opencode models`, una prueba de modelo) en una
     carpeta vacía que se borra al terminar: no toca ningún proyecto. give_up: mira cada línea y dice si ya no vale la
-    pena seguir."""
+    pena seguir. files: lo que se deja en la carpeta antes de empezar; take: el archivo que se trae al terminar (`data`)."""
     check()
     d = _state("scratch", f"t-{os.getpid()}-{int(time.time() * 1000) % 10**9}")
     name = f"hmi-tool-{d.name}"
@@ -229,10 +230,14 @@ def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path
             "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(opencode), "--name", name, settings.sandbox_image,
             *[str(c).replace("{dir}", str(d)) for c in cmd]]
     try:
+        for rel, data in (files or {}).items():
+            (d / rel).parent.mkdir(parents=True, exist_ok=True)
+            (d / rel).write_bytes(data)
         if give_up:
             return _watched(args, name, timeout, give_up)
         r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-        return Result(r.returncode, r.stdout, r.stderr)
+        got = d / take if take else None
+        return Result(r.returncode, r.stdout, r.stderr, data=got.read_bytes() if got and got.is_file() and not got.is_symlink() else b"")
     except subprocess.TimeoutExpired as e:
         kill(name)
         return Result(-9, _txt(e.stdout), _txt(e.stderr), True)

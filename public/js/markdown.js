@@ -73,7 +73,7 @@ function inline(text) {
   if (docMode) {
     s = s
       .replace(/!\[([^\]\n]*)\]\((https?:\/\/[^\s)]+)\)/g, (_, alt, url) => `<a href="${url}" target="_blank" rel="noopener noreferrer">🖼 ${alt || T("imagen")}</a>`)
-      .replace(/!\[([^\]\n]*)\]\(([^\s)]+)\)/g, (_, alt, src) => `<span class="md-img">🖼 ${alt || src}</span>`)
+      .replace(/!\[([^\]\n]*)\]\(([^\s)]+)\)/g, (_, alt, src) => `<span class="md-img" data-src="${src}">🖼 ${alt || src}</span>`)
       .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
       .replace(/(^|[\s(])(?<![="])(https?:\/\/[^\s<")]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
   } else s = s

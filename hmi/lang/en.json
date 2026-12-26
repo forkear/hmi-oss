@@ -944,5 +944,10 @@
  "Toca permisos o el arranque del sistema.": "Touches permissions or system startup.",
  "el SKILL.md de {0} no es un texto o es demasiado largo": "the SKILL.md of {0} isn't text or is too long",
  "Nombra la configuración o las instrucciones de los agentes.": "Mentions the agents' settings or instructions.",
- "Le pide al agente que ignore sus instrucciones.": "Asks the agent to ignore its instructions."
+ "Le pide al agente que ignore sus instrucciones.": "Asks the agent to ignore its instructions.",
+ "solo los informes en Markdown se pasan a PDF": "only Markdown reports can be turned into PDF",
+ "no se pudo armar el PDF: {0}": "the PDF couldn't be built: {0}",
+ "tiene que ser una foto JPG o PNG": "it has to be a JPG or PNG photo",
+ "la foto es muy pesada": "the photo is too big",
+ "ya hay {0} fotos: quitá alguna": "there are already {0} photos: remove one"
 }

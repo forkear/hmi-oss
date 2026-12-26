@@ -38,7 +38,7 @@ VIEW = {
 DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
     "summarize_session", "clear_session", "delete_inactive", "task_draft", "team_task", "job",
-    "voice_demo", "speech_lang", "approve", "approved", "retry", "preview_start", "preview_stop", "opencode_test", "opencode_probe", "team_notify",
+    "voice_demo", "speech_lang", "approve", "approved", "retry", "preview_start", "preview_stop", "project_photo", "opencode_test", "opencode_probe", "team_notify",
     "model_test",
 }
 LEAD = {
