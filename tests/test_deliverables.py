@@ -1,6 +1,7 @@
 """Proyectos que no son programas: piezas (CAD) e informes."""
 
 import struct
+import zlib
 from pathlib import Path
 
 import pytest
@@ -128,7 +129,8 @@ def test_download_stays_inside_and_hides_secrets(home):
     assert [o["name"] for o in projects.outputs("info")] == ["a.md"]
 
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 40
+_chunk = lambda k, b: struct.pack(">I", len(b)) + k + b + struct.pack(">I", zlib.crc32(k + b))      # noqa: E731
+PNG = b"\x89PNG\r\n\x1a\n" + _chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)) + _chunk(b"IDAT", zlib.compress(b"\0" * 4)) + _chunk(b"IEND", b"")
 
 
 def test_report_to_pdf_embeds_only_its_images(home, monkeypatch):

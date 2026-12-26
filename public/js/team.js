@@ -154,6 +154,9 @@ const ICON = {
   box: '<path d="M3 7h18v4H3z"/><path d="M5 11v9h14v-9M10 15h4"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  note: '<path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5M8.5 9h7M8.5 12.5h4"/>',
+  code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/>',
+  bars: '<path d="M5 20v-7M12 20V5M19 20v-10"/>',
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>',
   dir: '<path d="M3 6h7l2 2h9v11H3z"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
@@ -894,6 +897,13 @@ export class TeamView {
     if (this.screen.kind === "form" && this.screen.form === "import") this.render();
   }
 
+  /** El camino desde la carpeta permitida hasta donde se está: [nombre, ruta, ¿es la actual?]. */
+  importCrumbs(root, path) {
+    const top = root && (path === root || path.startsWith(`${root}/`)) ? root : path;
+    const parts = path.slice(top.length).split("/").filter(Boolean);
+    return [top, ...parts.map((_, i) => `${top}/${parts.slice(0, i + 1).join("/")}`)].map((p, i, all) => [p.split("/").pop() || "/", p, i === all.length - 1]);
+  }
+
   vImport(st) {
     const imp = (this.imp ??= { mode: "clone" });
     const redraw = () => { this.drafts.set("form:import", st); this.render(); };
@@ -925,15 +935,15 @@ export class TeamView {
           T` Copiar ${f.env.join(", ")}`), h("p.tv-hint", T("Los agentes lo necesitan para arrancar la app, y lo pueden leer. Nunca va a git. Que sea el de desarrollo, sin claves de producción.")));
       } else if (d) {
         out.push(this.section(T("Elegí la carpeta"),
-          h("p.tv-mono.tv-imp__path", d.path),
-          h("div.tv-list", d.parent ? h("button.tv-card.tv-imp__dir", { type: "button", disabled: !!imp.loading, on: { click: () => ask({ type: "import_browse", path: d.parent }) } }, h("span", T("↑ Subir un nivel"))) : null,
-            d.dirs.map((x) => h("div.tv-imp__row",
-              h("button.tv-card.tv-imp__dir", { type: "button", disabled: !!imp.loading,
-                on: { click: () => ask({ type: x.git || x.tech.length ? "import_inspect" : "import_browse", path: x.path }) } },
-              h("b", x.name), h("small", [x.tech.join(", "), x.git ? "git" : ""].filter(Boolean).join(" · ") || T("carpeta"))),
-              x.git || x.tech.length ? this.btn(T("Abrir"), "tv-btn--sm", () => ask({ type: "import_browse", path: x.path }), { disabled: !!imp.loading, "aria-label": T`Ver qué hay en ${x.name}` }) : null))),
-          d.dirs.length ? null : h("p.tv-hint", T("No hay carpetas acá.")),
-          d.parent ? this.btn(T("Importar esta carpeta"), "tv-btn--wide", () => ask({ type: "import_inspect", path: d.path }), { disabled: !!imp.loading }) : null));
+          h("p.tv-hint", T`Solo se ve lo que hay en ${imp.root || d.path}, y solo lo ve un Dueño. Tocá una carpeta para entrar.`),
+          h("nav.tv-crumbs", { "aria-label": T("Dónde estás") }, this.importCrumbs(imp.root, d.path).map(([name, path, last], n) => [n ? h("span", " / ") : null,
+            last ? h("b", name) : h("button.tv-link", { type: "button", disabled: !!imp.loading, on: { click: () => ask({ type: "import_browse", path }) } }, name)])),
+          h("div.tv-list", d.dirs.map((x) => h("div.tv-imp__row",
+            h("button.tv-card.tv-imp__dir", { type: "button", disabled: !!imp.loading, on: { click: () => ask({ type: "import_browse", path: x.path }) } },
+              h("span.tv-imp__i", { "aria-hidden": "true", html: svg("dir") }), h("b", x.name), h("small", [x.tech.join(", "), x.git ? "git" : ""].filter(Boolean).join(" · ")), h("span.tv-chev", { html: svg("chev") })),
+            x.git || x.tech.length ? this.btn(T("Elegir"), "tv-btn--sm", () => ask({ type: "import_inspect", path: x.path }), { disabled: !!imp.loading, "aria-label": T`Importar ${x.name}` }) : null))),
+          d.dirs.length ? null : h("p.tv-hint", T("No hay más carpetas acá adentro.")),
+          d.parent ? this.btn(T`Importar «${d.path.split("/").pop()}»`, "tv-btn--primary tv-btn--wide", () => ask({ type: "import_inspect", path: d.path }), { disabled: !!imp.loading }) : null));
       } else out.push(skeleton("items", 4));
     } else {
       const u = (st.url || "").trim(), ssh = !!u && !/^https:/i.test(u);
@@ -1249,9 +1259,11 @@ export class TeamView {
     if (tab === "settings" && !can("team_project_action")) tab = "tasks";
     const mine = this.projectTasks(s.id);
     const st = this.projectStats(s.id);
-    const seg = h("div.tv-seg", { role: "tablist" }, [["tasks", T`Tareas${mine.length ? ` ${mine.length}` : ""}`], ["notes", T("Notas")], ["code", T("Código")], ["history", T("Historial")], ["usage", T("Consumo")], ["settings", T("Ajustes")]]
+    const seg = h("div.tv-seg.tv-seg--fit", { role: "tablist" }, [["tasks", "tasks", T("Tareas"), mine.length], ["notes", "note", T("Notas")], ["code", "code", T("Código")],
+      ["history", "clock", T("Historial")], ["usage", "bars", T("Consumo")], ["settings", "sliders", T("Ajustes")]]
       .filter(([id]) => id !== "settings" || can("team_project_action"))
-      .map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.projectTab.set(s.id, id); this.renderTab(); } } }, label)));
+      .map(([id, icon, label, n]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.projectTab.set(s.id, id); this.renderTab(); } } },
+        h("span.tv-seg__i", { "aria-hidden": "true", html: svg(icon) }), h("span", label), n ? h("small", String(n)) : null)));
     let content;
     if (tab === "tasks") {
       const act = mine.filter((t) => ACTIVE.has(t.status)), rest = mine.filter((t) => !ACTIVE.has(t.status));
@@ -1285,35 +1297,63 @@ export class TeamView {
     return {
       title: p.name, sub: `~/equipo/proyectos/${s.id}${p.archived ? T(" · archivado") : ""}`,
       body: [
-        p.description ? h("p.tv-lead", p.description) : null,
+        this.projectHead(s.id, p, st),
         p.finished && !st.active ? h("div.tv-card.tv-finished",
           h("p", h("b", T("Terminado")), ` · ${p.finished.why || T("el equipo no ve nada más para hacer.")}`),
           h("p.tv-hint", T("No hay reuniones automáticas mientras esté terminado. Para seguir, pedile algo nuevo (una tarea o un cambio de rumbo) y se reabre solo.")),
           h("div.tv-actions", this.btn(T("Ver el balance"), "tv-btn--sm", () => { this.projectTab.set(s.id, "usage"); this.renderTab(".tv-seg", true); }),
             this.btn(T("Reabrir"), "tv-btn--sm", () => this.d.send({ type: "team_project_action", slug: s.id, action: "reopen" }), { needs: "team_project_action" }))) : null,
         this.previewCard(s.id, p),
-        this.subagents.length ? this.crewSection(s.id) : null,
-        // en un renglón propio: suelto, en pantallas anchas se iba al borde de la ventana en vez de la columna
-        this.subagents.length && !p.archived && can("meeting_start") ? h("div.mt-projrow", this.btn(h("span", { html: T`${svg("people")} Reunión sobre este proyecto` }), "tv-btn--sm mt-projbtn",
-          () => { this._mtForm = null; this.push({ kind: "meeting", project: s.id, fresh: true }); }),
-          can("team_project_action") ? this.btn(h("span", h("span", { html: svg("clock") }), T` Automáticas: ${this.meetSummary(s.id, true)}`), "tv-btn--sm mt-projbtn", () => this.openMeetSettings(s.id)) : null) : null,
         seg, h("div.tv-tabpanel", content),
       ],
       action: this.addBtn(T("Nueva tarea"), () => this.form("task", { project: s.id, lockProject: true }), "team_assign"),
     };
   }
 
-  /** Equipo del proyecto: tocar una cara la suma o la saca. Solo ellos reciben sus tareas y van a sus reuniones. */
-  crewSection(slug) {
-    const crew = new Set(this.crew(slug));
+  /** La ficha del proyecto: qué es, cómo está, quiénes trabajan y lo que se puede hacer con él. */
+  projectHead(slug, p, st) {
+    const kind = p.imported ? T("Importado") : projectKinds().find(([id]) => id === p.kind)?.[1];
+    const icon = p.imported ? "folder" : { docs: "file", cad: "box", house: "home", static: "ext" }[p.kind] || "server";
+    const at = this.projectTasks(slug).filter((t) => WORKING.has(t.status));
+    const wait = this.projectTasks(slug).filter(needsYou).length;
+    const names = [...new Set(at.map((t) => display(this.person(t.assignee) || { id: t.assignee })))];
+    const [tone, state] = p.archived ? ["", T("Archivado")]
+      : names.length ? ["is-on", names.length === 1 ? T`${names[0]} trabajando` : T`${names.length} trabajando`]
+      : wait ? ["is-wait", wait === 1 ? T("1 tarea te espera") : T`${wait} tareas te esperan`]
+      : p.finished && !st.active ? ["is-done", T("Terminado")] : ["", st.active ? T("Con tareas en cola") : T("Sin tareas en curso")];
+    const full = p.rumbo?.objetivo || p.description || "";
+    const more = (this._pjMore ??= new Set()).has(slug), long = full.length > 150;
+    const flip = (set) => () => { set.has(slug) ? set.delete(slug) : set.add(slug); this.render(); };
+    const tile = (tag, ico, label, sub, props) => h(`${tag}.pj__act`, props, h("span.pj__i", { "aria-hidden": "true", html: svg(ico) }), h("b", label), h("small", sub));
+    const acts = [
+      this.subagents.length && !p.archived && can("meeting_start") ? tile("button", "people", T("Reunión"), T("hablar ahora"),
+        { type: "button", on: { click: () => { this._mtForm = null; this.push({ kind: "meeting", project: slug, fresh: true }); } } }) : null,
+      this.subagents.length && !p.archived && can("team_project_action") ? tile("button", "clock", T("Automáticas"), this.meetSummary(slug, true),
+        { type: "button", "aria-label": T`Reuniones automáticas: ${this.meetSummary(slug, true)}`, on: { click: () => this.openMeetSettings(slug) } }) : null,
+      can("project_file") ? tile("a", "download", T("Descargar"), T("todo en un ZIP"), { href: `/api/project/${encodeURIComponent(slug)}/zip`, download: `${slug}.zip`, on: { click: () => this.d.toast(T("Armando el ZIP: la descarga empieza sola.")) } }) : null,
+    ].filter(Boolean);
+    return h("section.tv-card.pj",
+      h("div.pj__top", kind ? h("span.pj__kind", h("span.pj__i", { "aria-hidden": "true", html: svg(icon) }), kind) : null, h(`span.pj__state${tone ? `.${tone}` : ""}`, state)),
+      full ? h(`p.pj__desc${long && !more ? ".is-cut" : ""}`, full) : null,
+      long ? h("button.tv-link.pj__more", { type: "button", "aria-expanded": String(more), on: { click: flip(this._pjMore) } }, more ? T("Ver menos") : T("Ver más")) : null,
+      this.subagents.length ? this.crewSection(slug, flip(this._pjCrew ??= new Set())) : null,
+      acts.length ? h("div.pj__acts", acts) : null);
+  }
+
+  /** Equipo del proyecto. Con «Cambiar», tocar una cara la suma o la saca: solo ellos reciben sus tareas y van a sus reuniones. */
+  crewSection(slug, flip) {
+    const crew = new Set(this.crew(slug)), edit = this._pjCrew.has(slug) && can("team_project_action");
     const busy = (id) => this.projectTasks(slug).some((t) => t.assignee === id && WORKING.has(t.status));
-    return this.section(T`Equipo · ${crew.size}`,
-      h("div.tv-crew", this.subagents.map((a) => h("button.tv-fchip", {
-        type: "button", "aria-pressed": String(crew.has(a.id)), title: crew.has(a.id) ? T`Sacar a ${display(a)}` : T`Sumar a ${display(a)}`,
-        disabled: !can("team_project_action"), on: { click: () => this.toggleMember(slug, a.id) },
-      }, this.avatar(a, "sm"), display(a), busy(a.id) ? h("span.tv-crew__run", T("trabajando")) : null))),
-      h("p.tv-hint", crew.size ? T("Tocá una cara para sumarla o sacarla. Solo el equipo recibe las tareas del proyecto y va a sus reuniones; ")
-        + T("si sacás a alguien, termina lo que tenía empezado.") : T("No hay nadie: sumá a alguien para poder darle tareas.")));
+    const chip = (a) => h("button.tv-fchip", { type: "button", ...(edit ? { "aria-pressed": String(crew.has(a.id)), title: crew.has(a.id) ? T`Sacar a ${display(a)}` : T`Sumar a ${display(a)}` } : {}),
+      on: { click: () => edit ? this.toggleMember(slug, a.id) : this.push({ kind: "agent", id: a.id }) } },
+    this.avatar(a, "sm"), display(a), busy(a.id) ? h("span.tv-crew__run", T("trabajando")) : null);
+    const show = edit ? this.subagents : this.subagents.filter((a) => crew.has(a.id));
+    return h("div.pj__crew",
+      h("div.pj__label", h("h3.tv-label", T`Equipo · ${crew.size}`),
+        can("team_project_action") ? h("button.tv-link", { type: "button", "aria-expanded": String(edit), on: { click: flip } }, edit ? T("Listo") : crew.size ? T("Cambiar") : T("Sumar a alguien")) : null),
+      show.length ? h(`div.tv-crew${edit ? "" : ".is-set"}`, show.map(chip)) : null,
+      edit ? h("p.tv-hint", T("Tocá una cara para sumarla o sacarla. Solo el equipo recibe las tareas del proyecto y va a sus reuniones; ") + T("si sacás a alguien, termina lo que tenía empezado."))
+        : crew.size ? null : h("p.tv-hint", T("No hay nadie: sumá a alguien para poder darle tareas.")));
   }
 
   // ------------------------------------------------------------ vista previa

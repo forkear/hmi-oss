@@ -301,6 +301,30 @@ async def project_download(slug: str, path: str, request: Request):
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote(f.name)}", "Cache-Control": "private, no-store"})
 
 
+_zipping = asyncio.Semaphore(1)             # de a uno: armar varios a la vez ocuparía disco y procesador
+
+
+@app.get("/api/project/{slug}/zip")
+async def project_zip(slug: str, request: Request):
+    """El proyecto entero para guardarlo en otra computadora (projects.zip_to dice qué entra)."""
+    if no := _no_files(request):
+        return no
+    import tempfile
+    from starlette.background import BackgroundTask
+    tmp = Path(tempfile.mkstemp(prefix="hmi-", suffix=".zip")[1])
+    try:
+        async with _zipping:
+            await asyncio.to_thread(projects.zip_to, slug, tmp)
+    except (projects.ProjectError, OSError, ValueError, subprocess.SubprocessError) as e:
+        tmp.unlink(missing_ok=True)
+        return JSONResponse({"error": str(e)}, status_code=422)
+    except BaseException:                    # se fue antes de terminar
+        tmp.unlink(missing_ok=True)
+        raise
+    return FileResponse(tmp, media_type="application/zip", background=BackgroundTask(tmp.unlink, missing_ok=True), headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(slug)}.zip", "Cache-Control": "private, no-store"})
+
+
 @app.get("/api/manual.pdf")
 async def manual_pdf(request: Request):
     """El manual ilustrado (Más → Ayuda), con sesión iniciada."""

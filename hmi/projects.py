@@ -601,11 +601,13 @@ def add_photo(slug: str, data: str) -> str:
         raw = base64.b64decode(data, validate=True)
     except ValueError:
         raw = b""
-    ext = "jpg" if raw.startswith(b"\xff\xd8\xff") else "png" if raw.startswith(b"\x89PNG\r\n\x1a\n") else ""
-    if not ext:
-        raise ProjectError(T("tiene que ser una foto JPG o PNG"))
     if len(raw) > MAX_PHOTO:
         raise ProjectError(T("la foto es muy pesada"))
+    from . import photo
+    try:
+        ext, raw = photo.clean(raw)
+    except photo.BadPhoto as e:
+        raise ProjectError(str(e)) from None
     have = photos(slug)
     if len(have) >= MAX_PHOTOS:
         raise ProjectError(T("ya hay {0} fotos: quitá alguna", MAX_PHOTOS))
@@ -641,6 +643,59 @@ def download(slug: str, rel: str) -> Path:
     if not target.is_file() or target.stat().st_size > MAX_DOWNLOAD:
         raise ProjectError(T("ese archivo no existe"))
     return target
+
+
+MAX_ZIP, MAX_ZIP_FILES = 500_000_000, 20_000
+_SAMPLE = re.compile(r"^\.env\.(example|sample|template|dist)$", re.I)
+
+
+def zip_to(slug: str, dest: Path) -> list[str]:
+    """Todo lo del proyecto en un ZIP: lo que está en git más lo nuevo. Sin dependencias, bases ni lo que git ignora; lo que
+    parece una clave tampoco entra: se devuelve esa lista, y va anotada adentro."""
+    import os
+    import stat
+    import zipfile
+    if not exists(slug):
+        raise ProjectError(T("ese proyecto no existe"))
+    base = path_of(slug).resolve()
+    r = subprocess.run(_gitcmd(base, "ls-files", "-z", "-co", "--exclude-standard"), capture_output=True, timeout=60)
+    if r.returncode:
+        raise ProjectError(T("no pude leer los archivos del proyecto"))
+    names = sorted({os.fsdecode(n) for n in r.stdout.split(b"\0") if n})
+    if len(names) > MAX_ZIP_FILES:
+        raise ProjectError(T("el proyecto es demasiado grande para un ZIP"))
+    left, total = [], 0
+    with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as z:
+        for name in names:
+            parts = Path(name).parts
+            if ".git" in parts or ".." in parts:
+                continue
+            if any(_SECRET.search(p) and not _SAMPLE.match(p) for p in parts):
+                left.append(name)
+                continue
+            try:
+                fd = os.open(base / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            except OSError:                      # borrado, un enlace o sin permiso
+                continue
+            with os.fdopen(fd, "rb") as f:
+                st = os.fstat(fd)
+                # dónde está de verdad lo que se abrió: un agente puede cambiar una carpeta por un enlace en el medio
+                if not stat.S_ISREG(st.st_mode) or base not in Path(os.readlink(f"/proc/self/fd/{fd}")).parents:
+                    continue
+                total += st.st_size
+                if total > MAX_ZIP:
+                    raise ProjectError(T("el proyecto es demasiado grande para un ZIP"))
+                info = zipfile.ZipInfo(f"{slug}/{name}".encode("utf-8", "replace").decode(), max(time.localtime(st.st_mtime)[:6], (1980, 1, 1, 0, 0, 0)))
+                info.compress_type, info.external_attr = zipfile.ZIP_DEFLATED, (0o755 if st.st_mode & 0o100 else 0o644) << 16
+                with z.open(info, "w", force_zip64=True) as out:
+                    left_bytes = st.st_size      # si crece mientras se copia, hasta acá
+                    while left_bytes > 0 and (chunk := f.read(min(1 << 20, left_bytes))):
+                        out.write(chunk)
+                        left_bytes -= len(chunk)
+        if left:
+            z.writestr(f"{slug}/NO-INCLUIDO.txt", T("Estos archivos parecen tener claves y no están en el ZIP:") + "\n\n"
+                       + "\n".join(n.encode("utf-8", "replace").decode() for n in left) + "\n")
+    return left
 
 
 def diff(slug: str, rev: str) -> dict:
