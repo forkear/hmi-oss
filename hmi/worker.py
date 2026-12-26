@@ -745,6 +745,9 @@ forma de hacerlo, probá otra."""
 CUT_SHORT = """Tu respuesta anterior se cortó por larga y lo que no escribiste en un archivo se perdió. No vuelvas a pensar la solución \
 completa: tomá la primera que sirva y escribí ya los archivos, en una versión simple. Después mejorala por partes, con cambios chicos, \
 y cerrá con el resumen corto."""
+ASKED_FOR = """El trabajo anda, pero al compararlo con el pedido parece que falta esto. Resolvelo ahora. Si algún punto ya está hecho o no se puede, \
+no lo fuerces: decilo claro en tu resumen, con el motivo. Terminá con el resumen corto de todo lo que quedó, contando solo lo que de verdad está:
+"""
 CARRY_ON = """El modelo que venía haciendo esta tarea dejó de responder y seguís vos (o volvió, y seguís). Mirá qué quedó hecho en la carpeta (git
 status, git diff), completá lo que falte del pedido y cerrá con el resumen corto."""
 
@@ -776,7 +779,7 @@ def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dic
 
 def run_task(job: Job, task: dict) -> dict:
     """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
-    from . import effort, model_down, model_log, project_import, sandbox, usage
+    from . import asked, effort, model_down, model_log, project_import, sandbox, usage
     from .opencode_bridge import changed_files, known_failures, run_opencode, snapshot
     workspace = task["workspace"]
     card = agent_card(job.agent)
@@ -811,6 +814,7 @@ def run_task(job: Job, task: dict) -> dict:
     env, variant = setup()
     watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
     watcher.start()
+    compared, short = False, []
     session, texts, report, ok, round_, tried, waits, quiet = "", [], [], False, 1, {job.model}, 0, 0
     try:
         message = prompt
@@ -883,6 +887,13 @@ def run_task(job: Job, task: dict) -> dict:
                 problems.append(T("no cambió ningún archivo"))
             vok, report = verify(workspace, changed, card, task.get("slug") or "", known) if not problems else (False, [])
             if not problems and vok:
+                short = [] if read_only(card) else asked.unmet(task, changed, kind, job.model)       # anda; ¿es lo que pidieron?
+                if short and not compared and session and round_ <= MAX_ROUNDS:
+                    compared = True
+                    log.info("trabajador: %s no cumple todo el pedido: %s", task["id"], "; ".join(short)[:300])
+                    job.say(T("Comparé el trabajo con el pedido y falta algo: {0}. Se lo pido de nuevo.", "; ".join(short)[:500]))
+                    message = ASKED_FOR + "".join(f"- {x}\n" for x in short)
+                    continue
                 ok = True
                 break
             problems += [r for r in report if FAILED.search(r)]
@@ -906,6 +917,10 @@ def run_task(job: Job, task: dict) -> dict:
         if skills_at:
             shutil.rmtree(skills_at, ignore_errors=True)
     final = (texts[-1] if texts else "").strip()
+    if ok and short:                         # que se sepa, aunque el resumen del agente diga que está todo
+        note = T("Puede no haber quedado como lo pidieron: {0}", "; ".join(short)[:900])
+        report = [*report, note]
+        final = f"{final[:2000]}\n\n{note}".strip()
     return {"ok": ok, "summary": final[:3000], "report": report,
             "reason": "" if ok else ("; ".join(report)[:600] or T("no se pudo verificar el trabajo"))}
 

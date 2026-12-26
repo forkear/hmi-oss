@@ -92,10 +92,11 @@ def strokes(house: House, i: int) -> list[tuple]:
         flat = edge in "sn"
         near = [r for r in rooms if abs({"s": r.y - y, "n": r.y2 - y2, "o": r.x - x, "e": r.x2 - x2}[edge]) < 0.005]
         cuts = sorted({v for r in near for v in ((r.x, r.x2) if flat else (r.y, r.y2))})
-        at = {"s": y - e, "n": y2 + e, "o": x - e, "e": x2 + e}[edge]
+        # las cotas van por fuera de la galería o el balcón, no encima
+        at = {"s": min([y - e, *(r.y for r in fl.rooms)]), "n": max([y2 + e, *(r.y2 for r in fl.rooms)]), "o": min([x - e, *(r.x for r in fl.rooms)]), "e": max([x2 + e, *(r.x2 for r in fl.rooms)])}[edge]
         if len(cuts) > 2:
             out += [("dim", *((a, at, b, at) if flat else (at, a, at, b)), way * 7) for a, b in zip(cuts, cuts[1:])]
-        if edge in "so" or len(cuts) <= 2 and False:
+        if edge in "so":
             a, b = (x - e, x2 + e) if flat else (y - e, y2 + e)
             out.append(("dim", *((a, at, b, at) if flat else (at, a, at, b)), way * (14 if len(cuts) > 2 else 7)))
     return out
@@ -316,6 +317,8 @@ def files(house: House) -> tuple[dict[str, bytes], list[str]]:
             f"div:last-child{{break-after:auto}}svg{{display:block}}</style>" + "".join(f'<div class="{pz}">{svg}</div>' for svg, pz in pages))
     models = {f"maqueta-{n}": scad(house, i) for i, n in enumerate(names)} if len(names) > 1 else {"maqueta-sin-techo": scad(house, 0)}
     models["maqueta-completa"] = scad(house)
+    if not house.model:
+        models = {}
     jobs = " & ".join(["chromium --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run --user-data-dir={dir}/nav "
                        "--no-pdf-header-footer --print-to-pdf={dir}/out/planos.pdf file://{dir}/in.html >/dev/null 2>&1",
                        *(f"openscad --export-format binstl -o out/{m}.stl {m}.scad 2>{m}.log" for m in models)])

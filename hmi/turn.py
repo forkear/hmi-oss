@@ -49,7 +49,9 @@ async def _learn_person(user: str, text: str) -> None:
     from . import people
     saved = await people.learn(user, text)
     if saved:
-        log.info("persona %s: anoté %s", user, "; ".join(saved))
+        log.info("persona %s: %d notas nuevas", user, len(saved))
+        # se lo muestra a esa persona en el momento: un audio mal escuchado no puede quedar como cierto sin que lo vea
+        await asyncio.gather(*(c.send({"type": "person_note", "notes": saved}) for c in list(hub.clients) if c.user == user), return_exceptions=True)
 
 
 class LoopGuard:
@@ -75,6 +77,8 @@ _CLAIMED = re.compile(r"\b(cre[eé]|cread[oa]|sum[eé]|sumad[oa]|asign[eé]|asig
                       r"created|added|assigned|sent|removed|deleted|approved|changed)(?!\w)", re.I)
 # mirar su skill, anotar en su memoria o hacerse una lista no es hacer lo que le pidieron
 _ASIDE = ("memory", "skill_view", "skills_list", "todo_list", "lancedb_recall", "lancedb_remember")
+# «Te armo el rumbo del proyecto», y no lo guardó: vale aunque nadie se lo haya pedido y aunque termine preguntando
+_DIRECTION = re.compile(r"\b(arm[oé]|guard[oé]|anot[oé]|dej[oé]|escrib[oí]|actualic[eé]|actualizo|defin[oí])(?!\w)[^.?!\n]{0,30}\brumbo\b", re.I)
 _MEMORY = re.compile(r"\b(memoria|record[aá]|acord[aá]te|anot[aá]|memory|remember)", re.I)
 _REDO = ("[Control de la HMI: en tu respuesta no usaste ninguna herramienta que lo haga, así que NO se hizo nada de lo que dijiste. "
          "Hacelo ahora con la herramienta que corresponda (mcp__hmi__…) y contá en una frase cómo quedó de verdad.]")
@@ -87,7 +91,11 @@ def acts(tool: str, asked: str) -> bool:
 
 def empty_promise(asked: str, answer: str, used_tools: bool) -> bool:
     """La persona pidió una acción y el agente dijo que la hizo, pero no usó ninguna herramienta."""
-    if used_tools or answer.rstrip().endswith("?"):
+    if used_tools:
+        return False
+    if _DIRECTION.search(answer):
+        return True
+    if answer.rstrip().endswith("?"):
         return False
     return bool(_ASKED.search(asked) and _CLAIMED.search(answer))
 
@@ -167,6 +175,8 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             user_text = photo_message(summary, user_text)
         if prefix:
             user_text = f"{prefix}\n\n{user_text}"
+        from . import asked
+        asked.hear(_who()["username"], state.session_id, said)
         user_text = speaker_tag(state.session_id) + user_text
         t_start = time.monotonic()
         guard = LoopGuard()

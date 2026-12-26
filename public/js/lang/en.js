@@ -2278,6 +2278,7 @@ export default {
  "Diseñador 3D": "3D designer",
  "Arquitecto. Distribuye los ambientes de una casa y entrega sus planos con medidas (PDF y DXF) y la maqueta 3D. Son anteproyectos: para construir hace falta la firma de un profesional.": "Architect. Lays out the rooms of a house and delivers its plans with sizes (PDF and DXF) and the 3D model. These are preliminary designs: building needs a professional's signature.",
  "Diseñador 3D. Modela piezas a medida para imprimir y maquetas para mostrar, a partir de medidas, fotos o planos, y controla que el resultado mida lo pedido.": "3D designer. Models custom parts to print and models to show, from sizes, photos or plans, and checks that the result measures what was asked.",
+ "{0} anotó esto sobre vos": "{0} noted this about you",
  "Planos y maqueta": "Plans and model",
  "Planos de casas": "House plans",
  "Decís los ambientes y sus medidas: planos en PDF y DXF, y la maqueta en 3D. Es un anteproyecto, para charlar con un profesional.": "You give the rooms and their sizes: plans in PDF and DXF, and the 3D model. It is a preliminary design, to discuss with a professional.",

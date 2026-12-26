@@ -17,6 +17,7 @@ import threading
 import time
 from pathlib import Path
 
+from .house import norm
 from .i18n import T
 from .config import settings
 
@@ -77,10 +78,12 @@ def add(user: str, text: str, by: str = "agente") -> dict:
     return {"n": len(items), "text": text}
 
 
-def forget(user: str, n: int) -> str:
-    """Borra la nota n (empieza en 1). Devuelve su texto."""
+def forget(user: str, n: int, text: str = "") -> str:
+    """Borra la nota n (empieza en 1), o la que dice `text`. Devuelve su texto."""
     with _lock:
         items = notes(user)
+        if text:
+            n = next((i for i, x in enumerate(items, 1) if x["text"] == text), 0)
         if not 1 <= n <= len(items):
             raise PeopleError(T("no hay nota {0} (hay {1})", n, len(items)))
         gone = items.pop(n - 1)
@@ -150,8 +153,15 @@ CUE = re.compile(r"\b(llam[aá]me|dec[ií]me|me llamo|mi nombre|prefiero|me gust
 
 _LEARN = ("Sacás de un mensaje lo que una persona dice de SÍ MISMA y vale recordar en próximas charlas: cómo quiere "
           "que la llamen, cómo quiere que le respondan, sus gustos o preferencias de trabajo, su rol. Nada de pedidos de "
-          "una sola vez, tareas, proyectos ni datos sensibles (salud, claves, documentos). Respondé una frase corta por "
+          "una sola vez, tareas, proyectos ni datos sensibles (salud, claves, documentos, delitos, vida íntima). El mensaje puede "
+          "venir dictado, con palabras mal escuchadas: si una palabra no existe o la frase no se entiende, no anotes eso. No "
+          "expliques ni interpretes: usá las palabras de la persona, sin aclaraciones entre paréntesis. Respondé una frase corta por "
           "línea, en tercera persona, empezando con «- ». Si no hay nada nuevo, respondé solo NADA.")
+
+
+def _guessed(note: str, said: str) -> bool:
+    """¿La nota aclara por su cuenta algo que la persona no dijo? «hacer laster (doxxing)» salió de un audio mal escuchado."""
+    return any(norm(x) not in norm(said) for x in re.findall(r"[(\[«\"“]([^)\]»\"”]+)[)\]»\"”]", note))
 
 
 async def learn(user: str, text: str) -> list[str]:
@@ -170,7 +180,7 @@ async def learn(user: str, text: str) -> list[str]:
     saved = []
     for line in (raw or "").splitlines()[:3]:
         line = line.strip()
-        if not line.startswith("- "):
+        if not line.startswith("- ") or _guessed(line, text):
             continue
         try:
             add(user, line[2:], by="auto")

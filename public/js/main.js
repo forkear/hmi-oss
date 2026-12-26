@@ -1102,6 +1102,13 @@ const handlers = {
   model_test(m) { teamView.modelTested(m); },
   main_model(m) { teamView.mainModelDone(m); },
   memory_added(m) { teamView.memoryAdded(m); },
+  // Lo que se anotó solo sobre vos: se ve en el momento, y se borra de un toque si entendió mal.
+  person_note(m) {
+    for (const text of m.notes || []) {
+      notify({ title: T`${mainName()} anotó esto sobre vos`, body: text, ms: 12000,
+        action: { label: T("Olvidar"), run: () => send({ type: "me_note_forget", text }) } });
+    }
+  },
   job_done(m) {
     toast(m.ok ? { run: T("Tarea lanzada."), pause: T("Tarea pausada."), resume: T("Tarea reanudada.") }[m.action] || T("Listo.")
       : T("Hermes no aceptó la acción."));

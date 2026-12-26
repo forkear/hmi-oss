@@ -321,7 +321,7 @@ async def t_plan_proponer(a: dict) -> str:
     from .team_actions import TeamError
     try:
         return await planning.propose(_s(a.get("proyecto"), 60), a.get("tareas"), _s(a.get("acordado"), 2000),
-                                      a.get("independientes") is True, _match_model)
+                                      a.get("independientes") is True, _match_model, speaking()[0])
     except TeamError as e:
         # no como error: Hermes deja de usar las herramientas de la HMI un minuto si varias seguidas dan error
         return f"El plan todavía no está listo: {e}. Corregilo y volvé a llamar a plan_proponer."
@@ -331,7 +331,7 @@ async def t_plan_arrancar(a: dict) -> str:
     from . import planning
     from .team_actions import TeamError
     try:
-        return await planning.start(_s(a.get("id"), 20), turn_started())
+        return await planning.start(_s(a.get("id"), 20), turn_started(), *speaking())
     except TeamError as e:
         raise ToolError(f"No se pudo: {e}") from None
 
@@ -749,6 +749,8 @@ async def a_casa(_: dict, key: dict) -> str:
     from . import house
     base, task = Path(key.get("workspace") or "/nada"), str(key.get("task") or "")
     ok, text = await asyncio.to_thread(house.review, base)
+    if ok and task and _arranged.get(task) == _mark(base):         # lo que queda son detalles que el sistema ya no pudo mejorar: que no dé vueltas
+        text = text.split("\nMejorá esto")[0].split("\nImprove this")[0]
     if ok:
         _same_fault.pop(task, None)
         return text + "\nLos planos y la maqueta los dibuja el sistema al cerrar la tarea: no corras ni edites programas de dibujo que haya en el proyecto."
@@ -761,10 +763,11 @@ async def a_casa(_: dict, key: dict) -> str:
 
 async def a_distribuir(a: dict, key: dict) -> str:
     """La casa acomodada desde la lista de ambientes (house_plan). En otro proceso: son segundos de cálculo y la app sigue atendiendo."""
+    from . import house
     base = Path(key.get("workspace") or "/nada")
     if not base.is_dir():
         raise ToolError("esta tarea no tiene una carpeta de trabajo")
-    ask = json.dumps({"base": str(base), "casa": {k: a.get(k) for k in ("nombre", "plantas", "muros", "terreno", "supuestos") if a.get(k) is not None}})
+    ask = json.dumps({"base": str(base), "casa": {k: a.get(k) for k in ("nombre", "plantas", "muros", "terreno", "vista_hacia", "ventanales", "maqueta", "supuestos") if a.get(k) is not None}})
     p = await asyncio.create_subprocess_exec(sys.executable, "-m", "hmi.house_plan", cwd=str(Path(__file__).resolve().parent.parent),
                                              stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
@@ -779,10 +782,29 @@ async def a_distribuir(a: dict, key: dict) -> str:
         raise ToolError("no pude acomodar la casa") from None
     if got.get("error"):
         raise ToolError(got["error"])
-    text = "Listo: la distribución está TERMINADA y guardada en planos/casa.json, con todos los ambientes, puertas y ventanas. No la reescribas ni la retoques, salvo que falte algo que pidió la persona. " + await a_casa({}, key)
+    _arranged[str(key.get("task") or "")] = _mark(base)
+    ok, seen = await asyncio.to_thread(house.review, base)
+    if not ok:
+        raise ToolError(seen)
+    _same_fault.pop(str(key.get("task") or ""), None)
+    text = "Listo: la distribución está TERMINADA y guardada en planos/casa.json, con todos los ambientes, puertas y ventanas. No la reescribas ni la retoques, salvo que falte algo que pidió la persona.\n" \
+        "Así quedó:\n- " + "\n- ".join(await asyncio.to_thread(house.facts, base)) + \
+        "\nCompará esto con el pedido. Si falta algo, volvé a llamar a distribuir_casa UNA vez con lo que falte (vista, ventanal, tamano, costado, un balcón…). " \
+        "En tu resumen contá solo lo que figura acá: no digas que algo está si no aparece. Los dibujos los hace el sistema al cerrar la tarea."
     if got["notes"]:
         text += "\nContale a la persona estos cambios de medida (hicieron falta para que encaje):\n- " + "\n- ".join(got["notes"])
     return text
+
+
+_arranged: dict[str, str] = {}                  # tarea → huella de la casa que acomodó el sistema
+
+
+def _mark(base: Path) -> str:
+    from . import house
+    try:
+        return hashlib.sha256((base / house.FILE).read_bytes()).hexdigest()
+    except OSError:
+        return "-"
 
 
 STUCK = 5                                       # tantas revisiones seguidas con el mismo problema
@@ -845,9 +867,16 @@ AGENT_TOOLS = [
          _obj({"nombre": S, "plantas": {"type": "array", "description": "De abajo hacia arriba", "items": {"type": "object", "properties": {
              "nombre": S, "ambientes": {"type": "array", "items": {"type": "object", "properties": {
                  "nombre": S, "ancho": {"type": "number", "description": "metros; si la persona no lo dijo, no lo pongas y se usa uno habitual"}, "largo": {"type": "number", "description": "metros"},
-                 "tipo": {"type": "string", "enum": ["interior", "exterior", "escalera"], "description": "exterior: galería, patio, terraza"},
+                 "tipo": {"type": "string", "enum": ["interior", "exterior", "escalera"], "description": "exterior: galería, patio, terraza, balcón. En la planta baja y en la alta quedan del lado de la vista, uno encima del otro"},
+                 "tamano": {"type": "string", "enum": ["chico", "normal", "grande", "muy grande"], "description": "si dijo «grande», «gigantesco»… sin dar metros"},
+                 "vista": {"type": "boolean", "description": "true si tiene que mirar al mar, a la playa, al lago, al jardín"},
+                 "ventanal": {"type": "boolean"},
+                 "costado": {"type": "string", "enum": ["izquierda", "derecha"], "description": "de qué lado queda al entrar, si lo pidió"},
                  "suite_de": {"type": "string", "description": "solo baños o vestidores privados: el nombre del dormitorio al que pertenecen"}}, "required": ["nombre"]}}},
              "required": ["nombre", "ambientes"]}},
+             "vista_hacia": {"type": "string", "enum": ["norte", "sur", "este", "oeste"], "description": "solo si la persona dijo hacia qué punto está el mar o la vista"},
+             "ventanales": {"type": "boolean", "description": "true si quiere muchos ventanales en toda la casa"},
+             "maqueta": {"type": "boolean", "description": "false si no quiere la maqueta 3D"},
              "terreno": {"type": "object", "description": "solo si la persona dio sus medidas, en metros", "properties": {"ancho": {"type": "number"}, "largo": {"type": "number"}}, "required": ["ancho", "largo"]},
              "supuestos": {"type": "array", "items": S, "description": "lo que decidiste sin que te lo dijeran"}}, ["plantas"]),
          "", a_distribuir, who=("agente",)),

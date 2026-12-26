@@ -1196,7 +1196,7 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
         elif kind == "me_note_forget":
             from . import people
             try:
-                gone = await asyncio.to_thread(people.forget, client.user, int(msg.get("n") or 0))
+                gone = await asyncio.to_thread(people.forget, client.user, int(msg.get("n") or 0), s("text", 300))
             except (people.PeopleError, ValueError) as e:
                 raise UserError(str(e)) from None
             note = T("Olvidado: «{0}».", gone[:60])

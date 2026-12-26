@@ -329,7 +329,7 @@ def _save(drafts: dict[str, dict]) -> None:
     tmp.replace(f)
 
 
-async def propose(project: str, raw: list, shared: str = "", separate: bool = False, pick_model=None) -> str:
+async def propose(project: str, raw: list, shared: str = "", separate: bool = False, pick_model=None, user: str = "") -> str:
     """Revisa el plan y lo deja guardado sin crear nada. Devuelve qué mostrarle a la persona."""
     import asyncio
     from . import nodes
@@ -360,6 +360,14 @@ async def propose(project: str, raw: list, shared: str = "", separate: bool = Fa
     bad = await asyncio.to_thread(check, project, tasks) + bad + shape(tasks, waves, shared, separate)
     if bad:
         return "El plan todavía no está listo. Corregí todo esto y volvé a llamar a plan_proponer:\n" + "\n".join(f"- {x}" for x in bad)
+    from . import asked
+    text = "\n".join([f"{t['title']} (lo hace {t['agent']}): {t['body']}" for t in tasks] + [shared])
+    if user and project not in _reminded.get(user, ()):              # una sola vez por pedido: si insiste con el mismo plan, vale
+        forgot = await asked.missing(user, text)
+        if forgot:
+            _reminded.setdefault(user, set()).add(project)
+            return ("El plan todavía no está listo: la persona dijo esto y en los pedidos no figura:\n" + "\n".join(f"- {x}" for x in forgot)
+                    + "\nSumalo, con sus palabras, al `pedido` de la tarea que corresponda y volvé a llamar a plan_proponer. Si algo no va, dejalo afuera y contáselo a la persona.")
     fix, tell = await asyncio.to_thread(notes, tasks, waves)
     new = await asyncio.to_thread(joining, project, tasks)
     if new:
@@ -384,6 +392,7 @@ async def propose(project: str, raw: list, shared: str = "", separate: bool = Fa
 
 
 _starting: set[str] = set()
+_reminded: dict[str, set[str]] = {}         # persona → proyectos cuyo plan ya se comparó con lo que dijo
 
 
 def unseen(pid: str, drafts: dict[str, dict], turn: float) -> bool:
@@ -396,7 +405,29 @@ def unseen(pid: str, drafts: dict[str, dict], turn: float) -> bool:
                    and set(plan.get("join") or []) <= set(d.get("join") or []) for k, d in drafts.items() if k != pid)
 
 
-async def start(pid: str, turn: float = 0.0) -> str:
+_later: set = set()
+
+
+async def _set_goal(project: str, user: str, role: str, plan: str) -> None:
+    """Un proyecto que arranca sin objetivo escrito: queda lo que la persona contó y aprobó, así lo leen todos los agentes."""
+    import asyncio
+    from . import asked, rumbo
+    from .users import allowed
+    try:
+        now = await asyncio.to_thread(rumbo.read, project)
+        if allowed(role, "project_rumbo_set") and now["objetivo"] in ("", rumbo.EMPTY):
+            text = await asked.goal(user, plan)
+            again = await asyncio.to_thread(rumbo.read, project)
+            if len(text) > 20 and again["objetivo"] in ("", rumbo.EMPTY):
+                await asyncio.to_thread(rumbo.write, project, {**again, "objetivo": text}, "lo que se charló antes de arrancar el plan")
+    except (rumbo.RumboError, OSError) as e:
+        log.warning("no pude guardar el objetivo de %s: %s", project, e)
+    finally:
+        asked.settled(user)
+        _reminded.pop(user, None)
+
+
+async def start(pid: str, turn: float = 0.0, user: str = "", role: str = "") -> str:
     """Crea las tareas de un plan propuesto, tal como se mostró. Una sola vez, y nunca antes de que la persona lo vea."""
     import asyncio
     from . import members, team_actions
@@ -437,6 +468,9 @@ async def start(pid: str, turn: float = 0.0) -> str:
         _save({k: v for k, v in _drafts().items() if v["project"] != project})      # y los intentos anteriores
     finally:
         _starting.discard(pid)
+    if role:
+        _later.add(t := asyncio.create_task(_set_goal(project, user, role, "\n".join([f"{x['title']}: {x['body']}" for x in tasks] + [shared]))))
+        t.add_done_callback(_later.discard)
     log.info("plan %s en %s: %d tareas en %d tandas", pid, project, len(tasks), len(waves))
     return "\n".join([f"Arrancó el plan en {project}: {len(tasks)} tareas, cada una empieza cuando termina lo que espera."]
                      + [f"{i}. " + "; ".join(f"{ids[k]} «{by[k]['title']}» ({by[k]['agent']})" for k in w) for i, w in enumerate(waves, 1)]

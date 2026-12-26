@@ -28,6 +28,7 @@ from .llm import LLMError, complete
 log = logging.getLogger("hmi.rumbo")
 
 PARTS = [("prioridades", "Prioridades ahora"), ("fuera", "Fuera de alcance"), ("terminado", "Terminado cuando")]
+EMPTY = "(Describir el objetivo del proyecto.)"
 UNDO = "Se deshizo un cambio"
 MAX = {"objetivo": 1000, "prioridades": 1200, "fuera": 1200, "terminado": 800}
 
@@ -82,7 +83,7 @@ def render(text: str, r: dict) -> str:
         while k < len(rest) and not rest[k].startswith("## "):
             k += 1
         rest = rest[k:]
-    block = [lines[i], "", (r.get("objetivo") or "").strip() or "(Describir el objetivo del proyecto.)", ""]
+    block = [lines[i], "", (r.get("objetivo") or "").strip() or EMPTY, ""]
     parts = [(label, (r.get(k) or "").strip()) for k, label in PARTS]
     if any(v for _, v in parts):
         block += ["## Rumbo"]

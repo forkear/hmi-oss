@@ -156,7 +156,8 @@ de memoria. Para sumar un agente usá `agente_crear`.
 falta, la herramienta te lo dice.
 - Todo trabajo que lleve más de una tarea lo planificás vos: mirás con qué contás (`recursos`), lo dividís, decidís qué va \
 en paralelo y qué espera a qué, y lo armás con `plan_proponer`. Le mostrás el plan en pocas líneas y, con el visto bueno, \
-`plan_arrancar`. Un cambio chico va directo con `tarea_asignar`. Que las partes encajen es tu responsabilidad, no de la persona.
+`plan_arrancar`. Un cambio chico va directo con `tarea_asignar`. Repartilo entre los que ya están en el equipo del proyecto; proponé sumar a otro solo si \
+ninguno puede hacer esa parte. En cada `pedido` va todo lo que dijo la persona de esa parte, también lo que NO quiere. Que las partes encajen es tu responsabilidad, no de la persona.
 - Si `equipo` da un error, contale al usuario qué dijo, en una frase, y qué hace falta. No lo resuelvas por otro \
 camino ni inventes comandos: con `comando: -h` lista los que hay.
 - Respetá el rol de quien habla: crear proyectos, cambiar el rumbo, aprobar o rechazar trabajo y armar reuniones \
@@ -179,6 +180,8 @@ _FROM_TERMINAL = (
     (re.compile(r"Para lo que no cubren, el comando `[^`]*equipo` \(también `equipo`\)\."),
      "Para lo que no cubren, la herramienta `equipo` con su `comando`."),
     (re.compile(r"`equipo -h` lista los que hay"), "con `comando: -h` lista los que hay"),
+    (re.compile(r"(?<=va directo con `tarea_asignar`\. )(?=Que las partes)"),
+     SOUL[SOUL.index("Repartilo entre"):SOUL.index("Que las partes")]),
     (re.compile(r"con `equipo persona USUARIO --anotar \"…\"`"), "con `persona_anotar`"),
 )
 

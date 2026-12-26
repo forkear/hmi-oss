@@ -126,6 +126,7 @@ class House:
     north: float = 0
     plot: tuple | None = None                # (ancho, largo, x, y de la casa adentro del terreno)
     notes: list[str] = field(default_factory=list)      # lo que supuso el agente
+    model: bool = True                       # también la maqueta en STL
 
 
 def strip(w: Wall, a: float, b: float) -> tuple:
@@ -179,7 +180,8 @@ def read(data) -> tuple[House, list[str], list[str]]:
     house = House(name=str(data.get("nombre") or "Casa")[:60], floors=[], outer=_num(walls, "exterior", "muros", 0.2, 0.08, 0.6),
                   inner=_num(walls, "interior", "muros", 0.1, 0.05, 0.6), height=_num(walls, "alto", "muros", 2.6, 2, 6),
                   scale=int(_num(data, "escala", FILE, 0, 0, 500)), model_scale=int(_num(data, "escala_maqueta", FILE, 100, 20, 500)),
-                  north=_num(data, "norte", FILE, 0, -360, 360), notes=[str(n)[:200] for n in _list(data, "supuestos", FILE, 20)])
+                  north=_num(data, "norte", FILE, 0, -360, 360), notes=[str(n)[:200] for n in _list(data, "supuestos", FILE, 20)],
+                  model=data.get("maqueta") is not False)
     if plot:
         plot = _obj(plot, "terreno")
         house.plot = tuple(_num(plot, k, "terreno", d, lo, 500) for k, d, lo in (("ancho", None, 1), ("largo", None, 1), ("casa_x", 0, 0), ("casa_y", 0, 0)))
@@ -714,6 +716,37 @@ def summary(house: House) -> list[str]:
         rooms = [(r, *clear(fl, r)) for r in fl.rooms]
         total = sum(w * h for r, w, h in rooms if r.kind != "exterior")
         out.append(T("{0} ({1} m² libres): {2}", fl.name, f"{total:.1f}", "; ".join(f"{r.name} {w:.2f} × {h:.2f}" for r, w, h in rooms)))
+    return out
+
+
+def facts(base: Path) -> list[str]:
+    """La casa contada con lo que de verdad tiene, para compararla con lo que pidieron. La vista, si hay, está abajo en el plano."""
+    house = load(base)[0]
+    out = [T("Se entregan las láminas con medidas en PDF, SVG y DXF, una por planta"), T("Maqueta 3D: {0}", T("sí") if house.model else T("no"))]
+    for fl in house.floors:
+        x, y, x2, y2 = fl.box()
+        out.append(T("{0}: mide {1} × {2} m por fuera", fl.name, f"{x2 - x + house.outer:.2f}", f"{y2 - y + house.outer:.2f}"))
+        for r in fl.rooms:
+            w, h = clear(fl, r)
+            air, doors = [], []
+            for o in fl.openings:
+                if r not in (o.wall.low, o.wall.high):
+                    continue
+                other = o.wall.high if o.wall.low is r else o.wall.low
+                side = next(s for s, v in SIDES.items() if v == (o.wall.upright, 1 if o.wall.low is r else 0))
+                where = {"sur": T("la vista o el frente de abajo"), "norte": T("la calle o el lado opuesto a la vista"), "oeste": T("la derecha entrando"), "este": T("la izquierda entrando")}[side]
+                if o.kind in ("ventana", "corrediza") and _open_air(other) and r.kind != "exterior":
+                    air.append(T("{0} de {1} m hacia {2}", T("ventana") if o.kind == "ventana" else T("puerta vidriada"), f"{o.width:.2f}", where))
+                if o.kind != "ventana":
+                    doors.append(other.name if other else T("afuera"))
+            entry = next((o for o in fl.openings if o.kind == "puerta" and {o.wall.low, o.wall.high} == {r, None}), None) if fl is house.floors[0] else None
+            if entry:
+                out.append(T("Se entra a la casa por {0}, desde {1}", r.name, T("el frente") if not entry.wall.upright and entry.wall.high is None else T("el lado de la vista") if not entry.wall.upright else T("un costado")))
+            place = "" if r.kind == "exterior" else T(", del lado de {0}", T("la derecha entrando") if (r.x + r.x2) / 2 < (x + x2) / 2 else T("la izquierda entrando"))
+            out.append(f"{fl.name}, {r.name}: {w:.2f} × {h:.2f} m{place}. " + (T("Da a: {0}. ", "; ".join(air)) if air else "") + (T("Se pasa a: {0}.", ", ".join(dict.fromkeys(doors))) if doors else "")
+                       + (T(" La usan todos los de la planta que no tienen baño propio.") if WET.search(r.key) and any(PASSAGE.search(norm(d)) for d in doors) else "")
+                       + (T(" Techada por lo que tiene encima en la planta de arriba.") if r.kind == "exterior" and any(q.x < r.x2 - 0.5 and q.x2 > r.x + 0.5 and q.y < r.y2 - 0.5 and q.y2 > r.y + 0.5
+                                                                                 for up in house.floors[house.floors.index(fl) + 1:] for q in up.rooms) else ""))
     return out
 
 

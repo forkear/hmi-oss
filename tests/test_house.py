@@ -409,7 +409,7 @@ def test_arranging_from_the_tool(tmp_path):
     from hmi import mcp_server
     key = {"workspace": str(tmp_path), "task": "t_d"}
     says = asyncio.run(mcp_server.a_distribuir({"plantas": [{"nombre": "PB", "ambientes": HOUSES["un ambiente"][0]}]}, key))
-    assert "La casa cierra" in says and (tmp_path / H.FILE).is_file()
+    assert "Así quedó" in says and (tmp_path / H.FILE).is_file()
     for bad_ask in ({}, {"plantas": [{"ambientes": [{"nombre": "A", "ancho": 2, "largo": 2}] * 2}]}, {"plantas": "x"}):
         with pytest.raises(mcp_server.ToolError):
             asyncio.run(mcp_server.a_distribuir(bad_ask, key))
