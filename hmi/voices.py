@@ -348,7 +348,9 @@ async def download(key: str, progress) -> None:
 
 
 # Con qué voces arranca una instalación nueva, según su idioma (la primera es la que habla)
-STARTERS = {"es": ("es_MX-claude-high", "es_AR-daniela-high"), "en": ("en_US-lessac-medium", "en_US-ryan-medium")}
+# Solo voces que se pueden usar para cualquier cosa, también en una empresa: Apache 2.0, Unlicense y dominio público.
+# (Lessac, Ryan y las hechas a partir de Lessac, como Daniela, no lo permiten: quien quiera las baja del catálogo.)
+STARTERS = {"es": ("es_MX-claude-high", "es_MX-ald-medium"), "en": ("en_US-ljspeech-high", "en_US-norman-medium")}
 
 
 async def ensure_starters(ready, waits=(30, 120, 600, 1800, 3600)) -> list[str]:

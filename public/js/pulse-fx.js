@@ -269,6 +269,11 @@ function fin(out, corners, t = 0.025, both = true) {
     for (let i = 0; i < 4; i++) q(up[i], up[(i + 1) % 4], dn[(i + 1) % 4], dn[i]);
   }
 }
+/** Aro alrededor del eje: radio, ancho del tubo, y dónde está a lo largo. */
+function ring(out, r, w, z, d, n = 24) {
+  const pt = (i, k) => { const a = (i / n) * TAU, b = (k / 4) * TAU, q = r + Math.cos(b) * d; return [Math.cos(a) * q, Math.sin(a) * q, z + Math.sin(b) * w * 1.6]; };
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) out.push(...pt(i, k), ...pt(i + 1, k), ...pt(i + 1, k + 1), ...pt(i, k), ...pt(i + 1, k + 1), ...pt(i, k + 1));
+}
 const HULLS = {          // proa hacia −z. Devuelve dónde van los motores
   dev(o) {               // caza de trabajo: fuselaje, alas en flecha, dos motores
     loft(o, [[-1.05, 0, 0, 0.03, 0.02], [-0.55, 0, 0.02, 0.13, 0.08], [0.1, 0, 0.04, 0.21, 0.13], [0.6, 0, 0.03, 0.17, 0.11]], 6);
@@ -278,27 +283,36 @@ const HULLS = {          // proa hacia −z. Devuelve dónde van los motores
     for (const s of [1, -1]) loft(o, [[0.05, s * 0.33, 0.03, 0.07, 0.07], [0.3, s * 0.33, 0.03, 0.12, 0.12], [0.72, s * 0.33, 0.03, 0.1, 0.1]], 8);
     return [[0.33, 0.03, 0.74], [-0.33, 0.03, 0.74]];
   },
-  eye(o) {               // exploradora: plato con antena, cuello y dos barquillas
-    const plate = (y, w) => Array.from({ length: 18 }, (_, i) => { const a = (i / 18) * TAU; return [Math.cos(a) * w, y, -0.35 + Math.sin(a) * w]; });
-    const rs = [plate(-0.07, 0.3), plate(0, 0.66), plate(0.06, 0.6), plate(0.15, 0.16), plate(0.21, 0.09)];
-    for (let k = 0; k + 1 < rs.length; k++) for (let i = 0; i < 18; i++) { const j = (i + 1) % 18; o.push(...rs[k][i], ...rs[k + 1][j], ...rs[k][j], ...rs[k][i], ...rs[k + 1][i], ...rs[k + 1][j]); }
-    for (const [r, f] of [[rs[0], 0], [rs[4], 1]]) for (let i = 1; i < 17; i++) o.push(...r[0], ...r[f ? i + 1 : i], ...r[f ? i : i + 1]);
-    loft(o, [[0.05, 0, -0.16, 0.05, 0.08], [0.2, 0, -0.2, 0.13, 0.12], [0.85, 0, -0.17, 0.07, 0.07]], 8);
-    fin(o, [[0.05, -0.12, 0.42], [0.46, 0.12, 0.5], [0.46, 0.12, 0.64], [0.05, -0.12, 0.62]]);
-    for (const s of [1, -1]) loft(o, [[0.1, s * 0.48, 0.15, 0.05, 0.05], [0.2, s * 0.48, 0.15, 0.075, 0.07], [1.0, s * 0.48, 0.15, 0.05, 0.05]], 8);
-    return [[0.48, 0.15, 1.02], [-0.48, 0.15, 1.02]];
+  eye(o) {               // observatorio: cuerpo fino adentro de un anillo de sensores, con tres radios
+    loft(o, [[-0.95, 0, 0, 0.17, 0.17], [-0.8, 0, 0, 0.1, 0.1], [-0.3, 0, 0, 0.13, 0.13], [0.45, 0, 0, 0.19, 0.19], [0.8, 0, 0, 0.12, 0.12]], 8);
+    ring(o, 0.68, 0.075, 0.2, 0.05);
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * TAU + Math.PI / 2, c = Math.cos(a), d = Math.sin(a), at = (r, w) => [c * r - d * w, d * r + c * w];
+      const [p, q, u, v] = [at(0.12, 0.035), at(0.62, 0.035), at(0.62, -0.035), at(0.12, -0.035)];
+      for (const z of [0.02, 0.3]) { o.push(...p, z, ...q, z, ...u, z, ...p, z, ...u, z, ...v, z); }
+      for (const [m, n] of [[p, q], [q, u], [u, v], [v, p]]) o.push(...m, 0.02, ...n, 0.02, ...n, 0.3, ...m, 0.02, ...n, 0.3, ...m, 0.3);
+    }
+    return [[0, 0, 0.82]];
   },
-  guard(o) {             // patrullera: cuña blindada con torre
-    loft(o, [[-1.15, 0, 0, 0.02, 0.015], [0.62, 0, 0, 0.74, 0.15], [0.72, 0, 0, 0.66, 0.11]], 4);
-    loft(o, [[-0.1, 0, 0.1, 0.12, 0.05], [0.25, 0, 0.17, 0.26, 0.09], [0.6, 0, 0.17, 0.24, 0.08]], 4, Math.PI / 4);
-    loft(o, [[0.3, 0, 0.29, 0.13, 0.05], [0.48, 0, 0.3, 0.15, 0.06]], 4, Math.PI / 4);
-    return [[0, 0.02, 0.76], [0.34, 0, 0.74], [-0.34, 0, 0.74]];
+  guard(o) {             // guardiana: escudo curvo adelante, cuerpo corto y dos brazos con motor
+    const at = (k, z, r) => { const a = (k / 8 - 0.5) * 2.3; return [Math.sin(a) * r, 0, z - Math.cos(a) * r]; };
+    for (let k = 0; k < 8; k++) {
+      const a = at(k, 0.12, 0.98), b = at(k + 1, 0.12, 0.98), c = at(k, 0.2, 0.9), d = at(k + 1, 0.2, 0.9);
+      const h = (i) => 0.34 - Math.abs(i / 8 - 0.5) * 0.36, up = (p, y) => [p[0], y, p[2]];
+      const A = up(a, h(k)), B = up(b, h(k + 1)), C = up(a, -h(k)), D = up(b, -h(k + 1)), E = up(c, h(k)), F = up(d, h(k + 1)), G = up(c, -h(k)), H = up(d, -h(k + 1));
+      for (const q of [[A, B, D, C], [F, E, G, H], [E, F, B, A], [C, D, H, G]]) o.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+    }
+    loft(o, [[-0.62, 0, 0, 0.12, 0.1], [-0.3, 0, 0.02, 0.26, 0.2], [0.35, 0, 0.02, 0.24, 0.18], [0.55, 0, 0, 0.14, 0.12]], 8, Math.PI / 8);
+    fin(o, [[0.2, 0, -0.12], [0.56, 0, 0.02], [0.56, 0, 0.24], [0.2, 0, 0.2]], 0.04);
+    for (const s of [1, -1]) loft(o, [[-0.18, s * 0.6, 0, 0.07, 0.07], [0.1, s * 0.6, 0, 0.12, 0.12], [0.62, s * 0.6, 0, 0.1, 0.1]], 6);
+    return [[0.6, 0, 0.64], [-0.6, 0, 0.64]];
   },
-  any(o) {               // transbordador: casco corto y tres aletas
-    loft(o, [[-0.85, 0, 0, 0.06, 0.04], [-0.45, 0, 0.02, 0.2, 0.14], [0.45, 0, 0.04, 0.27, 0.19], [0.62, 0, 0.04, 0.2, 0.14]], 8, Math.PI / 8);
-    fin(o, [[0.24, -0.02, 0.05], [0.72, -0.3, 0.45], [0.72, -0.3, 0.72], [0.24, -0.02, 0.55]]);
-    loft(o, [[0.05, 0, 0.2, 0.02, 0.02], [0.42, 0, 0.36, 0.02, 0.2], [0.72, 0, 0.46, 0.02, 0.14]], 4);
-    return [[0, 0.04, 0.66]];
+  any(o) {               // carguero: cabina, viga y cuatro contenedores
+    loft(o, [[-0.98, 0, 0.02, 0.1, 0.07], [-0.82, 0, 0.03, 0.2, 0.15], [-0.56, 0, 0.02, 0.2, 0.16]], 8, Math.PI / 8);
+    loft(o, [[-0.56, 0, 0, 0.07, 0.07], [0.6, 0, 0, 0.07, 0.07]], 4, Math.PI / 4);
+    for (const s of [1, -1]) for (const z of [-0.44, 0.05]) loft(o, [[z, s * 0.27, 0, 0.26, 0.24], [z + 0.42, s * 0.27, 0, 0.26, 0.24]], 4, Math.PI / 4);
+    loft(o, [[0.54, 0, 0, 0.3, 0.2], [0.76, 0, 0, 0.24, 0.15]], 8, Math.PI / 8);
+    return [[0.13, 0, 0.78], [-0.13, 0, 0.78]];
   },
 };
 const shapes = new Map();

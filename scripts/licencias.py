@@ -34,6 +34,12 @@ COMPONENTS = [
     ("squid", "GPL-2.0-or-later", "proxy de salida del entorno aislado (corre en su propio contenedor, como programa "
      "aparte; se instala desde los paquetes de la distribución, con su licencia y su código fuente disponibles)",
      "https://www.squid-cache.org", None),
+    ("Chromium", "BSD-3-Clause y otras", "capturas de pantalla y PDF, dentro de la imagen de trabajo", "https://www.chromium.org", None),
+    ("OpenSCAD", "GPL-2.0-or-later", "piezas y maquetas 3D (corre en la imagen de trabajo, como programa aparte; se instala desde "
+     "los paquetes de la distribución)", "https://openscad.org", None),
+    ("Poppler", "GPL-2.0-or-later", "las hojas de un PDF como imagen (corre en la imagen de trabajo, como programa aparte; se instala "
+     "desde los paquetes de la distribución)", "https://poppler.freedesktop.org", None),
+    ("PostgreSQL", "PostgreSQL License", "base de datos para los proyectos que la pidan, en su propio contenedor", "https://www.postgresql.org", None),
     ("Node.js", "MIT y otras", "dentro de la imagen de trabajo de los agentes", "https://nodejs.org", None),
     ("Imágenes base de Docker (Debian, Python)", "varias", "base de los contenedores; cada paquete de la distribución "
      "trae su licencia en /usr/share/doc/<paquete>/copyright dentro de la imagen", "https://www.debian.org/legal/licenses/", None),
@@ -52,6 +58,10 @@ WHAT_EN = {
     "Cinzel (tipografía)": "titles of the app (typeface)",
     "squid": "outgoing proxy of the isolated environment (it runs in its own container, as a separate program; it's installed "
              "from the distribution's packages, with its license and source code available)",
+    "Chromium": "screenshots and PDF, inside the work image",
+    "OpenSCAD": "3D parts and models (it runs in the work image, as a separate program; it's installed from the distribution's packages)",
+    "Poppler": "PDF pages as pictures (it runs in the work image, as a separate program; it's installed from the distribution's packages)",
+    "PostgreSQL": "database for the projects that ask for one, in its own container",
     "Node.js": "inside the agents' work image",
     "Imágenes base de Docker (Debian, Python)": "base images of the containers; each distribution package carries its license in "
                                                 "/usr/share/doc/<package>/copyright inside the image",
@@ -141,11 +151,13 @@ def components() -> list[dict]:
 
 INTRO = ("La HMI se distribuye con licencia MIT (ver LICENSE). Usa software de terceros, cada uno con su licencia. "
          "Casi todo tiene licencias permisivas (MIT, BSD, Apache, MPL, PSF). La excepción es **Piper** (la voz), "
-         "GPL-3.0-or-later: se instala como dependencia y su código fuente está en su repositorio. Esta lista se "
+         "GPL-3.0-or-later: se instala como dependencia y su código fuente está en su repositorio. El código de la HMI sigue siendo MIT, "
+         "pero si repartís una copia ya armada con Piper adentro (una imagen de Docker, por ejemplo), esa copia se rige por la GPL. Esta lista se "
          "genera con `scripts/licencias.py` a partir de lo instalado.")
 INTRO_EN = ("The HMI is distributed under the MIT license (see LICENSE). It uses third-party software, each with its own license. "
             "Almost all of it has permissive licenses (MIT, BSD, Apache, MPL, PSF). The exception is **Piper** (the voice), "
-            "GPL-3.0-or-later: it's installed as a dependency and its source code is in its repository. This list is "
+            "GPL-3.0-or-later: it's installed as a dependency and its source code is in its repository. HMI's own code stays MIT, but if you "
+            "hand out a ready-made copy with Piper inside (a Docker image, for example), that copy is under the GPL. This list is "
             "generated with `scripts/licencias.py` from what is installed.")
 
 

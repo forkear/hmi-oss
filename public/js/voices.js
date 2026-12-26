@@ -169,9 +169,11 @@ export function installVoices(TeamView, k) {
     const lang = this.voxLang ??= count[mine] ? mine : "";
     const names = Object.fromEntries(all.map((v) => [v.lang, v.lang_name]));
     const list = all.filter((v) => (q ? true : !lang || v.lang === lang) && (!q || fold(`${v.name} ${v.country} ${v.lang_name}`).includes(q)));
+    const licence = (key) => { const [loc, name, q] = key.split("-"); return `https://huggingface.co/rhasspy/piper-voices/blob/main/${loc.split("_")[0]}/${loc}/${name}/${q}/MODEL_CARD`; };
     const row = (v, ...acts) => h("div.tv-vox", { "data-voice": v.key }, h("div.tv-vox__pick", h("span.tv-row__main", h("span.tv-row__title", piperName(v)),
       h("span.tv-row__meta", this.voxPct?.[v.key] != null ? T`Descargando… ${this.voxPct[v.key]} %`
-        : T`${v.lang_name} · calidad ${v.quality}${v.size_mb ? ` · ${v.size_mb} MB` : ""}${v.speakers.length ? T` · ${v.speakers.length} hablantes` : ""}`))),
+        : T`${v.lang_name} · calidad ${v.quality}${v.size_mb ? ` · ${v.size_mb} MB` : ""}${v.speakers.length ? T` · ${v.speakers.length} hablantes` : ""}`),
+      h("a.tv-row__meta", { href: licence(v.key), target: "_blank", rel: "noopener noreferrer" }, T("Licencia de la voz")))),
     this._listenBtn(v.key, v.speakers[0]?.id ?? null, v.name), ...acts);
     const drop = (v) => m.in_use.includes(v.key) ? h("small.tv-vox__use", T("en uso")) : this.btn(this.voxSure === v.key ? T("¿Seguro?") : T("Borrar"), "tv-btn--sm tv-btn--danger", () => {
       if (this.voxSure !== v.key) { this.voxSure = v.key; this.render(); return; }
@@ -192,7 +194,7 @@ export function installVoices(TeamView, k) {
           this.render();
         }, { disabled: this.voxPct?.[v.key] != null })))) : m.error ? null : this.empty(q ? T("Ninguna voz coincide.") : T("Ya tenés todas las de este idioma.")),
         list.length > SHOWN ? h("p.tv-hint", T`Hay ${list.length - SHOWN} más: elegí un idioma o buscá por nombre.`) : null,
-        h("p.tv-hint", T("Voces oficiales de Piper. Se bajan de su repositorio y se verifican antes de usarlas. Corren acá: lo que dicen no sale de tu red."))) : null,
+        h("p.tv-hint", T("Voces oficiales de Piper. Se bajan de su repositorio y se verifican antes de usarlas. Corren acá: lo que dicen no sale de tu red. Cada una tiene su licencia: algunas no permiten uso comercial."))) : null,
     ] };
   };
 
