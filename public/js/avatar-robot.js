@@ -39,7 +39,7 @@ const BEATS = {
   surprised: [[0.39, 0], [0.48, 1], [0.59, -0.95], [0.67, 0]],
 };
 const SKIN = "#eef2f6", DARK = "#2a3344", GOLD = "#ffd21a";
-const IDLE = ["nod", "wink", "present", "wave", "hairflip"];
+const IDLE = ["nod", "wink", "present", "wave", "antenna"];
 
 /* ------------------------------------------------------------ formas */
 
@@ -241,8 +241,8 @@ export class RobotAvatar extends LiteAvatar {
     }
 
     // antena: se dobla con el ánimo y rebota con los movimientos
-    this.antenna = new Bend(0.042, dark);
-    head.add(this.antenna.mesh);
+    this.stalk = new Bend(0.042, dark);
+    head.add(this.stalk.mesh);
     add(head, new CylinderGeometry(0.11, 0.17, 0.09, 36), gold, 0, 0.81, 0);
     this.bulb = add(head, new SphereGeometry(0.12, 28, 20), lit);
 
@@ -438,8 +438,8 @@ export class RobotAvatar extends LiteAvatar {
       P.hz + g.headRot * deg * 1.8 + Math.sin(t * 0.8) * 0.018 * still + talk * 0.6);
 
     // antena: resorte
-    this.lean.v += this.hair.v * 0.12;
-    this.hair.v = 0;
+    this.lean.v += this.antenna.v * 0.12;
+    this.antenna.v = 0;
     const pull = L.lean + g.headRot * 0.03 - g.headDx * 0.05 + this.poke.amt * 0.8;
     const steps = Math.ceil(dt / 0.02), d = dt / steps;
     for (let i = 0; i < steps; i++) {
@@ -449,7 +449,7 @@ export class RobotAvatar extends LiteAvatar {
     const a = clamp(this.lean.a, -1.1, 1.1);
     const [p0, p1, p2] = (this.antPts ??= [new Vector3(0, 0.76, 0), new Vector3(0, 1.02, 0), new Vector3()]);
     p2.set(a * 0.55, 1.2 - Math.abs(a) * 0.25, 0);
-    this.antenna.set(p0, p1, p2);
+    this.stalk.set(p0, p1, p2);
     this.bulb.position.set(p2.x, p2.y + 0.05, 0);
 
     // manos
@@ -485,7 +485,7 @@ export class RobotAvatar extends LiteAvatar {
     else if (name === "shy" || name === "kiss") go(s * (name === "kiss" ? 0.3 : 0.22), name === "kiss" ? 0.1 : -0.2, name === "kiss" ? 1.02 : 0.75);
     else if (name === "present" && right) go(1.55, -0.02, 0.6);
     else if (name === "sword" && right) go(lerp(1.35, -0.2, g.scan), lerp(0.75, -0.6, g.scan), 0.85);
-    else if (name === "hairflip" && right) go(1.1, 1.65, 0.3);
+    else if (name === "antenna" && right) go(1.1, 1.65, 0.3);
     else if (name === "bow") go(right ? 0.25 : -0.95, -0.35, right ? 0.72 : -0.1);
     else if (name === "shiver") go(s * 0.35, -0.2, 0.68);
     else if (name === "shake") go(s * 0.95, -0.25, 0.5);

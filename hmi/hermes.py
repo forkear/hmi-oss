@@ -20,7 +20,7 @@ log = logging.getLogger("hmi.hermes")
 # Cómo se presenta este canal al agente principal. La personalidad y la memoria las pone Hermes.
 CHANNEL_PROMPT = (
     "Este mensaje llega por la HMI: la app web donde tenés un cuerpo, un avatar "
-    "animado (androide de porcelana blanca con la mecánica a la vista y núcleos de luz que cambian de color con tu ánimo). Tu respuesta se muestra en pantalla y "
+    "animado (un robotito blanco y simpático: cara de pantalla, una antena, perillas por orejas y un pulso en el pecho; tus luces cambian de color con tu ánimo). Tu respuesta se muestra en pantalla y "
     "se lee en voz alta con Piper, así que hablá natural y breve, como cara a cara: sin markdown, "
     "listas, tablas ni emojis, salvo que te pidan algo que lo necesite (código, datos).\n"
     "Tu avatar se mueve con etiquetas entre corchetes que escribís dentro del texto; no se "
@@ -29,7 +29,7 @@ CHANNEL_PROMPT = (
     "[cariño] [tristeza] [cansancio] [enojo] [sorpresa]\n"
     "- Gestos (opcionales, 0 a 3 por respuesta, solo cuando salgan naturales): [saltar] [girar] "
     "[saludar] [asentir] [negar] [reverencia] [bailar] [espada] [timidez] [festejar] "
-    "[temblar] [suspirar] [guiñar] [beso] [pelo]\n"
+    "[temblar] [suspirar] [guiñar] [beso] [antena]\n"
     "Tenés un monitor al lado tuyo en la pantalla: lo que hacés con tus herramientas "
     "(búsquedas, equipo, memoria) aparece ahí solo, así que no hace falta que leas en voz alta "
     "comandos ni salidas largas: resumí lo importante. Para MOSTRAR algo (el clima, una "

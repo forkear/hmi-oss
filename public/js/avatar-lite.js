@@ -1,13 +1,13 @@
 /* ============================================================
    el agente principal en modo ahorro: ojitos, onda de voz, ojitos con onda o núcleo de luz.
-   Canvas 2D sin WebGL ni foto. Solo anima de verdad (≈30 cuadros/s) cuando pasa algo:
+   Canvas 2D, sin 3D. Solo anima de verdad (≈30 cuadros/s) cuando pasa algo:
    habla, escucha, piensa, parpadea, hace un gesto o cambia de ánimo. Quieta, dibuja
    unas 6 veces por segundo (respiración suave) y la pantalla casi no trabaja.
-   Misma API pública que el avatar completo.
+   El robotito (avatar-robot.js) hereda de acá el estado y el ritmo.
    ============================================================ */
 
 import { T as translate } from "./i18n.js";
-import { MOODS, ACTIVITY, GESTURES, NO_GESTURE, env } from "./avatar-svg.js";
+import { MOODS, ACTIVITY, GESTURES, NO_GESTURE, env } from "./avatar-moods.js";
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -50,7 +50,7 @@ export class LiteAvatar {
     this.ringAt = -9;
     this.poke = { amt: 0, vel: 0, happyUntil: -1, annoyedUntil: -1, count: 0, last: -9 };
     this.surpriseUntil = -1;
-    this.hair = { a: 0, v: 0 };   // lo tocan algunos gestos del avatar completo
+    this.antenna = { v: 0 };      // un gesto la sacude; solo el robotito la tiene
     this.monitorOn = false;
     this.lastActive = performance.now();
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -76,7 +76,7 @@ export class LiteAvatar {
     this.octx = this.off.getContext("2d");
   }
 
-  /* ---------- API (igual que el avatar completo) ---------- */
+  /* ---------- API ---------- */
 
   setMood(mood) {
     if (!MOODS[mood] || mood === this.mood) return;
@@ -122,10 +122,7 @@ export class LiteAvatar {
     this.onpoke?.();
   }
 
-  // Los gestos del avatar completo llaman a estos; acá alcanza con un anillo de luz.
-  ping() { this.ring(); }
-  burst() { this.ring(); }
-  glitch() {}
+  /** Anillo de luz: gestos, toques y cambios de ánimo. */
   ring() { this.ringAt = this.t; }
 
   wake() { this.lastActive = performance.now(); this.kick(); }
@@ -211,12 +208,12 @@ export class LiteAvatar {
     this.mouth = lerp(this.mouth, this.mouthIn, 1 - Math.exp(-dt * 18));
     this.input = lerp(this.input, this.inputIn, 1 - Math.exp(-dt * 12));
 
-    // gesto en curso (los mismos del avatar completo, traducidos a ojos y luz)
+    // gesto en curso (traducido a ojos y luz)
     const cur = this.gestures[0];
     this.g = NO_GESTURE;
     if (cur) {
       const g = GESTURES[cur.name];
-      if (!cur.started) { cur.started = true; try { g.start?.(this); } catch { /* efectos del avatar completo */ } }
+      if (!cur.started) { cur.started = true; g.start?.(this); }
       cur.p += dt / g.dur;
       if (cur.p >= 1) this.gestures.shift();
       else this.g = { ...NO_GESTURE, ...g.f(cur.p), w: env(cur.p, 0.14, 0.2) };

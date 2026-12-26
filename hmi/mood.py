@@ -38,7 +38,8 @@ ACTIONS = {
     "suspirar": "sigh",
     "guinar": "wink",
     "beso": "kiss",
-    "pelo": "hairflip",
+    "antena": "antenna",
+    "pelo": "antenna",          # así se llamaba antes: las charlas viejas lo siguen usando
     "mostrar": "present",
 }
 ACTIONS |= {v: v for v in ACTIONS.values()}

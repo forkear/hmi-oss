@@ -11,7 +11,7 @@ self.addEventListener("push", (e) => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     if (wins.some((w) => w.visibilityState === "visible")) return;     // la app está abierta: ya muestra la tarjeta
     await self.registration.showNotification(msg.title || "HMI", {
-      body: msg.body || "", icon: "/img/icon-192.png", badge: "/img/icon-192.png",
+      body: msg.body || "", icon: "/img/icon-192.png?v=3", badge: "/img/icon-192.png?v=3",
       tag: msg.data?.kind ? `${msg.data.kind}:${msg.data.id || msg.data.task || ""}` : undefined,
       data: msg.data || {},
     });

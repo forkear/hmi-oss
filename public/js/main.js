@@ -3,7 +3,7 @@
    ============================================================ */
 
 import { T, LANG, LOCALE, translateMessage, translatePage } from "./i18n.js";
-import { Avatar } from "./avatar.js";
+import { Avatar, STYLES } from "./avatar.js";
 import { VoicePlayer, Recorder, unlockAudio, resumeAudio, tapAudio, onAudioBlocked, micSupported, blobToBase64 } from "./audio.js";
 import { VoiceLoop } from "./conversation.js";
 import { renderMarkdown, setGallery } from "./markdown.js";
@@ -75,8 +75,8 @@ const state = {
 
 translatePage();
 
-// Estilo del agente principal (por dispositivo): "full" = la foto animada; "robot" = el robotito 3D; los demás ahorran batería.
-const avatar = new Avatar($("avatar"), $("particles"), store.get("avatarStyle", "full"));
+// Estilo del agente principal (por dispositivo): "robot" = el robotito 3D; los demás ahorran batería.
+const avatar = new Avatar($("avatar"), store.get("avatarStyle", "robot"));
 document.documentElement.dataset.avatar = avatar.style;
 const monitor = new Monitor({ root: $("monitor"), body: $("monitorBody"), title: $("monitorTitle") }, {
   onActivity: (turn, kind) => termActivity(turn, kind),
@@ -2442,7 +2442,7 @@ function syncStyleButtons() {
 function setAvatarStyle(id) {
   if (id === avatar.style) return;
   store.set("avatarStyle", id);
-  if (!avatar.setStyle(id)) return location.reload();   // avatar vectorial de respaldo
+  avatar.setStyle(id);
   document.documentElement.dataset.avatar = avatar.style;
   syncStyleButtons();
 }
@@ -2822,9 +2822,9 @@ el.loginForm.addEventListener("submit", async (e) => {
 /* ============================================================ loop de UI */
 
 function frame() {
-  // En modo ahorro, sin voz ni micrófono esto corre 10 veces por segundo en vez de 60.
+  // Sin voz ni micrófono esto corre 10 veces por segundo en vez de 60.
   const active = state.talk || player.playing || state.recording || performance.now() < state.fakeTalkUntil;
-  if (active || avatar.style === "full") requestAnimationFrame(frame);
+  if (active) requestAnimationFrame(frame);
   else setTimeout(frame, 100);
   if (state.talk) {
     loop.tick();
@@ -2834,7 +2834,7 @@ function frame() {
       toast(T("Modo conversación pausado: nadie habló en 3 minutos."), 4000);
     }
   }
-  avatar.setMouthShape?.(player.playing ? player.mouthShape() : null);
+  avatar.setMouthShape(player.playing ? player.mouthShape() : null);
   syncStopButton();
   if (player.playing) {
     avatar.setMouthLevel(player.level());
@@ -2936,8 +2936,9 @@ function applyAgent(a, announce = false) {
   el.app.dataset.agent = a.main ? "" : a.id;
   el.stage.style.setProperty("--agent-hue", a.main ? "0deg" : `${agentHue(a.id)}deg`);
   // El agente principal tiene su cara; un subagente se ve como el núcleo, con otro color.
-  const style = a.main ? store.get("avatarStyle", "full") : "core";
-  if (avatar.style !== style && avatar.setStyle(style)) document.documentElement.dataset.avatar = avatar.style;
+  const style = a.main ? store.get("avatarStyle", "robot") : "core";
+  avatar.setStyle(STYLES.includes(style) ? style : "robot");
+  document.documentElement.dataset.avatar = avatar.style;
   if (changed && announce) toast(T`Ahora hablás con ${a.name}.`, 2500);
 }
 

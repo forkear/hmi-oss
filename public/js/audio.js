@@ -182,7 +182,7 @@ export class VoicePlayer {
     const low = band(200, 600), f1 = band(600, 1100), mid = band(1100, 1700), hi = band(1700, 3400), sib = band(4000, 9000);
     const voiced = low + f1 + mid + hi + 1e-12;
     const level = this.level();
-    if (level < 0.05) return { open: 0, wide: 0, round: 0, teeth: 0 };
+    if (level < 0.05) return { open: 0, wide: 0, round: 0 };
     const sibR = sib / (voiced + sib), front = hi / voiced, openR = f1 / (low + f1 + 1e-12);
     const c01 = (v) => Math.min(1, Math.max(0, v));
     const teeth = c01((sibR - 0.45) / 0.25);
@@ -190,7 +190,6 @@ export class VoicePlayer {
       open: c01(level * (0.25 + 1.3 * openR) * (1 - 0.75 * teeth)),
       wide: c01((front - 0.2) / 0.25) * (1 - c01((openR - 0.4) / 0.25)) * (1 - teeth),
       round: c01((0.25 - front) / 0.2) * (1 - teeth),
-      teeth,
     };
   }
 
