@@ -1,5 +1,6 @@
 """Trabajador de la HMI (OpenCode directo): elegir tareas, armar el pedido, vueltas de verificación."""
 
+import json
 import dataclasses
 from pathlib import Path
 
@@ -102,6 +103,41 @@ def test_gives_up_after_max_rounds(monkeypatch, tmp_path):
     monkeypatch.setattr(worker, "_watch_loops", lambda *a: None)
     res = worker.run_task(worker.Job(task="t", agent="nova", node=""), {"id": "t", "title": "x", "workspace": str(tmp_path)})
     assert not res["ok"] and len(n) == worker.MAX_ROUNDS + 1 and "FALLÓ" in res["reason"]
+
+
+def test_cut_answer_thinks_less_instead_of_repeating(monkeypatch, tmp_path):
+    """El modelo gasta toda la respuesta pensando y no escribe nada: pedirle lo mismo da lo mismo."""
+    from hmi import effort, opencode_bridge
+    asked, levels = [], []
+
+    def fake_run(work, model, message, **k):
+        asked.append(message)
+        levels.append(json.loads(k["extra_env"]["OPENCODE_CONFIG_CONTENT"]).get("provider", {}).get("p", {}).get("models", {}).get("m", {}).get("options"))
+        if len(asked) < 3:
+            return {"session": "s1", "text": [], "tools": [], "finish": "length", "errors": [], "timed_out": False, "code": 0}
+        (Path(work) / "plano.svg").write_text("<svg/>")
+        return {"session": "s1", "text": ["listo"], "finish": "stop", "errors": [], "timed_out": False, "code": 0}
+
+    monkeypatch.setattr(effort, "known", lambda m: {"levels": {"off": {"think": 0}, "low": {"think": 1}, "high": {"think": 9}}, "default": "high"})
+    monkeypatch.setattr(effort, "chosen", lambda a: "")
+    monkeypatch.setattr(opencode_bridge, "run_opencode", fake_run)
+    monkeypatch.setattr(worker, "verify", lambda *a: (True, []))
+    monkeypatch.setattr(worker, "agent_card", lambda a: {"name": a, "description": "", "soul": "", "role": "dev"})
+    monkeypatch.setattr(worker, "model_for", lambda *a: "p/m")
+    monkeypatch.setattr(worker, "_watch_loops", lambda *a: None)
+    job = worker.Job(task="t", agent="nova", node="")
+    res = worker.run_task(job, {"id": "t", "title": "x", "workspace": str(tmp_path)})
+    assert res["ok"] and levels == [None, {"think": 1}, {"think": 0}]          # normal → poco → sin pensar
+    assert asked[1] == asked[2] == worker.CUT_SHORT and job.think == "off" and len(job.said) == 2
+
+
+def test_less_thinking_never_offers_an_unknown_level(monkeypatch):
+    from hmi import effort
+    monkeypatch.setattr(effort, "chosen", lambda a: "")
+    monkeypatch.setattr(effort, "known", lambda m: {"levels": {}, "default": ""})
+    assert effort.less("nova", "p/m") == ""
+    monkeypatch.setattr(effort, "known", lambda m: {"levels": {"off": {}}, "default": ""})
+    assert effort.less("nova", "p/m") == "off" and effort.less("nova", "p/m", "off") == ""
 
 
 def test_create_direct_agent(home, monkeypatch):
@@ -212,7 +248,7 @@ async def test_a_failed_task_goes_back_to_the_queue_by_itself(home, monkeypatch)
     assert did == ["reclaim", "comment"] * 2
     assert not await worker._again(job, task, bad, True)                               # a la tercera, que decida una persona
     await worker._finish(job, task, {**bad, "branched": True})
-    assert did[-1] == "block" and worker._tries()["t_1"] == {"n": 0, "waits": 0, "why": "fallan los tests", "branch": True, "fresh": False}
+    assert did[-1] == "block" and worker._tries()["t_1"] == {"n": 0, "waits": 0, "why": "fallan los tests", "branch": True, "fresh": False, "think": ""}
     for _ in range(worker.MODEL_WAITS):                                                  # sin modelo no gasta intentos
         assert await worker._again(job, task, {**bad, "wait": True}, True)
     assert worker._tries()["t_1"]["n"] == 0 and not await worker._again(job, task, {**bad, "wait": True}, True)

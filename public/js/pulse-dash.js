@@ -253,10 +253,11 @@ export class DashView extends PulsePanel {
       state.textContent = this._agentState(a)[3];
       if (r?.started && a.state !== "esperando") { state.prepend(mk("time"), " · "); state.firstChild.dataset.since = r.started; }
       else if (a.queued) state.append(T` · ${a.queued} en cola`);
-      line.textContent = t ? (r?.tool ? `${verb(r.tool)} ${r.tool_args || ""}` : a.state === "esperando" && t.now?.text ? t.now.text : t.title)
-        : eng?.state === "bad" || eng?.state === "sub" ? eng.note
-          : did ? [did.done ? T`${did.done} hechas` : "", T`${tokens(did.tokens)} tokens`].filter(Boolean).join(" · ") : T("sin actividad");
-      e.title = t?.title || "";
+      const swap = eng?.state === "sub", off = eng?.state === "bad";
+      e.classList.toggle("is-swap", swap || off);
+      line.textContent = swap ? T`No usa ${eng.wants}: ${eng.why}` : off && !t ? eng.note : t ? (r?.tool ? `${verb(r.tool)} ${r.tool_args || ""}` : a.state === "esperando" && t.now?.text ? t.now.text : t.title)
+        : did ? [did.done ? T`${did.done} hechas` : "", T`${tokens(did.tokens)} tokens`].filter(Boolean).join(" · ") : T("sin actividad");
+      e.title = [t?.title, swap || off ? eng.note : eng?.model].filter(Boolean).join(" · ");
     });
     const load = new Map((m.load || []).map((s) => [s.name, s]));
     sync(this.el.srv, this.servers, (s) => s.id, (s) => {

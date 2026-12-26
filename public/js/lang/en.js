@@ -2237,5 +2237,6 @@ export default {
  "No hay casi nada para limpiar: lo que ocupa el disco es otra cosa.": "There's almost nothing to clean: something else is using the disk.",
  "Queda poco disco.": "The disk is running low.",
  "Liberar": "Free up",
+ "No usa {0}: {1}": "Not using {0}: {1}",
  "Se pueden recuperar unos {0}: restos de versiones viejas de la HMI y la caché de construcción de Docker, que es de toda la máquina. Tus proyectos, charlas y respaldos no se tocan. La próxima actualización va a tardar más, por única vez.": "About {0} can be recovered: leftovers from old HMI versions and Docker's build cache, which is machine-wide. Your projects, chats and backups aren't touched. The next update will take longer, just once."
 };

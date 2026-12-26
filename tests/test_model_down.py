@@ -368,5 +368,6 @@ def test_team_shows_what_each_agent_runs_on(house, monkeypatch):
     D.mark(FREE, "quota", "sin cupo")
     r = run("orion")
     assert r["state"] == "sub" and r["local"] and r["model"] == "qwen" and "deepseek-free" in r["note"] and "sin cupo" in r["note"]
+    assert "deepseek-free" in r["wants"] and r["why"] == "sin cupo"
     house.ok = False
     assert run("orion")["state"] == "bad" and run("orion")["note"] == "sin cupo" and run("nova")["state"] == "bad"

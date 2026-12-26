@@ -578,7 +578,8 @@ async def t_agente_modelo(a: dict) -> str:
                                                   speaking()[0] if _caller.get() == "principal" else "", "asked")
     except team_actions.TeamError as e:
         raise ToolError(f"No se pudo: {e}") from None
-    return f"{r['name']} trabaja ahora con {r['model'] or 'el modelo predeterminado'}. Vale desde su próxima tarea."
+    return f"{r['name']} trabaja ahora con {r['model'] or 'el modelo predeterminado'}. Vale desde su próxima tarea." + (
+        f" Ojo, decíselo a la persona: ahora no puede usarlo ({r['why']}); hasta que pueda, trabaja con otro si hay." if r.get("why") else "")
 
 
 async def t_solicitudes(_: dict) -> str:

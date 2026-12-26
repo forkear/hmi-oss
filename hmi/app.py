@@ -1825,6 +1825,8 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
         else:
             r = await team_actions.set_agent_opencode(s("agent", 40), s("model", 200), client.user)
             message = T("{0} programa con {1}.", agents.label(r['name']), r['model'] or T("el modelo predeterminado"))
+            if r.get("why"):
+                message += " " + T("Ojo: ahora no puede usarlo ({0}). Hasta que pueda, trabaja con otro si hay.", r["why"])
     except (team.OpenCodeError, team_actions.TeamError, OSError, ValueError) as e:
         await client.send({"type": "team_done", "action": kind, "ok": False, "message": str(e)})
         return

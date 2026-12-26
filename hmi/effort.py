@@ -173,9 +173,19 @@ def choose(agent: str, level: str) -> str:
     return LABELS.get(level, "Normal")
 
 
-def for_run(agent: str, model: str) -> tuple[str, dict, str]:
-    """Para una corrida de OpenCode: (nivel que se aplica, configuración que se suma, variante a pedir)."""
-    level = chosen(agent)
+def less(agent: str, model: str, now: str = "") -> str:
+    """El nivel para pensar menos que ahora: "low" si lo hay, después el más bajo que acepte ("" = no hay menos)."""
+    k = known(model) if model else {"levels": {}, "default": ""}
+    now = now or chosen(agent) or k.get("default") or ""
+    top = ORDER.index(now) if now in ORDER else len(ORDER)
+    under = [lv for lv in ORDER if lv in k["levels"] and ORDER.index(lv) < top]
+    return "low" if "low" in under else under[0] if under else ""
+
+
+def for_run(agent: str, model: str, instead: str = "") -> tuple[str, dict, str]:
+    """Para una corrida de OpenCode: (nivel que se aplica, configuración que se suma, variante a pedir). instead: otro
+    nivel solo para esta tarea (ver less)."""
+    level = instead or chosen(agent)
     opts = known(model)["levels"].get(level) if level and model else None
     if not opts:
         return "", {}, ""

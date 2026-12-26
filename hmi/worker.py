@@ -266,6 +266,7 @@ class Job:
     folder: str = ""                     # dónde trabaja de verdad: el proyecto o su rama aparte
     step: str = "start"                  # start · work (OpenCode) · check (verificación) · rest (el servicio pidió esperar)
     silent: bool = False                 # se cortó porque OpenCode no daba señales
+    think: str = ""                      # pensaba de más y se cortaba: con este nivel sigue la tarea (ver effort.less)
     halted: bool = False                 # la detuvo una persona
     said: list = field(default_factory=list)      # avisos de la HMI sobre la corrida: [(cuándo, texto)]
 
@@ -355,7 +356,8 @@ async def _again(job: Job, task: dict, res: dict, branched: bool) -> bool:
         note = T("El intento {0} no salió: {1}. Lo reintenta solo.", n, res["reason"])
     if n > RETRIES or waits > MODEL_WAITS:
         return False
-    _set_try(task["id"], {"n": n, "waits": waits, "why": res["reason"][:1500], "branch": branched, "fresh": bool(res.get("fresh"))})
+    _set_try(task["id"], {"n": n, "waits": waits, "why": res["reason"][:1500], "branch": branched, "fresh": bool(res.get("fresh")),
+                          "think": job.think})
     said = "".join(f"{text}\n" for _, text in job.said)
     try:
         await run_hermes("kanban", "reclaim", task["id"])
@@ -736,6 +738,9 @@ AGAIN = """
 Esta tarea ya se intentó y no salió: {why}
 No empieces de cero: mirá qué quedó hecho en la carpeta (git status, git log, git diff) y seguí desde ahí. Si lo que falló fue la \
 forma de hacerlo, probá otra."""
+CUT_SHORT = """Tu respuesta anterior se cortó por larga y lo que no escribiste en un archivo se perdió. No vuelvas a pensar la solución \
+completa: tomá la primera que sirva y escribí ya los archivos, en una versión simple. Después mejorala por partes, con cambios chicos, \
+y cerrá con el resumen corto."""
 CARRY_ON = """El modelo que venía haciendo esta tarea dejó de responder y seguís vos (o volvió, y seguís). Mirá qué quedó hecho en la carpeta (git
 status, git diff), completá lo que falte del pedido y cerrá con el resumen corto."""
 
@@ -791,7 +796,7 @@ def run_task(job: Job, task: dict) -> dict:
     skilled, skills_at = skills.for_task(task.get("slug") or "", Path(workspace), job.container)
 
     def setup() -> tuple[dict, str]:
-        level, thinks, variant = effort.for_run(job.agent, job.model)            # cuánto piensa (Ajustes del agente)
+        level, thinks, variant = effort.for_run(job.agent, job.model, job.think)            # cuánto piensa (Ajustes del agente)
         usage.set_effort(task["id"], level)
         if sandbox.enabled():
             return run_config(workspace, key, {**(thinks or {}), **skilled})[0], variant
@@ -864,6 +869,9 @@ def run_task(job: Job, task: dict) -> dict:
                 problems.append(T("OpenCode dio error: ") + " | ".join(res["errors"][:2]))
             if not problems and not worked and res.get("code") and res.get("stderr"):
                 problems.append(T("OpenCode no llegó a trabajar: {0}", _last_error(res["stderr"])))
+            long = not problems and res.get("finish") == "length"      # llegó al largo máximo de una respuesta, casi siempre pensando
+            if long:
+                problems.append(T("la respuesta se cortó por larga") + ("" if changed else T(": se le fue en pensar y no escribió ningún archivo")))
             if not problems and not changed and not read_only(card):
                 problems.append(T("no cambió ningún archivo"))
             vok, report = verify(workspace, changed, card, task.get("slug") or "", known) if not problems else (False, [])
@@ -878,6 +886,12 @@ def run_task(job: Job, task: dict) -> dict:
             round_ += 1
             message = ("La verificación automática encontró problemas. Corregilos (son errores reales, no sugerencias) y "
                        "volvé a contestar con el resumen corto:\n- " + "\n- ".join(problems))
+            if long:                                  # repetirle lo mismo da lo mismo: piensa menos y va por partes
+                message = CUT_SHORT
+                if lower := effort.less(job.agent, job.model, job.think):
+                    job.think = lower
+                    job.say(T("Pensó tanto que la respuesta se cortó: sigue pensando menos y por partes."))
+                    env, variant = setup()
     finally:
         job.stop.set()
         mcp_server.revoke_token(key)
@@ -915,7 +929,7 @@ async def _finish(job: Job, task: dict, res: dict) -> None:
         log.warning("trabajador: no pude cerrar %s: %s", task["id"], e)
     # si la desbloquean, sigue desde lo que quedó hecho, con los intentos de nuevo en cero
     _set_try(task["id"], None if res["ok"] else {"n": 0, "waits": 0, "why": res["reason"][:1500], "branch": bool(res.get("branched")),
-                                                 "fresh": bool(res.get("fresh"))})
+                                                 "fresh": bool(res.get("fresh")), "think": job.think})
 
 
 async def _work(t: dict) -> None:
@@ -948,6 +962,7 @@ async def _work(t: dict) -> None:
         old = _tries().get(t["id"]) or {}
         if old:
             task["again"] = old.get("why") or ""
+            job.think = old.get("think") or ""
         if base.parent == projects.root().resolve():
             task["slug"] = base.name
             left = await asyncio.to_thread(_left_in, base) if old and not old.get("branch") else []

@@ -454,7 +454,9 @@ async def set_agent_opencode(name: str, model: str, who: str = "", how: str = "c
     _write_agent_model(name, model)
     model_log.chose(name, before, model_for(name), how, who)
     log.info("equipo: %s programa con %s", name, model or "el modelo predeterminado de OpenCode")
-    return {"name": name, "model": model}
+    from . import model_down, pulse
+    pulse.forget()                                      # que Estado lo muestre ya
+    return {"name": name, "model": model, "why": model_down.problem(model_for(name))}      # why: por ahora no puede usarlo
 
 
 def _write_agent_model(name: str, model: str) -> None:

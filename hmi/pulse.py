@@ -252,6 +252,12 @@ _telemetry: tuple[float, dict] | None = None
 TELEMETRY_TTL = 10
 
 
+def forget() -> None:
+    """Cambió algo que muestra la consola (el modelo de un agente): la próxima lectura es nueva."""
+    global _telemetry
+    _telemetry = None
+
+
 def telemetry(home: Path | None = None) -> dict:
     """Números de la consola: llamadas al modelo por minuto en la última hora, lo hecho en 24 h, la máquina y con qué
     modelo trabaja cada uno. Si algo no se puede leer, falta ese dato y el resto sigue."""
