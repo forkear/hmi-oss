@@ -42,6 +42,7 @@ RETRIES = 2                 # reintentos solos de una tarea que no salió, antes
 MODEL_WAITS = 10            # veces que vuelve a la cola a esperar un modelo que atiende y se cae
 NEEDS_YOU = 900             # sin modelo por algo que arregla una persona: a los tantos segundos se avisa
 CLAIM_TTL = 4 * 3600        # que el despachador de Hermes no la dé por abandonada mientras trabaja
+SAME_FAULT = 18             # revisiones de los planos seguidas con el mismo problema (a las 5, 10 y 15 ya se le dio una salida)
 LOOP_TIMES = 5              # la misma acción seguida tantas veces = trabado
 READ_ONLY_ROLES = {"security", "review", "research"}
 
@@ -643,7 +644,7 @@ def _change_model(job: Job, v: dict, tried: set[str]) -> str:
 
 def _watch_loops(job: Job, workspace: str) -> None:
     """Mira los pasos de OpenCode mientras trabaja; si repite la misma acción o no da señales, corta la corrida."""
-    from . import live, sandbox, services
+    from . import live, mcp_server, sandbox, services
     after, looks = 0, 0
     calls: list[tuple] = []
     seen, using = time.time(), {}                 # última señal, y en qué anda cada herramienta
@@ -673,8 +674,11 @@ def _watch_loops(job: Job, workspace: str) -> None:
             if it.get("kind") == "call" and it.get("status") in ("completed", "error"):
                 calls.append((it.get("tool"), it.get("args")))
         tail = calls[-LOOP_TIMES:]
-        if len(tail) == LOOP_TIMES and len(set(tail)) == 1:
-            job.why_stopped = T("repetía lo mismo ({0}: {1})", tail[0][0], str(tail[0][1])[:80])
+        turns = mcp_server.stuck(job.task)       # cada edición es distinta, pero el problema es el mismo
+        if turns >= SAME_FAULT or (len(tail) == LOOP_TIMES and len(set(tail)) == 1):
+            job.why_stopped = (T("lleva {0} revisiones con el mismo problema en los planos", turns) if turns >= SAME_FAULT
+                               else T("repetía lo mismo ({0}: {1})", tail[0][0], str(tail[0][1])[:80]))
+            mcp_server.forget_stuck(job.task)
             log.warning("trabajador: %s %s: %s", job.task, job.agent, job.why_stopped)
             if job.container:
                 sandbox.kill(job.container)

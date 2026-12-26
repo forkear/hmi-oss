@@ -17,6 +17,8 @@ RUN apt-get update \
       openscad \
       chromium fonts-dejavu-core fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
+# Aparte, para no rehacer lo de arriba al actualizar. poppler: las páginas de un PDF como imagen, para verlo en la app
+RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
 
 # Usuario igual al de la máquina (los archivos que crea quedan a su nombre). La imagen base trae "pn" con uid 1000.
 RUN set -e; \

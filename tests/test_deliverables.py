@@ -184,3 +184,22 @@ def test_reference_photos(home, monkeypatch):
     text = worker.build_prompt({"id": "t1", "title": "Tapa", "workspace": str(base)}, card)
     assert "foto-2.png" in text and "mirar" in text
     assert "Fotos de referencia" not in worker.build_prompt({"id": "t1", "title": "x", "workspace": str(home)}, card)
+
+
+def test_a_pdf_is_seen_page_by_page(home, monkeypatch):
+    projects.create("Casa", "", "house")
+    base = projects.path_of("casa")
+    (base / "salida").mkdir(exist_ok=True)
+    (base / "salida/planos.pdf").write_bytes(b"%PDF-1.7 x")
+    calls = []
+
+    def run(cmd, *, files=None, take="", **k):
+        calls.append(cmd[-1])
+        return sandbox.Result(0, "Pages:           2\n", "", data=PNG)
+    monkeypatch.setattr(sandbox, "run_tool", run)
+    assert D.page("casa", "salida/planos.pdf", 2) == (PNG, 2) == D.page("casa", "salida/planos.pdf", 2) and len(calls) == 1
+    assert "-f 2 -l 2" in calls[0]
+    monkeypatch.setattr(sandbox, "run_tool", lambda *a, **k: sandbox.Result(1, "", "Syntax Error", data=b""))
+    for bad in ("salida/planos.pdf", "AGENTS.md", "../x.pdf"):
+        with pytest.raises(projects.ProjectError):
+            D.page("casa", bad, 1)

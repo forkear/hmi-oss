@@ -1579,6 +1579,37 @@ export class TeamView {
     return box;
   }
 
+  /** Un PDF, hoja por hoja como imagen: los teléfonos no lo muestran adentro de una página. Tocar una hoja la agranda. */
+  pdfView(slug, path) {
+    const key = `${slug}:${path}`;
+    if (this._piece?.key === key) return this._piece.box;
+    this._piece?.stop?.();
+    const urls = [], list = h("div.tv-pdf__list"), wait = skeleton("box", 1);
+    const box = h("div.tv-pdf", h("p.tv-hint", T("Tocá una hoja para agrandarla.")), list, wait);
+    const mine = this._piece = { key, box, stop: () => urls.forEach((u) => URL.revokeObjectURL(u)) };
+    const step = 10;
+    const load = async (n) => {
+      const r = await fetch(`/api/project/${encodeURIComponent(slug)}/page?path=${encodeURIComponent(path)}&n=${n}`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+      const total = Number(r.headers.get("X-Pages")) || n, blob = await r.blob();
+      if (this._piece !== mine) return;
+      const url = URL.createObjectURL(blob);
+      urls.push(url);
+      const sheet = h("button.tv-pdf__page", { type: "button", "aria-label": T`Hoja ${n} de ${total}: agrandar o achicar`, on: { click: (e) => {
+        const at = sheet.getBoundingClientRect(), x = e.detail ? (e.clientX - at.left) / at.width : 0.4, y = e.detail ? (e.clientY - at.top) / at.height : 0.4;
+        if (!sheet.classList.toggle("is-big")) return;
+        sheet.scrollTo(x * sheet.scrollWidth - sheet.clientWidth / 2, y * sheet.scrollHeight - sheet.clientHeight / 2);      // queda a la vista donde se tocó
+      } } }, h("img", { src: url, alt: T`Hoja ${n} de ${total}` }));
+      list.append(sheet);
+      if (n >= total) return wait.remove();
+      if (n % step) return load(n + 1);
+      wait.replaceWith(h("button.tv-btn.tv-btn--wide", { type: "button", on: { click: (e) => { e.currentTarget.replaceWith(wait); load(n + 1).catch(fail); } } }, T`Ver más hojas (${total - n})`));
+    };
+    const fail = (e) => { if (this._piece === mine) { wait.replaceWith(this.empty(T`No se pudo mostrar: ${e.message}`)); this._piece = null; } };
+    load(1).catch(fail);
+    return box;
+  }
+
   codeBrowser(slug) {
     const path = this.codePath.get(slug) || "";
     const key = `${slug}:${path}`;
@@ -1600,6 +1631,7 @@ export class TeamView {
     const f = this.files.get(`${s.id}:${s.path}@${s.version || ""}`);
     let body;
     if (/\.(stl|svg|png|jpe?g|webp|gif)$/i.test(s.path) && !s.version && !f?.blocked) body = this.pieceView(s.id, s.path);
+    else if (/\.pdf$/i.test(s.path) && !s.version && !f?.blocked) body = this.pdfView(s.id, s.path);
     else if (!f) body = skeleton("text", 14);
     else if (f.blocked) body = this.empty(f.blocked);
     else if (f.binary) body = this.empty(T`Archivo binario (${size(f.size)}): no se muestra.`);

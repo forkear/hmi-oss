@@ -287,6 +287,19 @@ async def project_pdf(slug: str, path: str, request: Request):
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote(Path(path).stem)}.pdf", "Cache-Control": "private, no-store"})
 
 
+@app.get("/api/project/{slug}/page")
+async def project_page(slug: str, path: str, request: Request, n: int = 1):
+    """Una hoja de un PDF del proyecto, como imagen (deliverables.page)."""
+    if no := _no_files(request):
+        return no
+    from . import deliverables, sandbox
+    try:
+        data, total = await asyncio.to_thread(deliverables.page, slug, path[:400], n)
+    except (projects.ProjectError, sandbox.SandboxError, OSError, ValueError) as e:
+        return JSONResponse({"error": str(e)}, status_code=422)
+    return Response(data, media_type="image/png", headers={"X-Pages": str(total), "Cache-Control": "private, no-store"})
+
+
 @app.get("/api/project/{slug}/file")
 async def project_download(slug: str, path: str, request: Request):
     """Descarga de un archivo de un proyecto (un informe, un STL). Siempre como adjunto: lo escribió un agente y no se

@@ -258,3 +258,33 @@ def pdf(slug: str, rel: str, lang: str = "es") -> bytes:
             _pdfs.pop(next(iter(_pdfs)))
         _pdfs[key] = r.data
         return r.data
+
+
+# ---------------------------------------------------------------- ver un PDF en la app
+# Los navegadores de los teléfonos no muestran un PDF adentro de una página: se le da cada hoja como imagen. El archivo lo
+# escribió un agente (o quien sabe quién): se abre en el entorno aislado, nunca en la app.
+
+MAX_PDF, PAGE_PIXELS = 40_000_000, 2400
+_pages: dict[tuple, tuple[bytes, int]] = {}
+_pages_lock = threading.Lock()
+
+
+def page(slug: str, rel: str, n: int) -> tuple[bytes, int]:
+    """La hoja `n` (desde 1) de un PDF del proyecto en PNG, y cuántas tiene."""
+    from . import projects, sandbox
+    f = projects.download(slug, rel)
+    if f.suffix.lower() != ".pdf" or f.stat().st_size > MAX_PDF:
+        raise projects.ProjectError(T("ese PDF no se puede mostrar: descargalo"))
+    data, n = f.read_bytes(), max(1, min(int(n), 9999))
+    key = (hashlib.sha256(data).digest(), n)
+    with _pages_lock:
+        if key not in _pages:
+            r = sandbox.run_tool(["sh", "-c", f"cd {{dir}} && pdfinfo in.pdf | grep ^Pages: && pdftoppm -f {n} -l {n} -scale-to {PAGE_PIXELS} -singlefile -png in.pdf out"],
+                                 timeout=60, take="out.png", files={"in.pdf": data})
+            total = re.search(r"^Pages:\s+(\d+)", r.stdout, re.M)
+            if not r.data.startswith(b"\x89PNG") or not total:
+                raise projects.ProjectError(T("ese PDF no se puede mostrar: descargalo"))
+            while len(_pages) >= 24:
+                _pages.pop(next(iter(_pages)))
+            _pages[key] = (r.data, int(total[1]))
+        return _pages[key]

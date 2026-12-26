@@ -19,6 +19,7 @@ import json
 import logging
 import re
 import secrets
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -746,8 +747,65 @@ async def a_mirar(a: dict, key: dict) -> str:
 async def a_casa(_: dict, key: dict) -> str:
     """Los planos de una casa: ¿cierra lo que describió? Sin dibujar nada (los dibujos salen al cerrar la tarea)."""
     from . import house
-    ok, text = await asyncio.to_thread(house.review, Path(key.get("workspace") or "/nada"))
-    return text + ("\nLos planos y la maqueta los dibuja el sistema al cerrar la tarea." if ok else "")
+    base, task = Path(key.get("workspace") or "/nada"), str(key.get("task") or "")
+    ok, text = await asyncio.to_thread(house.review, base)
+    if ok:
+        _same_fault.pop(task, None)
+        return text + "\nLos planos y la maqueta los dibuja el sistema al cerrar la tarea: no corras ni edites programas de dibujo que haya en el proyecto."
+    times = _stuck(task, text)
+    if times and times % STUCK == 0:             # retocar no alcanza: que lo rehaga desde algo que cierra
+        text += (f"\n\nYA VAN {times} REVISIONES CON EL MISMO PROBLEMA. Seguir retocando no lo resuelve: llamá a `distribuir_casa` con la lista completa de "
+                 "ambientes y sus medidas, y acomoda la casa entera de nuevo.")
+    return text
+
+
+async def a_distribuir(a: dict, key: dict) -> str:
+    """La casa acomodada desde la lista de ambientes (house_plan). En otro proceso: son segundos de cálculo y la app sigue atendiendo."""
+    base = Path(key.get("workspace") or "/nada")
+    if not base.is_dir():
+        raise ToolError("esta tarea no tiene una carpeta de trabajo")
+    ask = json.dumps({"base": str(base), "casa": {k: a.get(k) for k in ("nombre", "plantas", "muros", "terreno", "supuestos") if a.get(k) is not None}})
+    p = await asyncio.create_subprocess_exec(sys.executable, "-m", "hmi.house_plan", cwd=str(Path(__file__).resolve().parent.parent),
+                                             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    try:
+        out, err = await asyncio.wait_for(p.communicate(ask.encode()), 60)
+    except asyncio.TimeoutError:
+        p.kill()
+        raise ToolError("tardó demasiado: probá con menos ambientes") from None
+    try:
+        got = json.loads(out)
+    except ValueError:
+        log.error("distribuir_casa: %s", err.decode(errors="replace")[-600:])
+        raise ToolError("no pude acomodar la casa") from None
+    if got.get("error"):
+        raise ToolError(got["error"])
+    text = "Listo: la distribución está TERMINADA y guardada en planos/casa.json, con todos los ambientes, puertas y ventanas. No la reescribas ni la retoques, salvo que falte algo que pidió la persona. " + await a_casa({}, key)
+    if got["notes"]:
+        text += "\nContale a la persona estos cambios de medida (hicieron falta para que encaje):\n- " + "\n- ".join(got["notes"])
+    return text
+
+
+STUCK = 5                                       # tantas revisiones seguidas con el mismo problema
+_same_fault: dict[str, tuple[str, int]] = {}
+
+
+def _stuck(task: str, text: str) -> int:
+    """Cuántas veces seguidas lleva esa tarea con el mismo problema (el primero de la lista), aunque cambien los números."""
+    line = next((ln for ln in text.splitlines() if ln.startswith("- ")), text)
+    fault = re.sub(r"[\d.,]+", "#", line)[:120]
+    was, times = _same_fault.get(task, ("", 0))
+    if task not in _same_fault and len(_same_fault) > 200:
+        _same_fault.clear()
+    _same_fault[task] = (fault, times + 1 if fault == was else 1)
+    return _same_fault[task][1]
+
+
+def stuck(task: str) -> int:
+    return _same_fault.get(task, ("", 0))[1]
+
+
+def forget_stuck(task: str) -> None:
+    _same_fault.pop(task, None)
 
 
 async def a_base(a: dict, key: dict) -> str:
@@ -782,6 +840,17 @@ AGENT_TOOLS = [
          "", a_mirar, who=("agente",)),
     Tool("revisar_casa", "Solo en proyectos de planos de casas: revisa planos/casa.json en un segundo y te dice qué no cierra (ambientes encimados, puertas "
          "que no entran, falta de ventanas) o, si cierra, cuánto mide libre cada ambiente. Usala después de cada cambio.", _obj({}, []), "", a_casa, who=("agente",)),
+    Tool("distribuir_casa", "Solo en proyectos de planos de casas: le das la lista de ambientes con sus medidas y acomoda la casa entera (ubicación, muros, puertas, "
+         "ventanas, escalera). Escribe planos/casa.json ya controlado. Usala primero, siempre: no ubiques los ambientes vos.",
+         _obj({"nombre": S, "plantas": {"type": "array", "description": "De abajo hacia arriba", "items": {"type": "object", "properties": {
+             "nombre": S, "ambientes": {"type": "array", "items": {"type": "object", "properties": {
+                 "nombre": S, "ancho": {"type": "number", "description": "metros; si la persona no lo dijo, no lo pongas y se usa uno habitual"}, "largo": {"type": "number", "description": "metros"},
+                 "tipo": {"type": "string", "enum": ["interior", "exterior", "escalera"], "description": "exterior: galería, patio, terraza"},
+                 "suite_de": {"type": "string", "description": "solo baños o vestidores privados: el nombre del dormitorio al que pertenecen"}}, "required": ["nombre"]}}},
+             "required": ["nombre", "ambientes"]}},
+             "terreno": {"type": "object", "description": "solo si la persona dio sus medidas, en metros", "properties": {"ancho": {"type": "number"}, "largo": {"type": "number"}}, "required": ["ancho", "largo"]},
+             "supuestos": {"type": "array", "items": S, "description": "lo que decidiste sin que te lo dijeran"}}, ["plantas"]),
+         "", a_distribuir, who=("agente",)),
     Tool("base_de_datos", "Crea (si no existe) una base PostgreSQL propia del proyecto y deja DATABASE_URL en su .env.",
          _obj({}, []), "", a_base, who=("agente",)),
 ]

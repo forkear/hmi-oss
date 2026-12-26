@@ -206,6 +206,8 @@ def read(data) -> tuple[House, list[str], list[str]]:
         todo.append((fl, _list(fd, "puertas", fl.name, MAX_OPENINGS), _list(fd, "ventanas", fl.name, MAX_OPENINGS)))
     if not house.floors:
         raise Problem(T("no tiene plantas"))
+    if len(house.floors) > 1 and house.height > 4:       # casi siempre es el alto de toda la casa: agranda la escalera y no entra nada
+        bad.append(T("muros: `alto` es el de UNA planta, de piso a techo, no el de la casa entera. Dice {0} m: poné 2.6 o 2.7", f"{house.height:.2f}"))
     for below, fl in zip(house.floors, house.floors[1:]):
         _stack(below, fl)
     for fl, doors, windows in todo:
@@ -432,7 +434,8 @@ def _place(fl: Floor, doors: list, windows: list, bad: list[str]) -> None:
             bad.append(T("{0}: {1} m de ancho es muy poco", what, f"{width:.2f}"))
             continue
         if width > room + 0.011:
-            bad.append(T("{0}: mide {1} m y ese muro tiene {2} m libres", what, f"{width:.2f}", f"{room:.2f}"))
+            bad.append(T("{0}: mide {1} m y ese muro tiene {2} m libres", what, f"{width:.2f}", f"{room:.2f}")
+                       + ". " + T("Esos dos ambientes se tocan solo en ese tramo: cambiá los anchos para que coincidan más, o sacá esta puerta y poné otra. {0}", _borders(fl, a)))
             continue
         o = Opening(kind, wall, 0, min(width, room))
         if window:
@@ -666,13 +669,38 @@ def _check(house: House, bad: list[str], warn: list[str]) -> None:
             if a[0] < x - 0.06 or a[1] < y - 0.06 or a[2] > x2 + 0.06 or a[3] > y2 + 0.06:
                 over = {"oeste": x - a[0], "sur": y - a[1], "este": a[2] - x2, "norte": a[3] - y2}
                 (bad if max(over.values()) > 1.5 else warn).append(T("{0}: sobresale de la planta de abajo ({1}). Poné la escalera en la misma punta y en la misma franja que abajo, o achicá la planta",
-                              fl.name, ", ".join(f"{v:.2f} m al {k}" for k, v in over.items() if v > 0.06)))
+                              fl.name, ", ".join(f"{v:.2f} m al {k}" for k, v in over.items() if v > 0.06)) + _shift(house, floors[0], fl, over))
         if house.plot:
             pw, ph, px, py = house.plot
             e = house.outer
             if px + (x2 - x) + e > pw + 0.01 or py + (y2 - y) + e > ph + 0.01:
                 bad.append(T("la casa ({0} × {1} m, desde casa_x {2}, casa_y {3}) se sale del terreno de {4} × {5} m",
                              f"{x2 - x + e:.2f}", f"{y2 - y + e:.2f}", f"{px:g}", f"{py:g}", f"{pw:g}", f"{ph:g}"))
+
+
+def _sides(house: House, fl: Floor) -> dict | None:
+    """Cuántos metros libres hay a cada lado de la escalera, hasta el muro de afuera."""
+    r = next((r for r in fl.rooms if r.kind == "escalera"), None)
+    if not r:
+        return None
+    x, y, x2, y2 = fl.box()
+    walls = (house.outer + house.inner) / 2
+    return {k: max(0.0, round(v - walls, 2)) for k, v in {"oeste": r.x - x, "sur": r.y - y, "este": x2 - r.x2, "norte": y2 - r.y2}.items()}
+
+
+def _shift(house: House, below: Floor, fl: Floor, over: dict) -> str:
+    """Las plantas se apoyan por la escalera: dice cuánto va a cada lado para que la de arriba quede sobre la de abajo."""
+    a, b = _sides(house, below), _sides(house, fl)
+    if not a or not b or not fl.rows:
+        return ""
+    out = []
+    for p, q in (("oeste", "este"), ("sur", "norte")):
+        if max(over[p], over[q]) <= 0.06:
+            continue
+        what = T("en su franja, los ambientes") if p == "oeste" else T("las franjas")
+        out.append(T("Abajo hay {0} m al {1} de la escalera y {2} m al {3}; arriba pusiste {4} y {5}. Hacé que arriba {6} de antes de la escalera (al {1}) sumen {0} m y que no pasen de {2} m después",
+                     f"{a[p]:.2f}", p, f"{a[q]:.2f}", q, f"{b[p]:.2f}", f"{b[q]:.2f}", what))
+    return ". " + ". ".join(out) if out else ""
 
 
 def _same(p: Room, q: Room) -> bool:

@@ -1254,3 +1254,10 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 .tv-imp__i svg { width: 18px; height: 18px; fill: none; stroke: var(--cyan); stroke-width: 1.7; }
 .tv-imp__i { display: inline-flex; }
 .tv-imp__dir b { flex: 1; }
+
+/* un PDF, hoja por hoja */
+.tv-pdf, .tv-pdf__list { display: grid; gap: 12px; }
+.tv-pdf__page { display: block; width: 100%; padding: 0; border: 1px solid var(--stroke); border-radius: var(--r-sm); background: #fff; overflow: auto; cursor: zoom-in; }
+.tv-pdf__page img { display: block; width: 100%; height: auto; }
+.tv-pdf__page.is-big { cursor: zoom-out; max-height: 78vh; }
+.tv-pdf__page.is-big img { width: max(1600px, 200%); max-width: none; }

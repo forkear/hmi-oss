@@ -195,8 +195,12 @@ KINDS["cad"] = {"label": "Piezas 3D y planos (CAD)", "preview": None, "requireme
 KINDS["house"] = {"label": "Planos de casas", "preview": None, "requirements": "",
     "rules": "- La casa entera se describe en UN archivo, `planos/casa.json`. Vos decidís la distribución; los dibujos los hace el sistema al cerrar la "
              "tarea, en `salida/`: láminas en PDF y SVG a escala, DXF con capas y cotas, y maqueta 3D en STL (cada planta sin techo y la casa "
-             "completa). No dibujes ni programes nada, y no toques `salida/`.\n"
-             "- Cada planta se parte en `franjas`, de sur a norte. Cada franja cruza la casa y tiene su `largo` (norte-sur) y sus `ambientes`, de oeste "
+             "completa). No dibujes ni programes nada, y no toques `salida/`. Si el proyecto tiene programas o dibujos de antes (`.py`, `.scad`, planos "
+             "fuera de `salida/`), no los corras ni los corrijas: ya no valen.\n"
+             "- Empezá SIEMPRE por la herramienta `distribuir_casa`: le das cada planta con la lista de ambientes y sus medidas, y ella los ubica, pone puertas, "
+             "ventanas y escalera, y deja `planos/casa.json` cerrado. Usá las medidas que pidió la persona; lo que no dijo dejalo sin medida, que se usa una "
+             "habitual, y anotalo en `supuestos`. Un baño en suite lleva `suite_de` con el nombre de su dormitorio. No agregues ambientes que no pidieron, salvo la escalera.\n"
+             "- Lo que sigue explica el archivo, por si hay que retocarlo. Cada planta se parte en `franjas`, de sur a norte. Cada franja cruza la casa y tiene su `largo` (norte-sur) y sus `ambientes`, de oeste "
              "a este, cada uno con su `ancho`. No pongas coordenadas: las posiciones y los muros los calcula el sistema.\n"
              "- Las medidas son en metros y LIBRES, de pared a pared: las que pidió la persona, tal cual. Al ambiente que no lleva `ancho` le toca lo "
              "que falta para llegar a la franja más larga (sirve para pasillos y halls).\n"
@@ -211,10 +215,10 @@ KINDS["house"] = {"label": "Planos de casas", "preview": None, "requirements": "
              "- `puertas`: `entre` lleva los dos ambientes, o uno y `afuera`. Su `tipo` es `puerta`, `corrediza` o `abierto` (un paso sin hoja; sin `ancho`, "
              "saca el muro entero). `ventanas`: `en` y `lado` (norte, sur, este, oeste). Son opcionales `ancho`, `desde` (metros desde la punta oeste o sur del "
              "muro) y `abre_hacia`: si no los ponés, el sistema les busca lugar.\n"
-             "- También opcionales: `terreno` (`ancho`, `largo`, `casa_x`, `casa_y`: de los límites oeste y sur a la casa), `muros` (`exterior`, `interior`, `alto`), "
+             "- También opcionales: `terreno` (`ancho`, `largo`, `casa_x`, `casa_y`: de los límites oeste y sur a la casa), `muros` (`exterior`, `interior`, `alto`: el de una planta, de piso a techo), "
              "`norte` (grados), `escala`, `supuestos` (lista de lo que decidiste sin que te lo dijeran).\n"
-             "- No resuelvas la distribución de cabeza. Escribí enseguida una primera versión con todos los ambientes, usá la herramienta `revisar_casa` y corregí lo "
-             "que te diga, de a poco, hasta que cierre. Si dos ambientes no se tocan, cambiá el orden en la franja. Después compará las medidas libres con lo pedido."}
+             "- Para cambiar algo de una casa ya hecha: si es de medidas, ambientes o plantas, volvé a llamar a `distribuir_casa` con la lista completa; si es "
+             "una puerta, una ventana o un nombre, editá `planos/casa.json`. Después de cada cambio, `revisar_casa`."}
 
 
 HOUSE_WORDS = r"\b(planos?|planta|plan[oi]metr[ií]a|maqueta|floor ?plans?)\b.{0,40}\b(casas?|viviendas?|departamentos?|caba[nñ]as?|d[uú]plex|houses?|apartments?)\b"

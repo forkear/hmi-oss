@@ -314,3 +314,130 @@ def test_new_roles_write_and_are_recognised():
     for role in ("architect", "designer"):
         assert not worker.read_only({"role": role}) and "{name}" in A.SOULS[role]
         assert team._CLASS_HINTS and next(k for k, rx in team._CLASS_HINTS if __import__("re").search(rx, A.ROLES[role]["description"].lower())) == role
+
+
+def shifted() -> dict:
+    """El caso real que trabó a un agente: abajo la escalera va tercera; arriba, primera."""
+    A = lambda n, a=None, **k: {"nombre": n, **({"ancho": a} if a else {}), **k}      # noqa: E731
+    return {"muros": {"exterior": 0.2, "interior": 0.2}, "plantas": [
+        {"nombre": "Planta baja", "franjas": [
+            {"largo": 8, "ambientes": [A("Living", 12.3)]},
+            {"largo": 4, "ambientes": [A("Recibidor", 3), A("Cocina", 4), A("Escalera", 1.7, tipo="escalera"), A("Lavadero", 3)]}],
+         "puertas": [{"entre": ["Recibidor", "afuera"], "lado": "oeste"}, *[{"entre": ["Living", x]} for x in ("Recibidor", "Cocina", "Escalera", "Lavadero")]],
+         "ventanas": [{"en": "Living", "lado": "sur"}, {"en": "Cocina", "lado": "norte"}, {"en": "Lavadero", "lado": "este"}]},
+        {"nombre": "Planta alta", "franjas": [
+            {"largo": 1.2, "ambientes": [A("Pasillo", 12.3)]},
+            {"largo": 4, "ambientes": [A("Escalera", 1.7, tipo="escalera"), A("Dormitorio 1", 10.4)]}],
+         "puertas": [{"entre": ["Escalera", "Pasillo"], "tipo": "abierto", "ancho": 1.2}, {"entre": ["Pasillo", "Dormitorio 1"]}],
+         "ventanas": [{"en": "Dormitorio 1", "lado": "norte"}]}]}
+
+
+def test_a_shifted_floor_says_how_much_goes_before_the_stairs():
+    d = shifted()
+    says = bad(d)
+    assert "sobresale" in says and "Abajo hay 7.20 m al oeste de la escalera y 3.00 m al este; arriba pusiste 0.00 y 10.40" in says
+    d["plantas"][1]["franjas"][1]["ambientes"] = [{"nombre": "Dormitorio 1", "ancho": 7.2}, {"nombre": "Escalera", "tipo": "escalera", "ancho": 1.7},
+                                                  {"nombre": "Guardado", "ancho": 3}]       # hacer lo que dice, alcanza
+    d["plantas"][1]["puertas"].append({"entre": ["Pasillo", "Guardado"]})
+    assert bad(d) == ""
+
+
+def test_the_height_is_of_one_floor():
+    d = shifted()
+    d["muros"] = {"alto": 5.5}
+    assert "UNA planta" in bad(d)
+    d["plantas"].pop()
+    assert "UNA planta" not in bad(d)
+
+
+def test_going_in_circles_gets_a_way_out(tmp_path, monkeypatch):
+    import asyncio
+    from hmi import live, mcp_server, sandbox, worker
+    (tmp_path / "planos").mkdir()
+    key = {"workspace": str(tmp_path), "task": "t_vueltas"}
+    d = shifted()
+    says = []
+    for i in range(worker.SAME_FAULT):
+        d["plantas"][1]["franjas"][1]["ambientes"][1]["ancho"] = 10.4 - i / 10           # cada vez un número distinto
+        (tmp_path / H.FILE).write_text(json.dumps(d))
+        says.append(asyncio.run(mcp_server.a_casa({}, key)))
+    assert [i + 1 for i, s in enumerate(says) if "MISMO PROBLEMA" in s] == [5, 10, 15] and "distribuir_casa" in says[4]
+    monkeypatch.setattr(live, "opencode_steps", lambda *a: ([], 0))
+    killed = []
+    monkeypatch.setattr(sandbox, "kill", killed.append)
+    job = worker.Job(task="t_vueltas", agent="orion", node="", container="c", step="work")
+    ticks = iter([False, True])
+    job.stop = type("S", (), {"wait": lambda self, s: next(ticks), "is_set": lambda self: False})()
+    worker._watch_loops(job, str(tmp_path))
+    assert killed == ["c"] and "18" in job.why_stopped and mcp_server.stuck("t_vueltas") == 0
+    (tmp_path / H.FILE).write_text(projects.HOUSE_EXAMPLE)
+    assert "La casa cierra" in asyncio.run(mcp_server.a_casa({}, key))
+
+
+def rooms(*items) -> list:
+    return [{"nombre": n, "ancho": w, "largo": l, **dict([k])} if k else {"nombre": n, "ancho": w, "largo": l} for n, w, l, k in items]
+
+
+HOUSES = {
+    "dos plantas": [rooms(("Recibidor", 3, 3, None), ("Cocina", 4, 4, None), ("Living comedor", 12, 8, None), ("Galería", 12, 2, ("tipo", "exterior")), ("Lavadero", 3, 3, None),
+                          ("Habitación de servicio", 3, 3, None), ("Baño de servicio", 1.8, 2.4, ("suite_de", "Habitación de servicio"))),
+                    rooms(*[x for i in (1, 2, 3) for x in ((f"Dormitorio {i}", 3.6, 3.6, None), (f"Baño {i}", 1.8, 2.4, ("suite_de", f"dormitorio {i}")))])],
+    "una planta": [rooms(("Living", 6, 5, None), ("Cocina", 3.5, 3, None), ("Dormitorio 1", 4, 3.5, None), ("Dormitorio 2", 3, 3, None), ("Baño", 1.8, 2.4, None),
+                         ("Baño en suite", 1.8, 2.4, ("suite_de", "Dormitorio 1")), ("Patio", 6, 3, ("tipo", "exterior")))],
+    "un ambiente": [rooms(("Cabaña", 5, 4, None))]}
+
+
+@pytest.mark.parametrize("name", HOUSES)
+def test_rooms_are_arranged_into_a_house_that_works(name, tmp_path, monkeypatch):
+    from hmi import house_plan as P
+    monkeypatch.setattr(P, "TIME", 6.0)
+    P.write(tmp_path, {"muros": {"alto": 5.5}, "supuestos": ["algo"], "plantas": [{"nombre": f"Planta {i}", "ambientes": r} for i, r in enumerate(HOUSES[name])]})
+    house, wrong, _ = H.read(json.loads((tmp_path / H.FILE).read_text()))
+    assert wrong == [] and "algo" in house.notes
+    for fl, asked in zip(house.floors, HOUSES[name]):
+        have = {r.key: H.clear(fl, r) for r in fl.rooms}
+        for a in asked:
+            got = have[H.norm(a["nombre"])]              # están todos, y ninguno más chico que lo pedido
+            assert a.get("tipo") or min(got) >= min(a["ancho"], a["largo"]) - 0.3
+            if a.get("suite_de"):                        # al baño en suite se entra solo por su dormitorio
+                doors = [o.wall for o in fl.openings if o.kind != "ventana" and H.norm(a["nombre"]) in {x.key for x in (o.wall.low, o.wall.high) if x}]
+                assert len(doors) == 1 and {doors[0].low.key, doors[0].high.key} == {H.norm(a["nombre"]), H.norm(a["suite_de"])}
+
+
+def test_arranging_from_the_tool(tmp_path):
+    import asyncio
+    from hmi import mcp_server
+    key = {"workspace": str(tmp_path), "task": "t_d"}
+    says = asyncio.run(mcp_server.a_distribuir({"plantas": [{"nombre": "PB", "ambientes": HOUSES["un ambiente"][0]}]}, key))
+    assert "La casa cierra" in says and (tmp_path / H.FILE).is_file()
+    for bad_ask in ({}, {"plantas": [{"ambientes": [{"nombre": "A", "ancho": 2, "largo": 2}] * 2}]}, {"plantas": "x"}):
+        with pytest.raises(mcp_server.ToolError):
+            asyncio.run(mcp_server.a_distribuir(bad_ask, key))
+    out = tmp_path / "ajeno"
+    out.mkdir()
+    (tmp_path / "otra").mkdir()
+    (tmp_path / "otra/planos").symlink_to(out)
+    with pytest.raises(mcp_server.ToolError):
+        asyncio.run(mcp_server.a_distribuir({"plantas": [{"nombre": "PB", "ambientes": HOUSES["un ambiente"][0]}]}, {**key, "workspace": str(tmp_path / "otra")}))
+    assert not list(out.iterdir())
+
+
+def test_a_bedroom_is_never_part_of_another(tmp_path):
+    from hmi import house_plan as P
+    ask = {"plantas": [{"ambientes": [{"nombre": "Living"}, {"nombre": "Dormitorio 1", "suite_de": "Dormitorio 1"}, {"nombre": "Dormitorio 2", "suite_de": "Dormitorio 1"},
+                                      {"nombre": "Baño", "suite_de": "Dormitorio 2"}, {"nombre": "Vestidor", "suite_de": "Baño"}, {"nombre": "Toilette", "suite_de": "nada"}]}]}
+    assert P.write(tmp_path, ask) is not None and H.review(tmp_path)[0]        # y sin medidas usa las habituales
+
+
+def test_what_people_leave_unsaid(tmp_path):
+    from hmi import house_plan as P
+    P.write(tmp_path, {"terreno": {"ancho": 10, "largo": 25}, "plantas": [{"ambientes": [
+        {"nombre": "Living comedor", "ancho": 5, "largo": 6}, {"nombre": "Cochera", "tipo": "exterior"}, {"nombre": "Cocina"}, {"nombre": "Dormitorio 1"},
+        {"nombre": "Dormitorio principal"}, {"nombre": "Baño en suite"}, {"nombre": "Baño"}, {"nombre": "Quincho", "tipo": "exterior"}]}]})
+    house, wrong, _ = H.read(json.loads((tmp_path / H.FILE).read_text()))
+    fl = house.floors[0]
+    assert wrong == [] and fl.box()[2] - fl.box()[0] <= 10                      # entra en el terreno
+    by = {r.key: r for r in fl.rooms}
+    assert any(o.kind == "corrediza" and by["cochera"] in (o.wall.low, o.wall.high) and o.width > 2 for o in fl.openings)      # por el portón entra un auto
+    assert min(H.clear(fl, by["cochera"])) >= 3 and {o.wall.low.key if o.wall.high is by["bano en suite"] else o.wall.high.key for o in fl.openings
+                                                     if o.kind == "puerta" and by["bano en suite"] in (o.wall.low, o.wall.high)} == {"dormitorio principal"}
