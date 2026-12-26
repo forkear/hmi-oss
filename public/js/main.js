@@ -2103,7 +2103,7 @@ function openPulse(open) {
   pulseLoading.then((v) => { if (v && !root.hidden) v.show(true); });
 }
 /** Estilo del mapa (por dispositivo): "space" = naves; "net" = simple. Se elige en Más. */
-function pulseStyle() { return store.get("pulseStyle", "space") === "net" ? "net" : "space"; }
+function pulseStyle() { return store.get("pulseStyle", "net") === "space" ? "space" : "net"; }
 function syncPulseStyle() {
   for (const b of $("pulseStyles").children) b.setAttribute("aria-pressed", String(b.dataset.style === pulseStyle()));
 }
