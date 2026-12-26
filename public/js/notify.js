@@ -1,5 +1,5 @@
 // Notificaciones de la app: tarjetas apiladas con tipo (listo, info, aviso, error, equipo), título, texto, una acción
-// opcional ("Ver tarea"), barra de tiempo, cerrar con la X o deslizando. Reemplazan al cartelito de antes.
+// opcional ("Ver tarea"), barra de tiempo, cerrar con la X, tocándola o deslizando (al costado o hacia arriba). Reemplazan al cartelito de antes.
 //
 //   notify({ kind, title, body, meta, action: { label, run }, ms })
 //   toast("texto", ms)  → igual que antes; el tipo se deduce del texto
@@ -73,7 +73,7 @@ export class Notifier {
     card.addEventListener("pointerleave", () => this._pause(card, false));
     this.box.prepend(card);
     const live = [...this.box.children].filter((c) => !c.classList.contains("is-out"));
-    live.slice(matchMedia("(max-width: 640px)").matches ? 3 : MAX).forEach((c) => this.close(c));
+    live.slice(matchMedia("(max-width: 640px)").matches ? 2 : MAX).forEach((c) => this.close(c));
     this._timer(card, ms);
     return card;
   }
@@ -104,21 +104,25 @@ export class Notifier {
   }
 
   _swipe(card) {
-    let x0 = null, dx = 0;
+    let x0 = null, y0 = 0, dx = 0, dy = 0;
     card.addEventListener("pointerdown", (e) => {
       if (e.target.closest("button")) return;
-      x0 = e.clientX; dx = 0; card.setPointerCapture(e.pointerId); card.classList.add("is-drag");
+      x0 = e.clientX; y0 = e.clientY; dx = dy = 0; card.setPointerCapture(e.pointerId); card.classList.add("is-drag");
     });
     card.addEventListener("pointermove", (e) => {
       if (x0 == null) return;
       dx = e.clientX - x0;
-      card.style.transform = `translateX(${dx}px)`;
-      card.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 260));
+      dy = Math.min(0, e.clientY - y0);
+      const up = -dy > Math.abs(dx);
+      card.style.transform = up ? `translateY(${dy}px)` : `translateX(${dx}px)`;
+      card.style.opacity = String(Math.max(0.2, 1 - (up ? -dy / 90 : Math.abs(dx) / 260)));
     });
-    const end = () => {
+    const end = (e) => {
       if (x0 == null) return;
+      const tap = e.type === "pointerup" && Math.abs(dx) < 6 && dy > -6;
       x0 = null; card.classList.remove("is-drag");
       if (Math.abs(dx) > 90) { card.style.setProperty("--out", `${dx > 0 ? 120 : -120}%`); this.close(card); }
+      else if (tap || dy < -28) { card.style.setProperty("--out", "0%"); this.close(card); }
       else { card.style.transform = ""; card.style.opacity = ""; }
     };
     card.addEventListener("pointerup", end);

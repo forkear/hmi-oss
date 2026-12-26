@@ -853,8 +853,16 @@ body.is-locked .app { --stage-h: 58dvh; }
 @keyframes ntf-out { to { opacity: 0; transform: translateX(var(--out, 110%)); } }
 @keyframes ntf-check { from { stroke-dashoffset: 24; } }
 @media (max-width: 640px) {
-  .ntf-stack { left: 10px; right: 10px; width: auto; top: calc(var(--app-top, 0px) + var(--safe-top) + 8px); }
-  .ntf { animation-name: ntf-drop; }
+  /* debajo de la barra de arriba: volver y los botones quedan siempre a mano */
+  .ntf-stack { left: 10px; right: 10px; width: auto; gap: 6px; top: calc(var(--app-top, 0px) + var(--safe-top) + 62px); }
+  .ntf { animation-name: ntf-drop; touch-action: none; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: center; padding: 8px 6px 9px 10px; }
+  .ntf__icon { width: 24px; height: 24px; border: 0; background: none; box-shadow: none; clip-path: none; }
+  .ntf__icon svg { width: 20px; height: 20px; }
+  .ntf__main { gap: 2px; }
+  .ntf__title { font-size: 11px; letter-spacing: 0.08em; }
+  .ntf__body { font-size: 13.5px; line-height: 1.35; }
+  .ntf__x { width: 36px; height: 36px; margin: -4px 0; }
+  .ntf__count { right: 44px; top: 9px; }
   @keyframes ntf-drop { from { opacity: 0; transform: translateY(-24px) scale(0.97); } }
 }
 @media (prefers-reduced-motion: reduce) { .ntf, .ntf.is-out, .ntf--ok .ntf__icon svg path { animation-duration: 0.01ms; } }
