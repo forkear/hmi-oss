@@ -113,3 +113,58 @@ def test_telemetria_sin_datos(tmp_path, monkeypatch):
     monkeypatch.setattr(P, "_telemetry", None)
     t = P.telemetry(tmp_path)
     assert t["hour"] == [0] * 60 and t["tokens"] is None and t["done"] is None
+
+
+def test_telemetria_por_agente_por_hora_y_quien_a_quien(tmp_path, monkeypatch):
+    from hmi import services, usage
+    home, now = _home(tmp_path, monkeypatch)
+    con = sqlite3.connect(home / "kanban.db")
+    con.execute("ALTER TABLE tasks ADD COLUMN created_by")
+    con.execute("UPDATE tasks SET created_by = 'reunion' WHERE id = 't_run1'")
+    con.execute("UPDATE tasks SET assignee = 'ojo' WHERE id = 't_next'")
+    con.commit()
+    monkeypatch.setattr(usage, "sync", lambda *a: None)
+    monkeypatch.setattr(usage, "_path", lambda: tmp_path / "usage.db")
+    monkeypatch.setattr(services, "service_of", lambda model, urls=None: "nube" if model == "nube/m" else "")
+    with usage._db() as u:
+        for i, (ago, agent, model) in enumerate([(5, "dev", "casa/m"), (125, "ojo", "nube/m"), (5000, "dev", "casa/m")]):
+            usage._put(u, id=str(i), at=int(now) - ago, kind="task", model=model, agent=agent, input=100, output=10, calls=2)
+    monkeypatch.setattr(P, "_telemetry", None)
+    t = P.telemetry(home)
+    assert t["hour_by"]["dev"][59] == 2 and sum(t["hour_by"]["dev"]) == 2 and t["hour_by"]["ojo"][57] == 2
+    assert t["day"]["home"][23] == 110 and t["day"]["home"][22] == 110 and t["day"]["net"][23] == 110 and sum(t["day"]["net"]) == 110
+    # la primera la pidió una reunión; la segunda sigue de lo que hizo dev
+    assert sorted((x["from"], x["to"], x["n"]) for x in t["talk"]) == [("dev", "ojo", 1), ("meeting", "dev", 1)]
+
+
+def test_carga_en_vivo(monkeypatch):
+    from types import SimpleNamespace as NS
+    from hmi import nodes, worker
+    casa = nodes.Node(id="a", url="http://10.0.0.2:1/v1", name="Casa", kind="llamacpp", ok=True, models=["/x/M.gguf"], sessions=2)
+    otra = nodes.Node(id="b", url="http://10.0.0.3:1/v1", name="Otra", kind="lmstudio", ok=True, declared={}, sessions=1)
+    rota = nodes.Node(id="c", url="http://10.0.0.4:1/v1", name="Apagada", kind="llamacpp", ok=False)
+    monkeypatch.setattr(nodes, "listing", lambda *a: [casa, otra, rota])
+    monkeypatch.setattr(nodes, "_main_url", lambda: casa.url)
+    monkeypatch.setattr(worker, "jobs", {"1": NS(node=casa.url, agent="nova", waiting=False), "2": NS(node=casa.url, agent="iris", waiting=True),
+                                         "3": NS(node=otra.url, agent="lince", waiting=False)})
+    clock, wrote = [1000.0], [100]
+    monkeypatch.setattr(P.time, "time", lambda: clock[0])
+    monkeypatch.setattr(P, "_load", (0.0, []))
+    monkeypatch.setattr(P, "_decoded", {})
+
+    def slots(url, **k):
+        assert url == "http://10.0.0.2:1/slots"                       # al que está apagado no se le pregunta
+        return NS(status_code=200, json=lambda: [
+            {"id": 0, "is_processing": True, "id_task": 7, "n_ctx": 1000, "n_prompt_tokens": 400, "prompt": "SECRETO", "next_token": [{"n_decoded": wrote[0]}]},
+            {"id": 1, "is_processing": False, "id_task": 5, "n_ctx": 1000, "n_prompt_tokens": 900, "next_token": [{"n_decoded": 0}]}])
+    monkeypatch.setattr(P.httpx, "get", slots)
+    first = P.load()
+    assert first[0]["speed"] is None                                    # con una sola lectura no se sabe
+    assert P.load() is first                                            # dos personas mirando: una sola consulta
+    clock[0], wrote[0] = 1002.5, 350
+    a, b, c = P.load()
+    assert a["speed"] == 100.0 and a["agents"] == ["nova"] and a["waiting"] == ["iris"] and a["main"]
+    assert a["seats"] == [{"busy": True, "reading": False, "used": 400, "max": 1000}, {"busy": False, "reading": False, "used": 0, "max": 1000}]
+    assert "SECRETO" not in json.dumps(a)
+    assert b["speed"] is None and [s["busy"] for s in b["seats"]] == [True]     # no informa: se cuentan las tareas
+    assert not c["ok"] and c["seats"] == []

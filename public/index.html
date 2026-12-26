@@ -273,9 +273,10 @@
       </button>
       <div class="more__item more__item--pick">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12h4l2.5-6 4 12 2.5-6h6" fill="none"/></svg>
-        <span class="more__main"><b id="pulseStyleTitle">Animación de Estado</b><small>Cómo se dibuja tu equipo en este dispositivo</small></span>
+        <span class="more__main"><b id="pulseStyleTitle">Cómo se ve Estado</b><small>Dos animaciones o un tablero, en este dispositivo</small></span>
         <div class="more__pick" id="pulseStyles" role="group" aria-labelledby="pulseStyleTitle">
           <button type="button" data-style="net">Simple<small>Agentes, tareas y mensajes</small></button>
+          <button type="button" data-style="dash">Tablero<small>Gráficos y datos en vivo</small></button>
           <button type="button" data-style="space">Espacial<small>Naves y salto de llegada</small></button>
         </div>
       </div>
@@ -396,10 +397,11 @@
   <!-- Equipo: pantalla propia (team.js): proyectos, tareas, agentes y OpenCode -->
   <div class="tv" id="teamApp" role="dialog" aria-modal="true" aria-label="Equipo" hidden></div>
 
-  <!-- Estado del sistema: mapa 3D de agentes, tareas y servicios (public/js/pulse.js, se carga al abrir) -->
+  <!-- Estado del sistema: mapa 3D (public/js/pulse.js) o tablero (public/js/pulse-dash.js); se carga al abrir el elegido -->
   <section class="pulse" id="pulse" aria-labelledby="pvTitle" hidden>
     <canvas class="pulse__canvas" id="pvCanvas" aria-label="Mapa del sistema: arrastrá para girar, pellizcá para acercar, dos dedos para moverte, tocá un nodo para ir hasta él"></canvas>
     <div class="pulse__labels" id="pvLabels"></div>
+    <div class="pd" id="pvDash"></div>
     <header class="pv-head">
       <span class="pv-head__ghost" aria-hidden="true"></span>
       <div class="pv-head__mid">

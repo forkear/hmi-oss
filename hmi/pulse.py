@@ -20,7 +20,9 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 import sqlite3
+import threading
 import time
 from pathlib import Path
 
@@ -256,20 +258,30 @@ def telemetry(home: Path | None = None) -> dict:
     global _telemetry
     if _telemetry and time.time() - _telemetry[0] < TELEMETRY_TTL:
         return _telemetry[1]
-    from . import machine, team, usage
+    from . import machine, services as net, team, usage
     home = home or settings.hermes_home
     now = int(time.time())
-    out: dict = {"hour": [0] * 60, "tokens": None, "calls": None, "done": None, "by": {}, "engines": {}, "roles": {}, "machine": {}}
+    out: dict = {"hour": [0] * 60, "tokens": None, "calls": None, "done": None, "by": {}, "engines": {}, "roles": {}, "machine": {},
+                 "hour_by": {}, "day": {"home": [0] * 24, "net": [0] * 24}, "talk": []}
     by = lambda a: out["by"].setdefault(a, {"tokens": 0, "done": 0})      # noqa: E731
     try:
         usage.sync()
         con = usage._ro(usage._path())
         if con:
             try:
-                for at, n in con.execute("SELECT at, calls FROM uso WHERE at > ?", (now - 3600,)):
-                    out["hour"][59 - min(59, max(0, (now - at) // 60))] += n
+                for at, n, agent in con.execute("SELECT at, calls, agent FROM uso WHERE at > ?", (now - 3600,)):
+                    i = 59 - min(59, max(0, (now - at) // 60))
+                    out["hour"][i] += n
+                    if agent:
+                        out["hour_by"].setdefault(agent, [0] * 60)[i] += n
                 rows = con.execute("SELECT agent, SUM(input + output) AS t, SUM(calls) AS c FROM uso WHERE at > ? GROUP BY agent",
                                    (now - 86400,)).fetchall()
+                urls, where = team.provider_urls(), {}
+                for model, h, n in con.execute("SELECT model, (? - at) / 3600 AS h, SUM(input + output) FROM uso WHERE at > ? "
+                                               "GROUP BY model, h", (now, now - 86400)):
+                    if model not in where:
+                        where[model] = "net" if net.service_of(model, urls) else "home"
+                    out["day"][where[model]][23 - min(23, max(0, h))] += n
             finally:
                 con.close()
             out["tokens"], out["calls"] = sum(r["t"] for r in rows), sum(r["c"] for r in rows)
@@ -287,12 +299,14 @@ def telemetry(home: Path | None = None) -> dict:
                 if r["assignee"]:
                     by(r["assignee"])["done"] = r["n"]
             out["done"] = out["done"] or 0
+            out["talk"] = _talk(con, now - 86400)
         except sqlite3.Error as e:
             log.debug("estado: terminadas: %s", e)
         finally:
             con.close()
     try:
-        out["machine"] = machine.status()
+        disk = shutil.disk_usage(settings.data_dir)
+        out["machine"] = {**machine.status(), "disk": {"used": round(100 * disk.used / disk.total), "free_gb": round(disk.free / 1e9)}}
     except Exception:  # noqa: BLE001
         log.debug("estado: máquina", exc_info=True)
     for p in team.profiles(home):
@@ -303,6 +317,79 @@ def telemetry(home: Path | None = None) -> dict:
             log.debug("estado: modelo de %s", p["id"], exc_info=True)
     _telemetry = (time.time(), out)
     return out
+
+
+def _talk(con: sqlite3.Connection, since: float) -> list[dict]:
+    """Quién le pasó trabajo a quién: el que creó la tarea (el agente principal, una persona o una reunión) o, si sigue de
+    otra, el agente que hizo la anterior."""
+    who = {"principal": "default", "reunion": "meeting", "reunion-auto": "meeting", "hmi": "person"}
+    cols = [c[1] for c in con.execute("PRAGMA table_info(tasks)")]
+    by = "k.created_by" if "created_by" in cols else "NULL"
+    pairs: dict[tuple, int] = {}
+    for boss, agent, before in con.execute(
+            f"SELECT {by}, k.assignee, (SELECT p.assignee FROM task_links l JOIN tasks p ON p.id = l.parent_id "
+            "WHERE l.child_id = k.id ORDER BY p.completed_at DESC LIMIT 1) FROM tasks k WHERE k.created_at > ?", (since,)):
+        if agent:
+            key = (before or who.get(boss or "", boss or "person"), agent)
+            pairs[key] = pairs.get(key, 0) + 1
+    return [{"from": a, "to": b, "n": n} for (a, b), n in sorted(pairs.items(), key=lambda x: -x[1])]
+
+
+# ---------------------------------------------------------------- carga de los modelos, en vivo
+_load: tuple[float, list[dict]] = (0.0, [])
+_load_lock = threading.Lock()
+_decoded: dict[tuple, tuple] = {}         # (servidor, lugar) → (pedido, tokens escritos) de la lectura anterior
+LOAD_TTL = 2
+
+
+def _seats(n, now: float, before: float) -> tuple[list[dict], float | None] | None:
+    """Los lugares de un llama.cpp y a cuántos tokens por segundo escribe. De cada pedido se leen solo los números."""
+    from . import nodes
+    try:
+        r = httpx.get(f"{nodes.base_of(n.url)}/slots", timeout=1.5, headers={"Authorization": f"Bearer {n.key}"} if n.key else {})
+        slots = r.json() if r.status_code == 200 else None
+    except (httpx.HTTPError, ValueError):
+        return None
+    if not isinstance(slots, list):
+        return None
+    seats, wrote = [], 0
+    for i, s in enumerate(x for x in slots if isinstance(x, dict)):
+        nxt = s.get("next_token") or {}
+        nxt = (nxt[0] if nxt else {}) if isinstance(nxt, list) else nxt
+        done, busy = int(nxt.get("n_decoded") or 0), bool(s.get("is_processing"))
+        was = _decoded.get((n.url, i))
+        _decoded[(n.url, i)] = (s.get("id_task"), done)
+        if busy and was:
+            wrote += max(0, done - was[1]) if was[0] == s.get("id_task") else done
+        seats.append({"busy": busy, "reading": busy and not done, "used": int(s.get("n_prompt_tokens") or 0) if busy else 0,
+                      "max": int(s.get("n_ctx") or 0)})
+    gap = now - before
+    return seats, round(wrote / gap, 1) if 0 < gap < 15 else None
+
+
+def load() -> list[dict]:
+    """Cada servidor de modelos ahora: si responde, cuántos lugares tiene y cuántos ocupados, quién lo usa y quién espera."""
+    global _load
+    from . import nodes, worker
+    with _load_lock:
+        before, now = _load[0], time.time()
+        if now - before < LOAD_TTL:
+            return _load[1]
+        jobs, main, out = list(worker.jobs.values()), nodes._main_url(), []
+        for n in nodes.listing():
+            here = [j for j in jobs if j.node == n.url]
+            d = {"name": n.name, "local": not nodes.outside(n.url), "ok": n.ok, "main": n.url == main, "speed": None,
+                 "models": [nodes.short_model(m) for m in n.models[:4]],
+                 "agents": sorted({j.agent for j in here if not j.waiting}), "waiting": sorted({j.agent for j in here if j.waiting})}
+            live = _seats(n, now, before) if n.ok and n.kind == "llamacpp" else None
+            if live:
+                d["seats"], d["speed"] = live
+            else:                                            # no informa: se cuentan las tareas de la HMI
+                total = nodes._sessions(n) if n.ok and d["local"] else 0
+                d["seats"] = [{"busy": i < len(d["agents"]), "reading": False, "used": 0, "max": 0} for i in range(total)]
+            out.append(d)
+        _load = (time.time(), out)
+        return out
 
 
 def alerts(data: dict) -> int:
