@@ -1601,7 +1601,7 @@ export default {
  "Negar": "Shake head",
  "Reverencia": "Bow",
  "Bailar": "Dance",
- "Espada": "Sword",
+ "Sable láser": "Laser sword",
  "Timidez": "Shyness",
  "Festejar": "Celebrate",
  "Temblar": "Tremble",

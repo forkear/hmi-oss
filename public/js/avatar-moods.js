@@ -48,7 +48,8 @@ export const GESTURES = {
     return { dx: 12 * Math.sin(ph) * w, rot: 4 * Math.sin(ph) * w, dy: -7 * Math.abs(Math.cos(ph)) * w, headRot: -6 * Math.sin(ph) * w,
              happy: w, smile: 0.9, haloSpin: 120 * p };
   } },
-  sword: { dur: 1.8, start: (a) => a.ring(), f: (p) => { const w = env(p, 0.2, 0.2); return { scan: smooth((p - 0.1) / 0.75), headRot: -2 * w }; } },
+  /* sable de luz: lo enciende, dos cortes, guardia y lo apaga (los movimientos están en cada estilo) */
+  saber: { dur: 3.2, start: (a) => a.ring(), f: (p) => ({ saber: p }) },
   shy: { dur: 2.5, start: (a) => a.ring(), f: (p) => { const w = env(p, 0.2, 0.25); return { headRot: -8 * w, headDx: -4 * w, blush: w, happy: 0.5 * w, gazeX: -0.8, gazeY: 0.6 }; } },
   celebrate: { dur: 2.1, start: (a) => a.ring(), f: (p) => {
     const w = env(p, 0.05, 0.12), q = (p * 2) % 1;
@@ -69,4 +70,4 @@ export const GESTURES = {
 };
 
 export const NO_GESTURE = { dx: 0, dy: 0, rot: 0, headDx: 0, headDy: 0, headRot: 0, happy: 0, blush: 0, open: 1, smile: null, gazeX: null, gazeY: null,
-  mouthAdd: 0, wink: 0, kiss: 0, haloSpin: 0, scan: 0, w: 0 };
+  mouthAdd: 0, wink: 0, kiss: 0, haloSpin: 0, saber: 0, w: 0 };

@@ -6,7 +6,7 @@
    ============================================================ */
 
 import {
-  ACESFilmicToneMapping, BufferAttribute, BufferGeometry, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide,
+  ACESFilmicToneMapping, BufferAttribute, BufferGeometry, AdditiveBlending, CanvasTexture, CapsuleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide,
   ExtrudeGeometry, Group, HemisphereLight, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator,
   PointLight, Scene, Shape, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector3, WebGLRenderer,
 } from "/vendor/three/three.module.js";
@@ -39,6 +39,13 @@ const BEATS = {
   surprised: [[0.39, 0], [0.48, 1], [0.59, -0.95], [0.67, 0]],
 };
 const SKIN = "#eef2f6", DARK = "#2a3344", GOLD = "#ffd21a";
+/* El sable de luz, momento a momento: [progreso, mano, hacia dónde apunta la hoja]. */
+const SABER = [
+  [0, [1, -0.6, 0.3], [0.3, 1, 0.2]], [0.13, [1.02, -0.3, 0.75], [0.22, 1, 0.1]], [0.28, [1.02, -0.3, 0.75], [0.22, 1, 0.1]],
+  [0.38, [1.3, 0.35, 0.5], [0.35, 1, -0.25]], [0.49, [0.1, -0.5, 1], [-1, -0.12, 0.3]], [0.56, [0.1, -0.5, 1], [-1, -0.2, 0.25]],
+  [0.68, [1.15, 0.05, 0.8], [0.55, 0.85, 0.25]], [0.8, [0.86, -0.25, 0.9], [0.12, 1, 0.1]], [1, [0.95, -0.4, 0.7], [0.2, 1, 0.1]],
+];
+const BLADE = 1.3, UP = new Vector3(0, 1, 0), WHITE = new Color("#ffffff");
 const IDLE = ["nod", "wink", "present", "wave", "antenna"];
 
 /* ------------------------------------------------------------ formas */
@@ -278,6 +285,28 @@ export class RobotAvatar extends LiteAvatar {
       this.arms.push({ s, shoulder, arm, hand, at: new Vector3(s, -0.62, 0.25), to: new Vector3(), mid: new Vector3(), aim: new Vector3(), turn: new Matrix4() });
     }
 
+    // sable de luz: empuñadura, hoja y la estela de los cortes (escondido hasta que lo saca)
+    const saber = this.saber = new Group();
+    saber.visible = false;
+    add(saber, new CylinderGeometry(0.052, 0.06, 0.4, 24), dark, 0, -0.03, 0);
+    for (const y of [-0.2, 0.14]) add(saber, new CylinderGeometry(0.068, 0.068, 0.05, 24), gold, 0, y, 0);
+    const light = (o) => new MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, ...o });
+    const long = (r) => { const q = new CapsuleGeometry(r, BLADE, 8, 18); q.translate(0, BLADE / 2, 0); return q; };
+    const halo = long(0.085), wide = long(0.15);
+    this.auras = [[halo, 0.5], [wide, 0.2]].map(([geo, opacity]) => new Mesh(geo, light({ opacity, blending: AdditiveBlending })));
+    this.blade = new Group();
+    this.blade.position.y = 0.17;
+    this.blade.add(new Mesh(long(0.042), new MeshBasicMaterial({ color: "#ffffff", toneMapped: false })), ...this.auras);
+    saber.add(this.blade);
+    g.add(saber);
+    this.trail = Array.from({ length: 7 }, (_, i) => {
+      const m = new Mesh(halo, light({ opacity: 0.26 * (1 - i / 7), blending: AdditiveBlending }));
+      m.visible = false;
+      g.add(m);
+      return m;
+    });
+    this.past = [];
+
     // piernas: quedan apoyadas aunque el cuerpo se incline
     for (const s of [-1, 1]) {
       add(root, new CylinderGeometry(0.1, 0.1, 0.24, 20), dark, s * 0.26, -0.89, 0);
@@ -453,10 +482,13 @@ export class RobotAvatar extends LiteAvatar {
     this.bulb.position.set(p2.x, p2.y + 0.05, 0);
 
     // manos
+    const cut = this.cut(g.saber || 0);
+    this.up.rotation.y = cut ? clamp(-cut.dir.x * 0.22, -0.2, 0.22) : 0;
     let far = 0;
     for (const A of this.arms) {
       this.reach(A, L.hand, name, g, m.open, still);
-      A.at.lerp(A.to, ease(dt, sleep ? 3 : 11));
+      if (cut && A.s > 0) A.to.copy(cut.hand);
+      A.at.lerp(A.to, ease(dt, cut ? 26 : sleep ? 3 : 11));
       far = Math.max(far, A.at.distanceToSquared(A.to));
       A.mid.lerpVectors(A.shoulder, A.at, 0.5);
       A.mid.x += A.s * 0.24;
@@ -467,6 +499,7 @@ export class RobotAvatar extends LiteAvatar {
       A.aim.copy(A.at).multiplyScalar(2).sub(A.mid);
       A.hand.quaternion.setFromRotationMatrix(A.turn.lookAt(A.aim, A.at, A.hand.up));
     }
+    this.swing(cut);
     this.moving = far > 0.0004 || Math.abs(this.lean.v) > 0.05 || Math.abs(P.zoom - (this.compact ? 1 : 0)) > 0.01;
   }
 
@@ -484,11 +517,53 @@ export class RobotAvatar extends LiteAvatar {
     else if (name === "dance") go(s * 1.15, 0.1 + s * 0.45 * Math.sin(g.dx * 0.13), 0.4);
     else if (name === "shy" || name === "kiss") go(s * (name === "kiss" ? 0.3 : 0.22), name === "kiss" ? 0.1 : -0.2, name === "kiss" ? 1.02 : 0.75);
     else if (name === "present" && right) go(1.55, -0.02, 0.6);
-    else if (name === "sword" && right) go(lerp(1.35, -0.2, g.scan), lerp(0.75, -0.6, g.scan), 0.85);
+    else if (name === "saber" && !right) go(-0.95, -0.2, 0.35, 1);
     else if (name === "antenna" && right) go(1.1, 1.65, 0.3);
     else if (name === "bow") go(right ? 0.25 : -0.95, -0.35, right ? 0.72 : -0.1);
     else if (name === "shiver") go(s * 0.35, -0.2, 0.68);
     else if (name === "shake") go(s * 0.95, -0.25, 0.5);
+  }
+
+  /** El sable en el momento p: mano, dirección y cuánto salió la hoja. */
+  cut(p) {
+    if (!p) return null;
+    let i = 1;
+    while (i < SABER.length - 1 && SABER[i][0] < p) i++;
+    const [t0, h0, d0] = SABER[i - 1], [t1, h1, d1] = SABER[i], step = (a, b) => { const x = clamp((p - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+    const k = step(t0, t1), c = (this.cutNow ??= { hand: new Vector3(), dir: new Vector3() });
+    c.hand.set(...h0.map((v, n) => lerp(v, h1[n], k)));
+    c.dir.set(...d0.map((v, n) => lerp(v, d1[n], k))).normalize();
+    c.show = step(0.03, 0.1) * (1 - step(0.94, 0.99));
+    c.blade = step(0.15, 0.23) * (1 - step(0.86, 0.93));
+    return c;
+  }
+
+  /** Lleva el sable en la mano derecha y deja la estela de los últimos cuadros. */
+  swing(c) {
+    const { saber, past } = this;
+    saber.visible = !!c && c.show > 0.02;
+    if (!saber.visible) {
+      past.length = 0;
+      for (const m of this.trail) m.visible = false;
+      return;
+    }
+    const hand = this.arms[1];
+    saber.position.copy(hand.at).addScaledVector(hand.aim.clone().sub(hand.at).normalize(), 0.1);
+    saber.quaternion.setFromUnitVectors(UP, c.dir);
+    saber.scale.setScalar(Math.max(0.01, c.show));
+    this.blade.visible = c.blade > 0.01;
+    this.blade.scale.set(1, Math.max(0.01, c.blade), 1);
+    past.unshift({ at: saber.position.clone().addScaledVector(c.dir, 0.17), turn: saber.quaternion.clone() });
+    past.length = Math.min(past.length, 5);
+    // entre cuadro y cuadro se rellena, para que la estela se vea continua
+    this.trail.forEach((m, i) => {
+      const f = ((i + 1) * 4) / this.trail.length, n = Math.min(Math.floor(f), 3), a = past[n], b = past[n + 1];
+      m.visible = !!b && c.blade > 0.6 && !this.reduced;
+      if (!m.visible) return;
+      m.position.lerpVectors(a.at, b.at, f - n);
+      m.quaternion.slerpQuaternions(a.turn, b.turn, f - n);
+      m.scale.copy(this.blade.scale);
+    });
   }
 
   /* ---------- dibujo ---------- */
@@ -516,6 +591,10 @@ export class RobotAvatar extends LiteAvatar {
     this.glow.intensity = 1.2 * power;
     this.halo.material.opacity = 0.25 + 0.3 * power * (0.6 + 0.4 * breath) + voice * 0.2;
     this.halo.scale.setScalar(1 + voice * 0.05);
+    if (this.saber.visible) {
+      for (const m of [...this.auras, ...this.trail]) m.material.color.copy(this.halo.material.color);
+      this.blade.children[0].material.color.copy(this.halo.material.color).lerp(WHITE, 0.82);
+    }
     const k = (t - this.ringAt) / 1.1, on = k >= 0 && k <= 1 && !this.reduced;
     this.wave.visible = on;
     if (on) { this.wave.scale.setScalar(0.7 + k * 0.7); this.wave.material.opacity = (1 - k) * 0.8; }
@@ -529,7 +608,7 @@ export class RobotAvatar extends LiteAvatar {
       z.position.set(1.12 + q * 0.3 + Math.sin(q * 5 + i) * 0.06, 1.2 + q * 0.85, 0.6);
       z.scale.set(size, size, 1);
       z.material.opacity = Math.sin(Math.PI * q) * P.sleep;
-      z.material.color.copy(this.halo.material.color).lerp(new Color("#ffffff"), 0.35);
+      z.material.color.copy(this.halo.material.color).lerp(WHITE, 0.35);
     });
 
     this.drawFace();

@@ -288,6 +288,7 @@ export class LiteAvatar {
       if (withWave) this.drawWave(0, u * 1.55, u * 4.2, u * 0.7, 0.8);
     }
     this.drawRing(u);
+    if (g.saber) this.drawSaber(u, g.saber);
     if (this.activity === "sleeping") this.drawZzz(u);
     ctx.restore();
   }
@@ -456,6 +457,25 @@ export class LiteAvatar {
     ctx.beginPath();
     ctx.arc(0, 0, u * (1.6 + k * 2.4), 0, TAU);
     ctx.stroke();
+  }
+
+  /** Sable de luz: se enciende al costado, da dos cortes y se apaga. */
+  drawSaber(u, p) {
+    const { ctx } = this;
+    const step = (a, b) => { const x = clamp((p - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+    const len = u * 3.1 * step(0.08, 0.2) * (1 - step(0.86, 0.95));
+    if (len < 1) return;
+    const angle = 0.25 + 0.5 * step(0.24, 0.36) - 2.3 * step(0.38, 0.5) + 2.6 * step(0.6, 0.72) - 0.8 * step(0.74, 0.84);
+    ctx.save();
+    ctx.translate(u * 2.1 * (1 - 0.9 * step(0.38, 0.5) + 0.9 * step(0.6, 0.72)), u * 1.7);
+    ctx.rotate(angle);
+    ctx.lineCap = "round";
+    for (const [w, c] of [[0.5, this.color(0.22)], [0.28, this.color(0.6)], [0.13, "#fff"]]) {
+      ctx.strokeStyle = c;
+      ctx.lineWidth = u * w;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -len); ctx.stroke();
+    }
+    ctx.restore();
   }
 
   drawZzz(u) {

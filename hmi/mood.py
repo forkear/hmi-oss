@@ -31,7 +31,8 @@ ACTIONS = {
     "negar": "shake",
     "reverencia": "bow",
     "bailar": "dance",
-    "espada": "sword",
+    "sable": "saber",
+    "espada": "saber",          # así se llamaba antes: las charlas viejas lo siguen usando
     "timidez": "shy",
     "festejar": "celebrate",
     "temblar": "shiver",
