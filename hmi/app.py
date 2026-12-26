@@ -24,10 +24,10 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
-from fastapi.staticfiles import StaticFiles
 
 from .i18n import T
 from .auth import COOKIE_NAME
+from .static import PublicFiles
 from .config import settings
 from .conversations import (HIDDEN_SOURCES, clear_current_session, conversation_history, current_session, delete_inactive, history_payload,
                             new_session_id, push_context, push_session_info, resume_context, session_list,
@@ -42,7 +42,7 @@ from .runtime import (Client, context_info, current_user, forgetter, health, hea
                       pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, bench, cleanup, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
+from . import agents, app_update, bench, cleanup, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .nodes import NodeError, short_model as nodes_short
@@ -112,6 +112,7 @@ async def lifespan(_app: FastAPI):
     versions_check = asyncio.create_task(versions.report())      # qué OpenCode trae la imagen y si hay versiones nuevas
     skills_loop = asyncio.create_task(skills.loop())          # que nadie haya tocado las aprobadas
     disk_loop = asyncio.create_task(cleanup.loop())          # avisa si el disco se llena
+    tidy_loop = asyncio.create_task(tidy.loop())              # historial de OpenCode y memoria de las voces
     usage_loop = asyncio.create_task(usage.loop())            # el libro de tokens al día (usage.py)
     # MCP: el agente principal usa las herramientas de la HMI (puerto interno, sin TLS, solo redes de Docker)
     from . import mcp_server
@@ -127,6 +128,7 @@ async def lifespan(_app: FastAPI):
         starters.cancel()
     usage_loop.cancel()
     disk_loop.cancel()
+    tidy_loop.cancel()
     skills_loop.cancel()
     if mcp_internal:
         mcp_internal.cancel()
@@ -355,11 +357,19 @@ async def login(request: Request):
     if wait:
         return JSONResponse({"error": "locked", "retry_after": wait}, status_code=429)
     try:
-        body = await request.json()
+        raw = b""
+        async for part in request.stream():          # todavía no se sabe quién es: no se lee de más
+            raw += part
+            if len(raw) > 4096:
+                return JSONResponse({"error": "bad_request"}, status_code=413)
+        body = json.loads(raw)
         password = str(body.get("password", ""))[:256]
         username = str(body.get("username", ""))[:40].strip().lower()
-    except ValueError:
+    except (ValueError, AttributeError):
         return JSONResponse({"error": "bad_request"}, status_code=400)
+    if wait := limiter.retry_after(ip):
+        return JSONResponse({"error": "locked", "retry_after": wait}, status_code=429)
+    limiter.failure(ip)                    # se cuenta antes de comprobar: muchos pedidos a la vez no suman intentos
     if users.any():
         user = await asyncio.to_thread(users.verify, username, password)
         ok = user is not None
@@ -368,7 +378,6 @@ async def login(request: Request):
         ok = passwords.is_set() and await asyncio.to_thread(passwords.verify, password)
         username = ""
     if not ok:
-        limiter.failure(ip)
         log.warning("login fallido desde %s", ip)
         await asyncio.sleep(0.6)
         wait = limiter.retry_after(ip)
@@ -2081,7 +2090,7 @@ async def restart_gateway(client: Client) -> None:
     await send_system(client)
 
 
-app.mount("/", StaticFiles(directory=settings.public_dir), name="static")
+app.mount("/", PublicFiles(directory=settings.public_dir), name="static")
 
 
 _summarizing = False

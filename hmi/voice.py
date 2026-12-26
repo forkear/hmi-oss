@@ -26,13 +26,23 @@ def _piper():
 
 
 class TTS:
+    IDLE = 15 * 60
     KEEP = 2   # voces cargadas en memoria (~100 MB cada una): la actual y la última probada
 
     def __init__(self, voice_path: Path, speaker: int | None = None):
         self.voice_path = voice_path
         self.speaker = speaker
         self._voices: OrderedDict[Path, object] = OrderedDict()
+        self._used = 0.0
         self._lock = asyncio.Lock()  # Piper no es reentrante; una frase a la vez
+
+    async def rest(self) -> bool:
+        """Suelta las voces si hace rato que nadie habla: volver a cargar una tarda un segundo."""
+        if not self._voices or time.time() - self._used < self.IDLE:
+            return False
+        async with self._lock:
+            self._voices.clear()
+        return True
 
     @property
     def available(self) -> bool:
@@ -49,6 +59,7 @@ class TTS:
             voice = _piper().PiperVoice.load(str(path))
             log.info("voz Piper cargada: %s", path.name)
         self._voices[path] = voice
+        self._used = time.time()
         while len(self._voices) > self.KEEP:
             self._voices.popitem(last=False)
         return voice
@@ -90,7 +101,7 @@ class STT:
         # Si el servidor remoto se cuelga, pasar rápido al Whisper local.
         self.client = httpx.AsyncClient(timeout=httpx.Timeout(15, connect=3))
         self.rest: tuple[float, str, str] | None = None      # (hasta cuándo, qué servidor, por qué)
-        self._local_model = None
+        self._local_model, self._local_used = None, 0.0
         self._local_lock = asyncio.Lock()
 
     @property
@@ -155,7 +166,15 @@ class STT:
                "audio/mpeg": "mp3", "audio/wav": "wav"}.get(mime.split(";")[0], "webm")
         return await hearing.ask(self.client, srv, audio, f"voz.{ext}", mime.split(";")[0] or "application/octet-stream", self._lang())
 
+    async def rest_local(self) -> bool:
+        if self._local_model is None or time.time() - self._local_used < TTS.IDLE:
+            return False
+        async with self._local_lock:
+            self._local_model = None
+        return True
+
     def _load_local_model(self):
+        self._local_used = time.time()
         if self._local_model is None:
             try:
                 from faster_whisper import WhisperModel           # mismo modelo, en CTranslate2 (sin PyTorch)

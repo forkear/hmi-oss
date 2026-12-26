@@ -784,6 +784,7 @@ def run_task(job: Job, task: dict) -> dict:
     model_log.started(job.agent, job.task, own, wanted, job.model, (model_down.down(wanted) or {}).get("kind", "") if why else "", why)
     if kind == "house" and not job.think:       # ubicar ambientes pensando es lo que agota la respuesta: probar y corregir con revisar_casa anda mejor
         job.think = effort.least(job.agent, job.model)
+    job.think = job.think or effort.learned(job.agent, job.model, kind)
     prompt = build_prompt(task, card) + (AGAIN.format(why=task["again"]) if task.get("again") else "")
     known = None                             # importado: qué fallaba ya, para no cargárselo a esta tarea
     if task.get("slug") and project_import.info(task["slug"]) and not read_only(card):
@@ -892,6 +893,7 @@ def run_task(job: Job, task: dict) -> dict:
                 message = CUT_SHORT
                 if lower := effort.less(job.agent, job.model, job.think):
                     job.think = lower
+                    effort.learn(job.model, kind, lower)
                     job.say(T("Pensó tanto que la respuesta se cortó: sigue pensando menos y por partes."))
                     env, variant = setup()
     finally:
@@ -1078,7 +1080,7 @@ async def recover() -> None:
 
 
 async def loop() -> None:
-    from . import crew, model_log
+    from . import crew, model_log, tidy
     await recover()
     for a in sorted(crew.names()):
         try:
@@ -1087,7 +1089,7 @@ async def loop() -> None:
             log.exception("trabajador: no pude anotar el modelo de %s", a)
     while True:
         try:
-            for t in await asyncio.to_thread(lambda: pick(ready_tasks(crew.names()))):
+            for t in [] if tidy.busy else await asyncio.to_thread(lambda: pick(ready_tasks(crew.names()))):
                 asyncio.create_task(_work(t))
             await asyncio.to_thread(_ask_for_help)
         except Exception:  # noqa: BLE001

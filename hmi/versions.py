@@ -322,7 +322,8 @@ def _check_tokens(path: Path, session: str) -> None:
 
 def running() -> int:
     """Cuántos OpenCode están trabajando ahora."""
-    r = subprocess.run([sandbox._docker(), "ps", "-q", "--filter", f"label={sandbox.LABEL}", "--filter", "name=hmi-oc-"],
+    r = subprocess.run([sandbox._docker(), "ps", "-q", "--filter", f"label={sandbox.LABEL}", "--filter", "name=hmi-oc-",
+                        "--filter", "name=hmi-w-", "--filter", "name=hmi-tool-"],
                        capture_output=True, text=True, timeout=20)
     return len(r.stdout.split())
 

@@ -24,6 +24,7 @@ from .i18n import T
 log = logging.getLogger("hmi.effort")
 
 FILE = "effort.json"
+CUTS, LEARNED = "effort-cuts.json", 30 * 86400      # se olvida al mes: el modelo o las tareas pueden haber cambiado
 ORDER = ["off", "minimal", "low", "medium", "high", "xhigh", "max"]
 LABELS = {"off": "Sin pensar", "minimal": "Mínimo", "low": "Poco", "medium": "Medio", "high": "Mucho", "xhigh": "Muchísimo", "max": "Máximo"}
 _ALIAS = {"none": "off"}
@@ -187,6 +188,33 @@ def least(agent: str, model: str) -> str:
     if chosen(agent) or not model:
         return ""
     return next((lv for lv in ORDER if lv in known(model)["levels"]), "")
+
+
+def _cuts() -> dict:
+    from .config import settings
+    try:
+        d = json.loads((settings.data_dir / CUTS).read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def learn(model: str, kind: str, level: str) -> None:
+    """Con ese modelo y ese tipo de proyecto la respuesta se cortó pensando: la próxima tarea ya arranca con este nivel."""
+    from .config import settings
+    d = {k: v for k, v in _cuts().items() if time.time() - v.get("at", 0) < LEARNED}
+    d[f"{model} {kind}"] = {"level": level, "at": int(time.time())}
+    tmp = settings.data_dir / f"{CUTS}.tmp"
+    tmp.write_text(json.dumps(d))
+    tmp.replace(settings.data_dir / CUTS)
+
+
+def learned(agent: str, model: str, kind: str) -> str:
+    """El nivel que se aprendió, si la persona no eligió uno ("" = como viene)."""
+    got = _cuts().get(f"{model} {kind}") or {}
+    if chosen(agent) or not got or time.time() - got.get("at", 0) > LEARNED:
+        return ""
+    return got.get("level", "") if got.get("level") in known(model)["levels"] else ""
 
 
 def for_run(agent: str, model: str, instead: str = "") -> tuple[str, dict, str]:

@@ -13,7 +13,14 @@
 #   docker compose -f deploy/compose.yaml --env-file deploy/.env up -d
 name: hmi
 
+# lo que cada servicio escribe en su registro, con tope: sin esto Docker lo guarda entero para siempre
+x-logs: &logs
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
 x-common: &common
+  logging: *logs
+  pids_limit: 1024
   image: ${HMI_IMAGE:-hmi:latest}
   restart: unless-stopped
   user: "${HMI_UID}:${HMI_GID}"
@@ -58,6 +65,7 @@ services:
   guard:
     image: ${HMI_IMAGE:-hmi:latest}
     container_name: hmi-guard
+    logging: *logs
     restart: unless-stopped
     command: ["guard"]
     user: "0:0"
@@ -118,6 +126,7 @@ services:
     build: ../sandbox/proxy
     image: hmi-sandbox-proxy:1
     container_name: hmi-proxy
+    logging: *logs
     restart: unless-stopped
     environment:
       MODEL_HOSTS: ${MODEL_HOSTS:-}
@@ -135,6 +144,7 @@ services:
   postgres:
     image: postgres:17-alpine
     container_name: hmi-postgres
+    logging: *logs
     restart: unless-stopped
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/pg

@@ -8,6 +8,7 @@
 import argparse
 import getpass
 import logging
+import re
 import sys
 
 import uvicorn
@@ -79,7 +80,8 @@ if __name__ == "__main__":
                         datefmt="%H:%M:%S")
     # Los chequeos periódicos de salud no ensucian el log (el resto de pedidos a Hermes sí se ven).
     logging.getLogger("httpx").addFilter(
-        lambda r: not any(x in r.getMessage() for x in ("/health ", "/audio/transcriptions \"HTTP/1.1 405")))
+        lambda r: not any(x in r.getMessage() for x in ("/health ", "/audio/transcriptions \"HTTP/1.1 405"))
+        and not re.search(r'GET .*"HTTP/\S+ 2', r.getMessage()))             # preguntar cómo está todo no es noticia
     parser = argparse.ArgumentParser(description="HMI")
     parser.add_argument("command", nargs="?", default="serve", choices=["serve", "set-password"])
     args = parser.parse_args()

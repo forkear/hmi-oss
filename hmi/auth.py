@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import hmac
 import json
 import os
@@ -129,13 +130,28 @@ class LoginLimiter:
     def __init__(self):
         self.state: dict[str, dict] = {}
 
+    @staticmethod
+    def _who(ip: str) -> str:
+        """En IPv6 cada casa tiene una red entera: cambiar de dirección adentro no da más intentos."""
+        try:
+            a = ipaddress.ip_address(ip)
+        except ValueError:
+            return ip
+        if a.version == 6:
+            return str(a.ipv4_mapped or ipaddress.ip_network((a, 64), strict=False))
+        return ip
+
     def retry_after(self, ip: str) -> int:
+        ip = self._who(ip)
         s = self.state.get(ip)
         if not s:
             return 0
         return max(0, int(s.get("until", 0) - time.time()))
 
     def failure(self, ip: str) -> None:
+        ip, now = self._who(ip), time.time()
+        if len(self.state) > 5000:             # que una lluvia de direcciones no ocupe memoria sin fin
+            self.state = {k: v for k, v in self.state.items() if v["until"] > now}
         s = self.state.setdefault(ip, {"fails": 0, "until": 0})
         s["fails"] += 1
         if s["fails"] >= self.FREE_ATTEMPTS:
@@ -143,4 +159,4 @@ class LoginLimiter:
             s["until"] = time.time() + min(3600, 60 * 2**rounds)
 
     def success(self, ip: str) -> None:
-        self.state.pop(ip, None)
+        self.state.pop(self._who(ip), None)

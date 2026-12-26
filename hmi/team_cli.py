@@ -362,8 +362,11 @@ def cmd_proyecto_nuevo(a) -> str:
     bad = [x for x in crew if x not in subs]
     if bad:
         raise TeamError(f"no existe el subagente «{bad[0]}» (están: {', '.join(subs)})")
+    kind = a.tipo or projects.guess_kind(f"{a.nombre} {a.descripcion or ''}")
+    if kind == "cad" and projects.guess_kind(f"{a.nombre} {a.descripcion or ''}") == "house":
+        kind = "house"               # «planos y modelo 3D de una casa» suena a CAD, pero las casas tienen su propio tipo
     try:
-        r = projects.create(a.nombre, a.descripcion or "", a.tipo or "static")
+        r = projects.create(a.nombre, a.descripcion or "", kind)
     except projects.ProjectError as e:
         raise TeamError(str(e)) from None
     extra = {k: getattr(a, k) or "" for k in ("prioridades", "fuera", "terminado")}
@@ -373,7 +376,7 @@ def cmd_proyecto_nuevo(a) -> str:
     members.set_members(r["slug"], crew)
     from . import project_memory
     project_memory.project_created(r["name"], r["slug"], a.descripcion or "")   # que el agente principal lo recuerde
-    return (f"Proyecto «{r['name']}» creado: slug {r['slug']}, carpeta {r['path']} (git, AGENTS.md y NOTAS.md). "
+    return (f"Proyecto «{r['name']}» creado ({projects.KINDS[kind]['label']}): slug {r['slug']}, carpeta {r['path']} (git, AGENTS.md y NOTAS.md). "
             f"Equipo: {', '.join(crew) or 'nadie'}. Asignale tareas con --proyecto {r['slug']}.")
 
 
