@@ -1915,7 +1915,7 @@ export class TeamView {
     } else {
       content = [this.agentRole(p), this.agentModel(p), this.agentEffort(p), this.agentEyes(p), voice, this.dangerZone(p)];   // Programa con · Mira con
     }
-    return { title: display(p), sub: p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
+    return { title: display(p), sub: p.runs?.model || p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
   }
 
   // ------------------------------------------------------------ Cuentas y permisos (users.py)
@@ -2094,8 +2094,11 @@ export class TeamView {
     const changed = (chosen || "") !== (p.opencode || "");
     const effective = chosen || this.oc.model;
     return this.section(T("Programa con"),
-      h("p.tv-hint", (p.opencode ? T`Ahora programa con ${p.opencode}.` : T`Ahora usa el predeterminado (${this.oc.model || T("sin definir")}).`)
+      h("p.tv-hint", (p.opencode ? T`Elegido: ${p.opencode}.` : T`Ahora usa el predeterminado (${this.oc.model || T("sin definir")}).`)
         + T(" De tus servidores, gratis de OpenCode o de tus cuentas (Más → Modelos).")),
+      !changed && p.runs?.state === "sub" ? h("div.tv-swap", { role: "status" },
+        h("p", h("b", T`Ahora trabaja con ${p.runs.model}.`), " ", T`El que elegiste, ${p.runs.wants}, no puede: ${p.runs.why}. Cuando pueda, vuelve solo.`),
+        p.runs.id ? this.btn(T`Dejar ${p.runs.model}`, "", () => this.d.send({ type: "agent_opencode", agent: p.id, model: p.runs.id })) : null) : null,
       sel,
       h("div.tv-actions",
         this.btn(this.ocTesting === effective ? T("Probando…") : T("Probar"), "", () => this.test(effective), { disabled: this.ocTesting === effective }),

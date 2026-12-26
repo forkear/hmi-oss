@@ -1293,7 +1293,7 @@ export default {
  "Ningún servidor tiene un modelo que vea imágenes. Sumá uno en Más → Modelos.": "No server has a model that sees images. Add one in More → Models.",
  "Programa con": "Codes with",
  "Modelo de OpenCode de {0}": "{0}'s OpenCode model",
- "Ahora programa con {0}.": "Now codes with {0}.",
+ "Elegido: {0}.": "Chosen: {0}.",
  "sin definir": "not set",
  "Ahora usa el predeterminado ({0}).": "Now uses the default one ({0}).",
  " De tus servidores, gratis de OpenCode o de tus cuentas (Más → Modelos).": " From your servers, free from OpenCode or from your accounts (More → Models).",
@@ -2237,6 +2237,9 @@ export default {
  "No hay casi nada para limpiar: lo que ocupa el disco es otra cosa.": "There's almost nothing to clean: something else is using the disk.",
  "Queda poco disco.": "The disk is running low.",
  "Liberar": "Free up",
+ "Ahora trabaja con {0}.": "Working with {0} right now.",
+ "El que elegiste, {0}, no puede: {1}. Cuando pueda, vuelve solo.": "The one you chose, {0}, can't: {1}. When it can, it goes back by itself.",
+ "Dejar {0}": "Keep {0}",
  "No usa {0}: {1}": "Not using {0}: {1}",
  "Se pueden recuperar unos {0}: restos de versiones viejas de la HMI y la caché de construcción de Docker, que es de toda la máquina. Tus proyectos, charlas y respaldos no se tocan. La próxima actualización va a tardar más, por única vez.": "About {0} can be recovered: leftovers from old HMI versions and Docker's build cache, which is machine-wide. Your projects, chats and backups aren't touched. The next update will take longer, just once."
 };

@@ -324,7 +324,7 @@ def runs_on(p: dict) -> dict | None:
     local = bool(url) and not nodes.outside(url)
     out = {"model": short_model(model), "local": local, "server": n.name if n else "", "state": "ok", "note": ""}
     if chosen and model != chosen:
-        return {**out, "state": "sub", "wants": short_model(chosen), "why": why or T("no atendía"), "note": T("en lugar de {0}: {1}", short_model(chosen), why or T("no atendía"))}
+        return {**out, "state": "sub", "id": model, "wants": short_model(chosen), "why": why or T("no atendía"), "note": T("en lugar de {0}: {1}", short_model(chosen), why or T("no atendía"))}
     if why:
         return {**out, "state": "bad", "note": why}
     if not local and not p["main"]:
