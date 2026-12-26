@@ -10,7 +10,7 @@ import {
 /** Reloj de todos los sombreadores. */
 export const clock = { value: 0 };
 const TAU = Math.PI * 2;
-const ADD = { transparent: true, depthWrite: false, blending: AdditiveBlending };
+export const ADD = { transparent: true, depthWrite: false, blending: AdditiveBlending };
 
 const NOISE = `
 float hash(vec3 p){ p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -162,10 +162,10 @@ export function jumpLines(n = 420) {
 export const WAVES = 6;
 export function holoTable(R = 17) {
   const m = new Mesh(new PlaneGeometry(R * 2, R * 2), new ShaderMaterial({ ...ADD, side: DoubleSide,
-    uniforms: { uT: clock, uR: { value: R }, uColor: { value: new Color("#00f0ff") }, uBusy: { value: 0 },
+    uniforms: { uT: clock, uR: { value: R }, uColor: { value: new Color("#00f0ff") }, uBusy: { value: 0 }, uSweep: { value: 1 },
       uWave: { value: Array.from({ length: WAVES }, () => new Vector4(0, 0, 99, 0)) }, uWaveC: { value: Array.from({ length: WAVES }, () => new Color()) } },
     vertexShader: "varying vec2 vP; void main(){ vP = vec2(position.x, -position.y); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-    fragmentShader: `varying vec2 vP; uniform float uT, uR, uBusy; uniform vec3 uColor; uniform vec4 uWave[${WAVES}]; uniform vec3 uWaveC[${WAVES}];
+    fragmentShader: `varying vec2 vP; uniform float uT, uR, uBusy, uSweep; uniform vec3 uColor; uniform vec4 uWave[${WAVES}]; uniform vec3 uWaveC[${WAVES}];
       float hexa(vec2 p){ p *= 1.15; vec2 s = vec2(1., 1.7320508); vec2 a = mod(p, s) - s * .5, b = mod(p - s * .5, s) - s * .5; vec2 g = abs(dot(a, a) < dot(b, b) ? a : b);
         float e = .5 - max(g.x, dot(g, s * .5)); return 1. - smoothstep(.0, .05, e); }
       void main(){ float r = length(vP); if (r > uR) discard; float px = length(fwidth(vP)) * .75, a = atan(vP.y, vP.x);
@@ -173,7 +173,7 @@ export function holoTable(R = 17) {
         float k = 24.; float rad = 1. - smoothstep(px * .4, px * 1.4, abs(fract(a / 6.28318 * k - .5) - .5) * 6.28318 * r / k);
         rad *= smoothstep(3.4, 6., r) * step(r, 15.);
         float tick = step(abs(fract(a / 6.28318 * 180.) - .5), .16) * step(15.15, r) * step(r, mod(floor(a / 6.28318 * 180.), 15.) < .5 ? 15.8 : 15.4);
-        float sw = fract((a + uT * .5) / 6.28318); float trail = pow(1. - sw, 7.) * step(r, 15.);
+        float sw = fract((a + uT * .5) / 6.28318); float trail = pow(1. - sw, 7.) * step(r, 15.) * uSweep;
         float hx = hexa(vP); vec3 c = uColor * (ring * .16 + rad * .07 + tick * .5 + trail * (.05 + hx * .22));
         c += uColor * exp(-r * .42) * (.1 + .12 * uBusy);
         for (int i = 0; i < ${WAVES}; i++) { vec4 w = uWave[i]; if (w.z > 2.2) continue; float d = distance(vP, w.xy), f = w.z * 6.; float e = 1. - w.z / 2.2;
@@ -384,7 +384,7 @@ export function server(local, color) {
   g.add(spin, beam);
   return { group: g, mat, line, spin, u: spin.material.uniforms, local };
 }
-function arcs(color) {
+export function arcs(color) {
   return { ...ADD, side: DoubleSide, uniforms: { uColor: { value: color.clone() }, uK: { value: 0 } },
     vertexShader: "varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
     fragmentShader: "varying vec2 vP; uniform vec3 uColor; uniform float uK; void main(){ float a = fract(atan(vP.y, vP.x) / 6.28318 * 4.); gl_FragColor = vec4(uColor * step(.18, a) * (.35 + .9 * uK), 1.); }" };

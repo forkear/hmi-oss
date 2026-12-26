@@ -2175,5 +2175,11 @@ export default {
  "Apagarla en este proyecto": "Turn it off in this project",
  "Qué tiene que hacer": "What it has to do",
  "Apagada hasta que la revises. Tocala para verla.": "Off until you review it. Tap to view it.",
- "Lo que entendió el modelo": "What the model understood"
+ "Lo que entendió el modelo": "What the model understood",
+ "Animación de Estado": "Status animation",
+ "Cómo se dibuja tu equipo en este dispositivo": "How your team is drawn on this device",
+ "Espacial": "Space",
+ "Naves y salto de llegada": "Ships and arrival jump",
+ "Simple": "Simple",
+ "Agentes, tareas y mensajes": "Agents, tasks and messages"
 };

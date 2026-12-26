@@ -5,6 +5,8 @@
 //   Afuera     los modelos: columna si está en casa, portal si está en internet; y los servicios, chicos.
 //   Rayos      núcleo ↔ nave cuando trabaja; nave ↔ modelo mientras lo usa. Al crear o terminar una tarea viaja una luz.
 //   Consola    abajo: ritmo, tokens, terminadas, máquina, la última hora y todo el equipo a un toque.
+// Ese es el estilo "Espacial". El "Simple" (pulse-net.js) cuenta lo mismo con agentes, tarjetas, servidores y mensajes, sin naves
+// ni salto de llegada; se elige en Más y se puede cambiar en vivo (setStyle).
 // Cada tarea en curso tiene un pulso: ok · quieto · trabado · bucle (ver hmi/pulse.py). Tocar algo vuela hasta ahí y
 // abre su ficha. Se carga recién al abrir el panel (import dinámico desde main.js).
 
@@ -18,6 +20,7 @@ import { OrbitControls } from "/vendor/three/OrbitControls.js";
 import { mainName } from "./names.js";
 import { tokens } from "./usage.js";
 import { clock as fxClock, Glow, nebula, starfield, jumpLines, holoTable, WAVES, reactor, hourRing, ship, gauge, server, dataBeam, holoMaterial } from "./pulse-fx.js";
+import * as net from "./pulse-net.js";
 
 const UP = new Vector3(0, 1, 0);
 const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -96,7 +99,8 @@ export class PulseView {
   /** @param {HTMLElement} root  #pulse (ya existe en index.html) */
   constructor(root, deps) {
     this.root = root;
-    this.d = deps;               // { send, openTask(id, live), stopTask(id, reason), talkTo(id) }
+    this.d = deps;               // { send, openTask(id, live), stopTask(id, reason), talkTo(id), style: "space" | "net" }
+    this.net = deps.style === "net";
     this.canvas = root.querySelector("#pvCanvas");
     this.labels = root.querySelector("#pvLabels");
     this.card = root.querySelector("#pvCard");
@@ -161,11 +165,12 @@ export class PulseView {
     this.glowTex = glowTexture();
     this.world = new Group();
     this.scene.add(this.world);
-    this.scene.add(nebula(renderer), this.stars = starfield(), this.jump = jumpLines());
+    this.scene.add(this.stars = starfield(), this.jump = jumpLines());
     this.jump.visible = false;
     this.table = holoTable();
     this.table.position.y = FLOOR;
     this.scene.add(this.table);
+    this._scenery();
     this.hour = hourRing();
     this.hour.mesh.position.y = FLOOR + 0.03;
     this.world.add(this.hour.mesh);
@@ -221,6 +226,33 @@ export class PulseView {
     document.addEventListener("visibilitychange", () => { if (this.open) this.d.send({ type: "pulse_watch", on: !document.hidden }); });
   }
 
+  /** Lo que rodea al mapa, según el estilo. */
+  _scenery() {
+    if (this.net) this.scene.add(this.room ??= net.room());
+    else this.scene.add(this.sky ??= nebula(this.renderer));
+    if (this.room) this.room.visible = this.net;
+    if (this.sky) this.sky.visible = !this.net;
+    this.stars.visible = !this.net;
+    this.table.material.uniforms.uSweep.value = this.net ? 0 : 1;
+  }
+
+  /** Cambia el estilo en vivo: "space" o "net". Los datos y la cámara quedan como estaban. */
+  setStyle(style) {
+    if ((style === "net") === this.net) return;
+    this.net = style === "net";
+    this.jumpK = null;
+    this.jump.visible = false;
+    this.glow.out.uniforms.uJump.value = 0;
+    this.world.visible = this.table.visible = true;
+    for (const c of this.comets) { this.scene.remove(c.s); c.s.material.dispose(); }
+    this.comets = [];
+    for (const id of [...this.nodes.keys()]) this._drop(id);
+    this._scenery();
+    this._makeMain();
+    this.setMainActivity(this.mainAct);
+    if (this.data) this.setData(this.data);
+  }
+
   _spark(color, scale) {
     const s = new Sprite(new SpriteMaterial({ map: this.glowTex, color, transparent: true, depthWrite: false, blending: AdditiveBlending }));
     s.scale.setScalar(scale);
@@ -248,7 +280,7 @@ export class PulseView {
 
   _makeMain() {
     const color = new Color(MAIN_COLORS.idle);
-    const fx = reactor(color);
+    const fx = (this.net ? net.brain : reactor)(color);
     const hit = this._hit(2.2);
     fx.group.add(hit);
     this.world.add(fx.group);
@@ -260,8 +292,9 @@ export class PulseView {
   _makeAgent(a) {
     const g = new Group();
     const base = agentColor(a.id);
-    const body = ship(HULL[this.data?.telemetry?.roles?.[a.id]] || "any", base);
-    body.group.scale.setScalar(1.35);
+    const role = this.data?.telemetry?.roles?.[a.id];
+    const body = this.net ? net.bot(role, base) : ship(HULL[role] || "any", base);
+    body.group.scale.setScalar(this.net ? 1.3 : 1.35);
     const halo = this._spark(base.clone(), 3);
     const hit = this._hit(1.35);
     g.add(body.group, halo, hit);
@@ -280,7 +313,7 @@ export class PulseView {
 
   _makeServer(s) {
     const color = new Color(s.local ? "#4da3ff" : "#c06bff");
-    const fx = server(s.local, color);
+    const fx = (this.net ? net.host : server)(s.local, color);
     const hit = this._hit(1.4);
     hit.position.y = 1;
     fx.group.add(hit);
@@ -295,10 +328,10 @@ export class PulseView {
   _makeTask(t) {
     const g = new Group();
     const core = new Group();
-    const shell = new OctahedronGeometry(0.2, 0);
+    const shape = this.net ? net.card() : gem(0.2);
     const skin = holoMaterial(new Color(0xffffff));
     const wire = new LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: AdditiveBlending, depthWrite: false });
-    core.add(new Mesh(shell, skin), new LineSegments(new EdgesGeometry(shell), wire));
+    core.add(new Mesh(shape.solid, skin), new LineSegments(shape.lines, wire));
     const glow = this._spark(new Color(0xffffff), 1.2);
     const hit = this._hit(0.55);
     g.add(core, glow, hit);
@@ -316,12 +349,12 @@ export class PulseView {
 
   _makeService(s) {
     const g = new Group();
-    const shell = new OctahedronGeometry(0.3, 0);
+    const shape = this.net ? net.box() : gem(0.3);
     const color = new Color(0x39ff88), skin = holoMaterial(color);
     const wire = new LineBasicMaterial({ color, transparent: true, opacity: 0.8, blending: AdditiveBlending, depthWrite: false });
     const core = new Group();
-    core.add(new Mesh(shell, skin), new LineSegments(new EdgesGeometry(shell), wire));
-    core.scale.set(0.8, 1.25, 0.8);
+    core.add(new Mesh(shape.solid, skin), new LineSegments(shape.lines, wire));
+    if (!this.net) core.scale.set(0.8, 1.25, 0.8);
     const glow = this._spark(color.clone(), 1);
     const hit = this._hit(0.7);
     g.add(core, glow, hit);
@@ -337,7 +370,7 @@ export class PulseView {
   _drop(id) {
     const n = this.nodes.get(id);
     if (!n) return;
-    for (const o of [n.group, n.link?.mesh, n.brain?.mesh, n.dial?.mesh, n.stem, n.tether]) {
+    for (const o of [n.group, n.link?.mesh, n.brain?.mesh, n.beam?.mesh, n.dial?.mesh, n.stem, n.tether]) {
       if (!o) continue;
       this.world.remove(o);
       o.traverse((x) => x.material?.dispose());       // las formas se comparten
@@ -374,7 +407,7 @@ export class PulseView {
       want.add(id);
       const n = this.nodes.get(id) || this._makeAgent(a);
       const ang = -Math.PI / 2 + (i / Math.max(1, subs.length)) * TAU;
-      n.target.set(Math.cos(ang) * R, Math.sin(i * 1.7) * 0.35 - 0.2, Math.sin(ang) * R);
+      n.target.set(Math.cos(ang) * R, this.net ? -0.75 : Math.sin(i * 1.7) * 0.35 - 0.2, Math.sin(ang) * R);
       if (first || !n.placed) { n.pos.copy(n.target); n.placed = true; }
       n.data = a;
     });
@@ -531,7 +564,8 @@ export class PulseView {
   _comet(agent, color, home) {
     if (reduceMotion()) return;
     agent[home ? "kickIn" : "kickOut"] = 1;
-    const s = this._spark(new Color(color), 1.7);
+    const s = this._spark(new Color(color), this.net ? 1.3 : 1.7);
+    if (this.net) s.material.map = this.mailTex ??= net.envelope();
     this.scene.add(s);
     this.comets.push({ s, agent: agent.id, u: 0, home, color });
   }
@@ -1038,7 +1072,7 @@ export class PulseView {
     if (!open) return;
     this._resize();
     this.last = performance.now();
-    if (!this.arrived) { this.arrived = true; if (!reduceMotion()) this._arrive(); }
+    if (!this.arrived && !this.net) { this.arrived = true; if (!reduceMotion()) this._arrive(); }
     const loop = (now) => {
       if (!this.open) return;
       this.raf = requestAnimationFrame(loop);
@@ -1052,7 +1086,7 @@ export class PulseView {
     this.raf = requestAnimationFrame(loop);
   }
 
-  /** Llegada: salto a velocidad luz y el mapa aparece. Solo la primera vez. */
+  /** Llegada (estilo espacial): salto a velocidad luz y el mapa aparece. Solo la primera vez. */
   _arrive() {
     this.jumpK = 0;
     const off = this.camera.position.clone().sub(this.controls.target);
@@ -1133,7 +1167,7 @@ export class PulseView {
     u.uAct.value = n.act * (1 + 0.12 * Math.sin(t * (busy ? 5 : 1.4)));
     u.uFlow.value += dt * calm * (0.12 + n.act * 0.75);
     u.uColor.value.lerp(n.color, ease);
-    cage.material.color.copy(u.uColor.value);
+    cage.material.color?.copy(u.uColor.value);
     this.hour.mesh.material.uniforms.uColor.value.copy(u.uColor.value);
     cage.rotation.y += dt * calm * (0.12 + n.act * 0.7);
     cage.rotation.x += dt * calm * 0.05;
@@ -1165,13 +1199,14 @@ export class PulseView {
     n.color.lerp(fixed ? this._c1.set(fixed) : n.base, Math.min(1, dt * 3));
     const blink = hz ? 0.7 + 0.3 * Math.sin(t * hz * TAU) : 1;
     const k = power * blink, working = WORKING.includes(a.state), brain = this.nodes.get(this.brainOf?.get(n.id));
-    // la nave: apunta a su modelo mientras trabaja; libre, sigue su órbita; con problemas, escorada
+    // la nave: apunta a su modelo mientras trabaja; libre, sigue su órbita; con problemas, escorada. El busto mira siempre a quien mira
     const b = n.body.group;
-    const v = working && brain ? this._v1.copy(brain.pos).sub(n.pos) : this._v1.set(-n.pos.z, 0, n.pos.x);
+    const v = this.net ? this._v1.copy(n.pos).sub(this.camera.position) : working && brain ? this._v1.copy(brain.pos).sub(n.pos) : this._v1.set(-n.pos.z, 0, n.pos.x);
     const want = Math.atan2(-v.x, -v.z);
-    n.turn += Math.atan2(Math.sin(want - n.turn), Math.cos(want - n.turn)) * Math.min(1, dt * 1.4);
+    n.turn += Math.atan2(Math.sin(want - n.turn), Math.cos(want - n.turn)) * Math.min(1, dt * (this.net ? 5 : 1.4));
     const roll = { bloqueado: 0.5, trabado: 0.42, bucle: Math.sin(t * 5) * 0.35 }[a.state] ?? Math.sin(t * 0.7 + n.phase) * 0.07;
-    b.rotation.set(Math.sin(t * 0.9 + n.phase) * 0.04, n.turn, b.rotation.z + (roll - b.rotation.z) * Math.min(1, dt * 2.5));
+    const nod = this.net && ["bloqueado", "trabado"].includes(a.state) ? 0.3 : 0;             // cabizbajo
+    b.rotation.set(Math.sin(t * 0.9 + n.phase) * 0.04 + nod, n.turn, b.rotation.z + (roll * (this.net ? 0.4 : 1) - b.rotation.z) * Math.min(1, dt * 2.5));
     b.position.y = Math.sin(t * 1.1 + n.phase) * 0.09;
     n.body.hull.material.uniforms.uColor.value.copy(n.color);
     n.body.hull.material.uniforms.uPower.value = 0.25 + 0.75 * k;
@@ -1228,6 +1263,7 @@ export class PulseView {
     n.fx.line.color.copy(n.color);
     n.fx.line.opacity = 0.35 + 0.5 * n.use;
     if (n.fx.local) n.fx.spin.rotation.z += dt * calm * (0.2 + 2.2 * n.use);
+    else if (this.net) n.group.rotation.y = Math.atan2(this.camera.position.x - n.pos.x, this.camera.position.z - n.pos.z);      // la nube, de frente
     else n.group.rotation.y = Math.atan2(-n.pos.x, -n.pos.z);              // el portal mira al centro
   }
 
@@ -1256,7 +1292,8 @@ export class PulseView {
     n.glow.material.color.copy(base).multiplyScalar(k * 0.7);
     n.glow.scale.setScalar(running ? 1.1 : 0.6);
     n.core.scale.setScalar(running ? 1.25 : 0.8);
-    n.core.rotation.y += dt * (running ? 3 : 0.6) * calm;
+    if (this.net) n.core.quaternion.copy(this.camera.quaternion);          // la tarjeta, siempre legible
+    else n.core.rotation.y += dt * (running ? 3 : 0.6) * calm;
     setLine(n.tether, owner.pos, n.pos);
     n.tether.material.color.copy(base);
     n.tether.material.opacity = running ? 0.5 : 0.1;
@@ -1323,7 +1360,7 @@ export class PulseView {
     const placed = [];
     for (const n of this.nodes.values()) {
       if (!n.label) continue;
-      const r = n.kind === "main" ? 2 : n.kind === "agent" ? 0.75 : n.kind === "srv" ? 0.2 : 0.4;
+      const r = n.kind === "main" ? 2 : n.kind === "agent" ? (this.net ? 1.1 : 0.75) : n.kind === "srv" ? 0.2 : 0.4;
       v.copy(n.pos).project(this.camera);
       e.copy(n.pos).addScaledVector(up, -r).project(this.camera);
       const off = v.z > 1 || v.x < -1.2 || v.x > 1.2 || v.y < -1.2 || v.y > 1.2 || !this.world.visible || (n.kind === "svc" && n.data?.ok && !(this._labelShown(n) && (this.wide || n.id === this.selected)));
@@ -1359,6 +1396,12 @@ export class PulseView {
       p.n.label.style.zIndex = String(Math.round((1 - p.z) * 1000));
     }
   }
+}
+
+const gems = new Map();
+function gem(r) {
+  if (!gems.has(r)) { const solid = new OctahedronGeometry(r, 0); gems.set(r, { solid, lines: new EdgesGeometry(solid) }); }
+  return gems.get(r);
 }
 
 function setLine(line, a, b) {

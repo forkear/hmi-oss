@@ -1319,18 +1319,18 @@ html[data-vp-short] { --safe-bottom: 0px; }
    Una barra de navegación para toda la app: abajo en el teléfono, a la izquierda en la compu.
    Secciones: el agente principal (chat) · Proyectos · Tareas · Equipo · Más. Cada sección ocupa el espacio
    que deja la barra (--nav-h abajo, --nav-l a la izquierda). La barra se esconde con el teclado
-   abierto, con el agente principal a pantalla completa y en el acceso. */
+   abierto y en el acceso; con el agente principal a pantalla completa, solo en la compu. */
 
 :root { --nav-h: calc(58px + env(safe-area-inset-bottom, 0px)); --nav-l: 0px; }
 html[data-vp-short] { --nav-h: 58px; }
-html[data-immersive], html[data-editing], body.is-locked { --nav-h: 0px; --nav-l: 0px; }
+html[data-editing], body.is-locked { --nav-h: 0px; --nav-l: 0px; }
 @media (min-width: 900px) {
   :root { --nav-h: 0px; --nav-l: 76px; }
   html[data-immersive], body.is-locked { --nav-l: 0px; }
 }
 /* La barra ya deja el margen del indicador de inicio: adentro de las secciones no hace falta. */
 @media (max-width: 899px) {
-  html:not([data-immersive]):not([data-editing]) body:not(.is-locked) :is(.app, .tv, .memview, .pulse, .page, #sys) { --safe-bottom: 0px; }
+  html:not([data-editing]) body:not(.is-locked) :is(.app, .tv, .memview, .pulse, .page, #sys) { --safe-bottom: 0px; }
 }
 
 .app { left: var(--nav-l); bottom: var(--nav-h); }
@@ -1346,7 +1346,8 @@ html .tv, html .memview, html .pulse {
   background: linear-gradient(180deg, var(--bg-2), var(--bg)); border-top: 1px solid var(--line);
 }
 html[data-vp-short] .nav { padding-bottom: 0; }
-html[data-immersive] .nav, html[data-editing] .nav, body.is-locked .nav { display: none; }
+html[data-editing] .nav, body.is-locked .nav { display: none; }
+@media (min-width: 900px) { html[data-immersive] .nav { display: none; } }
 .nav__logo { display: none; }
 .nav__btn {
   position: relative; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
@@ -1561,7 +1562,7 @@ body.is-locked .ctl { display: none; }
 /* teléfono horizontal: la barra pasa al costado (abajo se comía media pantalla) */
 @media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) {
   :root { --nav-h: 0px; --nav-l: calc(60px + env(safe-area-inset-left, 0px)); }
-  html[data-immersive], html[data-editing], body.is-locked { --nav-l: 0px; }
+  html[data-editing], body.is-locked { --nav-l: 0px; }
   .nav {
     top: 0; right: auto; width: var(--nav-l); height: auto; padding: 4px 0 4px env(safe-area-inset-left, 0px);
     display: flex; flex-direction: column; justify-content: space-around;
@@ -1992,6 +1993,14 @@ a.tv-btn { text-decoration: none; }
 .more__main b { font: 500 15.5px/1.35 var(--font); color: #eef4ff; }
 .more__main small { font-size: 13px; line-height: 1.4; color: #8a9bb9; }
 .more__group--main { margin-top: 12px; }
+.more__item--pick { flex-wrap: wrap; row-gap: 0; }
+.more__item--pick::after { content: none; }
+.more__item--pick:is(:hover, :active) { background: none; }
+.more__item--pick .more__main { flex: 1; }
+.more__pick { flex: 0 0 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 2px 0 14px; }
+.more__pick button { min-height: 54px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(6, 9, 18, 0.5); color: #dbe6f8; font: 500 14.5px/1.3 var(--font); text-align: left; }
+.more__pick small { display: block; font-size: 12px; font-weight: 400; color: #8a9bb9; }
+.more__pick button[aria-pressed="true"] { border-color: var(--cyan); background: rgba(0, 240, 255, 0.09); color: var(--cyan); }
 .more__group--main .more__item { min-height: 76px; }
 .more__group--main .more__main b { font: 600 18px/1.3 var(--font); color: #fff; }
 .more__group--main svg { width: 28px; height: 28px; }

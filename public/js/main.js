@@ -2020,6 +2020,8 @@ for (const [id, page] of [["openMain", "main"], ["openTeamNotify", "notify"], ["
 const TEAM_SECTION = { projects: "projects", tasks: "tasks", home: "team" };
 const SECTION_TEAM = { projects: "projects", tasks: "tasks", team: "home" };
 
+let backToFull = false;      // se fue de la pantalla completa por la barra de secciones
+
 function markNav(name) {
   for (const b of document.querySelectorAll(".nav__btn")) {
     if (b.dataset.section === name) b.setAttribute("aria-current", "page");
@@ -2031,7 +2033,7 @@ function markNav(name) {
     pantalla de Más: sys o team-settings. */
 function setSection(name, sub = null) {
   const prev = document.documentElement.dataset.section || "chat";
-  if (name !== "chat" && el.app.dataset.stage === "full") setStage(state.stageManual, true);   // pantalla completa es solo del chat
+  if (name !== "chat" && el.app.dataset.stage === "full") { setStage(state.stageManual, true); backToFull = true; }   // al volver con la barra, sigue como estaba
   openDrawer(false);
   openMenu(false);
   if (sub !== "sys") openSys(false);
@@ -2049,6 +2051,7 @@ function setSection(name, sub = null) {
   document.documentElement.dataset.sub = sub || "";
   markNav(name);
   syncAvatarPause();
+  if (name === "chat") queueMicrotask(() => { backToFull = false; });
   if (name === "chat" && prev !== "chat") requestAnimationFrame(() => { if (stickToBottom) el.log.scrollTop = el.log.scrollHeight; });
   if (name === "more" && !sub) $("more").scrollTop = 0;
 }
@@ -2058,6 +2061,7 @@ for (const b of document.querySelectorAll(".nav__btn")) b.addEventListener("clic
   if (name === "chat" && cur === "chat") { scrollToBottom(true); return; }
   if (name === "more" && cur === "more" && document.documentElement.dataset.sub) return setSection("more");
   setSection(name);
+  if (name === "chat" && backToFull) setStage("full", true);
 });
 function openTeam(open, tab = "home") { setSection(open ? TEAM_SECTION[tab] || "team" : "chat"); }
 
@@ -2087,7 +2091,7 @@ function openPulse(open) {
   root.hidden = false;
   pulseLoading ??= import("./pulse.js").then(({ PulseView }) => {
     pulseView = new PulseView(root, {
-      send,
+      send, style: pulseStyle(),
       openTask: (id, live) => { setSection("tasks"); teamView.push({ kind: live ? "live" : "task", id }); },
       stopTask: (id, text) => send({ type: "team_task", id, action: "stop", text }),
       talkTo: () => setSection("chat"),
@@ -2098,6 +2102,19 @@ function openPulse(open) {
   }).catch((e) => { pulseLoading = null; toast(T`No se pudo abrir el mapa: ${e.message}`); });
   pulseLoading.then((v) => { if (v && !root.hidden) v.show(true); });
 }
+/** Estilo del mapa (por dispositivo): "space" = naves; "net" = simple. Se elige en Más. */
+function pulseStyle() { return store.get("pulseStyle", "space") === "net" ? "net" : "space"; }
+function syncPulseStyle() {
+  for (const b of $("pulseStyles").children) b.setAttribute("aria-pressed", String(b.dataset.style === pulseStyle()));
+}
+$("pulseStyles").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-style]");
+  if (!b) return;
+  store.set("pulseStyle", b.dataset.style);
+  syncPulseStyle();
+  pulseView?.setStyle(pulseStyle());
+});
+syncPulseStyle();
 handlers.pulse = (m) => pulseView?.setData(m);
 handlers.team_task_detail = (m) => teamView.setTask(m.id, m.task);
 handlers.team_live = (m) => teamView.onLive(m);
