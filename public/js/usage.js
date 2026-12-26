@@ -173,7 +173,7 @@ export function installUsage(TeamView, k) {
     let content;
     if (tab === "models") { const u = this._usage({}); content = [this._usageRange(), ...(u ? this._usageModels(u) : [skeleton("tiles", 1, "text", 5)])]; }
     else content = this.usageBoard();
-    return { title: T("Estadísticas"), body: [seg, ...[content].flat()].filter(Boolean), action: this.helpBtn("equipo", "22-consumo-modelos-y-cuanto-piensa-cada-agente") };
+    return { title: T("Estadísticas"), body: [seg, ...[content].flat()].filter(Boolean), action: this.helpBtn("equipo", "11-consumo") };
   };
 
   /** Ajustes del agente: cuánto piensa antes de contestar. Solo los niveles que su modelo acepta. */

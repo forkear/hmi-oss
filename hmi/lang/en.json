@@ -1069,5 +1069,12 @@
  "Arquitecto (planos)": "Architect (house plans)",
  "Diseñador 3D": "3D designer",
  "Arquitecto. Distribuye los ambientes de una casa y entrega sus planos con medidas (PDF y DXF) y la maqueta 3D. Son anteproyectos: para construir hace falta la firma de un profesional.": "Architect. Lays out the rooms of a house and delivers its plans with sizes (PDF and DXF) and the 3D model. These are preliminary designs: building needs a professional's signature.",
- "Diseñador 3D. Modela piezas a medida para imprimir y maquetas para mostrar, a partir de medidas, fotos o planos, y controla que el resultado mida lo pedido.": "3D designer. Models custom parts to print and models to show, from sizes, photos or plans, and checks that the result measures what was asked."
+ "Diseñador 3D. Modela piezas a medida para imprimir y maquetas para mostrar, a partir de medidas, fotos o planos, y controla que el resultado mida lo pedido.": "3D designer. Models custom parts to print and models to show, from sizes, photos or plans, and checks that the result measures what was asked.",
+ "Cuentas: {0}": "Accounts: {0}",
+ "¿De quién?": "Whose?",
+ "Contraseña nueva (mínimo 8 caracteres): ": "New password (at least 8 characters): ",
+ "Muy corta.": "Too short.",
+ "Repetila: ": "Repeat it: ",
+ "No coinciden.": "They don't match.",
+ "Contraseña guardada: se cerraron sus sesiones abiertas.": "Password saved: their open sessions were closed."
 }

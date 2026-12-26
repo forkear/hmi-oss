@@ -178,7 +178,7 @@ export function installSettings(TeamView, k) {
 
   P.vModels = function () {
     this._askNodes();
-    const m = this.oc, action = this.helpBtn("equipo", "14-modelos-servidores-gratis-y-cuentas");
+    const m = this.oc, action = this.helpBtn("equipo", "4-los-modelos");
     if (!this.nodes) return { title: T("Modelos"), body: [grp("", skeleton("rows", 3))], action };
     const def = m?.available && !m.error ? this.modelSelect(m.model) : null;
     def?.addEventListener("change", () => { def.blur(); this.d.send({ type: "opencode_model", model: def.value }); });

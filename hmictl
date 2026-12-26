@@ -58,6 +58,7 @@ ayuda() {
   cmd "restaurar NOMBRE" "$(L "vuelve a uno" "go back to one")"
   grupo "$(L "Mantenimiento" "Maintenance")"
   cmd "limpiar [--cache]" "$(L "borra imágenes viejas" "delete old images")"
+  cmd "contrasena" "$(L "pone otra, si alguien la olvidó" "set a new password, if someone forgot theirs")"
   cmd "importar-desde DIR" "$(L "carpeta con tus proyectos" "folder with your projects to import")"
   printf '\n   %s%s: ./hmictl doctor%s\n\n' "$D" "$(L Ejemplo Example)" "$O"
 }
@@ -79,6 +80,11 @@ case "${1:-ayuda}" in
   reiniciar)  "${DC[@]}" restart ${2:-} ;;
   logs)       "${DC[@]}" logs --tail 200 -f ${2:-} ;;
   doctor)     if [ -t 1 ]; then docker exec -it hmi-app /opt/hmi/deploy/entry.sh doctor; else docker exec hmi-app /opt/hmi/deploy/entry.sh doctor; fi ;;
+  contrasena|contraseña|password)          # con la app parada: si no, pisaría las sesiones que se cierran
+    "${DC[@]}" stop hmi >/dev/null 2>&1
+    BIEN=0; "${DC[@]}" run --rm --no-deps hmi python server.py set-password || BIEN=$?
+    "${DC[@]}" up -d --no-deps hmi >/dev/null 2>&1 || true
+    exit "$BIEN" ;;
   importar-desde)
     [ -n "${2:-}" ] && [ -d "$2" ] || { echo "$(L "Uso: ./hmictl importar-desde CARPETA (la que contiene tus proyectos)" "Usage: ./hmictl importar-desde FOLDER (the one with your projects)")" >&2; exit 1; }
     DIR="$(cd "$2" && pwd -P)"

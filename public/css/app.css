@@ -376,6 +376,7 @@ svg { fill: currentColor; stroke: currentColor; stroke-width: 1.8; stroke-lineca
 .msg__body pre code { background: none; border: 0; padding: 0; font-size: 13px; line-height: 1.5; color: #c8ffe0; }
 .msg__body img { max-width: 100%; }
 .msg--error { border-left-color: var(--mag); }
+html[lang="en"] .msg--user::before { content: "YOU ›"; }
 .msg--error::before { content: "ERROR //"; color: var(--mag); }
 .msg--error .msg__body { color: var(--mag-2); }
 .msg--old { opacity: 0.5; }
@@ -417,6 +418,7 @@ svg { fill: currentColor; stroke: currentColor; stroke-width: 1.8; stroke-lineca
   font: 700 11px/1 var(--mono); letter-spacing: 0.16em; color: #000;
   background: repeating-linear-gradient(-45deg, var(--yel) 0 14px, #e0d200 14px 28px);
 }
+html[lang="en"] .approval::before { content: "⚠ PERMISSION NEEDED"; }
 .approval > * { margin-left: 14px !important; margin-right: 14px !important; }
 .approval__title { margin: 0 0 8px; font-weight: 700; color: var(--yel); font-size: 15px; }
 .approval__desc { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
@@ -550,6 +552,7 @@ svg { fill: currentColor; stroke: currentColor; stroke-width: 1.8; stroke-lineca
   border-left: 2px solid var(--cyan);
 }
 .mmd::before { content: "EN PANTALLA //"; display: block; margin-bottom: 8px; font: 600 10px/1 var(--mono); letter-spacing: 0.18em; color: var(--cyan); }
+html[lang="en"] .mmd::before { content: "ON SCREEN //"; }
 .mmd p { margin: 0 0 0.5em; }
 .mmd .md-h { color: var(--cyan-2); font-weight: 700; font-size: 15px; }
 .mmd a { color: var(--cyan-2); }

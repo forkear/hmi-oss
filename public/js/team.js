@@ -60,7 +60,7 @@ const fileUrl = (slug, path) => `/api/project/${encodeURIComponent(slug)}/file?p
 const pillOf = (t) => (t.paused ? "paused" : WORKING.has(t.status) && t.now?.kind === "wait" ? "waiting" : WORKING.has(t.status) && t.now?.kind === "check" ? "checking" : t.status);
 const waitText = (t) => (!t.paused && t.now?.kind === "wait" && (WORKING.has(t.status) || t.status === "ready") ? t.now.text : "");
 /** Cómo se nombra el rol con que se dio de alta a cada agente. */
-const AGENT_ROLE = { lead: T("Líder"), dev: T("Desarrollo"), security: T("Seguridad"), research: T("Investigación"), writer: T("Redacción"), vision: T("Visión"), custom: T("Especial") };
+const AGENT_ROLE = { lead: T("Líder"), dev: T("Desarrollo"), security: T("Seguridad"), research: T("Investigación"), writer: T("Redacción"), vision: T("Visión"), architect: T("Arquitectura"), designer: T("Diseño 3D"), custom: T("Especial") };
 /** Agrupa las tareas en flujos: cada una que espera a otra de la lista va debajo de ella (si espera a varias, debajo
  *  de la que está más abajo en la cadena, para que no se repita). Devuelve [[{t, level, last}], …] en orden. */
 function taskChains(list) {
@@ -985,7 +985,7 @@ export class TeamView {
             h("li", T("Trabajan en la rama "), h("b", "hmi"), T(", con un commit por tarea. Tu rama principal queda como está.")),
             h("li", T("Lo de la HMI (notas, guía) no entra a tu git.")))));
     }
-    return { title: T("Importar proyecto"), body: out.flat(), action: this.helpBtn("equipo", "20-importar-un-proyecto-que-ya-existe"),
+    return { title: T("Importar proyecto"), body: out.flat(), action: this.helpBtn("equipo", "7-importar-un-proyecto-que-ya-existe"),
       bar: ready ? this.btn(imp.busy ? T("Importando… (puede tardar unos minutos)") : h("span", { html: T`${svg("folder")} Importar proyecto` }), "tv-btn--add tv-btn--wide", () => {
         if (this.subagents.length && !st.members.length) return this.d.toast(T("Elegí quiénes trabajan en el proyecto."));
         imp.busy = true;

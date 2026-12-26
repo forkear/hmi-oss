@@ -159,3 +159,10 @@ def test_sin_la_voz_de_siempre_habla_una_en_el_idioma_de_la_instalacion(monkeypa
     assert voices._first() == "en_US-amy-medium"
     monkeypatch.setattr(voices, "installed", lambda: {"es_ES-davefx-medium": 1})
     assert voices._first() == "es_ES-davefx-medium"
+
+
+def test_lo_que_escribe_el_css_tambien_esta_en_ingles():
+    css = (ROOT / "public" / "css" / "app.css").read_text(encoding="utf-8")
+    rules = dict(re.findall(r'(?:^|\})\s*([^{}@]+?)\s*\{[^{}]*?content:\s*"([^"]*)"', css))
+    words = {sel: text for sel, text in rules.items() if re.search(r"[^\W\d_]{2,}", text) and text != "ERROR //" and "lang=" not in sel}
+    assert words and [sel for sel in words if f'html[lang="en"] {sel}' not in rules] == []

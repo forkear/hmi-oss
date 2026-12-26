@@ -2,7 +2,7 @@
 """HMI.
 
   python server.py                 arrancar el servidor (HTTPS)
-  python server.py set-password    definir o cambiar la contraseña (cierra todas las sesiones)
+  python server.py set-password    cambiar la contraseña de una cuenta (./hmictl contrasena)
 """
 
 import argparse
@@ -15,18 +15,32 @@ import uvicorn
 
 
 def set_password() -> int:
-    from hmi.app import passwords, sessions
+    """Con la app parada (./hmictl contrasena la para y la vuelve a prender): si no, ella pisaría las sesiones cerradas."""
+    from hmi.app import passwords, sessions, users
+    from hmi.i18n import T
 
-    pw = getpass.getpass("Nueva contraseña (mínimo 8 caracteres): ")
+    who = ""
+    if users.any():
+        names = [u["username"] for u in users.listing()]
+        print(T("Cuentas: {0}", ", ".join(names)))
+        who = names[0] if len(names) == 1 else input(T("¿De quién?") + " ").strip().lower()
+        if who not in names:
+            print(T("no existe ese usuario"))
+            return 1
+    pw = getpass.getpass(T("Contraseña nueva (mínimo 8 caracteres): "))
     if len(pw) < 8:
-        print("Muy corta.")
+        print(T("Muy corta."))
         return 1
-    if getpass.getpass("Repetila: ") != pw:
-        print("No coinciden.")
+    if getpass.getpass(T("Repetila: ")) != pw:
+        print(T("No coinciden."))
         return 1
-    passwords.set(pw)
-    sessions.revoke_all()
-    print("Contraseña guardada. Se cerraron todas las sesiones abiertas.")
+    if who:
+        users.set_password(who, pw)
+        sessions.revoke_user(who)
+    else:
+        passwords.set(pw)
+        sessions.revoke_all()
+    print(T("Contraseña guardada: se cerraron sus sesiones abiertas."))
     return 0
 
 

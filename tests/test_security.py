@@ -33,6 +33,19 @@ def test_a_deleted_account_leaves_nothing_behind(data):
     assert people.notes("ana") == []
 
 
+def test_a_forgotten_password_can_be_reset_from_the_machine(tmp_path, monkeypatch, capsys):
+    import server
+    from hmi import app, users
+    st, ss = users.UserStore(tmp_path / "u.json"), auth.SessionStore(tmp_path / "s.json", 30)
+    st.add("ana", "la-vieja-1", "dueno", "Ana")
+    old = ss.create("a", "ana")
+    monkeypatch.setattr(app, "users", st)
+    monkeypatch.setattr(app, "sessions", ss)
+    monkeypatch.setattr(server.getpass, "getpass", lambda *_: "la-nueva-22")
+    assert server.set_password() == 0
+    assert st.verify("ana", "la-nueva-22") and not st.verify("ana", "la-vieja-1") and not ss.valid(old)
+
+
 def test_changing_the_password_closes_the_other_sessions(tmp_path):
     st = auth.SessionStore(tmp_path / "s.json", 30)
     here, there, other = st.create("a", "ana"), st.create("b", "ana"), st.create("c", "leo")

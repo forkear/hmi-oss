@@ -78,7 +78,7 @@ export function installVoices(TeamView, k) {
   P.vVoices = function () {
     this._askVoices();
     const m = this.vox;
-    const action = this.helpBtn("equipo", "21-voces-idiomas-y-servicios");
+    const action = this.helpBtn("equipo", "10-voces");
     if (!m) return { title: T("Voz"), body: [skeleton("rows", 5)], action };
     const langs = Object.entries(m.langs).sort((a, b) => a[1].localeCompare(b[1], LOCALE));
     const mine = h("select.tv-input", { "aria-label": T("En qué idioma hablás"), on: { change: (e) => this.d.send({ type: "speech_lang", lang: e.target.value }) } },

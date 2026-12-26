@@ -2,7 +2,7 @@
 
 > **Para el agente que lee esto** (Hermes, Claude Code, OpenCode u otro): esta es tu guía para instalar la HMI en
 > una máquina Linux o macOS. Seguila en orden, verificá cada paso y reportale al humano lo que hiciste. Si sos
-> humano, alcanza con `./instalar` (ver [README.md](README.md#instalación)).
+> humano, alcanza con `./instalar` (ver [Cómo se usa](GUIA.md#4-instalación)).
 
 ---
 
@@ -76,11 +76,11 @@ Qué hace, en orden (si algo falla, el mensaje dice qué):
 2. Construye las imágenes: `hmi:<versión>` (app + su propio Hermes; unos minutos la primera vez) y `hmi-sandbox:1`
    (trabajo de los agentes, con OpenCode).
 3. Prepara la carpeta (`~/hmi`): Hermes propio, skills, OpenCode del equipo, certificados y la cuenta del Dueño.
-4. Arranca el stack y, en Linux, ofrece la regla de firewall (`sudo`).
+4. Arranca el stack y, en Linux, ofrece la regla de firewall y el servicio para actualizar desde la app (`sudo`).
 5. Corre `./hmictl doctor`.
 
 ✔ `./hmictl doctor` termina con "Todo en orden".
-✔ `./hmictl estado` muestra `hmi-app`, `hmi-hermes`, `hmi-equipo`, `hmi-guard`, `hmi-proxy` y `hmi-postgres` en marcha.
+✔ `./hmictl estado` muestra `hmi-app`, `hmi-hermes`, `hmi-guard`, `hmi-proxy` y `hmi-postgres` en marcha.
 
 Borrá el archivo de respuestas: `rm ~/hmi-respuestas.yaml`.
 

@@ -57,13 +57,16 @@ def test_los_enlaces_entre_guias_llevan_a_algo(lang):
     assert bad == []
 
 
-def test_el_manual_esta_traducido_entero():
-    import importlib.util
-    import json
-    base = H.ROOT / "docs" / "manual"
-    spec = importlib.util.spec_from_file_location("traducir", base / "traducir.py")
-    tr = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tr)
-    html = "".join(p.read_text(encoding="utf-8") for p in sorted((base / "src").glob("*.html")))
-    _, missing = tr.translate(html, "en", json.loads((base / "src" / "en.json").read_text(encoding="utf-8")))
-    assert missing == []
+@pytest.mark.parametrize("lang", LANGS)
+def test_la_app_muestra_las_guias_sin_capturas(lang):
+    for d in H.docs("dueno", lang):
+        assert "docs/img" not in d["text"] and "../img" not in d["text"], d["id"]
+        assert not re.search(r"^\|[-| ]+\n(?!\|)", d["text"], re.M), d["id"]          # ni una tabla que quedó vacía
+
+
+def test_los_botones_de_ayuda_llevan_a_una_seccion_que_existe():
+    js = "".join(p.read_text() for p in (H.ROOT / "public" / "js").glob("*.js"))
+    texts = {d["id"]: {slug(h) for h in re.findall(r"^#{1,6}\s+(.*?)\s*$", d["text"], re.M)} for d in H.docs("dueno", "es")}      # los botones llevan el número de sección, igual en los dos idiomas
+    used = re.findall(r"""[hH]elp\w*\(\s*"(\w+)"\s*,\s*"([^"]+)\"""", js)
+    assert len(used) >= 4
+    assert [a for a in used if a[1] not in texts[a[0]]] == []

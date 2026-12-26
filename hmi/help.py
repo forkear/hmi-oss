@@ -11,14 +11,14 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MANUALS = {"es": ROOT / "docs" / "manual" / "HMI-documento-tecnico.pdf",
-           "en": ROOT / "docs" / "manual" / "HMI-technical-document.pdf"}
+MANUALS = {"es": ROOT / "docs" / "manual" / "HMI-manual.pdf",
+           "en": ROOT / "docs" / "manual" / "HMI-handbook.pdf"}
 
 # id, título, descripción, archivo, rol mínimo
 DOCS = [
     ("inicio", "Qué es", "Para qué sirve, qué trae y cómo se arma.", "README.md", "observador"),
     ("guia", "Cómo se usa", "Instalación, cuentas, el celular y cada función de la app.", "GUIA.md", "observador"),
-    ("equipo", "El equipo de agentes", "Tareas, reuniones, modelos, poderes, bucles y el entorno aislado.", "EQUIPO.md", "observador"),
+    ("equipo", "El equipo de agentes", "Tareas, modelos, reuniones, skills y el entorno aislado.", "EQUIPO.md", "observador"),
     ("tecnico", "Cómo funciona por dentro", "La arquitectura y cada pieza del código.", "TECNICO.md", "dueno"),
     ("ruta", "Lo que viene", "La hoja de ruta: lo que está pensado para después.", "HOJA-DE-RUTA.md", "observador"),
     ("licencias", "Licencias", "La licencia de la HMI y la de cada programa que usa.", "THIRD-PARTY-LICENSES.md", "observador"),
@@ -37,6 +37,7 @@ def _read(name: str, lang: str) -> str:
     path = ROOT / "docs" / lang / name
     text = (path if path.is_file() else ROOT / name).read_text(encoding="utf-8")[:MAX]
     text = re.sub(r"^.*(?:\*\*Español\*\*|\*\*English\*\*) *(?:·.*)?\n\n?", "", text, count=1, flags=re.M)   # el cambio de idioma va por la cuenta
+    text = re.sub(r"^\|[^\n]*\n\|[-| ]+\n(?:\| !\[[^\n]*\n)+\n?|^!\[[^\n]*\n\n?", "", text, flags=re.M)        # las capturas: la app ya es lo que muestran
     text = re.sub(r"\]\((?:\.\./)+([\w.-]+\.md)", r"](\1", text)
     return re.sub(r"\[([^\]\n]+)\]\((?!https?:)[^)\s]*(?:\.pdf|LICENSE)\)", r"\1", text)
 
