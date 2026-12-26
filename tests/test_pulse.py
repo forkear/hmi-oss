@@ -82,3 +82,34 @@ def test_dead_worker_is_stalled(tmp_path, monkeypatch):
     b = P.board(home)
     run = next(t for t in b["tasks"] if t["id"] == "t_run1")["run"]
     assert run["alive"] is False and run["pulse"] == "trabado" and P.alerts(b) == 1
+
+
+def test_telemetria(tmp_path, monkeypatch):
+    from hmi import team, usage
+    home, now = _home(tmp_path, monkeypatch)
+    con = sqlite3.connect(home / "kanban.db")
+    con.execute("INSERT INTO tasks VALUES ('t_hoy', 'De hoy', 'dev', 'done', 1, 1, ?, NULL, NULL, NULL, NULL, NULL, 0, NULL)", (now - 60,))
+    con.commit()
+    monkeypatch.setattr(usage, "sync", lambda *a: None)
+    monkeypatch.setattr(usage, "_path", lambda: tmp_path / "usage.db")
+    with usage._db() as u:
+        for i, (ago, calls) in enumerate([(5, 2), (125, 3), (5000, 4), (90000, 50)]):
+            usage._put(u, id=str(i), at=int(now) - ago, kind="task", model="m", agent="dev", input=100, output=10, calls=calls)
+    monkeypatch.setattr(team, "runs_on", lambda p: {"model": "M", "local": True, "server": "Casa", "state": "ok", "note": ""} if p["main"] else 1 / 0)
+    monkeypatch.setattr(P, "_telemetry", None)
+    t = P.telemetry(home)
+    assert len(t["hour"]) == 60 and t["hour"][59] == 2 and t["hour"][57] == 3 and sum(t["hour"]) == 5
+    assert t["tokens"] == 330 and t["calls"] == 9 and t["done"] == 1                # lo de anteayer no cuenta
+    assert t["by"]["dev"] == {"tokens": 330, "done": 1}
+    assert t["engines"] == {"default": {"model": "M", "local": True, "server": "Casa", "state": "ok", "note": ""}}   # el que falla, falta
+    assert P.telemetry(home) is t                                                    # no se relee en cada cuadro
+
+
+def test_telemetria_sin_datos(tmp_path, monkeypatch):
+    from hmi import usage
+    monkeypatch.setattr(usage, "sync", lambda *a: None)
+    monkeypatch.setattr(usage, "_path", lambda: tmp_path / "no.db")
+    monkeypatch.setattr("hmi.crew.root", lambda: tmp_path / "profiles")
+    monkeypatch.setattr(P, "_telemetry", None)
+    t = P.telemetry(tmp_path)
+    assert t["hour"] == [0] * 60 and t["tokens"] is None and t["done"] is None

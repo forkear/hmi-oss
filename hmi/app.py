@@ -1557,8 +1557,9 @@ def watch_pulse(client: Client, on: bool) -> None:
 
 
 async def pulse_payload(force_services: bool = False) -> dict:
-    data, svc = await asyncio.gather(asyncio.to_thread(pulse.board), pulse.services(force_services))
-    return {"type": "pulse", **data, "services": svc,
+    data, svc, tele = await asyncio.gather(asyncio.to_thread(pulse.board), pulse.services(force_services),
+                                           asyncio.to_thread(pulse.telemetry))
+    return {"type": "pulse", **data, "services": svc, "telemetry": tele,
             "main": {"busy": hub.turn is not None},
             "limits": {"quiet": pulse.QUIET, "stall": pulse.STALL}}
 

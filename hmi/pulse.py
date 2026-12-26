@@ -245,6 +245,66 @@ def board(home: Path | None = None) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- telemetría de la consola
+_telemetry: tuple[float, dict] | None = None
+TELEMETRY_TTL = 10
+
+
+def telemetry(home: Path | None = None) -> dict:
+    """Números de la consola: llamadas al modelo por minuto en la última hora, lo hecho en 24 h, la máquina y con qué
+    modelo trabaja cada uno. Si algo no se puede leer, falta ese dato y el resto sigue."""
+    global _telemetry
+    if _telemetry and time.time() - _telemetry[0] < TELEMETRY_TTL:
+        return _telemetry[1]
+    from . import machine, team, usage
+    home = home or settings.hermes_home
+    now = int(time.time())
+    out: dict = {"hour": [0] * 60, "tokens": None, "calls": None, "done": None, "by": {}, "engines": {}, "roles": {}, "machine": {}}
+    by = lambda a: out["by"].setdefault(a, {"tokens": 0, "done": 0})      # noqa: E731
+    try:
+        usage.sync()
+        con = usage._ro(usage._path())
+        if con:
+            try:
+                for at, n in con.execute("SELECT at, calls FROM uso WHERE at > ?", (now - 3600,)):
+                    out["hour"][59 - min(59, max(0, (now - at) // 60))] += n
+                rows = con.execute("SELECT agent, SUM(input + output) AS t, SUM(calls) AS c FROM uso WHERE at > ? GROUP BY agent",
+                                   (now - 86400,)).fetchall()
+            finally:
+                con.close()
+            out["tokens"], out["calls"] = sum(r["t"] for r in rows), sum(r["c"] for r in rows)
+            for r in rows:
+                if r["agent"]:
+                    by(r["agent"])["tokens"] = r["t"]
+    except sqlite3.Error as e:
+        log.debug("estado: consumo: %s", e)
+    con = _ro(home / "kanban.db")
+    if con:
+        try:
+            for r in con.execute("SELECT assignee, COUNT(*) AS n FROM tasks WHERE status = 'done' AND completed_at > ? GROUP BY assignee",
+                                 (now - 86400,)):
+                out["done"] = (out["done"] or 0) + r["n"]
+                if r["assignee"]:
+                    by(r["assignee"])["done"] = r["n"]
+            out["done"] = out["done"] or 0
+        except sqlite3.Error as e:
+            log.debug("estado: terminadas: %s", e)
+        finally:
+            con.close()
+    try:
+        out["machine"] = machine.status()
+    except Exception:  # noqa: BLE001
+        log.debug("estado: máquina", exc_info=True)
+    for p in team.profiles(home):
+        try:
+            out["roles"][p["id"]] = team.role_of(p)
+            out["engines"][p["id"]] = team.runs_on(p)
+        except Exception:  # noqa: BLE001
+            log.debug("estado: modelo de %s", p["id"], exc_info=True)
+    _telemetry = (time.time(), out)
+    return out
+
+
 def alerts(data: dict) -> int:
     """Cuántas cosas andan mal ahora: tareas trabadas."""
     return sum(1 for t in data.get("tasks", []) if (t.get("run") or {}).get("pulse") == "trabado")
