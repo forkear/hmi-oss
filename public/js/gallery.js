@@ -2,6 +2,8 @@
    HMI — galería multimedia
    ============================================================ */
 
+import { T } from "./i18n.js";
+
 const gallery = {
   root: null,
   tray: null,
@@ -27,7 +29,7 @@ const gallery = {
     const close = document.createElement("button");
     close.className = "gallery__close";
     close.type = "button";
-    close.setAttribute("aria-label", "Cerrar");
+    close.setAttribute("aria-label", T("Cerrar"));
     close.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
     close.addEventListener("click", () => this.close(id));
     bar.append(t, close);
@@ -36,6 +38,7 @@ const gallery = {
     body.className = "gallery__body";
     if (type === "image") {
       const img = document.createElement("img");
+      img.referrerPolicy = "no-referrer";
       img.src = src;
       img.alt = alt || title || "";
       body.appendChild(img);
@@ -45,12 +48,6 @@ const gallery = {
       v.controls = true;
       v.autoplay = false;
       body.appendChild(v);
-    } else if (type === "iframe") {
-      const f = document.createElement("iframe");
-      f.src = src;
-      f.setAttribute("allowfullscreen", "");
-      f.setAttribute("allow", "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture");
-      body.appendChild(f);
     }
 
     win.append(bar, body);

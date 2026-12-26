@@ -5,13 +5,11 @@ import { T } from "./i18n.js";
 const esc = (s) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-let galleryApi = null;
 // Modo documento (visor de archivos .md): títulos por nivel, citas, separadores y casillas;
-// sin galería automática, sin imágenes remotas ni iframes (el archivo puede venir de cualquiera).
+// sin imágenes remotas (el archivo puede venir de cualquiera).
 let docMode = false;
 // Ayuda (guías del proyecto): títulos con ancla y enlaces entre guías ([texto](GUIA.md#seccion) o (#seccion)).
 let docLinks = false;
-export function setGallery(api) { galleryApi = api; }
 
 /** Ancla de un título, como la arma GitHub: minúsculas, sin signos, espacios → guiones. */
 export function headingSlug(text) {
@@ -19,43 +17,11 @@ export function headingSlug(text) {
     .replace(/[^\p{L}\p{N} _-]/gu, "").replace(/ /g, "-");
 }
 
-function galleryChip(type, src, title) {
-  const id = `g${Date.now()}${Math.random().toString(36).slice(2, 6)}`;
-  // Abrir la galería automáticamente después de un breve delay (solo una vez por respuesta)
-  if (!window._galleryOpened) {
-    window._galleryOpened = true;
-    setTimeout(() => {
-      if (galleryApi) {
-        galleryApi.open({ type, src, title });
-      }
-      // No resetear acá: deja la bandera en true hasta que termine el turno,
-      // para que una segunda imagen de la misma respuesta no abra otra ventana.
-    }, 100);
-  }
-  return `<span class="mon-chip" data-gallery="${type}" data-src="${esc(src)}" data-title="${esc(title)}" data-id="${id}">🖼 ${esc(title)}</span>`;
-}
-
-function extractMultimedia(text) {
-  const items = [];
-  const imgRe = /!\[([^\]\n]*)\]\((https:\/\/[^\s)]+)\)/g;
-  let m;
-  while ((m = imgRe.exec(text)) !== null) {
-    items.push({ type: "image", src: m[2], title: m[1] || T("Imagen") });
-  }
-  const ytRe = /youtube\.com\/(watch\?v=|embed\/|shorts\/)([\w-]{6,})|youtu\.be\/([\w-]{6,})/g;
-  while ((m = ytRe.exec(text)) !== null) {
-    const id = m[2] || m[3];
-    items.push({ type: "iframe", src: `https://www.youtube.com/embed/${id}`, title: "YouTube" });
-  }
-  const vimeoRe = /vimeo\.com\/(\d+)/g;
-  while ((m = vimeoRe.exec(text)) !== null) {
-    items.push({ type: "iframe", src: `https://player.vimeo.com/video/${m[1]}`, title: "Vimeo" });
-  }
-  const iframeRe = /<iframe[^>]*src="(https?:\/\/[^"]+)"[^>]*>/g;
-  while ((m = iframeRe.exec(text)) !== null) {
-    items.push({ type: "iframe", src: m[1], title: "Video" });
-  }
-  return items;
+/** Una imagen de internet: se ve de dónde viene y se abre con un toque. Nunca se carga sola: una página tramposa que lea el
+ *  agente podría hacerle escribir una dirección con datos de la charla, y cargarla sería mandarlos. `src` y `title` ya escapados. */
+function galleryChip(src, title) {
+  const host = (src.match(/^https?:\/\/([^/?#]+)/) || [])[1] || "";
+  return `<button type="button" class="mon-chip" data-gallery="image" data-src="${src}" data-title="${title}">🖼 ${title === src ? T("imagen") : title} · ${host}</button>`;
 }
 
 function isImageUrl(url) {
@@ -77,16 +43,17 @@ function inline(text) {
       .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
       .replace(/(^|[\s(])(?<![="])(https?:\/\/[^\s<")]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
   } else s = s
-    .replace(/!\[([^\]\n]*)\]\((https:\/\/[^\s)]+)\)/g, '<img src="$2" alt="$1" loading="lazy" referrerpolicy="no-referrer">')
+    // Se abre con un toque, no sola: una página tramposa que lea el agente podría sacar datos en la dirección de una imagen.
+    .replace(/!\[([^\]\n]*)\]\((https:\/\/[^\s)]+)\)/g, (_, alt, url) => galleryChip(url, alt || T("imagen")))
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
       if (isImageUrl(url)) {
-        return galleryChip("image", url, label);
+        return galleryChip(url, label);
       }
       return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
     })
     .replace(/(^|[\s(])(?<!src=")(https?:\/\/[^\s<")]+)/g, (_, pre, url) => {
       if (isImageUrl(url)) {
-        return `${pre}${galleryChip("image", url, url)}`;
+        return `${pre}${galleryChip(url, url)}`;
       }
       return `${pre}<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`;
     });
@@ -96,21 +63,6 @@ function inline(text) {
     .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>")
     .replace(/(^|[^_\w])_([^_\n]+)_(?!\w)/g, "$1<em>$2</em>");
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[+i]}</code>`);
-}
-
-function embeds(text) {
-  let s = esc(text);
-  s = s.replace(/<iframe[^>]*src="(https?:\/\/[^"]+)"[^>]*>\s*<\/iframe>/g,
-    (_, url) => `<iframe src="${url}" style="width:100%;min-height:280px;border:0;border-radius:8px" allowfullscreen sandbox="allow-scripts allow-same-origin allow-popups"></iframe>`);
-  const yt = (id) =>
-    `<div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:8px"><iframe src="https://www.youtube.com/embed/${id}" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>`;
-  s = s.replace(/youtube\.com\/watch\?v=([\w-]{6,})/g, (_, id) => yt(id));
-  s = s.replace(/youtu\.be\/([\w-]{6,})/g, (_, id) => yt(id));
-  s = s.replace(/youtube\.com\/embed\/([\w-]{6,})/g, (_, id) => yt(id));
-  s = s.replace(/youtube\.com\/shorts\/([\w-]{6,})/g, (_, id) => yt(id));
-  s = s.replace(/vimeo\.com\/(\d+)/g, (_, id) =>
-    `<div style="position:relative;padding-bottom:56.25%;height:0;overflow:hidden;border-radius:8px"><iframe src="https://player.vimeo.com/video/${id}" style="position:absolute;top:0;left:0;width:100%;height:100%;border:0" allowfullscreen></iframe></div>`);
-  return s;
 }
 
 /** Un archivo Markdown completo, para leer (ver docMode). */
@@ -130,20 +82,6 @@ export function renderMarkdown(src) {
       const body = nl >= 0 && /^[\w+-]*$/.test(part.slice(0, nl).trim()) ? part.slice(nl + 1) : part;
       out.push(`<pre><code>${esc(body.replace(/\n$/, ""))}</code></pre>`);
       return;
-    }
-    // Extraer multimedia antes de renderizar
-    const media = docMode ? [] : extractMultimedia(part);
-    if (media.length) {
-      for (const item of media) {
-        out.push(galleryChip(item.type, item.src, item.title));
-      }
-      // Quitar las líneas de multimedia del texto para no duplicar
-      let clean = part;
-      for (const item of media) {
-        clean = clean.replace(item.src, "").replace(/!\[[^\]\n]*\]\([^)]+\)/g, "");
-      }
-      part = clean.replace(/\n{3,}/g, "\n\n").trim();
-      if (!part) return;
     }
     let list = null;
     let para = [];
@@ -211,12 +149,6 @@ export function renderMarkdown(src) {
         out.push(`<p class="md-h">${inline(h[1])}</p>`);
       } else if (!line.trim()) {
         flushPara(); flushList();
-      } else if (!docMode && (/^<iframe[\s>]/i.test(line.trim()) || /^<img[\s>]/i.test(line.trim()))) {
-        flushPara(); flushList();
-        out.push(embeds(line));
-      } else if (!docMode && /youtube\.com\/(watch\?v=|embed\/|shorts\/)|youtu\.be\/|vimeo\.com\/\d+/.test(line)) {
-        flushPara(); flushList();
-        out.push(embeds(line));
       } else {
         flushList();
         para.push(line);

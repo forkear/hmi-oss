@@ -85,6 +85,24 @@ def revoke_token(token: str) -> None:
             _save(data)
 
 
+def revoke_owner(owner: str) -> None:
+    """Las claves de los asistentes de una persona: se fue, o le cambiaron la contraseña."""
+    _drop(lambda v: v.get("kind") == "cuenta" and v.get("owner") == owner)
+
+
+def revoke_tasks() -> None:
+    """Las de tareas que quedaron de antes de un reinicio: ninguna sigue trabajando."""
+    _drop(lambda v: v.get("kind") == "agente")
+
+
+def _drop(which) -> None:
+    with _lock:
+        data = _load()
+        keep = {h: v for h, v in data.items() if not which(v)}
+        if len(keep) != len(data):
+            _save(keep)
+
+
 def revoke(owner: str, key_id: str) -> bool:
     with _lock:
         data = _load()
@@ -944,15 +962,20 @@ async def handle(msg: dict, key: dict) -> dict | None:
     return _err(rid, -32601, f"método desconocido: {method}")
 
 
-async def http(request):
-    """POST /mcp (y GET/DELETE: no hay flujo de eventos ni sesiones)."""
+async def http(request, outside: bool = False):
+    """POST /mcp (y GET/DELETE: no hay flujo de eventos ni sesiones). outside: por la dirección pública, donde solo valen las
+    claves de una cuenta que existe; las del agente principal y las de las tareas son para el puerto interno."""
     from starlette.responses import JSONResponse, Response
     log.debug("mcp: %s %s", request.method, request.url.path)
     if request.method != "POST":
         return Response(status_code=405, headers={"Allow": "POST"})
     auth = request.headers.get("authorization", "")
     key = who(auth[7:].strip() if auth.lower().startswith("bearer ") else "")
-    if key is None:
+    if key and key["kind"] == "cuenta":
+        from .runtime import users
+        if users.any() and users.get(key["owner"]) is None:
+            key = None
+    if key is None or outside and key["kind"] != "cuenta":
         return JSONResponse({"error": "falta una clave válida (Authorization: Bearer …)"}, status_code=401)
     try:
         body = await request.json()

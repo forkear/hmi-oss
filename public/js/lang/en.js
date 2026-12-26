@@ -39,7 +39,6 @@ export default {
  "Ver {0}": "View {0}",
  "Abrir": "Open",
  "<button type=\"button\" class=\"mon-chip\" data-mon=\"{0}\" data-i=\"{1}\">▤ Ver en terminal</button>": "<button type=\"button\" class=\"mon-chip\" data-mon=\"{0}\" data-i=\"{1}\">▤ View in terminal</button>",
- "Abriendo galería:": "Opening gallery:",
  "<span class=\"typing\" aria-label=\"{0} está pensando\"><i></i><i></i><i></i></span>": "<span class=\"typing\" aria-label=\"{0} is thinking\"><i></i><i></i><i></i></span>",
  "Escuchar": "Listen",
  "Copiar": "Copy",

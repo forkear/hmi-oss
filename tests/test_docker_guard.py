@@ -71,13 +71,18 @@ def test_requests(monkeypatch):
     async def fake_labels(cid):
         return labels.get(cid, {})
     monkeypatch.setattr(G, "_labels", fake_labels)
-    ok = [("GET", "/v1.47/_ping"), ("GET", "/v1.47/containers/json?all=1"), ("POST", "/v1.47/containers/work/start"),
+
+    async def fake_json(path, method="GET"):
+        cid = path.split("/")[2]
+        return {"Config": {"Labels": labels[cid], "Env": ["CLAVE=x"]}} if cid in labels else None
+    monkeypatch.setattr(G, "_upstream_json", fake_json)
+    ok = [("GET", "/v1.47/containers/hmi-hermes/json"), ("GET", "/v1.47/containers/no-existe/json"), ("GET", "/v1.47/containers/work/logs?stdout=1"), ("GET", "/v1.47/_ping"), ("GET", "/v1.47/containers/json?all=1"), ("POST", "/v1.47/containers/work/start"),
           ("POST", "/v1.47/containers/work/attach?stream=1"), ("POST", "/v1.47/exec/abc123/start"),
           ("POST", "/v1.47/containers/hmi-hermes/restart"), ("DELETE", "/v1.47/containers/work?force=1"),
           ("POST", "/v1.47/containers/hmi-postgres/exec")]
     for method, target in ok:
         run(G.decide(method, target, b"{}"))
-    bad = [("POST", "/v1.47/build"), ("POST", "/v1.47/networks/create"), ("POST", "/v1.47/containers/ajeno/exec"),
+    bad = [("GET", "/v1.47/containers/ajeno/json"), ("GET", "/v1.47/containers/ajeno/logs?stdout=1"), ("POST", "/v1.47/build"), ("POST", "/v1.47/networks/create"), ("POST", "/v1.47/containers/ajeno/exec"),
            ("POST", "/v1.47/containers/hmi-hermes/exec"), ("DELETE", "/v1.47/containers/hmi-hermes"),
            ("POST", "/v1.47/containers/ajeno/restart"), ("POST", "/v1.47/images/create?fromImage=evil"),
            ("POST", "/v1.47/containers/ajeno/start"), ("POST", "/v1.47/swarm/init")]

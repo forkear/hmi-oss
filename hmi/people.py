@@ -91,6 +91,11 @@ def forget(user: str, n: int, text: str = "") -> str:
     return gone["text"]
 
 
+def forget_all(user: str) -> None:
+    with _lock:
+        _path(user).unlink(missing_ok=True)
+
+
 def block(user: str, name: str) -> str:
     """El texto que recibe el agente principal sobre quien le habla."""
     items = notes(user)

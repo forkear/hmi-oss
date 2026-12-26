@@ -91,9 +91,10 @@ class SessionStore:
         s = self.sessions.get(self._key(token)) if token else None
         return str((s or {}).get("user") or "")
 
-    def revoke_user(self, user: str) -> None:
-        before = len(self.sessions)
-        self.sessions = {k: v for k, v in self.sessions.items() if v.get("user") != user}
+    def revoke_user(self, user: str, keep: str | None = None) -> None:
+        """keep: la sesión desde la que lo pide, que sigue abierta."""
+        before, mine = len(self.sessions), self._key(keep) if keep else ""
+        self.sessions = {k: v for k, v in self.sessions.items() if v.get("user") != user or k == mine}
         if len(self.sessions) != before:
             self._save()
 

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import html
 import hmac
 import json
 import logging
@@ -35,6 +36,7 @@ import signal
 import socket
 import subprocess
 import time
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 
 import httpx
@@ -605,7 +607,7 @@ def _static(root: Path, path: str, host: str = "") -> Response:
     if target.is_dir():
         target = target / "index.html"
     if not target.is_file():
-        return _page(T("No encontrado"), f"/{rel}", 404)
+        return _page(T("No encontrado"), html.escape(f"/{rel}"), 404)
     mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
     return FileResponse(target, media_type=mime, headers=_headers(host))
 
@@ -635,7 +637,9 @@ def _own_cookie(value: str, pub: int) -> str:
 async def _proxy(request: Request, port: int, host: str = "127.0.0.1", pub: int = 0) -> Response:
     global _client
     if _client is None:
-        _client = httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=300, write=60, pool=10))
+        # sin guardar cookies: es un solo cliente para todos, y la sesión de una persona le llegaría a la siguiente
+        _client = httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=300, write=60, pool=10),
+                                    cookies=CookieJar(DefaultCookiePolicy(allowed_domains=[])))
     headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP and not (pub and k.lower() == "cookie")]
     # Un pedido de la app a sí misma: la app se cree en 127.0.0.1 y no reconocería la dirección de la vista previa como
     # propia (el 403 de CSRF de Django). Los que vienen de otro sitio llevan su Origin tal cual y los rechaza ella.

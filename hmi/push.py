@@ -91,6 +91,13 @@ def unsubscribe(user: str, endpoint: str) -> None:
         _save(data)
 
 
+def forget(user: str) -> None:
+    with _lock:
+        data = _load()
+        if data.pop(user, None) is not None:
+            _save(data)
+
+
 def devices(user: str) -> int:
     return len(_load().get(user, []))
 
@@ -131,7 +138,9 @@ async def notify_all(title: str, body: str, data: dict | None = None, need: str 
     total = 0
     for user in list(_load()):
         u = users.get(user)
-        role = (u or {}).get("role") or ("dueno" if not users.any() else "observador")
+        if u is None and users.any():           # la cuenta ya no está
+            continue
+        role = (u or {}).get("role") or "dueno"
         if allowed(role, need):
             total += await notify(user, title, body, data)
     return total

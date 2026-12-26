@@ -4,7 +4,7 @@ Dar el socket de Docker a un contenedor equivale a darle la máquina entera (pue
 montar `/`). La HMI y Hermes necesitan crear los contenedores de trabajo de los agentes, así que hablan con este
 guardián, que atiende la API de Docker en su propio socket y deja pasar solo una lista cerrada de pedidos:
 
-  - consultar (ping, versión, listar e inspeccionar contenedores, imágenes, redes, volúmenes, eventos);
+  - consultar (ping, versión, listar; inspeccionar los contenedores de la HMI, imágenes, redes, volúmenes, eventos);
   - crear contenedores **de trabajo**: imagen de la lista, con la etiqueta `hmi-sandbox=1`, en la red aislada o sin
     red, sin privilegios, sin dispositivos, sin compartir procesos/red/IPC con la máquina, sin capacidades extra
     salvo las que usa Hermes, y montando solo carpetas de la HMI (fuera de `equipo/`, `sandbox/` y las carpetas de
@@ -108,11 +108,12 @@ _VER = re.compile(r"^/v\d+\.\d+(?=/)")
 _ID = r"([A-Za-z0-9][A-Za-z0-9_.-]{0,127})"
 READ_ONLY = [re.compile(p) for p in (
     r"^/_ping$", r"^/version$", r"^/info$", r"^/events$",
-    r"^/containers/json$", rf"^/containers/{_ID}/(json|logs|top|stats)$",
+    r"^/containers/json$",
     r"^/images/json$", r"^/images/.+/json$",
     r"^/networks$", rf"^/networks/{_ID}$", r"^/volumes$", rf"^/volumes/{_ID}$",
     rf"^/exec/{_ID}/json$",
 )]
+LOOK = re.compile(rf"^/containers/{_ID}/(json|logs|top|stats)$")        # de los de la HMI: los otros llevan sus claves en el entorno
 SANDBOX_OPS = re.compile(rf"^/containers/{_ID}/(start|stop|kill|wait|attach|resize|exec|archive|pause|unpause)$")
 EXEC_OPS = re.compile(rf"^/exec/{_ID}/(start|resize)$")
 RESTART = re.compile(rf"^/containers/{_ID}/restart$")
@@ -316,6 +317,13 @@ async def decide(method: str, target: str, body: bytes) -> bytes | None:
         except ValueError:
             raise Denied("cuerpo inválido") from None
         return body
+    m = LOOK.match(path)
+    if m and method in ("GET", "HEAD"):
+        info = await _upstream_json(f"/containers/{m.group(1)}/json")
+        labels = ((info or {}).get("Config") or {}).get("Labels") or {}
+        if info and labels.get(STACK_LABEL[0]) != STACK_LABEL[1] and labels.get(SANDBOX_LABEL[0]) != SANDBOX_LABEL[1]:
+            raise Denied("solo contenedores de la HMI")
+        return body                               # si no existe, que lo diga Docker
     m = SANDBOX_OPS.match(path)
     if m and method in ("POST", "PUT", "GET", "HEAD"):
         labels = await _labels(m.group(1))

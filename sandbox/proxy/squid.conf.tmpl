@@ -13,8 +13,8 @@ acl CONNECT method CONNECT
 acl ssl_ports port 443
 acl web_ports port 80 443
 # Red local, esta máquina y direcciones especiales: nunca (también si un nombre resuelve a una de ellas).
-acl local_nets dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4
-acl local_nets dst ::1 fc00::/7 fe80::/10
+acl local_nets dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4
+acl local_nets dst ::1 fc00::/7 fe80::/10 fec0::/10 64:ff9b::/96
 # El servidor MCP de la HMI (herramientas de los agentes: capturas, mirar imágenes, base de datos). Cada llamada
 # necesita la clave de su tarea, que vale solo mientras la tarea trabaja.
 acl hmi_mcp_host dstdomain hmi

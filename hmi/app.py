@@ -116,6 +116,7 @@ async def lifespan(_app: FastAPI):
     usage_loop = asyncio.create_task(usage.loop())            # el libro de tokens al día (usage.py)
     # MCP: el agente principal usa las herramientas de la HMI (puerto interno, sin TLS, solo redes de Docker)
     from . import mcp_server
+    await asyncio.to_thread(mcp_server.revoke_tasks)
     mcp_internal = asyncio.create_task(mcp_server.serve_internal()) if settings.stack else None
     if settings.stack and await asyncio.to_thread(mcp_server.connect_main_agent, "hmi"):
         log.info("agente principal conectado al servidor MCP de la HMI")
@@ -371,7 +372,7 @@ async def api_health():
 async def mcp_endpoint(request: Request):
     """Servidor MCP de la HMI para asistentes de afuera (clave de una cuenta, con los permisos de su rol)."""
     from . import mcp_server
-    return await mcp_server.http(request)
+    return await mcp_server.http(request, outside=True)
 
 
 @app.get("/api/me")
@@ -1178,18 +1179,25 @@ def mcp_keys_of(user: str) -> list[dict]:
     return mcp_server.keys_of(user)
 
 
+def forget_person(user: str) -> None:
+    """Lo que queda de una cuenta borrada: si no, otra con el mismo nombre heredaría sus claves, sus avisos y sus notas."""
+    from . import mcp_server, people, push
+    mcp_server.revoke_owner(user)
+    push.forget(user)
+    people.forget_all(user)
+
+
 async def users_action(client: Client, kind: str, msg: dict) -> None:
     """Cuentas: el Dueño da de alta, cambia roles, resetea claves y da de baja; cada uno cambia su contraseña."""
     s = lambda k, n=60: str(msg.get(k) or "")[:n]           # noqa: E731
     note = ""
+    from . import mcp_server
     try:
         new_key = ""
         if kind == "mcp_key_new":
-            from . import mcp_server
             new_key = await asyncio.to_thread(mcp_server.new_key, "cuenta", client.user, s("label", 60) or "asistente")
             note = T("Clave nueva: copiala ahora, no se vuelve a mostrar.")
         elif kind == "mcp_key_revoke":
-            from . import mcp_server
             if not await asyncio.to_thread(mcp_server.revoke, client.user, s("id", 20)):
                 raise UserError(T("esa clave ya no existe"))
             note = T("Clave revocada: ese asistente ya no puede entrar.")
@@ -1206,7 +1214,8 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
             if not await asyncio.to_thread(users.verify, client.user, s("current", 256)):
                 raise UserError(T("la contraseña actual no es esa"))
             await asyncio.to_thread(users.set_password, client.user, s("password", 256))
-            note = T("Contraseña cambiada.")
+            sessions.revoke_user(client.user, keep=client.ws.cookies.get(COOKIE_NAME))
+            note = T("Contraseña cambiada: se cerraron tus otras sesiones.")
         elif kind == "user_add":
             u = await asyncio.to_thread(users.add, s("username"), s("password", 256), s("role", 12), s("name"))
             note = T("Listo: {0} ({1}). Pasale su usuario y la contraseña para que entre.", u['name'], T(ROLES[u['role']]))
@@ -1217,15 +1226,16 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
         elif kind == "user_password":
             await asyncio.to_thread(users.set_password, s("username"), s("password", 256))
             sessions.revoke_user(s("username"))
+            await asyncio.to_thread(mcp_server.revoke_owner, s("username"))
             note = T("Contraseña nueva: se cerraron sus sesiones abiertas.")
         elif kind == "user_remove":
             if s("username") == client.user:
                 raise UserError(T("no te podés dar de baja a vos mismo"))
             await asyncio.to_thread(users.remove, s("username"))
             sessions.revoke_user(s("username"))
+            await asyncio.to_thread(forget_person, s("username"))
             note = T("Dado de baja: se cerraron sus sesiones.")
         if kind in ("user_add", "user_role", "user_remove") and settings.stack:       # si le habla alguien que no es Dueño, no busca en charlas ajenas
-            from . import mcp_server
             await asyncio.to_thread(mcp_server.connect_main_agent)
         me = users.get(client.user) or {"username": client.user, "name": client.user, "role": client.role}
         from . import people

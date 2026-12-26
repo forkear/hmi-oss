@@ -6,7 +6,7 @@ import { T, LANG, LOCALE, translateMessage, translatePage } from "./i18n.js";
 import { Avatar, STYLES } from "./avatar.js";
 import { VoicePlayer, Recorder, unlockAudio, resumeAudio, tapAudio, onAudioBlocked, micSupported, blobToBase64 } from "./audio.js";
 import { VoiceLoop } from "./conversation.js";
-import { renderMarkdown, setGallery } from "./markdown.js";
+import { renderMarkdown } from "./markdown.js";
 import { Monitor, splitMonitorBlocks, toolName } from "./monitor.js";
 import { gallery } from "./gallery.js";
 import { Camera, cameraSupported } from "./camera.js";
@@ -82,7 +82,6 @@ const monitor = new Monitor({ root: $("monitor"), body: $("monitorBody"), title:
   onReveal: () => setPanel("term"),
 });
 gallery.init();
-setGallery(gallery);
 
 /* ============================================================ layout */
 
@@ -591,10 +590,8 @@ function renderAssistant(body, text, key, { live = false, onBlock } = {}) {
 el.log.addEventListener("click", (e) => {
   const chip = e.target.closest(".mon-chip");
   if (!chip) return;
-  console.log("Chip click:", chip.dataset);
   // Chip de galería multimedia
   if (chip.dataset.gallery) {
-    console.log(T("Abriendo galería:"), chip.dataset);
     gallery.open({
       type: chip.dataset.gallery,
       src: chip.dataset.src,
@@ -840,9 +837,6 @@ function endTurn(ev) {
     markLast();
     scrollToBottom();
   }
-  // Resetear la bandera de galería al final, después de la re-renderización,
-  // para que no se abra otra ventana por el texto final.
-  window._galleryOpened = false;
   setContext(ev.context, ev.context_info);
   if (!player.playing) {
     if (t) monitor.settle(t.id);

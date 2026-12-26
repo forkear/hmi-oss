@@ -163,7 +163,7 @@
  "Avisos activados en este dispositivo.": "Notifications on for this device.",
  "Avisos apagados en este dispositivo.": "Notifications off for this device.",
  "esa clave ya no existe": "that key no longer exists",
- "Contraseña cambiada.": "Password changed.",
+ "Contraseña cambiada: se cerraron tus otras sesiones.": "Password changed: your other sessions were closed.",
  "falló ({0})": "it failed ({0})",
  "{0} fue dado de baja. Queda 30 días en la papelera del equipo.": "{0} was removed. It stays in the team's trash for 30 days.",
  "{0} se eliminó definitivamente.": "{0} was permanently deleted.",
