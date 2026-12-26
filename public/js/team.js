@@ -19,6 +19,7 @@ import { installModelTrack } from "./modeltrack.js";
 import { installSettings } from "./settings.js";
 import { can, applyNeeds } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
+import { skeleton } from "./skeleton.js";
 
 const STATUS = {
   running: [T("Trabajando"), "run"], claimed: [T("Arrancando"), "run"], ready: [T("En cola"), "wait"], todo: [T("En cola"), "wait"],
@@ -522,6 +523,7 @@ export class TeamView {
     // misma pantalla redibujada (sondeo cada 8 s, detalle que llega…): quedarse donde estaba el scroll
     const key = this._key(), same = !fresh && key === this._lastKey;
     const keepY = this.body.scrollTop;
+    const waited = same && !!this.body.querySelector(".skl");
     const typed = same ? new Map([...this.body.querySelectorAll("[data-keep]")].map((el) => [el.dataset.keep, el.value])) : null;
     const keepX = same ? [...this.body.querySelectorAll(".tv-code, .tv-md pre, .tv-md table")].map((el) => el.scrollLeft) : [];
     this._lastKey = key;
@@ -534,6 +536,9 @@ export class TeamView {
       if (opened?.size) this.body.querySelectorAll("details").forEach((d) => { if (opened.has(foldKey(d))) d.open = true; });
       this.bar.replaceChildren(...[out.bar || []].flat().filter(Boolean));
     }
+    // llegó lo que se esperaba: entra suave en lugar de las siluetas
+    const arrived = waited && !this.body.querySelector(".skl");
+    if (arrived) { this.body.classList.add("is-arriving"); setTimeout(() => this.body.classList.remove("is-arriving"), 300); }
     this.root.dataset.bar = out.bar ? "1" : "";
     this.root.dataset.cfg = this.tab === "settings" ? "1" : "";      // Más: listas agrupadas, como Sistema
     this._borrowed();
@@ -711,7 +716,7 @@ export class TeamView {
 
   // ------------------------------------------------------------ Equipo (portada)
   vHome() {
-    if (!this.data) return { title: T("Equipo"), body: this.empty(T("Consultando al equipo…")) };
+    if (!this.data) return { title: T("Equipo"), body: skeleton("rows", 6) };
     if (!this.nodes && !this._nodesAsked && can("nodes")) { this._nodesAsked = true; this.d.send({ type: "nodes" }); }
     const att = this.requests.map((r) => this.requestCard(r));
     const queued = (id) => this.allTasks.filter((t) => t.assignee === id && ["ready", "todo", "scheduled"].includes(t.status)).length;
@@ -796,7 +801,7 @@ export class TeamView {
   }
 
   vProjects() {
-    if (!this.data) return { title: T("Proyectos"), body: this.empty(T("Consultando al equipo…")) };
+    if (!this.data) return { title: T("Proyectos"), body: skeleton("tabs", 1, "cards", 5) };
     const all = this.data?.projects || [];
     const archived = all.filter((p) => p.archived);
     const show = this.projArchived ? archived : all.filter((p) => !p.archived);
@@ -913,7 +918,7 @@ export class TeamView {
               x.git || x.tech.length ? this.btn(T("Abrir"), "tv-btn--sm", () => ask({ type: "import_browse", path: x.path }), { disabled: !!imp.loading, "aria-label": T`Ver qué hay en ${x.name}` }) : null))),
           d.dirs.length ? null : h("p.tv-hint", T("No hay carpetas acá.")),
           d.parent ? this.btn(T("Importar esta carpeta"), "tv-btn--wide", () => ask({ type: "import_inspect", path: d.path }), { disabled: !!imp.loading }) : null));
-      } else out.push(this.empty(T("Buscando carpetas…")));
+      } else out.push(skeleton("items", 4));
     } else {
       const u = (st.url || "").trim(), ssh = !!u && !/^https:/i.test(u);
       ready = !!u;
@@ -987,7 +992,7 @@ export class TeamView {
 
   /** Ajustes de un proyecto: repositorio remoto, archivar y eliminar. */
   projectSettings(slug, p) {
-    if (!this.projects.has(slug)) return this.empty(T("Cargando…"));
+    if (!this.projects.has(slug)) return skeleton("cards", 3);
     const repo = p.repo || {};
     const key = `repo:${slug}`;
     const draft = this.drafts.get(key) ?? { url: repo.url || "", autopush: !!repo.autopush };
@@ -1225,7 +1230,7 @@ export class TeamView {
         rest.length ? this.section(T`Terminadas · ${rest.length}`, this.paged(rest, `proj:${s.id}`, 10, (t) => this.taskRow(t, { showProject: false }))) : null]
         : this.empty(T("Este proyecto todavía no tiene tareas."));
     } else if (tab === "notes") {
-      content = !this.projects.has(s.id) ? this.empty(T("Cargando…"))
+      content = !this.projects.has(s.id) ? skeleton("text", 9)
         : p.notes ? h("div.tv-md", { html: renderMarkdown(p.notes) }) : this.empty(T("Sin NOTAS.md todavía: cada agente lo completa al terminar una tarea."));
     } else if (tab === "usage") {
       content = this.usageBoard({ slug: s.id });
@@ -1234,7 +1239,7 @@ export class TeamView {
     } else if (tab === "settings") {
       content = this.projectSettings(s.id, p);
     } else {
-      content = h("div.tv-list", (p.history || []).map((c) => {
+      content = !this.projects.has(s.id) ? skeleton("items", 6) : h("div.tv-list", (p.history || []).map((c) => {
         // "t_7ce5f465: Documentar decisiones (dev, hecha)" → título limpio; quién y el código del cambio, abajo
         const m = c.subject.match(/^(?:t_[0-9a-f]+:\s*)?(.*?)(?:\s*\(([\w-]+), [^)]*\))?$/) || [];
         const who = m[2] ? display(this.person(m[2]) || { id: m[2] }) : "";
@@ -1328,7 +1333,7 @@ export class TeamView {
     const trust = pv ? this.certTrust(pv.url) : true;
     if (pv && trust !== true) {
       const origin = new URL(pv.url).origin;
-      return { title: p.name, sub: T("vista previa"), full: false, body: trust === null ? this.empty(T("Abriendo…")) : h("div.tv-card.tv-certcard",
+      return { title: p.name, sub: T("vista previa"), full: false, body: trust === null ? skeleton("box", 1) : h("div.tv-card.tv-certcard",
         h("p", h("b", T("Tu navegador todavía no confía en el certificado de la HMI"))),
         h("p.tv-hint", T("Por eso no puede mostrar la app acá adentro. Instalá el certificado una vez en este dispositivo (sirve para la HMI y para todas las vistas previas) y tocá «Probar de nuevo».")),
         h("div.tv-actions.tv-actions--wide",
@@ -1338,7 +1343,7 @@ export class TeamView {
         this.btn(h("span", { html: T`${svg("ext")} Abrir igual` }), "tv-btn--sm", () => window.open(pv.url, "_blank"))) };
     }
     const frame = pv ? h("iframe.tv-frame", { src: pv.url, title: T`Vista previa de ${p.name}`,
-      sandbox: "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads", allow: "fullscreen; clipboard-write" }) : this.empty(T("Abriendo…"));
+      sandbox: "allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads", allow: "fullscreen; clipboard-write" }) : skeleton("box", 1);
     const sel = isStatic && hist.length ? h("select.tv-input.tv-input--sm", { "aria-label": T("Versión"), on: { change: (e) => {
       this.stack.pop(); this.push({ kind: "preview", id: s.id, version: e.target.value }); } } },
       h("option", { value: "" }, T("Versión actual")),
@@ -1376,7 +1381,7 @@ export class TeamView {
     return {
       title: T("Logs de la app"), sub: s.id,
       action: h("button.tv-icon", { type: "button", "aria-label": T("Actualizar"), html: svg("reload"), on: { click: () => this.d.send({ type: "preview_logs", slug: s.id }) } }),
-      body: text == null ? this.empty(T("Cargando…")) : text ? h("pre.tv-code.tv-code--log", text) : this.empty(T("Todavía no hay logs: prendé la app.")),
+      body: text == null ? skeleton("text", 12) : text ? h("pre.tv-code.tv-code--log", text) : this.empty(T("Todavía no hay logs: prendé la app.")),
     };
   }
 
@@ -1399,7 +1404,7 @@ export class TeamView {
     const key = `${slug}:${path}`;
     if (this._piece?.key === key) return this._piece.box;
     this._piece?.stop?.();
-    const box = h("div.tv-piece", this.empty(T("Cargando…")));
+    const box = h("div.tv-piece", skeleton("box", 1));
     const mine = this._piece = { key, box, stop: null };
     fetch(fileUrl(slug, path)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(async (blob) => {
       if (this._piece !== mine) return;
@@ -1420,7 +1425,7 @@ export class TeamView {
     const key = `${slug}:${path}`;
     if (!this.trees.has(key)) {
       this.d.send({ type: "project_tree", slug, path });
-      return this.empty(T("Cargando…"));
+      return skeleton("items", 6);
     }
     const parts = path ? path.split("/") : [];
     const crumbs = h("div.tv-crumbs",
@@ -1436,7 +1441,7 @@ export class TeamView {
     const f = this.files.get(`${s.id}:${s.path}@${s.version || ""}`);
     let body;
     if (/\.(stl|svg)$/i.test(s.path) && !s.version && !f?.blocked) body = this.pieceView(s.id, s.path);
-    else if (!f) body = this.empty(T("Cargando…"));
+    else if (!f) body = skeleton("text", 14);
     else if (f.blocked) body = this.empty(f.blocked);
     else if (f.binary) body = this.empty(T`Archivo binario (${size(f.size)}): no se muestra.`);
     else {
@@ -1460,7 +1465,7 @@ export class TeamView {
 
   vDiff(s) {
     const d = this.diffs.get(`${s.id}:${s.hash}`);
-    if (!d) return { title: T("Cambios"), sub: s.hash, body: this.empty(T("Cargando…")) };
+    if (!d) return { title: T("Cambios"), sub: s.hash, body: skeleton("text", 14) };
     const task = (d.subject.match(/^(t_[A-Za-z0-9]+)/) || [])[1];
     const lines = d.patch.split("\n").map((ln) => {
       const cls = ln.startsWith("+++") || ln.startsWith("---") ? "meta" : ln.startsWith("+") ? "add" : ln.startsWith("-") ? "del"
@@ -1487,7 +1492,7 @@ export class TeamView {
 
   // ------------------------------------------------------------ Tareas
   vTasks() {
-    if (!this.data) return { title: T("Tareas"), body: this.empty(T("Consultando al equipo…")) };
+    if (!this.data) return { title: T("Tareas"), body: skeleton("tabs", 1, "items", 6) };
     const all = this.allTasks;
     const f = this.filter;
     const groups = [
@@ -1564,7 +1569,7 @@ export class TeamView {
     const o = this.optim.get(s.id);
     const t = { ...(base || {}), ...(this.tasks.get(s.id) || {}), ...(o?.patch || {}) };
     if (o?.comment) t.comments = [...(t.comments || []).filter((c) => !(c.author === "usuario" && c.body === o.comment.body)), o.comment];
-    if (!t.id) return { title: T("Tarea"), body: this.empty(this.tasks.has(s.id) ? T("Esa tarea ya no existe.") : T("Cargando…")) };
+    if (!t.id) return { title: T("Tarea"), body: this.tasks.has(s.id) ? this.empty(T("Esa tarea ya no existe.")) : skeleton("cards", 2, "text", 6) };
     const p = this.person(t.assignee);
     const took = t.started && t.completed ? t.completed - t.started : null;
     const meta = h("dl.tv-meta",
@@ -1830,7 +1835,7 @@ export class TeamView {
   usersSection() {
     this._askUsers();
     const a = this.accounts;
-    if (!a) return [h("p.tv-hint", T("Consultando…"))];
+    if (!a) return [skeleton("rows", 3)];
     const me = a.me || {};
     const go = (id, user) => () => this.openAccount(id, user);
     const item = (icon, title, sub, on) => h("button.tv-row.tv-acct", { type: "button", on: { click: on } },
@@ -1871,7 +1876,7 @@ export class TeamView {
   vAccount() {
     this._askUsers();
     const a = this.accounts, st = this.acct;
-    if (!a || !st) return { title: T("Cuentas y permisos"), body: [this.empty(T("Consultando…"))] };
+    if (!a || !st) return { title: T("Cuentas y permisos"), body: [skeleton("rows", 3)] };
     const me = a.me || {}, roles = a.roles || {};
     const send = (m) => { if (st.busy) return; st.busy = m.type; st.error = ""; this.d.send(m); this.render(); };
     const err = st.error ? h("p.tv-result.is-bad", { role: "alert" }, st.error) : null;
@@ -1991,7 +1996,7 @@ export class TeamView {
   }
 
   agentModel(p) {
-    if (!this.oc) return this.section(T("Programa con"), h("p.tv-hint", T("Consultando OpenCode…")));
+    if (!this.oc) return this.section(T("Programa con"), skeleton("items", 1));
     const key = `agentmodel:${p.id}`;
     const chosen = this.drafts.has(key) ? this.drafts.get(key) : p.opencode;
     const sel = this.modelSelect(chosen, { withDefault: true, label: T`Modelo de OpenCode de ${display(p)}` });
@@ -2135,7 +2140,7 @@ export class TeamView {
 
   vHelp() {
     this._askHelp();
-    if (!this.help) return { title: T("Ayuda"), body: [this.empty(T("Cargando las guías…"))] };
+    if (!this.help) return { title: T("Ayuda"), body: [skeleton("tabs", 1, "items", 6)] };
     const q = this.helpQ || "";
     const input = h("input.tv-input.tv-help__search", { type: "search", value: q, placeholder: T("Buscar en la ayuda (ej. reasignar, firewall, modelos)"),
       "aria-label": T("Buscar en la ayuda"), on: { input: (e) => {
@@ -2166,7 +2171,7 @@ export class TeamView {
   vDoc(s) {
     this._askHelp();
     const d = (this.help?.docs || []).find((x) => x.id === s.id);
-    if (!this.help) return { title: T("Ayuda"), body: [this.empty(T("Cargando…"))] };
+    if (!this.help) return { title: T("Ayuda"), body: [skeleton("text", 14)] };
     if (!d) return { title: T("Ayuda"), body: [this.empty(T("Esa guía no está disponible para tu cuenta."))] };
     let html = this._helpHtml.get(d.id);
     if (!html) { html = renderMarkdownDoc(d.text, { links: true }); this._helpHtml.set(d.id, html); }

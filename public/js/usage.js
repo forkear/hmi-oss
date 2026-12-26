@@ -6,6 +6,7 @@
 
 import { T, LOCALE } from "./i18n.js";
 import { can } from "./perms.js";
+import { skeleton } from "./skeleton.js";
 
 const RANGES = [[7, T("7 días")], [30, T("30 días")], [0, T("Todo")]];
 const FRESH = 20000;          // ms: pasado esto, al volver a la pantalla se pide de nuevo
@@ -138,7 +139,7 @@ export function installUsage(TeamView, k) {
   /** El tablero. scope: {} todo el equipo · {slug} un proyecto · {agent} un agente. */
   P.usageBoard = function (scope = {}) {
     const u = this._usage(scope), range = scope.slug ? null : this._usageRange();
-    if (!u) return [range, h("p.tv-hint", T("Sumando…"))];
+    if (!u) return [range, skeleton("tiles", 1, "text", 5)];
     const t = u.total;
     if (!t.calls) return [range, this.empty(scope.slug ? T("Este proyecto todavía no usó ningún modelo.") : T("Sin consumo en este período."))];
     const { tasks } = u;
@@ -170,7 +171,7 @@ export function installUsage(TeamView, k) {
     const seg = h("div.tv-seg", { role: "tablist" }, [["usage", T("Consumo")], ["models", T("Modelos")]].map(([id, label]) =>
       h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.statsTab = id; this.renderTab(); } } }, label)));
     let content;
-    if (tab === "models") { const u = this._usage({}); content = [this._usageRange(), ...(u ? this._usageModels(u) : [h("p.tv-hint", T("Sumando…"))])]; }
+    if (tab === "models") { const u = this._usage({}); content = [this._usageRange(), ...(u ? this._usageModels(u) : [skeleton("tiles", 1, "text", 5)])]; }
     else content = this.usageBoard();
     return { title: T("Estadísticas"), body: [seg, ...[content].flat()].filter(Boolean), action: this.helpBtn("equipo", "22-consumo-modelos-y-cuanto-piensa-cada-agente") };
   };
@@ -181,7 +182,7 @@ export function installUsage(TeamView, k) {
     if (!st || (p.programs && st.model !== p.programs)) {
       this._effortAsked ??= new Map();
       if (this._effortAsked.get(p.id) !== (p.programs || "")) { this._effortAsked.set(p.id, p.programs || ""); this.d.send({ type: "agent_effort", agent: p.id }); }
-      if (!st) return this.section(T("Cuánto piensa"), h("p.tv-hint", T("Consultando al modelo…")));
+      if (!st) return this.section(T("Cuánto piensa"), skeleton("items", 1));
     }
     if (st.options.length < 2) return this.section(T("Cuánto piensa"), h("p.tv-hint", T("Su modelo no informa niveles para elegir: piensa como viene.")));
     const cur = st.options.some((o) => o.id === st.level) ? st.level : "";

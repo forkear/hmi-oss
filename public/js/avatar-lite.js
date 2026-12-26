@@ -25,17 +25,14 @@ export const LITE_STYLES = ["eyes-wave", "eyes", "wave", "core"];
 export class LiteAvatar {
   constructor(container, style = "eyes-wave") {
     this.container = container;
-    this.style = LITE_STYLES.includes(style) ? style : "eyes-wave";
+    this.style = LITE_STYLES.includes(style) || style === "robot" ? style : "eyes-wave";   // el robotito hereda de acá (avatar-robot.js)
     this.cv = document.createElement("canvas");
     this.cv.className = "av-lite";
     this.cv.setAttribute("role", "img");
     this.cv.setAttribute("aria-label", translate("Avatar del agente"));
     container.appendChild(this.cv);
-    this.ctx = this.cv.getContext("2d");
-    // Los ojos se recortan en un lienzo aparte y el brillo se aplica al copiarlos: así el
-    // recorte (ojos contentos, enojados) no le hace agujeros oscuros al resplandor.
-    this.off = document.createElement("canvas");
-    this.octx = this.off.getContext("2d");
+    this.idleMs = IDLE_MS;
+    this.initCanvas();
 
     this.mood = "neutral";
     this.activity = "idle";
@@ -69,6 +66,14 @@ export class LiteAvatar {
     this.ro.observe(container);
     this.resize();
     this._raf = requestAnimationFrame(this._tick);
+  }
+
+  initCanvas() {
+    this.ctx = this.cv.getContext("2d");
+    // Los ojos se recortan en un lienzo aparte y el brillo se aplica al copiarlos: así el
+    // recorte (ojos contentos, enojados) no le hace agujeros oscuros al resplandor.
+    this.off = document.createElement("canvas");
+    this.octx = this.off.getContext("2d");
   }
 
   /* ---------- API (igual que el avatar completo) ---------- */
@@ -176,7 +181,7 @@ export class LiteAvatar {
       this.draw();
     }
     if (!off && this.busy()) this._raf = requestAnimationFrame((n) => (n - this._lastDraw >= FAST_MS - 4 ? (this._lastDraw = n, this._tick(n)) : this._wait(n)));
-    else this._timer = setTimeout(() => this._tick(performance.now()), off ? 1000 : IDLE_MS);
+    else this._timer = setTimeout(() => this._tick(performance.now()), off ? 1000 : this.idleMs);
   }
 
   /** Cuadro de rAF que llegó antes de tiempo (pantallas de 60/120 Hz): esperar al siguiente. */
@@ -239,8 +244,11 @@ export class LiteAvatar {
     } else if (this.t > b.next && act !== "sleeping" && !this.reduced) b.phase = 0;
 
     // rebote al tocarla
-    this.poke.vel += (-this.poke.amt * 90 - this.poke.vel * 10) * dt;
-    this.poke.amt += this.poke.vel * dt;
+    // de a pasos cortos: con cuadros lentos (hasta 0,2 s), de un solo salto el resorte se descontrola
+    for (let n = Math.ceil(dt / 0.02), d = dt / n; n > 0; n--) {
+      this.poke.vel += (-this.poke.amt * 90 - this.poke.vel * 10) * d;
+      this.poke.amt += this.poke.vel * d;
+    }
   }
 
   /* ---------- dibujo ---------- */

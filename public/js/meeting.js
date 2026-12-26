@@ -10,6 +10,7 @@ import { T, LOCALE } from "./i18n.js";
 import { VoicePlayer, testSound } from "./audio.js";
 import { can } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
+import { skeleton } from "./skeleton.js";
 // (la respuesta de «decidir con la voz» la muestra main.js; acá se libera el botón)
 
 const KIND_LABEL = { feature: T("Funcionalidad"), quality: T("Calidad"), security: T("Seguridad") };
@@ -207,7 +208,7 @@ export function installMeeting(TeamView, k) {
   /** Reuniones anteriores del tema elegido: fecha, cómo quedaron las propuestas y la minuta. */
   P._mtMinutes = function (project, mins) {
     const mt = this._mt;
-    if (!mins) return this.section(T("Reuniones anteriores"), h("p.tv-hint", T("Buscando…")));
+    if (!mins) return this.section(T("Reuniones anteriores"), skeleton("items", 2));
     if (!mins.length) return this.section(T("Reuniones anteriores"), h("p.tv-hint", T("Es la primera reunión sobre este tema.")));
     const count = (m, st) => (m.proposals || []).filter((p) => p.status === st).length;
     const LABEL = { approved: "✓ aprobada", discarded: T("descartada"), pending: T("sin decidir") };
@@ -669,7 +670,7 @@ export function installProjectAuto(TeamView, k) {
     }
     if (!cur) {
       if (this._schedAsked !== slug) { this._schedAsked = slug; this.d.send({ type: "meeting_schedule", slug }); }
-      return this.section(T("Reuniones automáticas"), h("p.tv-hint", T("Cargando…")));
+      return this.section(T("Reuniones automáticas"), skeleton("items", 2));
     }
     const drafts = (this._schedDraft ??= new Map());
     const d = drafts.get(slug) || { enabled: cur.enabled, mode: cur.mode || "horario", times: [...cur.times], days: [...cur.days], top: cur.top, min_score: cur.min_score };

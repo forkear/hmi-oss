@@ -8,6 +8,7 @@
 import { T, LOCALE } from "./i18n.js";
 import { unlockAudio } from "./audio.js";
 import { can } from "./perms.js";
+import { skeleton } from "./skeleton.js";
 
 const n1 = (v, d = 1) => Number(v).toLocaleString(LOCALE, { maximumFractionDigits: d });
 const base = (m) => String(m || "").split("/").pop();
@@ -92,7 +93,7 @@ export function installSettings(TeamView, k) {
   P._mainVoice = function () {
     this._askVoices();
     const m = this.vox, rows = [];
-    if (!m) return grp(T("Voz"), line("voice", T("Consultando las voces…")));
+    if (!m) return grp(T("Voz"), skeleton("rows", 2));
     const id = this.people.find((p) => p.main)?.id || "default", cur = m.agents[id] || {};
     const all = [...m.installed.map((v) => ({ ...v, label: `${v.name} · ${v.country}`, group: "Piper" })),
       ...m.services.flatMap((s) => s.voices.map((v) => ({ key: v.key, label: v.name, group: s.name, speakers: [] })))];
@@ -114,7 +115,7 @@ export function installSettings(TeamView, k) {
 
   P._mainModel = function () {
     this._askNodes();
-    if (!this.nodes) return [grp(T("Con qué piensa"), line("chip", T("Consultando los servidores…")))];
+    if (!this.nodes) return [grp(T("Con qué piensa"), skeleton("rows", 3))];
     const now = this.mainNow || {}, st = this.mainSt ??= {}, id = (u, m) => `${u}|${base(m)}`;
     const opts = this.nodes.filter((n) => n.ok).flatMap((n) => n.models.filter((m) => n.info?.[m]?.chat !== false).map((m) => ({ v: id(n.url, m), n, m, why: n.unfit?.[m]?.main })));
     const cur = id(now.url, now.model), known = opts.some((o) => o.v === cur), chosen = st.value ?? cur;
@@ -178,7 +179,7 @@ export function installSettings(TeamView, k) {
   P.vModels = function () {
     this._askNodes();
     const m = this.oc, action = this.helpBtn("equipo", "14-modelos-servidores-gratis-y-cuentas");
-    if (!this.nodes) return { title: T("Modelos"), body: [grp("", line("chip", T("Consultando los servidores…")))], action };
+    if (!this.nodes) return { title: T("Modelos"), body: [grp("", skeleton("rows", 3))], action };
     const def = m?.available && !m.error ? this.modelSelect(m.model) : null;
     def?.addEventListener("change", () => { def.blur(); this.d.send({ type: "opencode_model", model: def.value }); });
     if (def && !can("opencode_model")) def.disabled = true;
@@ -359,7 +360,7 @@ export function installSettings(TeamView, k) {
   P.vModel = function (s) {
     this._askNodes();
     const at = s.id.indexOf("|"), url = s.id.slice(0, at), m = s.id.slice(at + 1), n = this.nodes?.find((x) => x.url === url);
-    if (!this.nodes) return { title: short(m), body: [h("p.tv-hint", T("Consultando los servidores…"))] };
+    if (!this.nodes) return { title: short(m), body: [skeleton("rows", 3)] };
     if (!n?.ok || !n.models.includes(m)) return { title: short(m), body: [this.empty(T("Su servidor no responde o ya no tiene este modelo."))] };
     const i = n.info?.[m] || {}, t = this._test(n, m), run = this.testing?.get(`${n.url}|${base(m)}`), busy = !!run?.step;
     const cell = (label, value, unit, sub) => h("div.sy-gauge.is-ok", h("span.sy-gauge__l", label), h("b.sy-gauge__v", value, unit ? h("small", ` ${unit}`) : null), h("span.sy-gauge__s", sub));

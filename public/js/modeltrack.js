@@ -7,6 +7,7 @@
 import { T, LOCALE } from "./i18n.js";
 import { tokens } from "./usage.js";
 import { mainName } from "./names.js";
+import { skeleton } from "./skeleton.js";
 
 const FRESH = 15000;
 const COLORS = 5;                 // del sexto modelo en adelante comparten el gris (.is-c5)
@@ -60,7 +61,7 @@ export function installModelTrack(TeamView, k) {
 
   P.modelTrack = function (p) {
     const u = this._modelLog(p.id), range = this._usageRange();
-    if (!u) return [range, h("p.tv-hint", T("Buscando…"))];
+    if (!u) return [range, skeleton("items", 4)];
     if (!u.items.length) return [range, this.empty(T("Todavía no hay cambios de modelo anotados."))];
     const color = (model) => `.is-c${Math.min(COLORS, Math.max(0, u.order.indexOf(model)))}`;
     const calls = u.models.reduce((n, m) => n + m.calls, 0);

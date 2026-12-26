@@ -7,6 +7,7 @@
 import { T, LOCALE } from "./i18n.js";
 import { unlockAudio } from "./audio.js";
 import { can } from "./perms.js";
+import { skeleton } from "./skeleton.js";
 
 const num = (n) => Number(n || 0).toLocaleString(LOCALE);
 const fold = (t) => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -78,7 +79,7 @@ export function installVoices(TeamView, k) {
     this._askVoices();
     const m = this.vox;
     const action = this.helpBtn("equipo", "21-voces-idiomas-y-servicios");
-    if (!m) return { title: T("Voz"), body: [this.empty(T("Consultando las voces…"))], action };
+    if (!m) return { title: T("Voz"), body: [skeleton("rows", 5)], action };
     const langs = Object.entries(m.langs).sort((a, b) => a[1].localeCompare(b[1], LOCALE));
     const mine = h("select.tv-input", { "aria-label": T("En qué idioma hablás"), on: { change: (e) => this.d.send({ type: "speech_lang", lang: e.target.value }) } },
       h("option", { value: "", selected: !m.lang }, T`${m.langs[m.default_lang] || m.default_lang} (el de esta instalación)`),
@@ -111,7 +112,7 @@ export function installVoices(TeamView, k) {
 
   P.vVoice = function (s) {
     this._askVoices();
-    if (!this.vox) return { title: T("Voz"), body: [this.empty(T("Consultando las voces…"))] };
+    if (!this.vox) return { title: T("Voz"), body: [skeleton("rows", 5)] };
     const [what, id] = [s.id.split(":")[0], s.id.slice(s.id.indexOf(":") + 1)];
     return what === "agent" ? this.vVoicePick(id) : what === "piper" ? this.vPiper() : what === "stt" ? this.vStt() : what === "add" ? this.vServiceAdd() : this.vService(id);
   };

@@ -7,6 +7,7 @@
 import { T, LOCALE } from "./i18n.js";
 import { can } from "./perms.js";
 import { renderMarkdown } from "./markdown.js";
+import { skeleton } from "./skeleton.js";
 
 const MAX_FILE = 10_000_000;
 const LEVEL = { clean: [T("Sin señales"), "ok"], review: [T("Para revisar"), "new"], danger: [T("Peligrosa"), "bad"] };
@@ -96,7 +97,7 @@ export function installSkills(TeamView, k) {
     const seg = h("div.tv-seg", { role: "tablist" }, [["main", mainName()], ["code", T("Programadores")]].map(([id, label]) =>
       h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.skTab = id; this.renderTab(); } } }, label)));
     const add = this.addBtn(T("Sumar una skill"), () => { this.skAdd = { from: "link" }; this.push({ kind: "skilladd" }); }, "skill_fetch");
-    if (!m) return { title: "Skills", body: [seg, h("p.tv-hint", T("Cargando…"))], action: add };
+    if (!m) return { title: "Skills", body: [seg, skeleton("rows", 5)], action: add };
     const boss = can("skill_switch");
     const mine = m.items.map((x) => row(this, "lib", x, x.ready
       ? toggle(T`Prender ${x.name}`, x[tab], () => this._flip({ type: "skill_switch", name: x.name, where: tab, on: !x[tab] }, () => { x[tab] = !x[tab]; }), !boss)
@@ -133,7 +134,7 @@ export function installSkills(TeamView, k) {
   // ------------------------------------------------------------ una skill: qué dice, qué se encontró y qué hacer
   P.vSkill = function (s) {
     const m = this.skView?.get(s.id), busy = this.skBusy;
-    if (!m) return { title: s.name, body: this.skErr ? [h("p.tv-result.is-bad", { role: "alert" }, T`No se pudo: ${this.skErr}.`)] : [h("p.tv-hint", T("Cargando…"))] };
+    if (!m) return { title: s.name, body: this.skErr ? [h("p.tv-result.is-bad", { role: "alert" }, T`No se pudo: ${this.skErr}.`)] : [skeleton("text", 10)] };
     const c = m.check, boss = can("skill_approve"), own = s.where === "own", lib = s.where === "lib";
     const li = this.sk?.items.find((x) => x.name === s.name);
     const mineP = own ? this.skProject?.get(s.project)?.own.find((x) => x.name === s.name) : null;
@@ -258,7 +259,7 @@ export function installSkills(TeamView, k) {
   };
   P.projectSkills = function (slug) {
     const m = this.skProject?.get(slug);
-    if (!m) return [h("p.tv-hint", T("Cargando…"))];
+    if (!m) return [skeleton("rows", 4)];
     const items = m.items.filter((x) => x.ready), changed = can("skill_project");
     return [
       h("p.tv-hint", T("Las que usan los agentes cuando trabajan en este proyecto. Corre desde la próxima tarea.")),

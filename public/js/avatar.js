@@ -652,11 +652,11 @@ function fullAvatar(container, canvas) {
   return new SvgAvatar(container, canvas);
 }
 
-const STYLES = ["full", ...LITE_STYLES];
+const STYLES = ["full", "robot", ...LITE_STYLES];
 
 /**
  * El agente principal en el escenario, con estilo intercambiable en vivo:
- * "full" (la foto animada) o uno de ahorro de batería (eyes-wave, eyes, wave, core).
+ * "full" (la foto animada), "robot" (el robotito en 3D) o uno de ahorro de batería (eyes-wave, eyes, wave, core).
  * Guarda el ánimo, la actividad, etc. para pasárselos al estilo nuevo.
  */
 class Avatar {
@@ -670,7 +670,30 @@ class Avatar {
 
   _mount(style) {
     this.style = STYLES.includes(style) ? style : "full";
-    this.impl = this.style === "full" ? fullAvatar(this.container, this.canvas) : new LiteAvatar(this.container, this.style);
+    if (this.style === "robot") this._robot();
+    else this._use(this.style === "full" ? fullAvatar(this.container, this.canvas) : new LiteAvatar(this.container, this.style));
+  }
+
+  /** El robotito usa Three.js: se baja al elegirlo. Mientras tanto no se ve nada; si este dispositivo no puede con 3D, quedan los ojitos. */
+  _robot() {
+    const wait = new LiteAvatar(this.container, "eyes-wave");
+    wait.cv.style.visibility = "hidden";
+    this._use(wait);
+    import("./avatar-robot.js").then(({ RobotAvatar }) => {
+      if (this.impl !== wait) return;                       // mientras bajaba se eligió otro
+      const robot = new RobotAvatar(this.container);
+      wait.destroy();
+      this._use(robot);
+    }).catch((e) => {
+      console.warn("El robotito no está disponible acá, quedan los ojitos:", e);
+      if (this.impl !== wait) return;
+      this.container.replaceChildren(wait.cv);
+      wait.cv.style.visibility = "";
+    });
+  }
+
+  _use(impl) {
+    this.impl = impl;
     this.impl.onpoke = () => this.onpoke?.();
     this.impl.setMonitor(this.st.monitor);
     this.impl.setCompact(this.st.compact);

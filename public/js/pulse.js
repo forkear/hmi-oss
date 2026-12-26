@@ -27,7 +27,7 @@ const reduceMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)")
 const TAU = Math.PI * 2;
 
 const MAIN_COLORS = { idle: "#00f0ff", listening: "#39ff88", thinking: "#fcee0a", working: "#ff9b3d", speaking: "#b48cff", sleeping: "#4b5873" };
-const MAIN_LABELS = { idle: T("en espera"), listening: T("escuchando"), thinking: T("pensando"), working: T("usando herramientas"), speaking: T("hablando"), sleeping: T("dormida") };
+const MAIN_LABELS = { idle: T("en espera"), listening: T("escuchando"), thinking: T("pensando"), working: T("usando herramientas"), speaking: T("hablando"), sleeping: T("durmiendo") };
 const STATE = {           // estado del agente → [color fijo o null (usa su tono), brillo, parpadeo Hz, texto]
   libre: [null, 0.35, 0, T("libre")],
   arrancando: [null, 0.75, 0.6, T("arrancando")],

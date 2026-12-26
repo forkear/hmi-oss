@@ -6,6 +6,7 @@
 
 import { T, LOCALE } from "./i18n.js";
 import { can } from "./perms.js";
+import { skeleton } from "./skeleton.js";
 
 const n1 = (v, d = 1) => Number(v).toLocaleString(LOCALE, { maximumFractionDigits: d });
 const ICON = {
@@ -125,7 +126,7 @@ export class SystemView {
 
   hero() {
     const m = this.st, name = this.d.name();
-    if (!m) return h("div.sy-hero", h("span.sy-dot"), h("div", h("p.sy-hero__t", T("Revisando…"))));
+    if (!m) return skeleton("rows", 1, "tiles", 1);
     const links = Object.entries(m.platforms || {}).map(([k, v]) => ({ name: k === "api_server" ? T("la app") : k === "telegram" ? "Telegram" : k, ok: v === "connected" }));
     const down = links.filter((l) => !l.ok).map((l) => l.name);
     const bad = Object.entries(m.checks || {}).filter(([, v]) => v !== "ok").map(([k]) => (k === "disk" ? T("disco") : k));
@@ -159,7 +160,7 @@ export class SystemView {
 
   versions() {
     const m = this.ver;
-    if (!m) return this.group(T("Versiones"), this.row("box", T("Consultando…")));
+    if (!m) return this.group(T("Versiones"), skeleton("rows", 2));
     const oc = m.opencode, he = m.hermes, mine = can("opencode_update");
     const state = (v) => (!v.latest || !v.now ? chip(T("sin datos")) : v.new ? chip(T`Nueva: ${v.latest}`, "new") : chip(T("Al día"), "ok"));
     const notes = (v) => h("a.sy-link", { href: v.notes, target: "_blank", rel: "noopener noreferrer" }, T("Qué trae"));
@@ -250,7 +251,7 @@ export class SystemView {
     }
     if (can("system_config")) rows.push(this.fold("config", "file", T("Configuración de Hermes"), T("Solo lectura, con las claves ocultas"), null, () => {
       if (this.config == null) { this.config = ""; this.d.send({ type: "system_config" }); }
-      return this.config ? h("pre.sys-config", { tabindex: "0" }, this.config) : h("p", T("Leyendo…"));
+      return this.config ? h("pre.sys-config", { tabindex: "0" }, this.config) : skeleton("text", 6);
     }));
     return rows.length ? this.group(T("Mantenimiento"), rows) : null;
   }

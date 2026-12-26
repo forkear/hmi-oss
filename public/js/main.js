@@ -11,6 +11,7 @@ import { Monitor, splitMonitorBlocks, toolName } from "./monitor.js";
 import { gallery } from "./gallery.js";
 import { Camera, cameraSupported } from "./camera.js";
 import { TeamView } from "./team.js";
+import { skeleton } from "./skeleton.js";
 import { SystemView } from "./system.js";
 import { setPerms, can, applyNeeds } from "./perms.js";
 import { Notifier } from "./notify.js";
@@ -74,7 +75,7 @@ const state = {
 
 translatePage();
 
-// Estilo del agente principal (por dispositivo): "full" = la foto animada; los demás ahorran batería.
+// Estilo del agente principal (por dispositivo): "full" = la foto animada; "robot" = el robotito 3D; los demás ahorran batería.
 const avatar = new Avatar($("avatar"), $("particles"), store.get("avatarStyle", "full"));
 document.documentElement.dataset.avatar = avatar.style;
 const monitor = new Monitor({ root: $("monitor"), body: $("monitorBody"), title: $("monitorTitle") }, {
@@ -86,10 +87,10 @@ setGallery(gallery);
 
 /* ============================================================ layout */
 
-const MOOD_LABELS = { neutral: T("SERENA"), joy: T("ALEGRE"), love: T("CARIÑOSA"), sad: T("TRISTE"), tired: T("CANSADA"),
-  angry: T("FURIOSA"), surprised: T("SORPRENDIDA") };
+const MOOD_LABELS = { neutral: T("CALMA"), joy: T("ALEGRÍA"), love: T("CARIÑO"), sad: T("TRISTEZA"), tired: T("CANSANCIO"),
+  angry: T("ENOJO"), surprised: T("SORPRESA") };
 const ACT_LABELS = { idle: T("EN ESPERA"), listening: T("ESCUCHANDO"), thinking: T("PROCESANDO"), working: T("EJECUTANDO"),
-  speaking: T("HABLANDO"), sleeping: T("DORMIDA") };
+  speaking: T("HABLANDO"), sleeping: T("DURMIENDO") };
 {
   const setMood = avatar.setMood.bind(avatar);
   const setActivity = avatar.setActivity.bind(avatar);
@@ -103,6 +104,26 @@ const ACT_LABELS = { idle: T("EN ESPERA"), listening: T("ESCUCHANDO"), thinking:
     document.documentElement.dataset.act = a;
     pulseView?.setMainActivity(a);
   };
+}
+
+/* El robotito se duerme si nadie toca nada por un rato, y se despierta apenas volvés. */
+const NAP_AFTER = 120_000;
+let lastTouch = performance.now(), napping = false;
+{
+  const setActivity = avatar.setActivity;
+  avatar.setActivity = (a) => { napping = false; lastTouch = performance.now(); setActivity(a); };
+  const touch = () => {
+    lastTouch = performance.now();
+    if (napping) { avatar.setActivity("idle"); idleStatus(); }
+  };
+  for (const ev of ["pointerdown", "pointermove", "keydown", "wheel"]) window.addEventListener(ev, touch, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", () => !document.hidden && touch());
+  setInterval(() => {
+    if (napping || avatar.style !== "robot" || el.app.dataset.act !== "idle" || !state.connected || state.busy || state.talk || state.recording || player.playing) return;
+    if (performance.now() - lastTouch < NAP_AFTER) return;
+    setActivity("sleeping");
+    napping = true;
+  }, 5000);
 }
 
 /** La app mide lo que mide la pantalla visible. En iOS el teclado no achica la página: sin esto el
@@ -956,6 +977,7 @@ const handlers = {
       idleStatus();
     }
     updateAction();
+    if (!teamView.data) setTimeout(() => !teamView.data && send({ type: "team" }), 1200);     // así la primera vez que se entra a Equipo o Proyectos ya está
     if (!state.greeted) {
       state.greeted = true;
       avatar.setMood("surprised");
@@ -2525,7 +2547,7 @@ function renderSessions() {
     .filter((x) => !q || `${x.title} ${x.preview}`.toLowerCase().includes(q));
   el.convList.replaceChildren();
   if (!state.sessionsLoaded) {
-    el.convList.innerHTML = '<p class="drawer__empty">Cargando…</p>';
+    el.convList.append(skeleton("items", 6));
     return;
   }
   if (!items.length) {
@@ -2750,7 +2772,7 @@ function showLogin() {
   el.login.hidden = false;
   el.login.classList.remove("is-leaving");
   avatar.setActivity("sleeping");
-  setStatus("offline", T("Dormida"));
+  setStatus("offline", T("Durmiendo"));
   setTimeout(() => el.password.focus(), 50);
 }
 

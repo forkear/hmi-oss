@@ -52,7 +52,7 @@
       <div class="stage__avatar" id="avatar"></div>
       <div class="stage__hud" aria-hidden="true">
         <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-        <span class="readout readout--mood" id="moodReadout">ÁNIMO // SERENA</span>
+        <span class="readout readout--mood" id="moodReadout">ÁNIMO // CALMA</span>
         <span class="readout readout--act" id="actReadout">EN ESPERA</span>
       </div>
       <p class="caption" id="caption" aria-hidden="true"></p>
@@ -316,7 +316,7 @@
         <span class="sr-only">Contraseña</span>
         <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Contraseña" required>
       </label>
-      <button class="login__btn" id="loginBtn" type="submit">Despertarla</button>
+      <button class="login__btn" id="loginBtn" type="submit">Despertar</button>
       <p class="login__error" id="loginError" role="alert"></p>
       <a class="login__help" href="/ca.html">¿Primera vez en este dispositivo? Instalá el certificado</a>
     </form>
@@ -336,26 +336,27 @@
     <div class="sheet__section">
       <p class="sheet__label">Estilo del avatar</p>
       <div class="moods" id="avatarStyles">
-        <button type="button" data-style="full">Completa</button>
+        <button type="button" data-style="full">Androide</button>
+        <button type="button" data-style="robot">Robotito</button>
         <button type="button" data-style="eyes-wave">Ojitos + onda</button>
         <button type="button" data-style="eyes">Ojitos</button>
         <button type="button" data-style="wave">Onda</button>
         <button type="button" data-style="core">Núcleo</button>
       </div>
-      <p class="sheet__hint">Los estilos simples gastan mucha menos batería.</p>
+      <p class="sheet__hint">Androide y Robotito son los más vistosos. Los demás gastan mucha menos batería.</p>
     </div>
 
     <details class="sheet__section sheet__more">
       <summary class="sheet__label">Probar ánimos y gestos</summary>
       <p class="sheet__label sheet__label--sub">Ánimo</p>
       <div class="moods" id="moods">
-        <button type="button" data-mood="neutral">Serena</button>
-        <button type="button" data-mood="joy">Alegre</button>
-        <button type="button" data-mood="love">Cariñosa</button>
-        <button type="button" data-mood="sad">Triste</button>
-        <button type="button" data-mood="tired">Cansada</button>
-        <button type="button" data-mood="angry">Furiosa</button>
-        <button type="button" data-mood="surprised">Sorprendida</button>
+        <button type="button" data-mood="neutral">Calma</button>
+        <button type="button" data-mood="joy">Alegría</button>
+        <button type="button" data-mood="love">Cariño</button>
+        <button type="button" data-mood="sad">Tristeza</button>
+        <button type="button" data-mood="tired">Cansancio</button>
+        <button type="button" data-mood="angry">Enojo</button>
+        <button type="button" data-mood="surprised">Sorpresa</button>
       </div>
       <p class="sheet__label sheet__label--sub">Gestos</p>
       <div class="moods" id="gestures">
