@@ -107,7 +107,8 @@ case "${1:-ayuda}" in
   versiones)  docker exec hmi-app python -m hmi.versions ;;
   limpiar)
     ANTES="$(df -Pk . | awk 'NR==2{print $4}')"
-    echo "$(L "Imágenes viejas de la HMI borradas: $(limpiar_imagenes)" "Old HMI images deleted: $(limpiar_imagenes)")"
+    N="$(limpiar_imagenes)"
+    echo "$(L "Imágenes viejas de la HMI borradas: $N" "Old HMI images deleted: $N")"
     if [ "${2:-}" = --cache ]; then
       echo "$(L "Borro la caché de construcción de Docker (es de toda la máquina; no toca datos, solo hace más lenta la próxima construcción)…" "Deleting Docker's build cache (it's machine-wide; no data is touched, only the next build is slower)…")"
       docker builder prune -f | tail -1

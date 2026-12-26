@@ -287,7 +287,6 @@ export default {
  "de uso": "in use",
  "{0} % de uso": "{0}% in use",
  "{0} de {1} GB": "{0} of {1} GB",
- "Queda poco disco. En la máquina, ./hmictl limpiar --cache libera lo que Docker ya no usa.": "Disk space is low. On the machine, ./hmictl limpiar --cache frees what Docker no longer uses.",
  "Queda poca memoria: con varios agentes a la vez puede andar lento.": "Memory is low: with several agents at once it may run slowly.",
  "El procesador está muy caliente: revisá la ventilación.": "The processor is very hot: check the ventilation.",
  "{0} pasa a {1}": "{0} becomes {1}",
@@ -2230,5 +2229,13 @@ export default {
  "Listo: tocá para compartir": "Ready: tap to share",
  "Descargar el texto (.md)": "Download the text (.md)",
  "Este navegador no comparte este tipo de archivo directamente: descargalo y adjuntalo en WhatsApp o en un correo.": "This browser can't share this type of file directly: download it and attach it in WhatsApp or an email.",
- "Descargar {0}": "Download {0}"
+ "Descargar {0}": "Download {0}",
+ "Liberar espacio": "Free up space",
+ "Mirando cuánto se puede liberar…": "Checking how much can be freed…",
+ "Liberando espacio… puede tardar un par de minutos.": "Freeing space… it may take a couple of minutes.",
+ "Se liberaron {0}. Quedan {1} libres.": "{0} freed. {1} still available.",
+ "No hay casi nada para limpiar: lo que ocupa el disco es otra cosa.": "There's almost nothing to clean: something else is using the disk.",
+ "Queda poco disco.": "The disk is running low.",
+ "Liberar": "Free up",
+ "Se pueden recuperar unos {0}: restos de versiones viejas de la HMI y la caché de construcción de Docker, que es de toda la máquina. Tus proyectos, charlas y respaldos no se tocan. La próxima actualización va a tardar más, por única vez.": "About {0} can be recovered: leftovers from old HMI versions and Docker's build cache, which is machine-wide. Your projects, chats and backups aren't touched. The next update will take longer, just once."
 };

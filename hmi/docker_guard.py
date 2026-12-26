@@ -10,7 +10,9 @@ guardián, que atiende la API de Docker en su propio socket y deja pasar solo un
     salvo las que usa Hermes, y montando solo carpetas de la HMI (fuera de `equipo/`, `sandbox/` y las carpetas de
     trabajo de Hermes, solo de lectura; nunca los datos ni los certificados de la HMI);
   - manejar (arrancar, parar, adjuntarse, ejecutar, copiar, borrar) solo contenedores de trabajo;
-  - reiniciar los servicios del stack (para aplicar cambios en Hermes), ejecutar en la base de datos.
+  - reiniciar los servicios del stack (para aplicar cambios en Hermes), ejecutar en la base de datos;
+  - liberar espacio (`/hmi/cleanup`, un pedido propio que no se reenvía): qué se borra lo decide el guardián, no quien
+    lo pide. Son las imágenes sin nombre de la HMI que nadie usa y la caché de construcción de Docker.
 
 Todo lo demás (construir imágenes, crear redes, contenedores privilegiados, montar `/`, `docker run` de cualquier
 imagen) se rechaza con 403. Cada pedido se reenvía con `Connection: close`, así cada conexión lleva un solo pedido
@@ -26,6 +28,7 @@ import os
 import re
 import stat
 from pathlib import PurePosixPath
+from urllib.parse import quote
 
 log = logging.getLogger("hmi.docker_guard")
 
@@ -234,10 +237,10 @@ def check_exec(body: dict) -> None:
 
 # ---------------------------------------------------------------- HTTP
 
-async def _upstream_json(path: str) -> dict | None:
+async def _upstream_json(path: str, method: str = "GET") -> dict | list | None:
     r, w = await asyncio.open_unix_connection(UPSTREAM)
     try:
-        w.write(f"GET {path} HTTP/1.1\r\nHost: docker\r\nConnection: close\r\n\r\n".encode())
+        w.write(f"{method} {path} HTTP/1.1\r\nHost: docker\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode())
         await w.drain()
         raw = await r.read()
     finally:
@@ -269,6 +272,37 @@ def _dechunk(data: bytes) -> bytes:
 async def _labels(cid: str) -> dict:
     info = await _upstream_json(f"/containers/{cid}/json")
     return ((info or {}).get("Config") or {}).get("Labels") or {}
+
+
+CLEANUP = "/hmi/cleanup"
+_cleaning = asyncio.Lock()
+
+
+async def _leftovers() -> tuple[list[str], dict]:
+    """Las imágenes que la HMI dejó de usar y cuánto se puede recuperar. La actual y la anterior tienen nombre: no entran."""
+    flt = quote(json.dumps({"dangling": ["true"], "label": ["hmi.image=1"]}))
+    mine = {i["Id"] for i in await _upstream_json(f"/images/json?filters={flt}") or []}
+    df = await _upstream_json("/system/df?type=image&type=build-cache") or {}
+    old = [i for i in df.get("Images") or [] if i["Id"] in mine and not i.get("Containers")]
+    cache = sum(c.get("Size") or 0 for c in df.get("BuildCache") or [] if not c.get("InUse") and not c.get("Shared"))
+    return [i["Id"] for i in old], {"images": len(old), "cache": cache,
+                                    "bytes": cache + sum(max(0, i["Size"] - max(0, i.get("SharedSize") or 0)) for i in old)}
+
+
+async def cleanup(method: str) -> dict:
+    """GET: cuánto hay para recuperar. POST: lo borra. Sin forzar: Docker se niega a borrar lo que está en uso."""
+    if method == "GET":
+        return (await _leftovers())[1]
+    if method != "POST":
+        raise Denied(f"{method} {CLEANUP} no está permitido")
+    if _cleaning.locked():
+        raise Denied("ya se está limpiando")
+    async with _cleaning:
+        ids, _ = await _leftovers()
+        gone = [i for i in ids if await _upstream_json(f"/images/{i}", "DELETE") is not None]
+        pruned = await _upstream_json("/build/prune", "POST")
+        log.info("limpieza: %d imágenes, %s bytes de caché", len(gone), (pruned or {}).get("SpaceReclaimed"))
+        return {"images": len(gone), "cache": (pruned or {}).get("SpaceReclaimed") or 0, "ok": pruned is not None}
 
 
 async def decide(method: str, target: str, body: bytes) -> bytes | None:
@@ -367,6 +401,11 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
                 return
             body = await reader.readexactly(min(n, MAX_BODY))
         try:
+            if target == CLEANUP:
+                msg = json.dumps(await cleanup(method)).encode()
+                writer.write(f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {len(msg)}\r\n\r\n".encode() + msg)
+                await writer.drain()
+                return
             body = await decide(method, target, body)
         except Denied as e:
             log.warning("rechazado: %s %s (%s)", method, path_of(target), e)

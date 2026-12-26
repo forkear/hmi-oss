@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Construye las imágenes de la HMI con las versiones de deploy/versions (o la de Hermes elegida con
-# `./hmictl actualizar hermes`, anotada en deploy/.env) y borra las propias que quedaron reemplazadas.
+# `./hmictl actualizar hermes`, anotada en deploy/.env).
 #   deploy/construir.sh [app|trabajo|todo]     (HMI_TAG=… para no pisar la que está en uso)
 set -euo pipefail
 cd "$(dirname "$0")/.."

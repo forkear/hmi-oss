@@ -338,6 +338,7 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (e) => openFromNotice(e.data || {}));
 }
 function openFromNotice(d) {
+  if (d.kind === "system") { setSection("more", "sys"); return; }
   if (d.kind === "meeting" && d.id) openReplay(d.project || "", d.id);
   else if (d.task) openTask(d.task);
 }
@@ -1093,6 +1094,10 @@ const handlers = {
     endTurn(m);
   },
   system(m) { systemView.setStatus(m); },
+  system_clean(m) { systemView.setClean(m); },
+  disk_full(m) {
+    notify({ kind: "warn", title: m.title, body: m.text, action: { label: T("Ver"), run: () => setSection("more", "sys") }, ms: 20000 });
+  },
   system_config(m) { systemView.setConfig(m.text); },
   model_test(m) { teamView.modelTested(m); },
   main_model(m) { teamView.mainModelDone(m); },
@@ -2889,6 +2894,10 @@ async function init() {
     if (location.hash === "#mas" && me.authenticated) {              // de vuelta de una página suelta (licencias)
       history.replaceState(null, "", location.pathname);
       setSection("more");
+    }
+    if (location.hash === "#sistema" && me.authenticated) {
+      history.replaceState(null, "", location.pathname);
+      setTimeout(() => setSection("more", "sys"), 1500);
     }
     // abierta desde un aviso con la app cerrada: #tarea=t_… o #reunion=proyecto:id
     const hm = location.hash.match(/^#(tarea|reunion)=(.+)$/);

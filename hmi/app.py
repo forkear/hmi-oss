@@ -41,7 +41,7 @@ from .runtime import (Client, context_info, current_user, forgetter, health, hea
                       pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, bench, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
+from . import agents, app_update, bench, cleanup, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import task_draft
 from .nodes import NodeError, short_model as nodes_short
@@ -110,6 +110,7 @@ async def lifespan(_app: FastAPI):
     from . import usage
     versions_check = asyncio.create_task(versions.report())      # qué OpenCode trae la imagen y si hay versiones nuevas
     skills_loop = asyncio.create_task(skills.loop())          # que nadie haya tocado las aprobadas
+    disk_loop = asyncio.create_task(cleanup.loop())          # avisa si el disco se llena
     usage_loop = asyncio.create_task(usage.loop())            # el libro de tokens al día (usage.py)
     # MCP: el agente principal usa las herramientas de la HMI (puerto interno, sin TLS, solo redes de Docker)
     from . import mcp_server
@@ -124,6 +125,7 @@ async def lifespan(_app: FastAPI):
     if starters:
         starters.cancel()
     usage_loop.cancel()
+    disk_loop.cancel()
     skills_loop.cancel()
     if mcp_internal:
         mcp_internal.cancel()
@@ -591,6 +593,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(update_app(client))
             elif kind in ("opencode_update", "opencode_revert"):
                 asyncio.create_task(change_opencode(client, kind))
+            elif kind == "system_clean":
+                asyncio.create_task(clean_disk(client, bool(msg.get("run"))))
             elif kind == "system_config":
                 await client.send({"type": "system_config", "text": await asyncio.to_thread(system.config_text)})
             elif kind == "model_test":
@@ -738,6 +742,17 @@ async def send_system(client: Client, delay: float = 0) -> None:
         await asyncio.sleep(delay)
     data = await system.status()
     await client.send({"type": "system", **data})
+
+
+async def clean_disk(client: Client, run: bool) -> None:
+    """Liberar espacio: primero cuánto se puede, y con la confirmación, se borra."""
+    try:
+        out = {"step": "done", **await cleanup.run()} if run else {"step": "check", **await cleanup.check()}
+    except (cleanup.CleanupError, OSError, ValueError) as e:
+        out = {"step": "error", "message": str(e)}
+    await client.send({"type": "system_clean", **out})
+    if run:
+        await send_system(client)
 
 
 async def send_versions(client: Client, check: bool = False) -> None:

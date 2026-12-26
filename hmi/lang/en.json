@@ -949,5 +949,11 @@
  "no se pudo armar el PDF: {0}": "the PDF couldn't be built: {0}",
  "tiene que ser una foto JPG o PNG": "it has to be a JPG or PNG photo",
  "la foto es muy pesada": "the photo is too big",
- "ya hay {0} fotos: quitá alguna": "there are already {0} photos: remove one"
+ "ya hay {0} fotos: quitá alguna": "there are already {0} photos: remove one",
+ "en esta instalación se limpia desde la máquina: ./hmictl limpiar --cache": "on this installation, clean up from the machine: ./hmictl limpiar --cache",
+ "Docker no responde ({0})": "Docker isn't responding ({0})",
+ "ya se está limpiando": "a cleanup is already running",
+ "Docker no lo permitió": "Docker didn't allow it",
+ "El disco se está llenando": "The disk is filling up",
+ "Está al {0} %: quedan {1} GB. En Más → Sistema podés liberar espacio.": "It's at {0}%: {1} GB left. You can free up space in More → System."
 }

@@ -62,11 +62,12 @@ export class SystemView {
     this.config = null;
     this.restarting = false;
     this.checking = false;
+    this.clean = null;         // liberar espacio: { step: checking | check | running | done | error, … }
     this._last = {};
   }
 
   refresh() { this.d.send({ type: "system" }); }
-  show() { this.config = null; this.ask = ""; this.refresh(); this.d.send({ type: "versions" }); this.render(); }
+  show() { if (this.clean?.step !== "running" || Date.now() - this.clean.at > 600000) this.clean = null; this.config = null; this.ask = ""; this.refresh(); this.d.send({ type: "versions" }); this.render(); }
 
   setStatus(m) { this.st = m; this.render(); }
   setVersions(m) {
@@ -79,6 +80,7 @@ export class SystemView {
     if (this.checking || m.update?.status === "actualizando") this._poll = setTimeout(() => this.d.send({ type: "versions" }), 3000);
     this.render();
   }
+  setClean(m) { this.clean = m; this.render(); }
   setConfig(text) { this.config = text || T("(vacía)"); this.render(); }
   setGateway(state) { this.restarting = state === "restarting"; this.render(); }
 
@@ -148,12 +150,29 @@ export class SystemView {
         h("span.sy-gauge__l", label), h("b.sy-gauge__v", value, h("small", ` ${unit}`)),
         h("div.sy-gauge__bar", { "aria-hidden": "true" }, h("i", { width: `${Math.max(0, Math.min(100, pct))}%` })), h("span.sy-gauge__s", sub)))));
       const lvOf = (label) => cells.find((c) => c[0] === label)?.[5] ?? "ok";
-      const tips = [lvOf(T("Disco")) === "ok" ? null : T("Queda poco disco. En la máquina, ./hmictl limpiar --cache libera lo que Docker ya no usa."),
+      const tips = [lvOf(T("Disco")) === "ok" ? null : T("Queda poco disco."),
         lvOf(T("Memoria")) === "ok" ? null : T("Queda poca memoria: con varios agentes a la vez puede andar lento."),
         temp == null || lvOf(T("Procesador")) === "ok" ? null : T("El procesador está muy caliente: revisá la ventilación.")].filter(Boolean);
       if (tips.length) out[0].append(h("p.sy-row__s.sy-tips", tips.join(" ")));
     }
+    if (can("system_clean")) out[0].append(h("div.sy-clean", this.cleaning()));
     return out;
+  }
+
+  /** Liberar espacio: primero dice cuánto, y recién con la confirmación borra. Qué se borra lo decide el guardián de Docker. */
+  cleaning() {
+    const c = this.clean, gb = (b) => (b >= 1e9 ? `${n1(b / 1e9)} GB` : `${n1(b / 1e6, 0)} MB`);
+    const go = (step, run) => { this.clean = { step, at: Date.now() }; this.d.send({ type: "system_clean", run }); this.render(); };
+    const start = this.btn(T("Liberar espacio"), () => go("checking", false), "ghost");
+    if (!c) return start;
+    if (c.step === "checking") return h("p.sy-note.is-run", { role: "status" }, T("Mirando cuánto se puede liberar…"));
+    if (c.step === "running") return h("p.sy-note.is-run", { role: "status" }, T("Liberando espacio… puede tardar un par de minutos."));
+    if (c.step === "error") return [h("p.sy-note.is-bad", { role: "status" }, T`No se pudo: ${c.message}`), start];
+    if (c.step === "done") return h("p.sy-note", { role: "status" }, T`Se liberaron ${gb(c.freed)}. Quedan ${gb(c.free)} libres.`);
+    if (c.bytes < 50e6) return h("p.sy-note", { role: "status" }, T("No hay casi nada para limpiar: lo que ocupa el disco es otra cosa."));
+    return h("div.sy-ask", { role: "group", "aria-label": T("Confirmar") },
+      h("p", T`Se pueden recuperar unos ${gb(c.bytes)}: restos de versiones viejas de la HMI y la caché de construcción de Docker, que es de toda la máquina. Tus proyectos, charlas y respaldos no se tocan. La próxima actualización va a tardar más, por única vez.`),
+      h("div.sy-acts", this.btn(T("Liberar"), () => go("running", true), "go"), this.btn(T("Cancelar"), () => { this.clean = null; this.render(); }, "ghost")));
   }
 
   // ------------------------------------------------------------ versiones

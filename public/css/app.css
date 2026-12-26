@@ -1958,6 +1958,8 @@ a.tv-btn { text-decoration: none; }
 .sy-gauge:not(.is-ok) .sy-gauge__bar i { background: var(--st); }
 .sy-gauge:not(.is-ok) .sy-gauge__v { color: var(--st); }
 .sy-tips { grid-column: 1 / -1; margin-top: 8px; }
+.sy-clean { grid-column: 1 / -1; display: grid; justify-items: start; gap: 10px; margin-top: 14px; }
+.sy-hero .sy-clean .sy-ask { margin-top: 0; }
 .tv-roles { flex-wrap: wrap; }
 
 /* ============================================================

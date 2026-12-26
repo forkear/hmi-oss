@@ -22,7 +22,7 @@ self.addEventListener("notificationclick", (e) => {
   e.notification.close();
   const d = e.notification.data || {};
   const hash = d.kind === "meeting" ? `#reunion=${encodeURIComponent(d.project || "")}:${encodeURIComponent(d.id || "")}`
-    : d.task ? `#tarea=${encodeURIComponent(d.task)}` : "";
+    : d.kind === "system" ? "#sistema" : d.task ? `#tarea=${encodeURIComponent(d.task)}` : "";
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const w = wins[0];
