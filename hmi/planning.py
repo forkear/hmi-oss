@@ -23,6 +23,7 @@ Para planificar con esto:
 - Una tarea espera a otra solo si necesita lo que la otra deja; lo demás va en paralelo, en agentes distintos y con lugar para trabajar a la vez (dos en un servidor que atiende de a una hacen fila).
 - Lo que describe, resume o prueba algo (un plano, un manual, un resumen, una revisión) espera a que eso exista.
 - Lo que las partes comparten (rutas, nombres, formatos, medidas, estilo) se fija antes: en `acordado` si son pocas líneas, o en una primera tarea que las demás esperan.
+- Los planos de una casa son de un `architect` en un proyecto de tipo `house`: UNA tarea los entrega todos, con la maqueta. Las piezas y modelos 3D, de un `designer`; si parten de un plano, esperan a que exista. Si nadie tiene ese rol, decilo y ofrecé sumarlo.
 - Lo difícil, al modelo que mejor viene trabajando; lo simple, al resto. No inventes partes para ocupar a todos.
 - Si hubo partes en paralelo, la última tarea espera a todas, las junta, prueba el resultado completo y corrige.
 Armalo con `plan_proponer`: lo revisa y te devuelve qué mostrarle a la persona. Un cambio chico va directo con `tarea_asignar`."""

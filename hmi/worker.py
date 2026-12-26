@@ -692,11 +692,11 @@ def verify(workspace: str, changed: list[str], card: dict, slug: str = "", known
     base = Path(workspace)
     slug = slug or (base.name if base.parent.resolve() == projects.root().resolve() else "")
     kind = project_kind(slug)
-    if changed and kind in ("cad", "docs"):
+    if changed and kind in ("cad", "docs", "house"):
         from . import deliverables
         dok, more = deliverables.check(base, kind, changed)
         ok, lines = ok and dok, lines + more
-    web = changed and slug and any(
+    web = changed and slug and kind != "house" and any(
         f.endswith((".html", ".js", ".css", ".py", ".jsx", ".ts", ".tsx", ".vue", ".json")) for f in changed)
     if web:
         try:
@@ -782,6 +782,8 @@ def run_task(job: Job, task: dict) -> dict:
     job.model = job.model or wanted
     why = model_down.problem(wanted) if job.model != wanted else ""
     model_log.started(job.agent, job.task, own, wanted, job.model, (model_down.down(wanted) or {}).get("kind", "") if why else "", why)
+    if kind == "house" and not job.think:       # ubicar ambientes pensando es lo que agota la respuesta: probar y corregir con revisar_casa anda mejor
+        job.think = effort.least(job.agent, job.model)
     prompt = build_prompt(task, card) + (AGAIN.format(why=task["again"]) if task.get("again") else "")
     known = None                             # importado: qué fallaba ya, para no cargárselo a esta tarea
     if task.get("slug") and project_import.info(task["slug"]) and not read_only(card):

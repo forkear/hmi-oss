@@ -24,7 +24,7 @@ MAX_PIECES = 40
 
 
 def check(base: Path, kind: str, changed: list[str]) -> tuple[bool, list[str]]:
-    results = cad(base, changed) if kind == "cad" else docs(base, changed)
+    results = {"cad": cad, "house": house}.get(kind, docs)(base, changed)
     return all(ok for ok, _ in results), [text for _, text in results]
 
 
@@ -124,6 +124,39 @@ def measure(data: bytes) -> dict:
                 edges[(pts[a], pts[b])] += 1
     closed = all(edges.get((b, a)) == c for (a, b), c in edges.items())
     return {"size": [h - a for h, a in zip(hi, lo)], "min": lo, "triangles": n, "closed": closed}
+
+
+# ---------------------------------------------------------------- planos de una casa
+
+def house(base: Path, changed: list[str]) -> list[tuple[bool, str]]:
+    """Controla `planos/casa.json` y, si cierra, dibuja todo de nuevo en `salida/`."""
+    from . import house as plan, house_draw, sandbox
+    out = base / OUT
+    if out.is_symlink():
+        return [(False, T("{0}: FALLÓ", OUT))]
+    if plan.FILE not in changed and (out / "planos.pdf").is_file():
+        return []
+    try:
+        h, bad, warn = plan.load(base)
+    except plan.Problem as e:
+        return [(False, T("{0}: FALLÓ", plan.FILE) + f"\n{e}")]
+    if bad:
+        return [(False, T("{0}: FALLÓ", plan.FILE) + "\n" + "\n".join(bad[:12]))]
+    results = [(True, line) for line in plan.summary(h)] + [(True, T("Para mirar: {0}", w)) for w in warn[:8]]
+    try:
+        made, wrong = house_draw.files(h)
+    except (sandbox.SandboxError, OSError) as e:
+        return [*results, (False, T("{0}: no se pudo verificar ({1})", plan.FILE, e))]
+    if wrong:
+        return [*results, *((False, T("{0}: FALLÓ", OUT) + f"\n{w}") for w in wrong)]
+    out.mkdir(exist_ok=True)
+    for f in out.iterdir():                      # plantas que ya no están o cambiaron de nombre
+        if f.suffix in (".pdf", ".svg", ".dxf", ".stl") and f.name not in made:
+            f.unlink()
+    for name, data in made.items():
+        (out / name).unlink(missing_ok=True)
+        (out / name).write_bytes(data)
+    return [*results, (True, T("planos listos en {0}: {1}", f"{OUT}/", ", ".join(sorted(made))))]
 
 
 # ---------------------------------------------------------------- documentos

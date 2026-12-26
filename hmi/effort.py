@@ -182,6 +182,13 @@ def less(agent: str, model: str, now: str = "") -> str:
     return "low" if "low" in under else under[0] if under else ""
 
 
+def least(agent: str, model: str) -> str:
+    """El nivel más bajo que acepta su modelo, si la persona no eligió uno ("" = queda como está)."""
+    if chosen(agent) or not model:
+        return ""
+    return next((lv for lv in ORDER if lv in known(model)["levels"]), "")
+
+
 def for_run(agent: str, model: str, instead: str = "") -> tuple[str, dict, str]:
     """Para una corrida de OpenCode: (nivel que se aplica, configuración que se suma, variante a pedir). instead: otro
     nivel solo para esta tarea (ver less)."""

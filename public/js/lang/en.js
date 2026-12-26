@@ -2241,5 +2241,13 @@ export default {
  "El que elegiste, {0}, no puede: {1}. Cuando pueda, vuelve solo.": "The one you chose, {0}, can't: {1}. When it can, it goes back by itself.",
  "Dejar {0}": "Keep {0}",
  "No usa {0}: {1}": "Not using {0}: {1}",
- "Se pueden recuperar unos {0}: restos de versiones viejas de la HMI y la caché de construcción de Docker, que es de toda la máquina. Tus proyectos, charlas y respaldos no se tocan. La próxima actualización va a tardar más, por única vez.": "About {0} can be recovered: leftovers from old HMI versions and Docker's build cache, which is machine-wide. Your projects, chats and backups aren't touched. The next update will take longer, just once."
+ "Se pueden recuperar unos {0}: restos de versiones viejas de la HMI y la caché de construcción de Docker, que es de toda la máquina. Tus proyectos, charlas y respaldos no se tocan. La próxima actualización va a tardar más, por única vez.": "About {0} can be recovered: leftovers from old HMI versions and Docker's build cache, which is machine-wide. Your projects, chats and backups aren't touched. The next update will take longer, just once.",
+ "Arquitecto (planos)": "Architect (house plans)",
+ "Diseñador 3D": "3D designer",
+ "Arquitecto. Distribuye los ambientes de una casa y entrega sus planos con medidas (PDF y DXF) y la maqueta 3D. Son anteproyectos: para construir hace falta la firma de un profesional.": "Architect. Lays out the rooms of a house and delivers its plans with sizes (PDF and DXF) and the 3D model. These are preliminary designs: building needs a professional's signature.",
+ "Diseñador 3D. Modela piezas a medida para imprimir y maquetas para mostrar, a partir de medidas, fotos o planos, y controla que el resultado mida lo pedido.": "3D designer. Models custom parts to print and models to show, from sizes, photos or plans, and checks that the result measures what was asked.",
+ "Planos y maqueta": "Plans and model",
+ "Planos de casas": "House plans",
+ "Decís los ambientes y sus medidas: planos en PDF y DXF, y la maqueta en 3D. Es un anteproyecto, para charlar con un profesional.": "You give the rooms and their sizes: plans in PDF and DXF, and the 3D model. It is a preliminary design, to discuss with a professional.",
+ "Pedile los planos a alguien del equipo: qué ambientes, con qué medidas y cuántas plantas. Cuando termine, aparecen acá.": "Ask someone on the team for the plans: which rooms, what sizes and how many floors. When they finish, they show up here."
 };

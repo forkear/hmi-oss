@@ -357,7 +357,7 @@ def _eyes(cfg: dict) -> dict:
     return {"url": str(v.get("base_url") or ""), "model": str(v.get("model") or "")}
 
 
-_CLASS_HINTS = [("vision", r"visi[oó]n|capturas|imágenes|screenshot"), ("security", r"seguridad|vulnerab|auditor|security"), ("research", r"investig|busca.*informaci|fuentes|research"),
+_CLASS_HINTS = [("architect", r"arquitect|architect"), ("designer", r"diseñador/?a? 3d|modela.* 3d|3d designer"), ("vision", r"visi[oó]n|capturas|imágenes|screenshot"), ("security", r"seguridad|vulnerab|auditor|security"), ("research", r"investig|busca.*informaci|fuentes|research"),
                 ("dev", r"desarroll|program|opencode|código|develop"), ("writer", r"redact|textos|escrib|writer|copywrit")]
 
 

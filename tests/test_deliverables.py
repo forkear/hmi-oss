@@ -48,7 +48,9 @@ def test_kinds_and_guess(home):
     assert projects.guess_kind("Un soporte para impresora 3D") == "cad"
     assert projects.guess_kind("Investigar baterías para la casa") == "docs"
     assert projects.guess_kind("una web para ver informes") == "static"
-    for kind in ("docs", "cad"):
+    assert projects.guess_kind("Planos de una casa de dos plantas") == projects.guess_kind("Maqueta 3D de mi casa") == "house"
+    assert projects.guess_kind("Plan de comidas para la casa") == "static"
+    for kind in ("docs", "cad", "house"):
         projects.create(f"Uno {kind}", "", kind)
         assert projects.detail(f"uno-{kind}")["outputs"] == []
 

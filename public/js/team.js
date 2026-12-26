@@ -39,6 +39,7 @@ const needsYou = (t) => NEEDS_YOU.has(t.status);
 const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "django"
   : /\bfastapi\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "fastapi"
   : /\bflask\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "flask"
+  : /\b(planos?|planta|plan[oi]metr[ií]a|maqueta|floor ?plans?)\b.{0,40}\b(casas?|viviendas?|departamentos?|caba[nñ]as?|d[uú]plex|houses?|apartments?)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "house"
   : /\b(cad|stl|openscad|dxf|impresi[oó]n 3d|impresora 3d|imprimir en 3d|piezas? 3d|3d print\w*)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "cad"
   : /^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "docs" : "static");
 const IMAGE = /\.(svg|png|jpe?g|webp|gif)$/i;
@@ -1293,7 +1294,7 @@ export class TeamView {
   previewCard(slug, p) {
     const pv = p.preview;
     if (!pv) return null;
-    if (!pv.kind && (p.kind === "docs" || p.kind === "cad")) return this.outputsCard(slug, p);
+    if (!pv.kind && ["docs", "cad", "house"].includes(p.kind)) return this.outputsCard(slug, p);
     const open = (version = "") => this.push({ kind: "preview", id: slug, version });
     if (pv.kind === "static") {
       return h("div.tv-card.tv-pv",
@@ -1394,14 +1395,14 @@ export class TeamView {
   // ------------------------------------------------------------ visor de código
   /** Lo que entrega un proyecto de documentos o de piezas: se toca y se ve; desde ahí se descarga. */
   outputsCard(slug, p) {
-    const cad = p.kind === "cad", items = p.outputs || [];
+    const cad = p.kind === "cad", house = p.kind === "house", items = p.outputs || [];
     return h("div.tv-card.tv-pv",
-      h("div.tv-pv__head", h(`span.tv-pv__dot${items.length ? ".is-on" : ""}`), h("b", cad ? T("Piezas y planos") : T("Informes"))),
+      h("div.tv-pv__head", h(`span.tv-pv__dot${items.length ? ".is-on" : ""}`), h("b", house ? T("Planos y maqueta") : cad ? T("Piezas y planos") : T("Informes"))),
       items.length ? h("div.tv-list.tv-files", items.slice(0, 30).map((f) => h("button.tv-file", { type: "button", on: { click: () => {
         this.files.delete(`${slug}:${f.path}@`);
         this.push({ kind: "file", id: slug, path: f.path });
       } } }, h("span.tv-file__name", { html: svg("file") }, f.name), h("span.tv-file__size", size(f.size)))))
-        : h("small", cad ? T("Pedile una pieza a alguien del equipo, con sus medidas. Cuando termine, aparece acá.")
+        : h("small", house ? T("Pedile los planos a alguien del equipo: qué ambientes, con qué medidas y cuántas plantas. Cuando termine, aparecen acá.") : cad ? T("Pedile una pieza a alguien del equipo, con sus medidas. Cuando termine, aparece acá.")
           : T("Pedile un informe a alguien del equipo. Cuando termine, aparece acá.")),
       cad ? this.photosBox(slug, p) : null);
   }
@@ -2336,11 +2337,12 @@ export class TeamView {
             ["fastapi", "FastAPI + SQLite", T("API (y web) con servidor y base de datos.")],
             ["docs", T("Investigación y documentos"), T("Informes con sus fuentes, para leer acá o descargar.")],
             ["cad", T("Piezas 3D y planos"), T("Piezas a medida: las ves en 3D y descargás el STL para imprimir. También planos 2D.")],
+            ["house", T("Planos de casas"), T("Decís los ambientes y sus medidas: planos en PDF y DXF, y la maqueta en 3D. Es un anteproyecto, para charlar con un profesional.")],
           ].map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(kindOf(st) === id),
             on: { click: () => { st.kind = id; this.drafts.set(`form:${s.form}`, st); this.render(); } } }, h("b", label), h("small", desc))))),
           this.newProjectSkills(st),
           !st.kind && kindOf(st) !== "static" ? h("p.tv-hint", T("Elegido por lo que dice el objetivo. Si no es así, tocá otro tipo.")) : null,
-          h("p.tv-hint", ["static", "docs", "cad"].includes(kindOf(st))
+          h("p.tv-hint", ["static", "docs", "cad", "house"].includes(kindOf(st))
             ? T("Se crea una carpeta con git en ~/equipo/proyectos. Todas las tareas del proyecto trabajan ahí y cada una queda como un cambio en el historial.")
             : T("Se crea la carpeta con git, las reglas del proyecto para los agentes (estructura, entorno virtual, base SQLite fuera de git) y la vista previa lista: al abrirla prepara sola el entorno, instala lo que falta y corre las migraciones.")),
         ],

@@ -605,8 +605,9 @@ TOOLS: list[Tool] = [
     Tool("proyecto_crear", "Crea un proyecto (carpeta con git) con su rumbo y su equipo. Antes preguntá en UNA frase qué no "
          "quiere que hagan y cuándo está listo, si no lo dijo.",
          _obj({"nombre": S, "descripcion": {**S, "description": "objetivo en una o dos frases"},
-               "tipo": {"type": "string", "enum": ["static", "flask", "django", "fastapi", "docs", "cad"],
-                        "description": "docs: investigar o escribir informes y documentación; cad: piezas 3D (STL) y planos; "
+               "tipo": {"type": "string", "enum": ["static", "flask", "django", "fastapi", "docs", "cad", "house"],
+                        "description": "docs: investigar o escribir informes y documentación; cad: piezas 3D (STL) y planos de piezas; "
+                                       "house: planos de una casa o vivienda, con su maqueta 3D; "
                                        "static: web sin servidor; flask, django y fastapi: con servidor y base SQLite"},
                "equipo": {"type": "array", "items": S, "description": "agentes que trabajan en él (de equipo_estado)"},
                "prioridades": S, "fuera": {**S, "description": "qué NO hacer"}, "terminado": {**S, "description": "cuándo está listo"}},
@@ -657,9 +658,9 @@ TOOLS: list[Tool] = [
          _obj({}, []), "opencode", t_modelos),
     Tool("agente_crear", "Suma un agente nuevo al equipo (crear, dar de alta un subagente). Llamala apenas sepas el nombre y qué va a "
          "hacer, sin pedir confirmación: la persona confirma en una tarjeta de la app.",
-         _obj({"nombre": S, "rol": {"type": "string", "enum": ["dev", "research", "writer", "security", "vision", "custom"],
+         _obj({"nombre": S, "rol": {"type": "string", "enum": ["dev", "research", "writer", "security", "vision", "architect", "designer", "custom"],
                                     "description": "dev: programa; research: investiga en la web; writer: redacta; security: audita; "
-                                                   "vision: mira pantallas e imágenes; custom: cualquier otro"},
+                                                   "vision: mira pantallas e imágenes; architect: planos de casas; designer: piezas y modelos 3D; custom: cualquier otro"},
                "descripcion": {**S, "description": "qué hace y para qué encargarle cosas, en una frase"},
                "modelo": {**S, "description": "si la persona nombró un modelo, pasalo acá SIEMPRE, como lo dijo (ej. «qwen»); si no nombró ninguno, «predeterminado»"},
                "tarea_titulo": {**S, "description": "primera tarea, solo si la persona la pidió"}, "tarea": S},
@@ -742,6 +743,13 @@ async def a_mirar(a: dict, key: dict) -> str:
         await v.close()
 
 
+async def a_casa(_: dict, key: dict) -> str:
+    """Los planos de una casa: ¿cierra lo que describió? Sin dibujar nada (los dibujos salen al cerrar la tarea)."""
+    from . import house
+    ok, text = await asyncio.to_thread(house.review, Path(key.get("workspace") or "/nada"))
+    return text + ("\nLos planos y la maqueta los dibuja el sistema al cerrar la tarea." if ok else "")
+
+
 async def a_base(a: dict, key: dict) -> str:
     """Postgres para el proyecto de su tarea: base y usuario propios; DATABASE_URL queda en su .env."""
     from . import projects, sandbox
@@ -772,6 +780,8 @@ AGENT_TOOLS = [
          "(«¿se lee el texto del botón?», «¿hay elementos cortados?»).",
          _obj({"imagen": {**S, "description": "ruta de la imagen (por ejemplo, de captura)"}, "pregunta": S}, ["imagen", "pregunta"]),
          "", a_mirar, who=("agente",)),
+    Tool("revisar_casa", "Solo en proyectos de planos de casas: revisa planos/casa.json en un segundo y te dice qué no cierra (ambientes encimados, puertas "
+         "que no entran, falta de ventanas) o, si cierra, cuánto mide libre cada ambiente. Usala después de cada cambio.", _obj({}, []), "", a_casa, who=("agente",)),
     Tool("base_de_datos", "Crea (si no existe) una base PostgreSQL propia del proyecto y deja DATABASE_URL en su .env.",
          _obj({}, []), "", a_base, who=("agente",)),
 ]

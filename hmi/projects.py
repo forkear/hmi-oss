@@ -111,6 +111,58 @@ KINDS = {
                          "- La vista previa del HMI prepara sola el entorno e instala las dependencias: no cambies hmi-preview.json."},
 }
 
+# El ejemplo que ven los agentes; un test controla que cierre
+HOUSE_EXAMPLE = """{
+  "nombre": "Casa de dos plantas",
+  "plantas": [
+    {"nombre": "Planta baja",
+     "franjas": [
+       {"largo": 2, "ambientes": [{"nombre": "Galería", "tipo": "exterior", "ancho": 6}]},
+       {"largo": 4.5, "ambientes": [
+         {"nombre": "Living comedor", "ancho": 6},
+         {"nombre": "Cocina", "ancho": 3.5}]},
+       {"largo": 3.2, "ambientes": [
+         {"nombre": "Escalera", "ancho": 1.9},
+         {"nombre": "Hall"},
+         {"ancho": 2.5, "columna": [
+           {"nombre": "Toilette", "largo": 1.4},
+           {"nombre": "Lavadero"}]}]}],
+     "puertas": [
+       {"entre": ["Hall", "afuera"], "lado": "norte"},
+       {"entre": ["Hall", "Living comedor"], "tipo": "abierto", "ancho": 1.5},
+       {"entre": ["Living comedor", "Cocina"], "tipo": "abierto", "ancho": 1.2},
+       {"entre": ["Living comedor", "Galería"], "tipo": "corrediza", "ancho": 2},
+       {"entre": ["Hall", "Escalera"], "tipo": "abierto", "ancho": 1.2},
+       {"entre": ["Hall", "Toilette"]},
+       {"entre": ["Hall", "Lavadero"]}],
+     "ventanas": [
+       {"en": "Living comedor", "lado": "oeste"},
+       {"en": "Cocina", "lado": "sur"},
+       {"en": "Toilette", "lado": "este"},
+       {"en": "Lavadero", "lado": "norte"}]},
+    {"nombre": "Planta alta",
+     "franjas": [
+       {"largo": 4.5, "ambientes": [
+         {"nombre": "Dormitorio 1", "ancho": 3.6},
+         {"nombre": "Baño 1", "ancho": 1.8},
+         {"nombre": "Dormitorio 2"}]},
+       {"largo": 3.2, "ambientes": [
+         {"nombre": "Escalera", "ancho": 1.9},
+         {"nombre": "Pasillo"},
+         {"nombre": "Baño 2", "ancho": 2.5}]}],
+     "puertas": [
+       {"entre": ["Escalera", "Pasillo"], "tipo": "abierto", "ancho": 1.2},
+       {"entre": ["Pasillo", "Dormitorio 1"]},
+       {"entre": ["Dormitorio 1", "Baño 1"]},
+       {"entre": ["Pasillo", "Dormitorio 2"]},
+       {"entre": ["Pasillo", "Baño 2"]}],
+     "ventanas": [
+       {"en": "Dormitorio 1", "lado": "sur"},
+       {"en": "Baño 1", "lado": "sur"},
+       {"en": "Dormitorio 2", "lado": "sur"},
+       {"en": "Baño 2", "lado": "norte"}]}]
+}"""
+
 KINDS["docs"] = {"label": "Investigación y documentos", "preview": None, "requirements": "",
     "rules": "- El resultado son documentos en Markdown, en la carpeta `informes/` (uno por tema, con nombre claro). No hagas una web "
              "ni un programa salvo que lo pidan.\n"
@@ -140,6 +192,33 @@ KINDS["cad"] = {"label": "Piezas 3D y planos (CAD)", "preview": None, "requireme
              "- Probá con `openscad -o /tmp/x.stl piezas/soporte.scad`. La carpeta `salida/` (STL, o SVG y DXF) la genera el sistema al "
              "cerrar la tarea y te dice cuánto mide cada pieza: compará con lo pedido. No la edites."}
 
+KINDS["house"] = {"label": "Planos de casas", "preview": None, "requirements": "",
+    "rules": "- La casa entera se describe en UN archivo, `planos/casa.json`. Vos decidís la distribución; los dibujos los hace el sistema al cerrar la "
+             "tarea, en `salida/`: láminas en PDF y SVG a escala, DXF con capas y cotas, y maqueta 3D en STL (cada planta sin techo y la casa "
+             "completa). No dibujes ni programes nada, y no toques `salida/`.\n"
+             "- Cada planta se parte en `franjas`, de sur a norte. Cada franja cruza la casa y tiene su `largo` (norte-sur) y sus `ambientes`, de oeste "
+             "a este, cada uno con su `ancho`. No pongas coordenadas: las posiciones y los muros los calcula el sistema.\n"
+             "- Las medidas son en metros y LIBRES, de pared a pared: las que pidió la persona, tal cual. Al ambiente que no lleva `ancho` le toca lo "
+             "que falta para llegar a la franja más larga (sirve para pasillos y halls).\n"
+             "- En una misma franja todos comparten el `largo`. Si un ambiente es más corto, va en una `columna`: varios ambientes uno detrás de "
+             "otro, de sur a norte, y el último ocupa lo que queda.\n"
+             "- Se tocan, y pueden tener una puerta entre ellos: los vecinos de una franja y los de dos franjas seguidas que coinciden a lo ancho. Un "
+             "ambiente da afuera si está en la primera franja (sur), en la última (norte) o en una punta (oeste, este). Un baño en suite va al lado de su "
+             "dormitorio, en la misma franja.\n"
+             "```json\n" + HOUSE_EXAMPLE + "\n```\n"
+             "- `tipo` de un ambiente: `interior` (si no decís nada), `exterior` (galería, patio, cochera abierta) o `escalera`. Con más de una planta, la "
+             "escalera va en todas en la misma punta (arriba copia las medidas de abajo), y las plantas se apoyan por ahí. En U necesita 1.90 × 3.20: ponela en una franja de 3.20 de largo con el hall, los baños o el lavadero, no en la del living. En la planta alta, una franja del medio con la escalera y un `Pasillo` a todo lo largo les da entrada a los dormitorios de las franjas de los dos lados.\n"
+             "- `puertas`: `entre` lleva los dos ambientes, o uno y `afuera`. Su `tipo` es `puerta`, `corrediza` o `abierto` (un paso sin hoja; sin `ancho`, "
+             "saca el muro entero). `ventanas`: `en` y `lado` (norte, sur, este, oeste). Son opcionales `ancho`, `desde` (metros desde la punta oeste o sur del "
+             "muro) y `abre_hacia`: si no los ponés, el sistema les busca lugar.\n"
+             "- También opcionales: `terreno` (`ancho`, `largo`, `casa_x`, `casa_y`: de los límites oeste y sur a la casa), `muros` (`exterior`, `interior`, `alto`), "
+             "`norte` (grados), `escala`, `supuestos` (lista de lo que decidiste sin que te lo dijeran).\n"
+             "- No resuelvas la distribución de cabeza. Escribí enseguida una primera versión con todos los ambientes, usá la herramienta `revisar_casa` y corregí lo "
+             "que te diga, de a poco, hasta que cierre. Si dos ambientes no se tocan, cambiá el orden en la franja. Después compará las medidas libres con lo pedido."}
+
+
+HOUSE_WORDS = r"\b(planos?|planta|plan[oi]metr[ií]a|maqueta|floor ?plans?)\b.{0,40}\b(casas?|viviendas?|departamentos?|caba[nñ]as?|d[uú]plex|houses?|apartments?)\b"
+
 
 def guess_kind(text: str) -> str:
     """El tipo que pide una descripción ("una app en Flask…"); "static" si no nombra ningún framework."""
@@ -147,6 +226,8 @@ def guess_kind(text: str) -> str:
     for kind in ("django", "fastapi", "flask"):
         if re.search(rf"\b{kind}\b", t):
             return kind
+    if re.search(HOUSE_WORDS, t):
+        return "house"
     if re.search(r"\b(cad|stl|openscad|dxf|impresi[oó]n 3d|impresora 3d|imprimir en 3d|pieza 3d|piezas 3d|3d print\w*)\b", t):
         return "cad"
     if re.search(r"^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b", t):
@@ -422,7 +503,8 @@ def read_file(slug: str, rel: str, rev: str = "") -> dict:
     return {"path": rel, "text": text, "truncated": len(data) > MAX_FILE}
 
 
-OUTPUTS = {"docs": ("informes", (".md", ".csv", ".pdf")), "cad": ("salida", (".stl", ".svg", ".dxf"))}
+OUTPUTS = {"docs": ("informes", (".md", ".csv", ".pdf")), "cad": ("salida", (".stl", ".svg", ".dxf")),
+           "house": ("salida", (".pdf", ".svg", ".dxf", ".stl"))}
 MAX_DOWNLOAD = 100_000_000
 
 
