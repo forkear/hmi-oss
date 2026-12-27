@@ -710,6 +710,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(team_tuning(client, kind, msg))
             elif kind == "usage":
                 asyncio.create_task(send_usage(client, msg))
+            elif kind == "team_stats":
+                asyncio.create_task(send_team_stats(client, msg))
             elif kind == "model_log":
                 asyncio.create_task(send_model_log(client, msg))
             elif kind in ("agent_effort", "agent_effort_set"):
@@ -1307,6 +1309,17 @@ async def send_model_log(client: Client, msg: dict) -> None:
         days = 30
     agent = str(msg.get("agent") or "")[:40]
     await client.send({"type": "model_log", "key": str(msg.get("key") or "")[:120], **await asyncio.to_thread(model_log.report, agent, days)})
+
+
+async def send_team_stats(client: Client, msg: dict) -> None:
+    """Rendimiento del equipo y consejos (team_stats.py)."""
+    from . import team_stats
+    try:
+        days, tz = min(3650, max(0, int(msg.get("days") or 0))), min(900, max(-900, int(msg.get("tz") or 0)))
+    except (TypeError, ValueError):
+        days, tz = 30, 0
+    data = await asyncio.to_thread(lambda: team_stats.report(team.team(), days, tz))
+    await client.send({"type": "team_stats", **data})
 
 
 async def send_usage(client: Client, msg: dict) -> None:

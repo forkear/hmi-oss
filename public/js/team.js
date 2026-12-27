@@ -15,6 +15,7 @@ import { installMeeting, installProjectAuto } from "./meeting.js";
 import { installSkills } from "./skills.js";
 import { installVoices } from "./voices.js";
 import { installUsage } from "./usage.js";
+import { installCrew } from "./crew.js";
 import { installModelTrack } from "./modeltrack.js";
 import { installSettings } from "./settings.js";
 import { can, applyNeeds } from "./perms.js";
@@ -560,7 +561,10 @@ export class TeamView {
     const typed = same ? new Map([...this.body.querySelectorAll("[data-keep]")].map((el) => [el.dataset.keep, el.value])) : null;
     const keepX = same ? [...this.body.querySelectorAll(".tv-code, .tv-md pre, .tv-md table")].map((el) => el.scrollLeft) : [];
     this._lastKey = key;
-    if (["home", "projects", "tasks", "project"].includes(s.kind)) out.body = [this.pendingTasks(), out.body];
+    if (["home", "projects", "tasks", "project"].includes(s.kind)) {
+      const list = [out.body].flat(), at = s.kind === "home" && this.data ? 1 : 0;      // en Equipo, debajo de las pestañas
+      out.body = [...list.slice(0, at), this.pendingTasks(), ...list.slice(at)];
+    }
     this._head(out.title, out.sub, out.action);
     if (!(out.keep && this.body.contains([out.body].flat()[0]))) {
       // lo desplegado sigue desplegado al redibujar (antes, el sondeo de cada 8 s lo cerraba)
@@ -759,7 +763,7 @@ export class TeamView {
     if (!this.data) return { title: T("Equipo"), body: skeleton("rows", 6) };
     if (!this.nodes && !this._nodesAsked && can("nodes")) { this._nodesAsked = true; this.d.send({ type: "nodes" }); }
     const att = this.requests.map((r) => this.requestCard(r));
-    const queued = (id) => this.allTasks.filter((t) => t.assignee === id && ["ready", "todo", "scheduled"].includes(t.status)).length;
+    const org = (this.crewTab || "org") === "org";
     const trash = this.data.trash || [];
     const working = this.people.filter((p) => p.current).length;
     return {
@@ -767,10 +771,11 @@ export class TeamView {
       sub: `${this.subagents.length} ${this.subagents.length === 1 ? T("agente") : T("agentes")}${working ? T` · ${working} trabajando` : ""}`
         + (this.nodesCap?.total ? T` · hasta ${this.nodesCap.total} a la vez` : ""),
       body: [
+        this.crewTabs(),
         att.length ? this.section(T`Para aprobar · ${att.length}`, h("div.tv-list", att)) : null,
-        this.subagents.length && can("meeting_start") ? this.meetingCard() : null,
-        h("div.tv-list", this.people.map((p) => this.agentRow(p, queued(p.id)))),
-        trash.length ? this.section(T("Papelera del equipo"), h("div.tv-list", trash.map((it) => h("div.tv-row.tv-row--static",
+        org && this.subagents.length && can("meeting_start") ? this.meetingCard() : null,
+        ...this.crewBoard(),
+        org && trash.length ? this.section(T("Papelera del equipo"), h("div.tv-list", trash.map((it) => h("div.tv-row.tv-row--static",
           h("span.tv-row__main", h("span.tv-row__title", it.name), h("span.tv-row__meta", T`dado de baja ${ago(it.ts)}${it.workspace ? T(" · con su carpeta") : ""}`)),
           h("span.tv-actions.tv-actions--row",
             this.btn(T("Restaurar"), "tv-btn--sm", (e) => { e.currentTarget.disabled = true; this.d.send({ type: "team_restore", id: it.id }); }, { needs: "team_restore" }),
@@ -2758,6 +2763,7 @@ function size(n) {
 installMeeting(TeamView, { h, svg, display, hue, mainName });
 installVoices(TeamView, { h, svg, display, mainName, field });
 installUsage(TeamView, { h, svg, display });
+installCrew(TeamView, { h, svg, display, ago });
 installModelTrack(TeamView, { h, svg });
 installSettings(TeamView, { h, svg, display, mainName, field, kib });
 installSkills(TeamView, { h, svg, mainName, field, size, grow });

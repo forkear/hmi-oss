@@ -2024,6 +2024,7 @@ const teamView = new TeamView($("teamApp"), {
     style: () => avatar.style, setStyle: (id) => setAvatarStyle(id), mood: (id) => { avatar.setMood(id); syncMoodButtons(id); }, play: (id) => avatar.play(id) },
   push: pushState,
   pushToggle: () => pushToggle(),
+  openStats: () => setSection("more", "team-settings:stats"),
   onClose: () => {},
   // Atrás desde la portada de una sección del equipo: Ajustes vuelve a Más; el resto, al agente principal.
   onRootBack: () => setSection(teamView.tab === "settings" ? "more" : "chat"),
@@ -2247,6 +2248,7 @@ handlers.team_done = (m) => {
   if (!teamView.done(m)) toast(m.ok ? m.message : T`No se pudo: ${m.message}`, m.ok ? 3500 : 6000);
 };
 handlers.opencode = (m) => teamView.setOpenCode(m);
+handlers.team_stats = (m) => teamView.setTeamStats(m);
 handlers.usage = (m) => teamView.setUsage(m);
 handlers.model_log = (m) => teamView.setModelLog(m);
 handlers.agent_effort = (m) => teamView.setEffort(m);
