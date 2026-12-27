@@ -680,6 +680,15 @@ button.tv-card:active, button.tv-row:active { background: rgba(30, 44, 78, 0.95)
 .tv-say__foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tv-say__foot .tv-hint { flex: 1; min-width: 180px; font-size: 12.5px; }
 
+/* de qué proyecto es una tarea: lleva a su ficha */
+.tv-inprj { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 40px; margin: 0; padding: 0 2px;
+  border: 0; background: none; color: var(--cyan); font: 600 14.5px/1.3 var(--font); text-align: left; cursor: pointer; }
+.tv-inprj .tv-i { width: 18px; height: 18px; }
+.tv-inprj__i { flex: none; display: grid; }
+.tv-inprj__n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-inprj:hover .tv-inprj__n { text-decoration: underline; }
+.tv-inprj.is-none { color: var(--muted); cursor: default; }
+
 /* tareas a medio armar: volver a ellas */
 .tv-pend__row { display: flex; align-items: center; gap: 8px; }
 .tv-pend__row .tv-row { flex: 1; min-width: 0; }

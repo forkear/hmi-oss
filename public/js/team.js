@@ -721,12 +721,18 @@ export class TeamView {
       this.pill(pillOf(t)));
   }
 
+  /** De qué proyecto es: tocarlo lleva a su ficha. */
+  projectLink(slug) {
+    return h("button.tv-inprj", { type: "button", title: T("Ir al proyecto"), "aria-label": T`Ir al proyecto ${this.projectName(slug)}`, on: { click: () => this.push({ kind: "project", id: slug }) } },
+      h("span.tv-inprj__i", { html: svg("folder") }), h("span.tv-inprj__n", this.projectName(slug)), h("span.tv-chev", { html: svg("chev") }));
+  }
+
   /** Un flujo: la tarea de arriba y, debajo y con sangría, las que la esperan (con una línea que las une). */
   chainBlock(group, opts = {}) {
     if (group.length === 1) return this.taskRow(group[0].t, opts);
     return h("div.tv-chain", { role: "group", "aria-label": T`Flujo de ${group.length} tareas` },
       group.map(({ t, level, last }) => h(`div.tv-chain__item${level ? ".is-nested" : ""}${last ? ".is-last" : ""}`,
-        { style: `--lvl:${Math.min(level, 3)}` }, this.taskRow(t, { ...opts, nested: level > 0 }))));
+        { style: `--lvl:${Math.min(level, 3)}` }, this.taskRow(t, { ...opts, showProject: opts.inProject === undefined ? opts.showProject : t.project !== opts.inProject, nested: level > 0 }))));
   }
 
   requestCard(r) {
@@ -785,8 +791,9 @@ export class TeamView {
   agentRow(p, queued, { still = false } = {}) {
     const role = AGENT_ROLE[p.class] || AGENT_ROLE.custom;
     const inMeeting = this.meetingActive?.() && (this._mt?.data?.people || []).some((x) => x.id === p.id);
+    const doing = p.current && this.allTasks.find((t) => t.id === p.current.id);
     const [state, text] = inMeeting ? ["talk", T("En la reunión")]
-      : p.current ? ["work", p.current.title]
+      : p.current ? ["work", [doing?.project ? this.projectName(doing.project) : null, p.current.title].filter(Boolean).join(" · ")]
         : p.waiting ? ["alert", T`${p.waiting} ${p.waiting === 1 ? T("espera") : T("esperan")} tu decisión`]
           : queued ? ["wait", T`${queued} en cola`]
             : p.main ? ["ready", T("Coordina al equipo")]
@@ -1757,11 +1764,25 @@ export class TeamView {
           const wait = f.status === "active" ? chains.filter((g) => g.some(({ t }) => needsYou(t))) : [];
           const rest = wait.length ? chains.filter((g) => !wait.includes(g)) : chains;
           const nWait = wait.reduce((n, g) => n + g.filter(({ t }) => needsYou(t)).length, 0);
-          const block = (g) => this.chainBlock(g);
+          // cada tarea bajo el nombre de su proyecto; en las que están en curso, las del mismo proyecto van juntas
+          const prj = (g) => g[0].t.project || "";
+          const together = (list) => {
+            if (["done", "all"].includes(f.status)) return list;
+            const order = [...new Set(list.map(prj))];
+            return order.flatMap((slug) => list.filter((g) => prj(g) === slug));
+          };
+          const block = () => {
+            let last = null;
+            return (g) => {
+              const slug = prj(g), head = slug === last ? null : slug ? this.projectLink(slug) : last ? h("p.tv-inprj.is-none", T("Sin proyecto")) : null;
+              last = slug;
+              return [head, this.chainBlock(g, { inProject: g[0].t.project, showProject: false })];
+            };
+          };
           return [
-            wait.length ? this.section(T`Esperan tu decisión · ${nWait}`, h("div.tv-list", wait.map(block))) : null,
-            rest.length ? (wait.length ? this.section(T("En marcha"), this.paged(rest, `tasks:${f.status}:${f.agent}`, 20, block))
-              : this.paged(rest, `tasks:${f.status}:${f.agent}`, 20, block))
+            wait.length ? this.section(T`Esperan tu decisión · ${nWait}`, h("div.tv-list", together(wait).map(block()))) : null,
+            rest.length ? (wait.length ? this.section(T("En marcha"), this.paged(together(rest), `tasks:${f.status}:${f.agent}`, 20, block()))
+              : this.paged(together(rest), `tasks:${f.status}:${f.agent}`, 20, block()))
               : wait.length ? null : this.empty(f.status === "active" ? T("No hay tareas activas.") : T("No hay tareas acá.")),
           ];
         })()],
@@ -1779,7 +1800,6 @@ export class TeamView {
     const took = t.started && t.completed ? t.completed - t.started : null;
     const meta = h("dl.tv-meta",
       h("dt", T("Agente")), h("dd", h("button.tv-link", { type: "button", on: { click: () => p && this.push({ kind: "agent", id: p.id }) } }, this.avatar(p || { id: t.assignee }, "xs"), ` ${display(p || { id: t.assignee || "?" })}`)),
-      t.project ? [h("dt", T("Proyecto")), h("dd", h("button.tv-link", { type: "button", on: { click: () => this.push({ kind: "project", id: t.project }) } }, this.projectName(t.project)))] : null,
       h("dt", T("Pedida")), h("dd", `${ago(t.created)}${t.created_by ? T` · por ${creator(t.created_by)}` : ""}`),
       took != null ? [h("dt", T("Tardó")), h("dd", dur(took))] : WORKING.has(t.status) ? [h("dt", T("Trabajando")), h("dd", ago(t.started))] : null,
       waitText(t) ? [h("dt", T("Ahora")), h("dd", waitText(t))] : null,
@@ -1865,6 +1885,7 @@ export class TeamView {
     return {
       title: T("Tarea"), sub: t.id,
       body: [
+        t.project ? this.projectLink(t.project) : null,
         h("div.tv-taskhead", this.pill(pillOf(t)), h("h1.tv-h1", t.title)),
         t.paused ? h("p.tv-hint", T("Pausada: no se ejecuta hasta que la reanudes. Al reanudarla vuelve a la cola.")) : null,
         t.status === "triage" ? h("p.tv-hint", T("Se trabó dos veces por lo mismo, así que quedó apartada y nadie la va a tomar sola ")
@@ -1974,6 +1995,7 @@ export class TeamView {
       title: live ? T("En vivo") : T("Paso a paso"), sub: `${t.title || f?.title || s.id} · ${f?.agent || t.assignee || ""}`,
       bar: live ? h("div.tv-actions.tv-actions--wide", this.stopBtn(s.id)) : null,
       body: [
+        t.project ? this.projectLink(t.project) : null,
         h("div.tv-live__bar", h(`span.tv-live__dot${live ? ".is-on" : ""}`),
           h("span", live ? f.now?.kind === "wait" ? T`${f.now.text} · sigue sola` : T`${display({ id: f.agent || t.assignee || "?" })} está trabajando · se actualiza solo` : f ? T`Terminó (${STATUS[f.status]?.[0] || f.status})` : ""),
           rows.length ? h("small", T`${f.items.filter((x) => x.kind !== "say").length} pasos`) : null),

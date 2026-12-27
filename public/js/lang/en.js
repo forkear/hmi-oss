@@ -2287,5 +2287,8 @@ export default {
  "Pedile los planos a alguien del equipo: qué ambientes, con qué medidas y cuántas plantas. Cuando termine, aparecen acá.": "Ask someone on the team for the plans: which rooms, what sizes and how many floors. When they finish, they show up here.",
  "Sin asignar": "Not assigned",
  "Seguís con la tarea que habías dejado sin asignar.": "You're back on the task you left unassigned.",
- "Empezar de cero": "Start over"
+ "Empezar de cero": "Start over",
+ "Ir al proyecto": "Go to the project",
+ "Ir al proyecto {0}": "Go to project {0}",
+ "Sin proyecto": "No project"
 };
