@@ -712,6 +712,7 @@ def capacity() -> dict:
     menos una en el servidor del agente principal (la charla con las personas no espera detrás de una tarea).
 
     {"total": n, "by_node": [{"url","name","sessions","reserved","agents":[...]}], "notes": [...]}"""
+    from . import sharing
     from .team_actions import existing_profiles
     main_url = _main_url()
     agents: dict[str, list[str]] = {}
@@ -749,7 +750,8 @@ def capacity() -> dict:
                         "usable": usable})
         if n.sessions is None and not outside(url):
             notes.append(T("{0} no informa cuántas sesiones atiende: cuento 1 (declaralo si son más).", name))
-    return {"total": max(total, 1) if agents or cloud else 0, "by_node": by_node, "notes": notes}
+    return {"total": max(total, 1) if agents or cloud else 0, "by_node": by_node, "notes": notes, "sharing": sharing.options(),
+            "lent": sharing.lent() if any(b["reserved"] for b in by_node) else ""}
 
 
 MIN_CODE = 32 * 1024            # con menos contexto un agente no llega a leer el proyecto y contestar

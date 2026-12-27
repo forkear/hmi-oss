@@ -185,6 +185,7 @@ export function installSettings(TeamView, k) {
     if (def && !can("opencode_model")) def.disabled = true;
     return { title: T("Modelos"), action, body: [
       this._teamCard(),
+      this._sharing(),
       ...this.nodes.map((n) => this._server(n)),
       can("node_add") ? this._serverForm() : null,
       def ? grp(T("Para programar"), h("div.cfg-pad", h("p.sy-row__s", T("El que usan los agentes que no tienen uno propio.")), def)) : null,
@@ -205,7 +206,7 @@ export function installSettings(TeamView, k) {
     const c = this.nodesCap, plan = c?.plan;
     if (!c?.by_node?.length) return null;
     const who = (id) => display(this.person(id) || { id });
-    const by = c.by_node.map((n) => h("li", h("b", n.name), ": ", n.agents.map(who).join(", "), n.sessions === 0 ? T(" · no responde") : n.reserved ? T` · de a ${n.usable}, y un lugar queda para la charla` : T` · de a ${n.usable}`));
+    const by = c.by_node.map((n) => h("li", h("b", n.name), ": ", n.agents.map(who).join(", "), n.sessions === 0 ? T(" · no responde") : n.reserved ? (c.sharing?.lend ? T` · de a ${n.usable}, y uno más cuando nadie charla` : T` · de a ${n.usable}, y un lugar queda para la charla`) : T` · de a ${n.usable}`));
     const more = plan?.moves.length > 0, full = c.by_node.reduce((t, n) => t + n.agents.length, 0) <= c.total;
     return h(`div.sy-hero.is-${more ? "wait" : "ok"}`, h("span.sy-dot"), h("div",
       h("p.sy-hero__t", c.total === 1 ? T("Trabaja 1 agente a la vez") : T`Trabajan ${c.total} agentes a la vez`),
@@ -218,6 +219,20 @@ export function installSettings(TeamView, k) {
         : h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "button", on: { click: () => { this.spreadAsk = true; this.render(); } } }, T("Repartir el trabajo"))) : null,
       !more && !full ? h("div.cfg-tips", plan?.cant.length ? plan.cant.map((x) => h("p.sy-hero__s", h("b", T`${x.name} todavía no suma: `), `${x.model ? `${x.model} ` : ""}${x.why}. `, this.nodes?.find((n) => n.url === x.url && Object.values(n.info || {}).some((i) => i.loads)) ? T("Tocá el modelo, más abajo, para cambiarlo.") : /K/.test(x.why) ? HOW[x.kind] || "" : ""))
         : h("p.sy-hero__s", T("Para que trabajen más a la vez, sumá otra computadora con un modelo: «Agregar un servidor».")) ) : null));
+  };
+
+  /** Qué hacer cuando no alcanza el lugar (hmi/sharing.py). Solo se muestra lo que a esta instalación le sirve. */
+  P._sharing = function () {
+    const c = this.nodesCap, on = c?.sharing;
+    if (!on) return null;
+    const own = this.nodes.filter((n) => n.models?.length), row = (key, ico, title, text) => line(ico, title, text,
+      h("button.cfg-switch", { type: "button", role: "switch", "aria-checked": String(!!on[key]), "aria-label": title, disabled: !can("node_sharing"), on: { click: () => {
+        on[key] = !on[key]; this.d.send({ type: "node_sharing", [key]: on[key] }); this.render(); } } }));
+    const rows = [
+      c.by_node?.some((n) => n.reserved) ? row("lend", "clock", T("Prestar el lugar de la charla"), T`Si nadie habla con ${mainName()} por 10 minutos, ese lugar lo usa otro agente. Al volver, la respuesta puede tardar más hasta que termine.`) : null,
+      own.length > 1 ? row("other_model", "chip", T("Usar otro modelo si el suyo está ocupado"), T("En otro de tus servidores, nunca en internet. Con el mismo modelo se hace siempre.")) : null,
+    ].filter(Boolean);
+    return rows.length ? grp(T("Cuando no alcanza el lugar"), rows) : null;
   };
 
   P._server = function (n) {

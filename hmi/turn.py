@@ -12,7 +12,7 @@ import time
 import httpx
 
 from .i18n import T
-from . import agents, context_meter
+from . import agents, context_meter, sharing
 from .config import settings
 from .conversations import ensure_current_session, push_session_info
 from .hermes import HermesError, HermesStreamError
@@ -265,6 +265,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             except Exception:  # noqa: BLE001 — el medidor nunca corta un turno
                 log.exception("no pude medir el contexto")
         hub.turn = None
+        sharing.chatting()
         if not error and not turn.stopped:
             from .runtime import who
             asyncio.create_task(_learn_person(who()["username"], said))
@@ -365,6 +366,7 @@ async def start_turn(client: Client, text: str, source: str, image: bytes | None
         return
     turn = Turn(id=secrets.token_hex(6), origin=client)
     hub.turn = turn
+    sharing.chatting()
     try:
         await ensure_current_session()
     except (HermesError, httpx.HTTPError) as e:

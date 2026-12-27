@@ -273,6 +273,7 @@ class Job:
     late: bool = False                   # se cortó por tiempo, y ya no avanzaba
     silent: bool = False                 # se cortó porque OpenCode no daba señales
     think: str = ""                      # pensaba de más y se cortaba: con este nivel sigue la tarea (ver effort.less)
+    moved: str = ""                      # su servidor estaba lleno y trabaja en otro: por qué
     halted: bool = False                 # la detuvo una persona
     said: list = field(default_factory=list)      # avisos de la HMI sobre la corrida: [(cuándo, texto)]
 
@@ -445,17 +446,32 @@ def node_slots() -> dict[str, int]:
         return {}
 
 
+def open_slots() -> dict[str, int]:
+    """node_slots, más el lugar de la charla cuando nadie la usa (ver sharing.py)."""
+    from . import sharing
+    out = node_slots()
+    try:
+        url = sharing.lent()
+    except Exception:  # noqa: BLE001 — prestar es una mejora: sin eso se trabaja como siempre
+        log.exception("trabajador: no pude ver si se presta el lugar de la charla")
+        url = ""
+    if out.get(url):
+        out[url] += 1
+    return out
+
+
 def pick(ready: list[dict]) -> list[dict]:
     """Las que pueden arrancar ya: una por agente, y en cada servidor hasta sus lugares libres. De las demás anota en
     `held` qué esperan."""
-    from . import model_down
-    from .nodes import place, short_model, NodeError
+    from . import model_down, sharing
+    from .nodes import place, place_of, short_model, NodeError
+    from .team_actions import TASK_MODEL
     waiting: dict[str, dict] = {}
 
     def hold(t: dict, text: str, needs: bool = False) -> None:
         waiting[t["id"]] = {"text": text, "needs": needs, "since": (held.get(t["id"]) or {}).get("since") or time.time(),
                             "told": (held.get(t["id"]) or {}).get("told", False)}
-    slots, busy = node_slots(), running_by_node()
+    slots, busy = open_slots(), running_by_node()
     busy_agents = {j.agent for j in jobs.values()}
     out = []
     for t in ready:
@@ -474,14 +490,20 @@ def pick(ready: list[dict]) -> list[dict]:
             kind = (model_down.down(now["id"]) or {}).get("kind", "")
             hold(t, T("Espera a su modelo: {0}", stuck), needs=kind not in ("quota", "limit"))
             continue
+        moved = ""
+        if url and busy.get(url, 0) >= slots.get(url, 1):
+            free = {u: n - busy.get(u, 0) for u, n in slots.items()}
+            if other := sharing.elsewhere(now["id"], free, TASK_MODEL in (t.get("body") or "")):
+                moved = T("{0} está ocupado: trabajo con {1} en {2}", _server(url), short_model(other), _server(place_of(other)["url"]))
+                now, url = {"id": other}, place_of(other)["url"]
         if url and busy.get(url, 0) >= slots.get(url, 1):        # url "": modelo de internet, sin cupo de servidor
             who = ", ".join(x for x in [_who(url), *(o["assignee"].capitalize() for o in out if o["node"] == url)] if x)
             hold(t, T("Espera lugar en {0}: lo está usando {1}", _server(url), who) if who else T("Espera lugar en {0}", _server(url)))
             continue
         busy[url] = busy.get(url, 0) + 1
         busy_agents.add(a)
-        out.append({**t, "node": url, "model": now["id"],
-                    "instead": T("{0}: trabajo con {1}", now["why"], short_model(now["id"])) if now.get("why") else ""})
+        out.append({**t, "node": url, "model": now["id"], "moved": moved,
+                    "instead": moved or (T("{0}: trabajo con {1}", now["why"], short_model(now["id"])) if now.get("why") else "")})
     held.clear()
     held.update(waiting)
     return out
@@ -571,7 +593,7 @@ def model_now(agent: str, body: str = "") -> dict:
 
 def free_places() -> dict[str, int]:
     """Lugares libres por servidor, contando los trabajos de este trabajador."""
-    out = node_slots()
+    out = open_slots()
     for j in list(jobs.values()):
         if j.node in out:
             out[j.node] -= 1
@@ -589,7 +611,7 @@ def _take_place(job: Job, url: str) -> bool:
     while url:
         with _places:
             here = sum(j.node == url and not j.waiting for j in list(jobs.values()) if j is not job)
-            if here < node_slots().get(url, 1):
+            if here < open_slots().get(url, 1):
                 job.waiting = False
                 return True
         if not told:
@@ -640,6 +662,7 @@ def _change_model(job: Job, v: dict, tried: set[str]) -> str:
     model_log.switched(job.agent, job.task, model_for(job.agent), other, v["kind"], why)
     before, after = nodes.short_model(job.model), nodes.short_model(other)
     text = (T("{0} {1}. Sigo con {2}.", before, why, after) if v["kind"] == "limit"
+            else T("{0}: {1}. Sigo con {2}.", before, why, after) if v.get("only_this")
             else T("{0} dejó de atender: {1}. Sigue con {2}.", before, why, after))
     job.say(text)
     team_requests.add_news(T("{0}, en la tarea {1}: ", job.agent.capitalize(), job.task) + text)
@@ -826,7 +849,8 @@ def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dic
 
 def run_task(job: Job, task: dict) -> dict:
     """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
-    from . import asked, effort, model_down, model_log, project_import, sandbox, usage
+    from . import asked, effort, model_down, model_log, nodes, project_import, sandbox, sharing, usage
+    from .team_actions import TASK_MODEL
     from .opencode_bridge import changed_files, known_failures, run_opencode, snapshot
     workspace = task["workspace"]
     card = agent_card(job.agent)
@@ -835,7 +859,8 @@ def run_task(job: Job, task: dict) -> dict:
     own, wanted = model_for(job.agent), model_for(job.agent, task.get("body") or "")
     job.model = job.model or wanted
     why = model_down.problem(wanted) if job.model != wanted else ""
-    model_log.started(job.agent, job.task, own, wanted, job.model, (model_down.down(wanted) or {}).get("kind", "") if why else "", why)
+    model_log.started(job.agent, job.task, own, wanted, job.model,
+                      (model_down.down(wanted) or {}).get("kind", "") if why else "busy" if job.moved else "", why or job.moved)
     if kind == "house" and not job.think:       # ubicar ambientes pensando es lo que agota la respuesta: probar y corregir con revisar_casa anda mejor
         job.think = effort.least(job.agent, job.model)
     job.think = job.think or effort.learned(job.agent, job.model, kind)
@@ -968,6 +993,17 @@ def run_task(job: Job, task: dict) -> dict:
                        "volvé a contestar con el resumen corto:\n- " + "\n- ".join(problems)) + (OTHER_WAY if same > 1 else "")
             if job.late:
                 message = OUT_OF_TIME
+            pinned = TASK_MODEL in (task.get("body") or "")
+            if same == 2 and not pinned and (other := sharing.another(job.model, free_places(), tried)):
+                if not _take_place(job, nodes.place_of(other)["url"]):
+                    report = problems + report
+                    break
+                stuck = T("dio dos veces el mismo problema")
+                job.say(T("{0}: {1}. Sigo con {2}.", nodes.short_model(job.model), stuck, nodes.short_model(other)))
+                model_log.switched(job.agent, job.task, own, other, "stuck", stuck)
+                job.model = other
+                tried.add(other)
+                env, variant = setup()
             if long:                                  # repetirle lo mismo da lo mismo: piensa menos y va por partes
                 message = CUT_SHORT
                 if lower := effort.less(job.agent, job.model, job.think):
@@ -1039,7 +1075,7 @@ def _model_ready(job: Job) -> bool:
 
 async def _work(t: dict) -> None:
     from . import team
-    job = Job(task=t["id"], agent=t["assignee"], node=t["node"], model=t.get("model") or "")
+    job = Job(task=t["id"], agent=t["assignee"], node=t["node"], model=t.get("model") or "", moved=t.get("moved") or "")
     jobs[t["id"]] = job
     held.pop(t["id"], None)
     if t.get("instead"):

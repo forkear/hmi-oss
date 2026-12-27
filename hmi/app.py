@@ -716,7 +716,7 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(send_model_log(client, msg))
             elif kind in ("agent_effort", "agent_effort_set"):
                 asyncio.create_task(agent_effort(client, kind, msg))
-            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_eyes", "node_rename", "node_load"):
+            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_eyes", "node_rename", "node_load", "node_sharing"):
                 asyncio.create_task(nodes_action(client, kind, msg))
             elif kind == "team_task_detail":
                 tid = str(msg.get("id") or "")[:60]
@@ -1281,6 +1281,10 @@ async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> 
             await asyncio.to_thread(team.remove_servers_at, url)       # también de OpenCode (salvo el predeterminado)
             await asyncio.to_thread(nodes.remove, url)
             note = T("Quitado. Si lo usa {0}, sigue apareciendo.", identity.main_name())
+        elif kind == "node_sharing":
+            from . import sharing
+            await asyncio.to_thread(lambda: sharing.set_options(lend=msg.get("lend"), other_model=msg.get("other_model")))
+            note = T("Guardado.")
         elif kind == "node_eyes":
             note = await asyncio.to_thread(nodes.assign_eyes, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind != "nodes")

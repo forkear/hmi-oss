@@ -12,7 +12,8 @@ import { skeleton } from "./skeleton.js";
 const FRESH = 15000;
 const COLORS = 5;                 // del sexto modelo en adelante comparten el gris (.is-c5)
 const CAUSE = { quota: T("Sin cupo"), limit: T("Tope del día"), balance: T("Sin saldo"), key: T("Clave rechazada"),
-  context: T("Poco contexto"), down: T("No respondía"), none: T("Se detuvo") };
+  context: T("Poco contexto"), down: T("No respondía"), none: T("Se detuvo"),
+  busy: T("Servidor ocupado"), stuck: T("Se repetía el error") };
 
 const day = (d) => { const a = new Date(), b = new Date(a); b.setDate(a.getDate() - 1);
   return d.toDateString() === a.toDateString() ? T("hoy") : d.toDateString() === b.toDateString() ? T("ayer") : d.toLocaleDateString(LOCALE, { day: "numeric", month: "short" }); };
@@ -54,6 +55,7 @@ export function installModelTrack(TeamView, k) {
       case "back": return T("Volvió a su modelo elegido.");
       case "past": return T("De antes de anotar los cambios: se sabe qué modelo usó, no por qué.");
       case "none": return T`${capital(s.why) || T("Su modelo no atendía")}. No había otro para seguir.`;
+      case "busy": case "stuck": return `${capital(s.why)}.`;
       default: if (!s.side) return T`El modelo que pedía la tarea no atendía: ${s.why || T("sin respuesta")}.`;
         return s.why ? T`Reemplaza a ${s.chosen}: ${s.why}.` : T`Reemplaza a ${s.chosen}, que no atendía.`;
     }

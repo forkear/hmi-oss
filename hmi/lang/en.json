@@ -1081,5 +1081,9 @@
  "se quedó sin tiempo: {0} min": "it ran out of time: {0} min",
  "Lleva {0} min y sigue avanzando: le doy más tiempo.": "It has been {0} min and it's still making progress: I'm giving it more time.",
  "ese modelo ya no está en {0}": "that model is no longer on {0}",
- "el pedido ocupa unos {0} mil tokens y el modelo está cargado con {1} mil": "the request takes about {0}k tokens and the model is loaded with {1}k"
+ "el pedido ocupa unos {0} mil tokens y el modelo está cargado con {1} mil": "the request takes about {0}k tokens and the model is loaded with {1}k",
+ "{0} está ocupado: trabajo con {1} en {2}": "{0} is busy: I'm working with {1} on {2}",
+ "{0}: {1}. Sigo con {2}.": "{0}: {1}. Continuing with {2}.",
+ "dio dos veces el mismo problema": "it hit the same problem twice",
+ "Guardado.": "Saved."
 }

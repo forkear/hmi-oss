@@ -2360,5 +2360,13 @@ export default {
  "{0} tiene {1} tareas esperando": "{0} has {1} tasks waiting",
  "{0} trabaja con otro modelo": "{0} is working with another model",
  "{0}, del {1} al {2}. El máximo fue {3}.": "{0}, from {1} to {2}. The highest was {3}.",
- "{0}: {1}% bien a la primera. {2}: {3}%. Para lo más difícil conviene {4}; a {5} quizás le sirva otro modelo.": "{0}: {1}% right first time. {2}: {3}%. For the hardest work, {4} is the better choice; another model might suit {5}."
+ "{0}: {1}% bien a la primera. {2}: {3}%. Para lo más difícil conviene {4}; a {5} quizás le sirva otro modelo.": "{0}: {1}% right first time. {2}: {3}%. For the hardest work, {4} is the better choice; another model might suit {5}.",
+ "Cuando no alcanza el lugar": "When there isn't enough room",
+ "Prestar el lugar de la charla": "Lend the chat's place",
+ "Si nadie habla con {0} por 10 minutos, ese lugar lo usa otro agente. Al volver, la respuesta puede tardar más hasta que termine.": "If nobody talks to {0} for 10 minutes, another agent uses that place. When you come back, the answer may take longer until it finishes.",
+ "Usar otro modelo si el suyo está ocupado": "Use another model if theirs is busy",
+ "En otro de tus servidores, nunca en internet. Con el mismo modelo se hace siempre.": "On another of your servers, never on the internet. With the same model it's always done.",
+ " · de a {0}, y uno más cuando nadie charla": " · {0} at a time, plus one more when nobody is chatting",
+ "Servidor ocupado": "Server busy",
+ "Se repetía el error": "The error kept repeating"
 };
