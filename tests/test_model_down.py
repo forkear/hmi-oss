@@ -371,3 +371,35 @@ def test_team_shows_what_each_agent_runs_on(house, monkeypatch):
     assert "deepseek-free" in r["wants"] and r["why"] == "sin cupo" and r["id"] == LOCAL
     house.ok = False
     assert run("orion")["state"] == "bad" and run("orion")["note"] == "sin cupo" and run("nova")["state"] == "bad"
+
+
+def test_a_model_that_was_removed_is_known_before_starting(house):
+    other = f"{LOCAL.partition('/')[0]}/sacado"
+    assert D.problem(other) == ""                                            # llama.cpp atiende con cualquier nombre
+    house.kind = "lmstudio"
+    assert "Casa" in D.problem(other) and D.problem(LOCAL) == ""
+
+
+def test_a_request_that_does_not_fit_never_starts_nor_blames_the_model(house, monkeypatch, tmp_path):
+    from hmi import opencode_bridge
+    ran = []
+    monkeypatch.setattr(opencode_bridge, "run_opencode", lambda *a, **k: ran.append(1))
+    monkeypatch.setattr(worker, "agent_card", lambda a: {"name": a, "description": "", "soul": "", "role": "dev"})
+    monkeypatch.setattr(worker, "model_for", lambda *a: LOCAL)
+    monkeypatch.setattr(worker, "_watch_loops", lambda *a: None)
+    monkeypatch.setattr(team, "_models_cache", (time.time(), []))
+    monkeypatch.setattr(worker, "build_prompt", lambda t, c: "x" * 400_000)
+    res = worker.run_task(worker.Job(task="t", agent="nova", node=house.url), {"id": "t", "title": "x", "workspace": str(tmp_path)})
+    assert not ran and not res["ok"] and res["final"] and "109 mil" in res["reason"]
+    assert D.down(LOCAL) is None and D.too_big(LOCAL, "corto") == ""
+
+
+def test_the_server_is_checked_again_right_before_taking_the_task(house, monkeypatch):
+    asked = []
+    job = worker.Job(task="t", agent="nova", node=house.url, model=LOCAL)
+
+    def fresh(url, age=15):
+        asked.append(url)
+        house.ok = len(asked) == 1
+    monkeypatch.setattr(nodes, "fresh", fresh)
+    assert worker._model_ready(job) and not worker._model_ready(job) and len(asked) == 2

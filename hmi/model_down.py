@@ -242,8 +242,27 @@ def problem(model: str) -> str:
     n = nodes.find(url) if url else None
     if n is None:
         return ""
-    real = next((m for m in n.models if nodes.same_model(m, name)), name)
-    return nodes.cannot_code(n, real)
+    real = next((m for m in n.models if nodes.same_model(m, name)), "")
+    if n.ok and n.models and not real and n.kind in ("ollama", "lmstudio") and len(n.models) < 60:      # los demás atienden con cualquier nombre
+        return T("ese modelo ya no está en {0}", n.name)
+    return nodes.cannot_code(n, real or name)
+
+
+OVERHEAD = 9000             # tokens que OpenCode suma a cualquier pedido: sus instrucciones y las herramientas
+
+
+def too_big(model: str, text: str) -> str:
+    """Por qué ese pedido no entra en el modelo ("" = entra, o no se sabe cuánto contexto tiene)."""
+    from . import nodes
+    from .team import provider_urls
+    pid, _, name = model.partition("/")
+    url = provider_urls().get(pid, "")
+    n = nodes.find(url) if url else None
+    if n is None or not n.ok:
+        return ""
+    room = next((i.get("context") for m, i in n.info.items() if nodes.same_model(m, name)), None) or n.context or 0
+    need = OVERHEAD + len(text) // 4                     # de menos antes que de más: si entra justo, que lo intente
+    return T("el pedido ocupa unos {0} mil tokens y el modelo está cargado con {1} mil", round(need / 1000), round(room / 1000)) if room and need > room else ""
 
 
 def _own(free_places: dict[str, int]) -> list[str]:

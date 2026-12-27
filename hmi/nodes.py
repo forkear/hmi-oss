@@ -417,6 +417,20 @@ def listing(refresh: bool = False) -> list[Node]:
     return out
 
 
+def fresh(url: str, age: float = 15) -> Node | None:
+    """El servidor preguntándole ahora, si lo que se sabe tiene más de `age` segundos."""
+    n = find(url)
+    hit = _cache.get(n.url) if n else None
+    if not hit or time.time() - hit[0] <= age:
+        return n
+    new = Node(**{**asdict(n), "ok": False, "error": "", "models": [], "vision": [], "info": {}, "context": None, "sessions": None})
+    probe(new)
+    if n.ok and not new.ok:                                   # ocupado puede tardar en contestar: una segunda oportunidad
+        probe(new)
+    _cache[new.url] = (time.time(), new)
+    return new
+
+
 _asking: set[str] = set()
 
 

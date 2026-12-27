@@ -628,7 +628,8 @@ def _change_model(job: Job, v: dict, tried: set[str]) -> str:
     from . import model_down, model_log, nodes, team_requests
     why = v["why"] or T("el modelo no atiende")
     known = model_down.down(job.model)
-    model_down.mark(job.model, v["kind"], why, v["until"])
+    if not v.get("only_this"):                    # es de esta tarea: el modelo sigue sirviendo para las demás
+        model_down.mark(job.model, v["kind"], why, v["until"])
     if v["kind"] in ("balance", "key") and not known:
         _tell_people(T("Un modelo de internet necesita tu atención"), f"{nodes.short_model(job.model)}: {why}", job.task)
     other = model_down.substitute(job.model, free_places(), tried)
@@ -866,6 +867,15 @@ def run_task(job: Job, task: dict) -> dict:
     try:
         message = prompt
         while True:
+            if not session and (big := model_down.too_big(job.model, message)):       # se sabe antes de empezar
+                if _change_model(job, {"kind": "context", "why": big, "until": 0, "only_this": True}, tried):
+                    env, variant = setup()
+                    continue
+                if job.stop.is_set():
+                    return {"ok": False, "reason": "detenida", "summary": "", "report": report}
+                report = [job.problem or big]
+                return {"ok": False, "summary": "", "report": report, "reason": _no_model(job), "final": job.lost == "context",
+                        "wait": job.lost != "context"}
             job.why_stopped = ""
             refused = model_down.Refused(job.model)
             job.step, job.silent, job.late, job.run_at = "work", False, False, time.time()
@@ -1010,6 +1020,23 @@ async def _finish(job: Job, task: dict, res: dict) -> None:
                                                  "fresh": bool(res.get("fresh")), "think": job.think})
 
 
+def _model_ready(job: Job) -> bool:
+    """Una última mirada al servidor antes de tomar la tarea: si se apagó o le sacaron el modelo, que siga en la cola (en la
+    próxima vuelta `pick` espera o elige otro) en vez de gastar un intento."""
+    from . import model_down, nodes
+    if not job.node or not job.model:
+        return True
+    try:
+        nodes.fresh(job.node)
+        why = model_down.problem(job.model)
+    except Exception:  # noqa: BLE001 — si no se puede mirar, que lo intente
+        log.exception("trabajador: no pude mirar el servidor de %s", job.model)
+        return True
+    if why:
+        log.info("trabajador: %s no arranca: %s", job.task, why)
+    return not why
+
+
 async def _work(t: dict) -> None:
     from . import team
     job = Job(task=t["id"], agent=t["assignee"], node=t["node"], model=t.get("model") or "")
@@ -1018,6 +1045,8 @@ async def _work(t: dict) -> None:
     if t.get("instead"):
         job.say(t["instead"][0].upper() + t["instead"][1:] + ".")
     try:
+        if not await asyncio.to_thread(_model_ready, job):
+            return
         try:
             ws = await _claim(t["id"])
         except Exception as e:  # noqa: BLE001
