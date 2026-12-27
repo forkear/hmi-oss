@@ -16,6 +16,7 @@ const short = (m) => base(m).replace(/(-0000\d-of-0000\d)?\.gguf$/i, "");
 const same = (a, b) => base(a) === base(b);
 const host = (u) => (u || "").replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
 const ICON = {
+  chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>',
   tag: '<path d="M4 4h8l8 8-8 8-8-8z"/><circle cx="8.5" cy="8.5" r="1.3"/>',
   face: '<circle cx="12" cy="9" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>',
@@ -229,8 +230,8 @@ export function installSettings(TeamView, k) {
       h("button.cfg-switch", { type: "button", role: "switch", "aria-checked": String(!!on[key]), "aria-label": title, disabled: !can("node_sharing"), on: { click: () => {
         on[key] = !on[key]; this.d.send({ type: "node_sharing", [key]: on[key] }); this.render(); } } }));
     const rows = [
-      c.by_node?.some((n) => n.reserved) ? row("lend", "clock", T("Prestar el lugar de la charla"), T`Si nadie habla con ${mainName()} por 10 minutos, ese lugar lo usa otro agente. Al volver, la respuesta puede tardar más hasta que termine.`) : null,
-      own.length > 1 ? row("other_model", "chip", T("Usar otro modelo si el suyo está ocupado"), T("En otro de tus servidores, nunca en internet. Con el mismo modelo se hace siempre.")) : null,
+      c.by_node?.some((n) => n.reserved) ? row("lend", "chat", T("Prestar el lugar de la charla"), T`Si nadie habla con ${mainName()} por 10 minutos, ese lugar lo usa otro agente. Al volver, la respuesta puede tardar más hasta que termine.`) : null,
+      own.length > 1 ? row("other_model", "chip", T("Usar otro modelo si el suyo está ocupado"), T("También si se repite en un error. Siempre en tus servidores, nunca en internet. Si otro servidor tiene el mismo modelo, lo usa sin preguntar.")) : null,
     ].filter(Boolean);
     return rows.length ? grp(T("Cuando no alcanza el lugar"), rows) : null;
   };

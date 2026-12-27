@@ -55,6 +55,7 @@ export function installCrew(TeamView, k) {
   // ------------------------------------------------------------ Organigrama
   /** El agente principal, arriba y más grande, con lo que pasa ahora en el equipo. */
   P._leadCard = function (p) {
+    const same = (x) => !!x.runs?.model && x.runs.model === p.runs?.model && x.runs.server === p.runs?.server;
     const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000;
     const all = this.allTasks, cell = (n, label, status, cls = "") => h(`button.tv-kpi${n ? cls : ""}`, { type: "button",
       on: { click: () => { this.filter = { status, agent: "" }; this.go("tasks"); } } }, h("b", String(n)), h("small", label));
@@ -62,7 +63,8 @@ export function installCrew(TeamView, k) {
       h("button.org-lead__top", { type: "button", on: { click: () => this.push({ kind: "agent", id: p.id }) } },
         this.avatar(p, "xl"),
         h("span.ag__main", h("b.org-lead__name", display(p)), h("span.org-lead__role", T("Líder del equipo")),
-          p.runs?.model ? h(`span.ag__runs.is-${p.runs.state}`, h("i", p.runs.local ? T("Local") : T("Internet")), h("span", [p.runs.model, p.runs.note].filter(Boolean).join(" · "))) : null),
+          p.runs?.model ? h(`span.ag__runs.is-${p.runs.state}`, h("i", p.runs.local ? T("Local") : T("Internet")), h("span", [p.runs.model, p.runs.note].filter(Boolean).join(" · "))) : null,
+          this.subagents.length > 1 && this.subagents.every(same) ? h("span.org-lead__all", T("Todo el equipo trabaja con ese modelo.")) : null),
         h("span.tv-chev", { html: svg("chev") })),
       h("div.tv-kpis",
         cell(this.subagents.filter((x) => x.current).length, T("trabajando"), "active", ".is-now"),
@@ -99,10 +101,12 @@ export function installCrew(TeamView, k) {
     const main = this.people.find((p) => p.main), by = this.crewBy ??= this.d.store?.get("crewBy", "role") || "role";
     const queued = (id) => this.allTasks.filter((t) => t.assignee === id && QUEUED.includes(t.status)).length;
     // por proyecto un agente se repite en varios: va en chico, para que entren todos
+    // el modelo se dice una vez (en la tarjeta del líder) y, en las filas, solo el de quien usa otro
+    const lead = main?.runs || {}, usual = (p) => !!p.runs?.model && p.runs.model === lead.model && p.runs.server === lead.server;
     const chip = (p) => h("button.tv-fchip", { type: "button", on: { click: () => this.push({ kind: "agent", id: p.id }) } }, this.avatar(p, "xs"), display(p));
     const group = (g) => h("section.org-g", h("div.org-g__h", g.head, h("em", String(g.people.length))),
       by === "project" ? h("div.org-chips", g.people.length ? g.people.map(chip) : h("p.tv-hint", T("Nadie todavía.")))
-        : h("div.tv-list", g.people.map((p) => this.agentRow(p, queued(p.id)))));
+        : h("div.tv-list", g.people.map((p) => this.agentRow(p, queued(p.id), { role: by !== "role", model: by !== "model" && !usual(p) }))));
     return [
       main ? this._leadCard(main) : null,
       this.subagents.length ? h("div.tv-filter.org-by", { role: "group", "aria-label": T("Agrupar por") }, h("span.tv-filter__label", T("Agrupar por")),

@@ -722,11 +722,13 @@ export class TeamView {
     const deps = nested ? [t.waits > 1 ? T`↑ espera a esta y ${t.waits - 1} más` : T("↑ espera a la de arriba")]
       : [t.waits ? T`⛓ espera ${t.waits === 1 ? T("a otra tarea") : T`a ${t.waits} tareas`}` : null,
         t.needed ? `⛓ ${t.needed === 1 ? T("otra la espera") : T`${t.needed} la esperan`}` : null];
-    const meta = [showAgent ? display(p || { id: t.assignee || "?" }) : null, showProject && t.project ? this.projectName(t.project) : null, t.plain?.what || when(t), waitText(t), ...deps]
+    const wait = waitText(t);                       // la que espera dice por qué y cuánto falta, no hace cuánto se pidió
+    const named = wait && p && wait.includes(display(p));          // «Nova está con otra tarea»: no hace falta repetir quién
+    const meta = [showAgent && !named ? display(p || { id: t.assignee || "?" }) : null, showProject && t.project ? this.projectName(t.project) : null, t.plain?.what || wait || when(t), ...deps]
       .filter(Boolean).join(" · ");
     return h(`button.tv-row.tv-row--${(STATUS[pillOf(t)] || [])[1] || "muted"}`, { type: "button", on: { click: () => this.push({ kind: "task", id: t.id }) } },
       showAgent ? this.avatar(p || { id: t.assignee }, "sm") : null,
-      h("span.tv-row__main", h("span.tv-row__title", t.title), h("span.tv-row__meta", meta)),
+      h("span.tv-row__main", h("span.tv-row__title", t.title), h(`span.tv-row__meta${wait || t.plain ? ".is-two" : ""}`, meta)),
       this.pill(pillOf(t)));
   }
 
@@ -798,7 +800,7 @@ export class TeamView {
   }
 
   /** Un agente en una fila: quién es, su rol y qué está haciendo. `still`: arriba de su ficha (el nombre ya está en la cabecera). */
-  agentRow(p, queued, { still = false } = {}) {
+  agentRow(p, queued, { still = false, role: showRole = true, model: showModel = true } = {}) {
     const role = roleOf(p);
     const inMeeting = this.meetingActive?.() && (this._mt?.data?.people || []).some((x) => x.id === p.id);
     const doing = p.current && this.allTasks.find((t) => t.id === p.current.id);
@@ -808,11 +810,15 @@ export class TeamView {
           : queued ? ["wait", T`${queued} en cola`]
             : p.main ? ["ready", T("Coordina al equipo")]
               : ["idle", p.last ? T`Libre · terminó ${ago(p.last.at)}` : T("Libre")];
+    const runs = p.runs && (showModel || p.runs.state !== "ok") ? p.runs : null;
+    if (state === "idle" && !still && !showRole && !runs)          // sin novedad y con el grupo diciendo el resto: un solo renglón
+      return h("button.ag.ag--slim.is-idle", { type: "button", on: { click: () => this.push({ kind: "agent", id: p.id }) } },
+        this.avatar(p, "sm"), h("span.ag__main", h("span.ag__top", h("b", display(p)), h("small", text))), h("span.tv-chev", { html: svg("chev") }));
     const kids = [this.avatar(p, still ? "lg" : "md"),
       h("span.ag__main",
-        h("span.ag__top", h("b", still ? role : display(p)), still ? null : h("small", role)),
+        h("span.ag__top", h("b", still ? role : display(p)), still || !showRole ? null : h("small", role)),
         h("span.ag__state", h("i.ag__dot", { "aria-hidden": "true" }), h("span", state === "work" ? h("em", T("Trabajando · ")) : null, text)),
-        p.runs ? h(`span.ag__runs.is-${p.runs.state}`, h("i", p.runs.local ? T("Local") : T("Internet")),
+        runs ? h(`span.ag__runs.is-${p.runs.state}`, h("i", p.runs.local ? T("Local") : T("Internet")),
           h("span", [p.runs.model, p.runs.local && p.runs.server && p.runs.state !== "sub" ? p.runs.server : null, p.runs.note].filter(Boolean).join(" · "))) : null),
       still ? null : h("span.tv-chev", { html: svg("chev") }),
       state === "work" ? h("span.ag__scan", { "aria-hidden": "true" }) : null];

@@ -2365,11 +2365,12 @@ export default {
  "Prestar el lugar de la charla": "Lend the chat's place",
  "Si nadie habla con {0} por 10 minutos, ese lugar lo usa otro agente. Al volver, la respuesta puede tardar más hasta que termine.": "If nobody talks to {0} for 10 minutes, another agent uses that place. When you come back, the answer may take longer until it finishes.",
  "Usar otro modelo si el suyo está ocupado": "Use another model if theirs is busy",
- "En otro de tus servidores, nunca en internet. Con el mismo modelo se hace siempre.": "On another of your servers, never on the internet. With the same model it's always done.",
  " · de a {0}, y uno más cuando nadie charla": " · {0} at a time, plus one more when nobody is chatting",
  "Servidor ocupado": "Server busy",
  "Se repetía el error": "The error kept repeating",
  "Qué pasó": "What happened",
  "Detalle técnico": "Technical detail",
- "suele tardar unos {0} min": "usually takes about {0} min"
+ "suele tardar unos {0} min": "usually takes about {0} min",
+ "Todo el equipo trabaja con ese modelo.": "The whole team works with that model.",
+ "También si se repite en un error. Siempre en tus servidores, nunca en internet. Si otro servidor tiene el mismo modelo, lo usa sin preguntar.": "Also if it keeps hitting the same error. Always on your servers, never on the internet. If another server has the same model, it's used without asking."
 };

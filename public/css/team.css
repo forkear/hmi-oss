@@ -529,10 +529,10 @@ body.team-open .app { visibility: hidden; }
 button.tv-card, .tv-row, .tv-prj, .tv-file { transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s; }
 button.tv-card:hover, button.tv-row:hover, .tv-prj:hover { border-color: var(--stroke-hi); background: var(--surface-hi); }
 button.tv-card:active, button.tv-row:active { background: rgba(30, 44, 78, 0.95); }
-.tv-list { gap: 8px; }
+.tv-list { gap: 6px; }
 
 /* filas de tareas: avatar · título y datos · estado */
-.tv-row { min-height: 60px; gap: 12px; padding: 10px 14px; border: 1px solid var(--stroke); border-left-width: 1px; }
+.tv-row { min-height: 54px; gap: 12px; padding: 7px 12px; border: 1px solid var(--stroke); border-left-width: 1px; }
 .tv-row--run { border-color: rgba(0, 240, 255, 0.35); box-shadow: inset 3px 0 0 var(--cyan), 0 0 18px rgba(0, 240, 255, 0.06); }
 .tv-row--review { box-shadow: inset 3px 0 0 var(--gold); }
 .tv-row--bad { box-shadow: inset 3px 0 0 var(--mag); }
@@ -954,9 +954,12 @@ button:hover > .tv-chev { color: var(--cyan); }
 .tv-crew__run { font-size: 11.5px; color: var(--cyan); }
 
 /* ---------- Agentes (Equipo): una fila como las demás listas, con el estado en un punto de color ---------- */
-.ag { --dot: rgba(150, 170, 210, 0.5); position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 14px;
+.ag { --dot: rgba(150, 170, 210, 0.5); position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 14px;
   border: 1px solid var(--stroke); border-radius: var(--r); background: var(--surface); color: var(--text); font: inherit; text-align: left; }
 button.ag { cursor: pointer; }
+button.ag--slim { min-height: 48px; padding: 5px 14px; }
+.org-lead__all { font-size: 12.5px; color: var(--muted); }
+.tv-row__meta.is-two { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.4; }
 button.ag:hover { border-color: var(--stroke-hi); background: var(--surface-hi); }
 .ag--still { margin-bottom: 10px; }
 .ag__main { flex: 1; min-width: 0; display: grid; gap: 3px; }
@@ -1316,9 +1319,9 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 .tv-use__plot path { stroke: none; }
 .org-tree { position: relative; margin-top: 0; padding-left: 20px; }
 .org-g { position: relative; }
-.org-g + .org-g { margin-top: 18px; }
+.org-g + .org-g { margin-top: 10px; }
 /* las líneas que unen a cada grupo con quien lidera */
-.org-tree > .org-g::before { content: ""; position: absolute; left: -13px; top: -18px; width: 11px; height: 38px; border: solid rgba(227, 190, 106, 0.45); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 8px; }
+.org-tree > .org-g::before { content: ""; position: absolute; left: -13px; top: -10px; width: 11px; height: 30px; border: solid rgba(227, 190, 106, 0.45); border-width: 0 0 1.5px 1.5px; border-bottom-left-radius: 8px; }
 .org-tree > .org-g:not(:last-child)::after { content: ""; position: absolute; left: -13px; top: 10px; bottom: 0; border-left: 1.5px solid rgba(227, 190, 106, 0.45); }
 .org-g__h { display: flex; align-items: center; gap: 8px; min-height: 40px; }
 .org-g__h > .tv-inprj { min-width: 0; }
