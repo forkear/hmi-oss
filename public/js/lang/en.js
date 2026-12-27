@@ -2284,5 +2284,8 @@ export default {
  "Planos y maqueta": "Plans and model",
  "Planos de casas": "House plans",
  "Decís los ambientes y sus medidas: planos en PDF y DXF, y la maqueta en 3D. Es un anteproyecto, para charlar con un profesional.": "You give the rooms and their sizes: plans in PDF and DXF, and the 3D model. It is a preliminary design, to discuss with a professional.",
- "Pedile los planos a alguien del equipo: qué ambientes, con qué medidas y cuántas plantas. Cuando termine, aparecen acá.": "Ask someone on the team for the plans: which rooms, what sizes and how many floors. When they finish, they show up here."
+ "Pedile los planos a alguien del equipo: qué ambientes, con qué medidas y cuántas plantas. Cuando termine, aparecen acá.": "Ask someone on the team for the plans: which rooms, what sizes and how many floors. When they finish, they show up here.",
+ "Sin asignar": "Not assigned",
+ "Seguís con la tarea que habías dejado sin asignar.": "You're back on the task you left unassigned.",
+ "Empezar de cero": "Start over"
 };

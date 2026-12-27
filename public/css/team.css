@@ -680,6 +680,14 @@ button.tv-card:active, button.tv-row:active { background: rgba(30, 44, 78, 0.95)
 .tv-say__foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .tv-say__foot .tv-hint { flex: 1; min-width: 180px; font-size: 12.5px; }
 
+/* tareas a medio armar: volver a ellas */
+.tv-pend__row { display: flex; align-items: center; gap: 8px; }
+.tv-pend__row .tv-row { flex: 1; min-width: 0; }
+.tv-pend__row .tv-row__title { -webkit-line-clamp: 1; }
+.tv-pend__row > .tv-btn { flex: none; }
+.tv-resumed { display: flex; align-items: center; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; font-size: 13.5px; }
+.tv-resumed .tv-link { min-height: 36px; }
+
 /* pasos que siguen cuando termina la tarea */
 .tv-thens { display: flex; flex-direction: column; gap: 10px; }
 .tv-then { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--stroke); border-radius: var(--r);

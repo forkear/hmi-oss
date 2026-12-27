@@ -2005,6 +2005,7 @@ const mk = (tag, cls, text) => Object.assign(document.createElement(tag), cls ? 
 const teamView = new TeamView($("teamApp"), {
   send,
   toast,
+  store,
   shrink: (file, max) => shrinkImage(file, max),
   // dictar una tarea: el mismo grabador del chat; el audio va al servidor para armar el borrador
   dictation: {
@@ -2473,6 +2474,8 @@ el.logout.addEventListener("click", async () => {
   const ws = state.ws;
   state.ws = null;
   ws?.close();
+  store.set("taskDrafts", {});          // las tareas a medio armar son de esta cuenta
+  teamView.forgetTasks();
   showLogin();
 });
 

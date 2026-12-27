@@ -231,6 +231,9 @@ export class TeamView {
     this.filter = { status: "active", agent: "" };
     this.projectTab = new Map();     // pestaña elegida en cada proyecto
     this.drafts = new Map();         // texto escrito (sobrevive a los refrescos)
+    for (const [k, st] of Object.entries(this.d.store?.get("taskDrafts", null) || {})) {      // tareas a medio armar: también a una recarga
+      if (k.startsWith("form:task") && st && Date.now() - (st.at || 0) < 14 * 86400e3) this.drafts.set(k, { ...st, then: Array.isArray(st.then) ? st.then : [] });
+    }
     this.scroll = new Map();
     this.previews = new Map();       // slug → {url, version, at}
     this.trees = new Map();          // `${slug}:${path}` → items
@@ -260,11 +263,13 @@ export class TeamView {
     if (this.d.embedded) this.root.classList.add("tv--embedded");
     this.root.addEventListener("focusout", () => setTimeout(() => { if (this.pendingRender && !this._typing()) this.render(); }, 60));
     this.root.addEventListener("keydown", (e) => { if (e.key === "Escape") this.back(); });
+    this.body.addEventListener("input", () => { if (this.screen.form === "task") this._keepTasks(); });
   }
 
   open(tab) {
     this.root.hidden = false;
     document.body.classList.add("team-open");
+    this._leaveTask();
     if (tab) { this.tab = tab; this.stack = []; }
     this.d.send({ type: "team" });
     this.d.send({ type: "opencode" });
@@ -280,6 +285,7 @@ export class TeamView {
   }
 
   close() {
+    this._leaveTask();
     if (this._watching) { this.d.send({ type: "team_watch", on: false }); this._watching = null; }
     this._saveScroll();
     this._borrowed(false);
@@ -293,6 +299,7 @@ export class TeamView {
   go(tab) {
     this._saveScroll();
     if (this.tab === tab && !this.stack.length) { this.body.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    this._leaveTask();
     this.tab = tab;
     this.stack = [];
     if (tab === "settings") { this.d.send({ type: "opencode" }); this.d.send({ type: "team_context" }); }
@@ -318,6 +325,7 @@ export class TeamView {
     this.reassign = null;
     if (!this.stack.length) return this.d.embedded ? this.d.onRootBack?.() : this.close();
     if (this.screen.kind === "preview") this._frame = null;
+    this._leaveTask();
     this.stack.pop();
     this.render();
   }
@@ -449,12 +457,19 @@ export class TeamView {
       return false;
     }
     this.busy = false;
+    if (!m.ok && m.action === "team_assign") this.sentTask = null;      // no salió: sigue sin asignar
     this.roleBusy = false;
     this.roleAsk = null;
     if (m.action === "opencode_account_add") this.accBusy = false;
     if (m.ok) {
       const s = this.screen;
-      if (s.kind === "form") {
+      if (m.action === "team_assign") {              // ya asignada: su borrador se va, aunque se esté mirando otra pantalla
+        const sent = this.sentTask;
+        this.sentTask = null;
+        if (sent) this.drafts.delete(sent);
+        this._keepTasks();
+        if (s.form === "task" && s.key === sent) this.stack.pop();
+      } else if (s.kind === "form" && s.form !== "task") {
         this.drafts.delete(`form:${s.form}`);
         this.stack.pop();
       }
@@ -546,11 +561,12 @@ export class TeamView {
     const typed = same ? new Map([...this.body.querySelectorAll("[data-keep]")].map((el) => [el.dataset.keep, el.value])) : null;
     const keepX = same ? [...this.body.querySelectorAll(".tv-code, .tv-md pre, .tv-md table")].map((el) => el.scrollLeft) : [];
     this._lastKey = key;
+    if (["home", "projects", "tasks", "project"].includes(s.kind)) out.body = [this.pendingTasks(), out.body];
     this._head(out.title, out.sub, out.action);
     if (!(out.keep && this.body.contains([out.body].flat()[0]))) {
       // lo desplegado sigue desplegado al redibujar (antes, el sondeo de cada 8 s lo cerraba)
       const opened = same ? new Set([...this.body.querySelectorAll("details[open]")].map(foldKey)) : null;
-      this.body.replaceChildren(...[out.body].flat().filter(Boolean));
+      this.body.replaceChildren(...[out.body].flat(2).filter(Boolean));
       if (typed?.size) this.body.querySelectorAll("[data-keep]").forEach((el) => { if (typed.has(el.dataset.keep)) el.value = typed.get(el.dataset.keep); });
       if (opened?.size) this.body.querySelectorAll("details").forEach((d) => { if (opened.has(foldKey(d))) d.open = true; });
       this.bar.replaceChildren(...[out.bar || []].flat().filter(Boolean));
@@ -2402,15 +2418,84 @@ export class TeamView {
 
   // ------------------------------------------------------------ formularios
   form(kind, preset = {}) {
+    if (kind === "task") return this.taskForm(preset);
     const key = `form:${kind}`;
     if (Object.keys(preset).length || !this.drafts.has(key)) {
-      this.drafts.set(key, { agent: "", project: kind === "task" ? this.lastProject || "" : "", title: "", body: "", model: "", parent: "", name: "", description: "", role: "dev", soul: "", ...preset });
+      this.drafts.set(key, { agent: "", project: "", title: "", body: "", model: "", parent: "", name: "", description: "", role: "dev", soul: "", ...preset });
     }
     this.push({ kind: "form", form: kind });
   }
 
+  /** Nueva tarea. Lo que quedó a medio armar para ese mismo lugar (proyecto o agente) se retoma: no se pisa. */
+  taskForm(preset = {}) {
+    const key = `form:task:${preset.parent || (preset.lockProject ? preset.project : preset.agent ? `@${preset.agent}` : "")}`;
+    const resumed = !preset.parent && this._hasTask(this.drafts.get(key));
+    if (!resumed) this._newTask(key, preset);
+    this.push({ kind: "form", form: "task", id: key, key, preset, resumed });
+  }
+
+  _newTask(key, preset) {
+    this.drafts.set(key, { agent: "", project: this.lastProject || "", title: "", body: "", model: "", parent: "", then: [], say: "", ...preset });
+  }
+
+  _hasTask(st) {
+    return !!st && ([st.say, st.title, st.body].some((x) => (x || "").trim()) || !!st.then?.length || (!!this.drafting && this.draftFor === st));
+  }
+
+  /** Guarda en este dispositivo las tareas a medio armar. */
+  _keepTasks() {
+    clearTimeout(this._keepTimer);
+    this._keepTimer = setTimeout(() => {
+      const out = {};
+      for (const [k, st] of this.drafts) if (k.startsWith("form:task") && this._hasTask(st)) out[k] = { ...st, at: (st.at ||= Date.now()) };
+      this.d.store?.set("taskDrafts", out);
+    }, 300);
+  }
+
+  /** Al salir del formulario mientras se dicta: se cierra el micrófono y lo dicho se procesa igual. */
+  _leaveTask() {
+    if (this.drafting === "listening" && this.draftFor) this.dictate(this.draftFor);
+  }
+
+  forgetTasks() { for (const k of [...this.drafts.keys()]) if (k.startsWith("form:task")) this._dropTask(k); }
+
+  _dropTask(key) {
+    const st = this.drafts.get(key);
+    if (st && this.draftFor === st) {
+      if (this.drafting === "listening") this.d.dictation?.stop();
+      this.drafting = this.draftFor = null;
+    }
+    this.drafts.delete(key);
+    this._keepTasks();
+  }
+
+  /** Tareas a medio armar: una tarjeta para volver a cada una, en las pantallas del equipo. */
+  pendingTasks() {
+    if (!can("team_assign")) return null;
+    const list = [...this.drafts].filter(([k, st]) => k.startsWith("form:task") && !(this.busy && k === this.sentTask) && this._hasTask(st));
+    if (!list.length) return null;
+    return h("div.tv-list.tv-pend", list.map(([key, st]) => {
+      const busy = this.drafting && this.draftFor === st, steps = 1 + (st.then?.length || 0);
+      const meta = [busy ? T("Armando…") : T("Sin asignar"), steps > 1 ? T`${steps} pasos` : null, st.project ? this.projectName(st.project) : null].filter(Boolean).join(" · ");
+      return h("div.tv-pend__row",
+        h("button.tv-row.tv-row--wait", { type: "button", on: { click: () => this.push({ kind: "form", form: "task", id: key, key, preset: this._presetOf(st), resumed: true }) } },
+          h("span.tv-row__main", h("span.tv-row__title", (st.title || "").trim() || titleFrom(st.body || st.say) || T("Nueva tarea")), h("span.tv-row__meta", meta)),
+          h("span.tv-chev", { html: svg("chev") })),
+        this.btn(T("Descartar"), "tv-btn--sm", (e) => {
+          const b = e.currentTarget;                 // dos toques: no tiene vuelta atrás
+          if (!b.classList.contains("is-confirm")) { b.classList.add("is-confirm", "tv-btn--danger"); b.textContent = T("¿Seguro?"); setTimeout(() => b.isConnected && this._soft(), 4000); return; }
+          this._dropTask(key); this.render();
+        }));
+    }));
+  }
+
+  _presetOf(st) {
+    if (st.parent) return { agent: st.agent, project: st.project, parent: st.parent };
+    return st.lockProject ? { project: st.project, lockProject: true } : {};
+  }
+
   vForm(s) {
-    const st = this.drafts.get(`form:${s.form}`) || {};
+    const st = this.drafts.get(s.key || `form:${s.form}`) || {};
     const bind = (field) => (e) => { st[field] = e.target.value; if (e.target.tagName === "TEXTAREA") grow(e.target); };
     if (s.form === "import") return this.vImport(st);
     if (s.form === "project") {
@@ -2470,6 +2555,7 @@ export class TeamView {
       };
     }
     // nueva tarea: en un proyecto, solo su equipo
+    this._keepTasks();
     const all = this.subagents;
     const crew = st.project ? new Set(this.crew(st.project)) : null;
     const subs = crew ? all.filter((p) => crew.has(p.id)) : all;
@@ -2482,14 +2568,14 @@ export class TeamView {
     const fixedProject = st.lockProject && st.project ? projects.find((p) => p.slug === st.project) : null;
     const agentPick = (value, set, small = false) => h(`div.tv-pick${small ? ".tv-pick--sm" : ""}`, subs.map((p) => h("button.tv-option.tv-option--agent",
       { type: "button", "aria-pressed": String(p.id === value), on: { click: () => { set(p.id); this.render(); } } },
-      this.avatar(p, small ? "xs" : "sm"), h("span", h("b", display(p)), small ? null : h("small", p.current ? T("trabajando") : T("libre"))))));
+      this.avatar(p, small ? "xs" : "sm"), h("span", h("b", display(p)), h("small", [small ? null : p.current ? T("trabajando") : T("libre"), p.runs?.model || p.runs?.note].filter(Boolean).join(" · "))))));
     // Contarlo con tus palabras (o con la voz): el modelo principal arma el borrador y completa el formulario
-    const d = this.drafting;
+    const d = this.draftFor === st ? this.drafting : null;
     const say = h("textarea.tv-input.tv-say__text", { rows: 3, maxLength: 3000, value: st.say || "",
       placeholder: T("ej. «Que Atlas agregue modo oscuro a la app y cuando termine que Cipher revise la seguridad»"),
       on: { input: (e) => { st.say = e.target.value; grow(e.target); } } });
     const mic = h(`button.tv-say__mic${d === "listening" ? ".is-on" : ""}`, { type: "button", "aria-label": d === "listening" ? T("Terminar de hablar") : T("Dictar"),
-      title: d === "listening" ? T("Terminar de hablar") : T("Dictar"), disabled: d === "thinking",
+      title: d === "listening" ? T("Terminar de hablar") : T("Dictar"), disabled: this.drafting === "thinking",
       html: d === "listening" ? svg("stop") : '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
       on: { click: () => this.dictate(st) } });
     const sayBox = h("section.tv-say",
@@ -2499,7 +2585,7 @@ export class TeamView {
         thinking: this.dictVoice ? T("Procesando lo que dijiste…") : T`${mainName()} está armando la tarea…` }),
       h("div.tv-say__foot",
         h("span.tv-hint", d ? "" : T("Completa abajo a quién, el título y el pedido, y los pasos que siguen. Revisalo antes de asignar.")),
-        this.btn(d === "thinking" ? T("Armando…") : T("Armar la tarea"), "tv-btn--sm tv-btn--primary", () => this.draftFrom(st), { disabled: !!d })));
+        this.btn(d === "thinking" ? T("Armando…") : T("Armar la tarea"), "tv-btn--sm tv-btn--primary", () => this.draftFrom(st), { disabled: !!this.drafting })));
     const thenRows = st.then.map((x, i) => h("div.tv-then",
       h("div.tv-then__head", h("b", T`${i + 2}. Cuando termine lo anterior`),
         h("button.tv-icon", { type: "button", "aria-label": T("Quitar este paso"), title: T("Quitar"), html: svg("close"),
@@ -2515,6 +2601,8 @@ export class TeamView {
       title: st.parent ? T("Pedir cambios") : T("Nueva tarea"), sub: fixedProject ? T`en ${fixedProject.name}` : null,
       body: all.length ? [
         parent ? h("p.tv-hint", T`Sigue a la tarea «${parent.title}»: el agente ve lo que entregó.`) : null,
+        s.resumed ? h("div.tv-resumed", h("span.tv-hint", T("Seguís con la tarea que habías dejado sin asignar.")),
+          h("button.tv-link", { type: "button", on: { click: () => { this._dropTask(s.key); this._newTask(s.key, s.preset); s.resumed = false; this.render(true); } } }, T("Empezar de cero"))) : null,
         st.parent ? null : sayBox,
         field(T("¿Para quién?"), subs.length ? agentPick(st.agent, (id) => { st.agent = id; })
           : h("p.tv-hint.tv-hint--err", T("Este proyecto no tiene a nadie en su equipo: sumalos desde su ficha."))),
@@ -2535,6 +2623,7 @@ export class TeamView {
         const title = (st.title || "").trim() || titleFrom(body);
         const then = st.then.map((x) => ({ agent: x.agent, title: (x.title || "").trim() || titleFrom(x.body || ""), body: (x.body || "").trim() }));
         if (then.some((x) => !x.body || !x.agent)) return this.d.toast(T("Completá a quién y qué tiene que hacer en cada paso que sigue (o quitalo)."));
+        this.sentTask = s.key;
         this.busy = true; this.render();
         this.lastProject = st.project || "";
         this.d.send({ type: "team_assign", agent: st.agent, title, body, model: st.model || "", parent: st.parent || "", project: st.project || "", then });
@@ -2546,11 +2635,11 @@ export class TeamView {
   /** Micrófono del formulario: primer toque graba, segundo toque manda el audio para armar el borrador. */
   async dictate(st) {
     if (this.drafting === "listening") {
+      this.drafting = "thinking";          // ya: salir de la pantalla puede llamar otra vez antes de que cierre el micrófono
       const rec = await this.d.dictation?.stop();
       if (!rec) { this.drafting = null; return this.render(); }
       if (rec.duration < 0.6) { this.drafting = null; this.d.toast(T("Muy corto: hablá un poco más.")); return this.render(); }
-      this.drafting = "thinking";
-      this.draftFor = st;
+      if (this.draftFor !== st) return;    // la descartó mientras tanto
       this.dictVoice = true; this.dictHeard = "";
       this.render();
       this.d.send({ type: "task_draft", data: rec.data, mime: rec.mime, project: st.lockProject ? st.project : "" });
@@ -2560,6 +2649,7 @@ export class TeamView {
     try { await this.d.dictation.start(); }
     catch (e) { return this.d.toast(e?.name === "NotAllowedError" ? T("Permiso de micrófono denegado.") : T("No pude abrir el micrófono.")); }
     this.drafting = "listening";
+    this.draftFor = st;
     this.dictSince = Date.now(); this.dictHeard = "";
     this.render();
   }
@@ -2578,9 +2668,11 @@ export class TeamView {
   onDraft(m) {
     const st = this.draftFor;
     if (!st) return;
-    if (m.heard != null) { st.say = m.heard; this.dictHeard = m.heard; return this._soft(); }
+    if (m.heard != null) { st.say = m.heard; this.dictHeard = m.heard; this._keepTasks(); return this._soft(); }
     this.drafting = null;
-    if (m.error) { this.d.toast(m.error, 6000); return this.render(); }
+    const show = () => (this.screen.form === "task" ? this.render() : this._soft());      // en otra pantalla, sin interrumpir lo que se escribe
+    this._keepTasks();
+    if (m.error) { this.d.toast(m.error, 6000); return show(); }
     const [first, ...rest] = m.draft?.steps || [];
     if (first) {
       Object.assign(st, { agent: first.agent || st.agent, title: first.title, body: first.body });
@@ -2588,7 +2680,7 @@ export class TeamView {
       if (!st.lockProject && m.draft.project) st.project = m.draft.project;
       this.d.toast(rest.length ? T`Listo: ${rest.length + 1} pasos. Revisalos y asigná.` : T("Listo: revisalo y asigná."));
     }
-    this.render();
+    show();
   }
 }
 
