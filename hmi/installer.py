@@ -112,6 +112,10 @@ def model_server() -> tuple[str, str, str, str]:
         return n.url, key, n.models[i], n.kind
 
 
+ANSWERS_EN = {"name": "nombre", "models": "modelos", "key": "clave", "model": "modelo", "hosts": "entrar_por", "username": "usuario",
+              "your_name": "tu_nombre", "password": "contrasena"}
+
+
 def from_answers(home: Path, path: Path) -> int:
     """Modo sin preguntas (./instalar --respuestas archivo.yaml), por ejemplo para que instale un agente de IA:
 
@@ -123,10 +127,13 @@ def from_answers(home: Path, path: Path) -> int:
         usuario: ana
         tu_nombre: Ana
         contrasena: "..."                         # el archivo se puede borrar después
+
+    Cada clave anda también en inglés: name, models, key, model, hosts, username, your_name, password.
     """
     import yaml
     from . import nodes, stack_init
     a = yaml.safe_load(path.read_text()) or {}
+    a = {ANSWERS_EN.get(k, k): v for k, v in a.items()}
     url = str(a.get("modelos") or "")
     key = str(a.get("clave") or "")
     n = nodes.probe(nodes.Node(id="x", url=nodes.norm_url(url), key=key))

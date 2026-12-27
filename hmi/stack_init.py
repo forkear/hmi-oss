@@ -25,6 +25,7 @@ from pathlib import Path
 import yaml
 
 from . import i18n
+from .i18n import T
 
 SKILLS_SRC = Path(__file__).resolve().parent.parent / "hermes" / "skills"
 
@@ -276,7 +277,7 @@ def certs(home: Path, hosts: list[str]) -> Path:
 def password(home: Path, pw: str, username: str = "dueno", name: str = "") -> None:
     """La cuenta del Dueño (si ya hay cuentas, no toca nada)."""
     if len(pw) < 8:
-        raise InitError("la contraseña tiene que tener al menos 8 caracteres")
+        raise InitError(T("la contraseña tiene que tener al menos 8 caracteres"))
     from .users import UserError, UserStore
     store = UserStore(home / "data" / "users.json")
     if store.any():

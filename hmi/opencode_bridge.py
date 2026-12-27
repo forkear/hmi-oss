@@ -26,7 +26,7 @@ def _opencode_bin() -> str:
     import shutil
     exe = shutil.which("opencode") or str(Path.home() / ".npm-global" / "bin" / "opencode")
     if not Path(exe).exists():
-        raise BridgeError("no encontré OpenCode instalado")
+        raise BridgeError(T("no encontré OpenCode instalado"))
     return exe
 
 

@@ -304,3 +304,10 @@ def test_time_zone_of_the_machine(hmi):
     assert r.returncode == 0 and (not r.stdout or "\n" not in r.stdout.strip())
     assert (ROOT / "deploy" / "compose.yaml").read_text().count("TZ: ${HMI_TZ:-UTC}") == 2
     assert "set_env HMI_TZ" in (ROOT / "instalar").read_text()
+
+
+def test_los_comandos_en_ingles_hacen_lo_mismo(hmi):
+    hmi.run("./hmictl", "backup", HMI_LANG="en")
+    es, en = (hmi.run("./hmictl", c, HMI_LANG="es") for c in ("respaldos", "backups"))
+    out = lambda r: getattr(r, "stdout", r)  # noqa: E731
+    assert out(es) == out(en) and "hmi-" in out(en)

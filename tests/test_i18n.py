@@ -166,3 +166,109 @@ def test_lo_que_escribe_el_css_tambien_esta_en_ingles():
     rules = dict(re.findall(r'(?:^|\})\s*([^{}@]+?)\s*\{[^{}]*?content:\s*"([^"]*)"', css))
     words = {sel: text for sel, text in rules.items() if re.search(r"[^\W\d_]{2,}", text) and text != "ERROR //" and "lang=" not in sel}
     assert words and [sel for sel in words if f'html[lang="en"] {sel}' not in rules] == []
+
+
+# ---------------------------------------------------------------- que nadie se olvide la T
+
+SPANISH = re.compile(r"[áéíóúñ¿¡]|\b(?:el|la|los|las|del|que|con|para|una?|falta|listo|guardado|quitado|sin|ya|tareas?|agente|servidor|clave|pide|cambios)\b", re.I)
+# Lo que dicen estos módulos lo leen los agentes (en castellano: ver i18n.prompt) o queda en el registro técnico, no en la pantalla
+NOT_FOR_PEOPLE = {"planning.py", "team_cli.py", "mcp_server.py", "docker_guard.py", "capture.py", "hermes_py.py", "project_memory.py",
+                  "skill_check.py", "deliverables.py", "asked.py"}
+
+
+def loose(node):
+    """Los textos en castellano de una expresión que no pasan por T."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        text = node.value
+    elif isinstance(node, ast.JoinedStr):
+        text = "".join(v.value for v in node.values if isinstance(v, ast.Constant))
+    else:
+        inner = {ast.IfExp: ("body", "orelse"), ast.BinOp: ("left", "right")}.get(type(node), ())
+        return [x for part in inner for x in loose(getattr(node, part))]
+    return [text] if SPANISH.search(text) else []
+
+
+def test_lo_que_el_servidor_le_dice_a_una_persona_pasa_por_t():
+    said = ("message", "error", "note")
+    missing = []
+    for f in sorted((ROOT / "hmi").glob("*.py")):
+        if f.name in NOT_FOR_PEOPLE:
+            continue
+        for n in ast.walk(ast.parse(f.read_text())):
+            found = []
+            if isinstance(n, ast.Raise) and isinstance(n.exc, ast.Call):
+                found = n.exc.args
+            elif isinstance(n, ast.Dict):
+                found = [v for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant) and k.value in said]
+            elif isinstance(n, ast.Assign) and any(getattr(t, "id", "") in said for t in n.targets):
+                found = [n.value]
+            elif isinstance(n, ast.Call) and getattr(n.func, "id", "") in ("print", "Check"):
+                found = n.args
+            missing += [f"{f.name}:{n.lineno} {t[:80]}" for x in found for t in loose(x)]
+    fine = ("origen no permitido",                    # se rechaza antes de saber quién es: no se muestra
+            "cambio en el servidor",                  # lo traduce la pantalla
+            "La verificación automática encontró")    # se lo dice al agente
+    assert [m for m in missing if not any(x in m for x in fine)] == []
+
+
+def test_lo_que_muestra_una_pantalla_pasa_por_t():
+    """Los textos con datos o en una condición son los que se escapan: `${n} listas`, x ? "tarea" : "tareas"."""
+    missing = []
+    for f in sorted(JS.glob("*.js")):
+        if f.name == "i18n.js":
+            continue
+        for i, line in enumerate(f.read_text().splitlines(), 1):
+            line = re.sub(r"(?<!:)//\s.*$", "", line)
+            line = re.sub(r"(?<![\w$.])T\(\"(?:[^\"\\]|\\.)*\"\)", "", line)
+            for m in re.finditer(r"[?:] \"([^\"\\]*)\"|(?<![T\w])`([^`]*\$\{[^`]*)`", line):
+                text = m[1] if m[1] is not None else re.sub(r"\$\{[^}]*\}", "", m[2])
+                if SPANISH.search(text) and " " in text.strip() and not re.search(r"[<>{}=;]|varying|uniform", text):
+                    missing.append(f"{f.name}:{i} {text[:80]}")
+    assert missing == []
+
+
+# ---------------------------------------------------------------- la terminal
+
+SCRIPTS = [ROOT / "hmictl", ROOT / "instalar", *sorted((ROOT / "deploy").glob("*.sh"))]
+
+
+def commands() -> dict[str, str]:
+    """{inglés: castellano} de hmictl."""
+    body = (ROOT / "hmictl").read_text().split("en_castellano() {")[1].split("esac")[0]
+    return {en: es for names, es in re.findall(r"([\w|ñ-]+)\) echo ([a-z-]+) ;;", body) for en in names.split("|")}
+
+
+def test_cada_comando_anda_en_los_dos_idiomas():
+    s, pairs = (ROOT / "hmictl").read_text(), commands()
+    real = set(re.findall(r"^  ([a-z-]+)\)", s.split('case "$(en_castellano')[1], re.M))
+    assert set(pairs.values()) | {"logs", "doctor"} == real
+    shown = re.findall(r'cmd "\$\(L "([^"]+)" "([^"]+)"\)"', s)
+    assert len(shown) >= 14
+    for es, en in shown:                                             # la ayuda muestra nombres que existen
+        assert all(w in real for w in re.findall(r"(?:^|\| )([a-z-]+)", es)) and all(w in pairs or w in real for w in re.findall(r"(?:^|\| )([a-z-]+)", en))
+
+
+def test_los_mensajes_nombran_los_comandos_en_su_idioma():
+    pairs = commands()
+    real, spanish = set(pairs.values()) | {"logs", "doctor"}, set(pairs.values())
+    texts = [(k, v) for d in (js_dict("en"), i18n.catalog("en")) for k, v in d.items()]
+    for f in SCRIPTS:
+        texts += re.findall(r'L "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"', f.read_text())
+    used = lambda t: set(re.findall(r"\./hmictl ([a-z-]+)", t))  # noqa: E731
+    for es, en in texts:
+        assert used(es) <= real and not used(en) & spanish and used(en) <= set(pairs) | {"logs", "doctor"}, (es, en)
+        assert "./instalar" not in en, en
+
+
+def test_el_instalador_se_explica_en_los_dos_idiomas():
+    import os
+    import subprocess
+    env = {k: v for k, v in os.environ.items() if k not in ("HMI_LANG", "HMI_SUGERIDO")}
+    run = lambda *a, **e: subprocess.run(a, cwd=ROOT, env={**env, **e}, capture_output=True, text=True, timeout=20)  # noqa: E731
+    es, en = run("./instalar", "--ayuda", HMI_LANG="es"), run("./install", "--help", HMI_LANG="es")
+    assert es.returncode == en.returncode == 0 and "--carpeta" in es.stdout and "--folder" in en.stdout
+    body = (ROOT / "instalar").read_text()
+    for text in (es.stdout, en.stdout):
+        assert all(f"{o})" in body or f"{o}|" in body for o in re.findall(r"--[a-z]+", text))
+    bad = run("./install", "--nada")
+    assert bad.returncode == 2 and "unknown" in bad.stderr

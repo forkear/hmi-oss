@@ -17,6 +17,7 @@ import sys
 import time
 from pathlib import Path
 
+from .i18n import T
 from .config import settings
 
 # lo que la HMI lee de las bases de Hermes (usage.py, live.py, team.py, worker.py, pulse.py)
@@ -120,18 +121,18 @@ def check(home: Path) -> list[tuple[str, bool, str]]:
             try:
                 for _ in range(90):
                     if p.poll() is not None:
-                        raise RuntimeError("se cerró al arrancar: " + (home / "prueba-gateway.log").read_text()[-250:].strip())
+                        raise RuntimeError(T("se cerró al arrancar: ") + (home / "prueba-gateway.log").read_text()[-250:].strip())
                     try:
                         r = httpx.get("http://127.0.0.1:8642/health/detailed", headers={"Authorization": f"Bearer {key}"}, timeout=5)
                         if r.status_code == 200 and r.json().get("version"):
                             if httpx.get("http://127.0.0.1:8642/api/jobs", headers={"Authorization": f"Bearer {key}"},
                                          timeout=10).status_code != 200:
-                                raise RuntimeError("no responde las tareas programadas")
+                                raise RuntimeError(T("no responde las tareas programadas"))
                             return r.json()["version"]
                     except (httpx.HTTPError, ValueError):
                         pass
                     time.sleep(1)
-                raise RuntimeError("no respondió en 90 segundos")
+                raise RuntimeError(T("no respondió en 90 segundos"))
             finally:
                 p.terminate()
                 try:
@@ -141,16 +142,16 @@ def check(home: Path) -> list[tuple[str, bool, str]]:
 
     def data():
         if gone := missing_columns(home):
-            raise RuntimeError("la HMI ya no podría leer " + ", ".join(gone[:6]))
+            raise RuntimeError(T("la HMI ya no podría leer ") + ", ".join(gone[:6]))
         after = counts(home)
         if any(after.get(k, 0) < n for k, n in before.items()):
-            raise RuntimeError(f"se perdieron datos: {before} → {after}")
-        return f"{after.get('tasks', 0)} tareas y {after.get('messages', 0)} mensajes"
+            raise RuntimeError(T("se perdieron datos: {0} → {1}", before, after))
+        return T("{0} tareas y {1} mensajes", after.get("tasks", 0), after.get("messages", 0))
 
-    if step("Arranca y lee el tablero", cli):
-        step("Funciones internas que usa la HMI", internals)
-        step("Responde la API", gateway)
-        step("Conserva los datos", data)
+    if step(T("Arranca y lee el tablero"), cli):
+        step(T("Funciones internas que usa la HMI"), internals)
+        step(T("Responde la API"), gateway)
+        step(T("Conserva los datos"), data)
     return out
 
 

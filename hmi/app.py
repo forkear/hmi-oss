@@ -1076,7 +1076,7 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
             return T("Clave del proyecto borrada.")
         if action == "token":
             await asyncio.to_thread(projects.set_token, slug, str(msg.get("token") or "")[:400])
-            return "Token guardado." if msg.get("token") else "Token quitado."
+            return T("Token guardado.") if msg.get("token") else T("Token quitado.")
         if action in ("pull", "branch", "switch", "import_sync"):
             busy = [t for t in await asyncio.to_thread(team.tasks) if t.get("project") == slug and t["status"] in ("running", "claimed")]
             if busy:
@@ -1260,13 +1260,13 @@ async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> 
         if kind == "node_add":
             n = await asyncio.to_thread(nodes.add, url, str(msg.get("name") or "")[:60], str(msg.get("key") or "")[:300],
                                         msg.get("declared") if isinstance(msg.get("declared"), dict) else None)
-            note = f"Listo: {n.name} ({nodes.KINDS.get(n.kind, n.kind)}) con {len(n.models)} modelo(s)."
+            note = T("Listo: {0} ({1}) con {2} {3}.", n.name, nodes.KINDS.get(n.kind, n.kind), len(n.models), T("modelo") if len(n.models) == 1 else T("modelos"))
         elif kind == "node_declare":
             def num(k):
                 v = msg.get(k)
                 return None if v is None else int(v or 0)
             await asyncio.to_thread(nodes.declare, url, num("context"), num("sessions"))
-            note = "Guardado."
+            note = T("Guardado.")
         elif kind == "node_rename":
             n = await asyncio.to_thread(nodes.rename, url, str(msg.get("name") or ""))
             note = T("Listo: ahora se llama {0}.", n.name)
@@ -1899,7 +1899,7 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
             message = T("Servidor agregado con {0} {1}.", len(r['models']), T("modelo") if len(r['models']) == 1 else T("modelos"))
         elif kind == "opencode_server_remove":
             await asyncio.to_thread(team.remove_server, s("id", 60))
-            message = "Servidor quitado."
+            message = T("Servidor quitado.")
         elif kind == "opencode_account_add":
             n = await team.add_account(s("provider", 40), s("key", 400))
             message = (f"Cuenta guardada: {n} {'modelo' if n == 1 else 'modelos'} disponibles." if n
@@ -1988,10 +1988,10 @@ async def voice_service(client: Client, kind: str, msg: dict) -> None:
             note = T("{0} listo: {1} {2}. Elegí cuál usa cada agente.", r['name'], r['voices'], T("voz") if r['voices'] == 1 else T("voces"))
         elif kind == "voice_service_refresh":
             n = await voice_services.refresh(s("id", 10))
-            note = f"Responde bien: {n} {'voz' if n == 1 else 'voces'}."
+            note = T("Responde bien: {0} {1}.", n, T("voz") if n == 1 else T("voces"))
         elif kind == "voice_service_set":
             await asyncio.to_thread(voice_services.configure, s("id", 10), msg.get("cap"), s("model", 60) or None)
-            note = "Guardado."
+            note = T("Guardado.")
         else:
             note = T("{0} quitado. Quienes lo usaban vuelven a su voz de Piper.", await asyncio.to_thread(voice_services.remove, s('id', 10)))
     except voice_services.ServiceError as e:

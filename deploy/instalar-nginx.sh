@@ -10,16 +10,16 @@ export HMI_LANG="${HMI_LANG:-$(sed -n 's/^HMI_LANG=//p' "$HERE/.env" 2>/dev/null
 DOMINIO="" CERT="" KEY="" VISTAS="" PREFIJO="p-"
 while [ $# -gt 0 ]; do
   case "$1" in
-    --dominio) DOMINIO="$2"; shift 2 ;;
+    --dominio|--domain) DOMINIO="$2"; shift 2 ;;
     --cert) CERT="$2"; shift 2 ;;
     --key) KEY="$2"; shift 2 ;;
-    --vistas) VISTAS="$2"; shift 2 ;;
-    --prefijo) PREFIJO="$2"; shift 2 ;;
-    -h|--help) sed -n 2,6p "$0"; exit 0 ;;
+    --vistas|--previews) VISTAS="$2"; shift 2 ;;
+    --prefijo|--prefix) PREFIJO="$2"; shift 2 ;;
+    -h|--help|--ayuda) echo "sudo $(L "deploy/instalar-nginx.sh --dominio hmi.casa.lan --cert /ruta/cert.crt --key /ruta/cert.key [--vistas casa.lan --prefijo hp-]" "deploy/instalar-nginx.sh --domain hmi.home.lan --cert /path/cert.crt --key /path/cert.key [--previews home.lan --prefix hp-]")"; exit 0 ;;
     *) echo "$(L "opción desconocida: $1" "unknown option: $1")" >&2; exit 2 ;;
   esac
 done
-[ -n "$DOMINIO" ] && [ -f "$CERT" ] && [ -f "$KEY" ] || { echo "$(L "Faltan --dominio, --cert o --key (o no existen los archivos)." "--dominio, --cert or --key is missing (or the files don't exist).")" >&2; exit 2; }
+[ -n "$DOMINIO" ] && [ -f "$CERT" ] && [ -f "$KEY" ] || { echo "$(L "Faltan --dominio, --cert o --key (o no existen los archivos)." "--domain, --cert or --key is missing (or the files don't exist).")" >&2; exit 2; }
 [[ "$DOMINIO" =~ ^[a-z0-9.-]+$ ]] && [[ "$PREFIJO" =~ ^[a-z0-9-]+$ ]] || { echo "$(L "dominio o prefijo inválido" "invalid domain or prefix")" >&2; exit 2; }
 VISTAS="${VISTAS:-${DOMINIO#*.}}"
 command -v nginx >/dev/null || { echo "$(L "No está nginx instalado (apt install nginx / dnf install nginx / brew install nginx)." "nginx isn't installed (apt install nginx / dnf install nginx / brew install nginx).")" >&2; exit 1; }
@@ -48,4 +48,4 @@ set_env() { grep -q "^$1=" "$ENV" && sed -i "s#^$1=.*#$1=$2#" "$ENV" || echo "$1
 set_env HMI_BIND 127.0.0.1; set_env HMI_TLS 0; set_env HMI_BEHIND_PROXY 1
 set_env HMI_PREVIEW_DOMAIN "$VISTAS"; set_env HMI_PREVIEW_PREFIX "$PREFIJO"
 chown --reference="$HERE" "$ENV" 2>/dev/null || true
-echo "$(L "Listo: https://$DOMINIO (vistas previas en https://${PREFIJO}<proyecto>.$VISTAS). Ahora: ./hmictl arrancar" "Done: https://$DOMINIO (previews at https://${PREFIJO}<project>.$VISTAS). Now: ./hmictl arrancar")"
+echo "$(L "Listo: https://$DOMINIO (vistas previas en https://${PREFIJO}<proyecto>.$VISTAS). Ahora: ./hmictl arrancar" "Done: https://$DOMINIO (previews at https://${PREFIJO}<project>.$VISTAS). Now: ./hmictl start")"

@@ -29,6 +29,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from .i18n import T
+
 DATA_FILES = ["agent-roles.json", "agent-looks.json", "project-members.json", "meeting-schedules.json", "team-news.json", "context-limits.json",
               "flows.json", "team-watch.json"]
 DATA_DIRS = ["meetings", "team-requests"]
@@ -109,35 +111,35 @@ def copy(items: list[tuple[str, Path, Path]]) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Importar una instalación anterior de la HMI (solo copia).")
-    ap.add_argument("--desde", required=True, help="carpeta de la HMI anterior (la que tiene data/)")
-    ap.add_argument("--hermes", required=True, help="carpeta del Hermes anterior (por ejemplo ~/.hermes)")
-    ap.add_argument("--equipo", help="carpeta del equipo anterior (por defecto ~/equipo)")
-    ap.add_argument("--a", required=True, help="carpeta de la instalación nueva (HMI_HOME)")
-    ap.add_argument("--copiar", action="store_true", help="copiar de verdad (sin esto, solo muestra el plan)")
+    ap = argparse.ArgumentParser(description=T("Importar una instalación anterior de la HMI (solo copia)."))
+    ap.add_argument("--desde", "--from", dest="desde", required=True, help=T("carpeta de la HMI anterior (la que tiene data/)"))
+    ap.add_argument("--hermes", required=True, help=T("carpeta del Hermes anterior (por ejemplo ~/.hermes)"))
+    ap.add_argument("--equipo", "--team", dest="equipo", help=T("carpeta del equipo anterior (por defecto ~/equipo)"))
+    ap.add_argument("--a", "--to", dest="a", required=True, help=T("carpeta de la instalación nueva (HMI_HOME)"))
+    ap.add_argument("--copiar", "--copy", dest="copiar", action="store_true", help=T("copiar de verdad (sin esto, solo muestra el plan)"))
     a = ap.parse_args(argv)
     src_hmi, src_hermes = Path(a.desde).expanduser(), Path(a.hermes).expanduser()
     src_team = Path(a.equipo).expanduser() if a.equipo else Path.home() / "equipo"
     dst = Path(a.a).expanduser()
     if not (dst / "hermes").is_dir():
-        print("El destino no es una instalación nueva preparada (falta hermes/): corré ./instalar primero.")
+        print(T("El destino no es una instalación nueva preparada (falta hermes/): corré ./instalar primero."))
         return 2
     name = old_main_name(src_hermes)
     if name:
         LEGACY[name.lower()] = "principal"
     items = plan(src_hmi, src_hermes, src_team, dst)
     if not items:
-        print("No hay nada para importar (o ya estaba todo).")
+        print(T("No hay nada para importar (o ya estaba todo)."))
         return 0
     for what, a_, b in items:
         print(f"  {what:<22} {a_}  →  {b}")
     if not a.copiar:
-        print(f"\n{len(items)} cosa(s). Nada se copió todavía: agregá --copiar para hacerlo.")
+        print("\n" + T("{0} cosa(s). Nada se copió todavía: agregá --copiar para hacerlo.", len(items)))
         return 0
     n = copy(items)
     profile_configs(dst, {w.split(" ", 1)[1] for w, _, _ in items if w.startswith("subagente ")})
-    print(f"\nListo: {n} cosa(s) copiadas. Los subagentes nuevos se aíslan solos al arrancar la HMI; revisá su "
-          "modelo en su ficha (Ajustes → Programa con).")
+    print("\n" + T("Listo: {0} cosa(s) copiadas. Los subagentes nuevos se aíslan solos al arrancar la HMI; revisá su "
+                   "modelo en su ficha (Ajustes → Programa con).", n))
     return 0
 
 

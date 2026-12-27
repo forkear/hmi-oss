@@ -2168,7 +2168,7 @@ for (const t of ["preview_open", "preview_start", "preview_stop", "preview_logs"
 function requestCard(r, compact = false) {
   const card = mk("div", `team-req team-req--${r.kind}`);
   card.dataset.id = r.id;
-  card.append(mk("p", "team-req__title", `${mainName()} pide: ${r.label}`));
+  card.append(mk("p", "team-req__title", T`${mainName()} pide: ${r.label}`));
   const det = [];
   if (r.kind === "rumbo") {
     card.append(mk("p", "team-req__desc", T`Porque: ${r.motivo}`));

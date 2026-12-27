@@ -21,8 +21,8 @@ if [ "$QUE" != trabajo ]; then
 fi
 if [ "$QUE" != app ]; then
   CASA="${HMI_HOME:-$(env_de HMI_HOME)}"
-  [ -n "$CASA" ] || { echo "falta HMI_HOME" >&2; exit 1; }
+  [ -n "$CASA" ] || { echo "$(L "falta HMI_HOME" "HMI_HOME is missing")" >&2; exit 1; }
   docker build -q -t hmi-sandbox:1 --build-arg HOST_HOME="$CASA" --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" \
     --build-arg OPENCODE_VERSION="$(version_de OPENCODE_VERSION)" sandbox >/dev/null
-  echo "hmi-sandbox:1 (trabajo de los agentes, con OpenCode $(version_de OPENCODE_VERSION))"
+  echo "hmi-sandbox:1 ($(L "trabajo de los agentes, con" "where the agents work, with") OpenCode $(version_de OPENCODE_VERSION))"
 fi

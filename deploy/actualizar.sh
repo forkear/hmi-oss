@@ -38,7 +38,7 @@ al_salir() {
 }
 trap al_salir EXIT
 
-[ -n "$IMAGEN" ] || falla "$(L "la HMI no está instalada: corré ./instalar" "HMI isn't installed: run ./instalar")"
+[ -n "$IMAGEN" ] || falla "$(L "la HMI no está instalada: corré ./instalar" "HMI isn't installed: run ./install")"
 sin_tareas
 paso "$(L "Preparo la versión nueva (la HMI sigue andando)" "Preparing the new version (HMI keeps running)")"
 if docker image inspect "$IMAGEN" >/dev/null 2>&1; then docker tag "$IMAGEN" hmi:anterior; fi
@@ -59,4 +59,4 @@ ETAPA=lista; tardo
 limpiar_imagenes >/dev/null 2>&1 || true          # las que quedaron sin nombre; la de antes sigue, por si hay que volver
 estado_app listo "$(L "HMI actualizada." "HMI updated.")"
 printf '%s✓%s %s\n' "$C" "$O" "$(L "Actualizada en $(duracion $SECONDS)." "Updated in $(duracion $SECONDS).")"
-printf '  %s\n' "$(L "Respaldo de antes de actualizar: $RESPALDO_HECHO (./hmictl respaldos)" "Backup from before the update: $RESPALDO_HECHO (./hmictl respaldos)")"
+printf '  %s\n' "$(L "Respaldo de antes de actualizar: $RESPALDO_HECHO (./hmictl respaldos)" "Backup from before the update: $RESPALDO_HECHO (./hmictl backups)")"

@@ -190,5 +190,5 @@ async def test_turn_reports_vision_failure_without_calling_hermes(monkeypatch):
     monkeypatch.setattr("hmi.eyes.describe", describe)
     monkeypatch.setattr(runtime.hermes, "stream_chat", stream_chat)
     monkeypatch.setattr(runtime.hub, "broadcast", broadcast)
-    await turn.run_turn(runtime.Turn(id="t2", origin=_Client()), turn.IMAGE_PROMPT, JPEG)
+    await turn.run_turn(runtime.Turn(id="t2", origin=_Client()), turn.image_prompt(), JPEG)
     assert "No pude ver la foto" in events[-1]["error"]

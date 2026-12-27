@@ -198,9 +198,9 @@ export class SystemView {
       this.row("code", "OpenCode", T`${oc.now || "?"} · con lo que programan los agentes`, state(oc), ocBelow.some(Boolean) ? h("div.sy-below", ocBelow) : null),
       he.new && mine ? this.fold("hermes", "core", "Hermes", heSub, state(he), () => [
         h("p", T("Guarda las charlas y la memoria, así que se actualiza desde la máquina, en la carpeta de la HMI. El comando la prueba con una copia de tus datos y pregunta antes de cambiar.")),
-        h("div.sy-cmd", h("code", "./hmictl actualizar hermes"), this.btn(T("Copiar"), async (e) => {
+        h("div.sy-cmd", h("code", T("./hmictl actualizar hermes")), this.btn(T("Copiar"), async (e) => {
           const b = e.currentTarget;
-          try { await navigator.clipboard.writeText("./hmictl actualizar hermes"); b.textContent = T("Copiado"); } catch { this.d.toast(T("Seleccionalo y copialo a mano.")); }
+          try { await navigator.clipboard.writeText(T("./hmictl actualizar hermes")); b.textContent = T("Copiado"); } catch { this.d.toast(T("Seleccionalo y copialo a mano.")); }
         }, "ghost")), notes(he)]) : this.row("core", "Hermes", heSub, state(he)),
       m.app ? this.appRow(m) : null,
       h("div.sy-foot", h("span", this.checking ? T("Buscando…") : m.check_error ? T`No pude consultar: ${m.check_error}` : m.checked ? T`Revisado ${ago(m.checked)}. Nada se actualiza solo.` : T("Nada se actualiza solo.")),
@@ -214,7 +214,7 @@ export class SystemView {
     const running = u.status === "actualizando";
     if (!u.available && !running) {
       return this.fold("app", "box", "HMI", sub, chip(T("sin datos")), () => [
-        h("p", u.message || T("Para enterarte de las versiones nuevas y actualizar desde acá, corré una vez en la máquina, en la carpeta de la HMI:")), h("div.sy-cmd", h("code", "./instalar"))]);
+        h("p", u.message || T("Para enterarte de las versiones nuevas y actualizar desde acá, corré una vez en la máquina, en la carpeta de la HMI:")), h("div.sy-cmd", h("code", T("./instalar")))]);
     }
     const state = running ? chip(T("Actualizando…"), "new") : u.status === "hay" ? chip(T("Hay una nueva"), "new")
       : u.status === "fallo" ? chip(T("Falló"), "bad") : u.status === "sin_datos" ? chip(T("sin datos")) : chip(T("Al día"), "ok");
@@ -266,7 +266,7 @@ export class SystemView {
       rows.push(this.fold("backup", "box", T("Copia completa"), full ? T`Con tus proyectos · ${ago(full)}` : T("Con tus proyectos · todavía no hay ninguna"),
         old ? chip(T("Conviene hacerla"), "new") : chip(T("Al día"), "ok"), () => [
           h("p", T("Al actualizar se copian los datos de la HMI, no tus proyectos. Para guardar todo, corré en la máquina, en la carpeta de la HMI:")),
-          h("div.sy-cmd", h("code", "./hmictl respaldar"))]));
+          h("div.sy-cmd", h("code", T("./hmictl respaldar")))]));
     }
     if (can("system_config")) rows.push(this.fold("config", "file", T("Configuración de Hermes"), T("Solo lectura, con las claves ocultas"), null, () => {
       if (this.config == null) { this.config = ""; this.d.send({ type: "system_config" }); }

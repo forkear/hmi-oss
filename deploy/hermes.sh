@@ -43,7 +43,7 @@ case "${1:-}" in
     [ -n "$COMMIT" ] || falla "$(L "no existe Hermes $NUEVA" "Hermes $NUEVA doesn't exist")"
     echo "$(L "Puesta: $AHORA · Nueva: $NUEVA" "Installed: $AHORA · New: $NUEVA")"
     [ "$NUEVA" != "$AHORA" ] || { echo "$(L "Ya la tenés." "You already have it.")"; exit 0; }
-    [ "$(libre_gb "$CASA")" -ge 6 ] || falla "$(L "hacen falta 6 GB libres" "6 GB free are needed") ($(libre_gb "$CASA")): ./hmictl limpiar --cache"
+    [ "$(libre_gb "$CASA")" -ge 6 ] || falla "$(L "hacen falta 6 GB libres" "6 GB free are needed") ($(libre_gb "$CASA")): $(L "./hmictl limpiar --cache" "./hmictl clean --cache")"
 
     paso "$(L "Armo Hermes $NUEVA (tarda varios minutos; la HMI sigue andando)" "Building Hermes $NUEVA (it takes several minutes; the HMI keeps running)")"
     HERMES_REF="$NUEVA" HERMES_COMMIT="$COMMIT" HERMES_ELEGIDA=1 HMI_TAG=prueba deploy/construir.sh app
@@ -69,7 +69,7 @@ case "${1:-}" in
     poner_env HERMES_ANTERIOR "$AHORA"; poner_env HERMES_ANTERIOR_COMMIT "$AHORA_COMMIT"
     if subir && sana; then
       limpiar_imagenes >/dev/null
-      printf '\n\033[96m✓ %s\033[0m %s\n' "$(L "Hermes quedó en $NUEVA." "Hermes is now on $NUEVA.")" "$(L "Si algo anda mal:" "If anything goes wrong:") ./hmictl volver hermes"
+      printf '\n\033[96m✓ %s\033[0m %s\n' "$(L "Hermes quedó en $NUEVA." "Hermes is now on $NUEVA.")" "$(L "Si algo anda mal:" "If anything goes wrong:") $(L "./hmictl volver hermes" "./hmictl rollback hermes")"
     else
       echo "$(L "No arrancó bien: vuelvo a $AHORA…" "It didn't start properly: going back to $AHORA…")"
       parar; restaurar; anotar "$AHORA" "$AHORA_COMMIT"; poner_env HERMES_ANTERIOR ""; poner_env HERMES_ANTERIOR_COMMIT ""
@@ -91,5 +91,5 @@ case "${1:-}" in
     subir && sana || falla "$(L "no arrancó: mirá ./hmictl logs hermes" "it didn't start: check ./hmictl logs hermes")"
     limpiar_imagenes >/dev/null
     printf '\n\033[96m✓ %s\033[0m\n' "$(L "Hermes volvió a $ANT." "Hermes is back on $ANT.")" ;;
-  *) sed -n 2,4p "$0"; exit 2 ;;
+  *) echo "$(L "Uso: ./hmictl actualizar hermes [vX.Y.Z] · ./hmictl volver hermes" "Usage: ./hmictl update hermes [vX.Y.Z] · ./hmictl rollback hermes")" >&2; exit 2 ;;
 esac

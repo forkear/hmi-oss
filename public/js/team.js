@@ -748,7 +748,7 @@ export class TeamView {
 
   requestCard(r) {
     const card = h(`div.tv-card.tv-req.tv-req--${r.kind}`,
-      h("p.tv-req__title", `${mainName()} pide: ${r.label}`),
+      h("p.tv-req__title", T`${mainName()} pide: ${r.label}`),
       r.description ? h("p.tv-req__desc", r.description) : null,
       r.task_title ? h("p.tv-req__desc", T`Primera tarea: «${r.task_title}»`) : null,
       r.kind === "baja" ? h("p.tv-req__desc", T("Antes de borrar se guarda una copia 30 días en la papelera del equipo.")) : null,
@@ -958,7 +958,7 @@ export class TeamView {
       if (imp.noRoot || (!d && imp.root === "")) {
         out.push(this.section(T("Falta elegir de dónde"),
           h("p.tv-hint", T("La app corre aislada y no ve tus carpetas. Elegí cuál puede leer (solo leer; los agentes no la ven) corriendo esto una vez en la máquina de la HMI, en su carpeta:")),
-          h("pre.tv-code", h("code", "./hmictl importar-desde ~/codigos")),
+          h("pre.tv-code", h("code", T("./hmictl importar-desde ~/codigos"))),
           h("p.tv-hint", T("Después volvé a esta pantalla. Si el proyecto está en GitHub o similar, también podés usar «Repositorio Git»."))));
       } else if (f) {
         ready = true;
@@ -1251,7 +1251,7 @@ export class TeamView {
         T("Usá un token de tu servicio con permiso de escritura en el repositorio.")],
     }[repo.service] || [];
     if (https) {
-      const tok = h("input.tv-input", { "data-keep": `token:${slug}`, type: "password", placeholder: repo.token ? "•••••••• (guardado)" : T("Pegá el token"), autocomplete: "off", spellcheck: "false" });
+      const tok = h("input.tv-input", { "data-keep": `token:${slug}`, type: "password", placeholder: repo.token ? T("•••••••• (guardado)") : T("Pegá el token"), autocomplete: "off", spellcheck: "false" });
       return h("div.tv-access",
         h("p.tv-hint", repo.token ? T("Este proyecto sube con su token (guardado en el servidor, no se muestra).") : T("La dirección es https: para subir hace falta un token.")),
         where[1] ? h("p.tv-hint", where[1]) : null,
@@ -1829,7 +1829,7 @@ export class TeamView {
     const act = (label, action, cls, needsText) => this.btn(label, cls, (e) => {
       const text = ta.value.trim();
       if (needsText && !text) { this.d.toast(needsText); ta.focus(); return; }
-      if (action === "followup") { this.form("task", { agent: t.assignee, project: t.project || "", parent: t.id, title: `Cambios: ${t.title}`.slice(0, 140), body: text }); return; }
+      if (action === "followup") { this.form("task", { agent: t.assignee, project: t.project || "", parent: t.id, title: T`Cambios: ${t.title}`.slice(0, 140), body: text }); return; }
       const fast = OPTIMISTIC[action];
       if (fast) {                                    // se ve al instante; Hermes lo confirma en segundo plano
         if (this.optim.get(t.id) && !this.optim.get(t.id).ok) return;   // ya hay uno en camino

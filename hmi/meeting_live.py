@@ -503,9 +503,9 @@ async def voice_decide(client: Client, msg: dict) -> None:
         if action and 1 <= k <= len(pending):
             p = pending[k - 1]
             await proposal(client, int(p["n"]), action, {"agent": p.get("agent")} if action == "approve" else None)
-            done.append(f"{T("aprobada") if action == 'approve' else T("descartada")} la {k}")
+            done.append(T("aprobada la {0}", k) if action == "approve" else T("descartada la {0}", k))
     await client.send({"type": "meeting_voice", "heard": text,
-                       "message": ("Listo: " + ", ".join(done) + ".") if done else T("Entendí «{0}», pero no qué decidir.", text[:80])})
+                       "message": T("Listo: {0}.", ", ".join(done)) if done else T("Entendí «{0}», pero no qué decidir.", text[:80])})
 
 
 async def send_minutes(client: Client, project: str) -> None:

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Installs HMI, in English. The same installer as ./instalar: every option works in both languages (./install --help).
+export HMI_SUGERIDO=en
+exec "$(dirname "$0")/instalar" "$@"

@@ -468,7 +468,7 @@ def main() -> None:
         print(f"{label:<9} {t['now'] or '?'}   " + (T("hay una nueva: {0}  ({1})", t['latest'], t['notes']) if t["new"] else
                                                     T("al día") if t["latest"] and t["now"] else T("no pude consultarla")))
     if r["hermes"]["new"]:
-        print("\nHermes:   ./hmictl actualizar hermes")
+        print("\nHermes:   " + T("./hmictl actualizar hermes"))
     if r["opencode"]["new"]:
         print(T("OpenCode: en la app, Más → Sistema → Versiones"))
 

@@ -117,14 +117,14 @@ listar() {
     printf '   %s%s%s  %s  v%s%s\n' "$C" "$(basename "$d")" "$O" "$(tamano "$d")" "$(sed -n 's/^version=//p' "$d/info")" \
       "$(if es_rapido "$d"; then L "  (al actualizar, sin los proyectos)" "  (on update, without the projects)"; else L "  (completo)" "  (full)"; fi)"
   done
-  [ "$n" -gt 0 ] || echo "   $(L "Todavía no hay respaldos: ./hmictl respaldar" "No backups yet: ./hmictl respaldar")"
+  [ "$n" -gt 0 ] || echo "   $(L "Todavía no hay respaldos: ./hmictl respaldar" "No backups yet: ./hmictl backup")"
 }
 
 restaurar() {
   local nombre="${1:-}" d nueva vieja de imagen puesta r f rapido=""
-  [[ "$nombre" =~ ^hmi-[0-9]{8}-[0-9]{6}(-auto)?$ ]] && f="$(archivo_de "$RESP/$nombre")" || { echo "$(L "Uso: ./hmictl restaurar NOMBRE. Los que hay:" "Usage: ./hmictl restaurar NAME. Available:")" >&2; listar >&2; exit 2; }
+  [[ "$nombre" =~ ^hmi-[0-9]{8}-[0-9]{6}(-auto)?$ ]] && f="$(archivo_de "$RESP/$nombre")" || { echo "$(L "Uso: ./hmictl restaurar NOMBRE. Los que hay:" "Usage: ./hmictl restore NAME. Available:")" >&2; listar >&2; exit 2; }
   d="$RESP/$nombre"; de="$(sed -n 's/^carpeta=//p' "$d/info")"
-  [ "$de" = "$CASA" ] || falla "$(L "ese respaldo es de $de y la HMI está en $CASA: instalala en esa misma carpeta (./instalar --carpeta $de)" "that backup is from $de and HMI is in $CASA: install it in that same folder (./instalar --carpeta $de)")"
+  [ "$de" = "$CASA" ] || falla "$(L "ese respaldo es de $de y la HMI está en $CASA: instalala en esa misma carpeta (./instalar --carpeta $de)" "that backup is from $de and HMI is in $CASA: install it in that same folder (./install --folder $de)")"
   ! es_rapido "$d" || rapido=1
   if [ "${HMI_SI:-}" != 1 ]; then
     echo "$(L "La HMI vuelve a como estaba en $nombre. Lo de ahora no se borra: queda en una carpeta al lado." "HMI goes back to how it was in $nombre. What's there now isn't deleted: it's kept in a folder next to it.")"

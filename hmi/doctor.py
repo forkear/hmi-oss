@@ -134,7 +134,7 @@ def check_certs() -> Check:
     except (OSError, ValueError, KeyError) as e:
         return Check(T("Certificado"), False, T("no se pudo leer ({0})", e), T("Volvé a correr ./instalar."))
     if left < 30:
-        return Check(T("Certificado"), left > 0, T("vence en {0:.0f} días", left), "Renovalo: ./instalar --certificados", warn=left > 0)
+        return Check(T("Certificado"), left > 0, T("vence en {0:.0f} días", left), T("Hay que renovarlo antes de esa fecha."), warn=left > 0)
     return Check(T("Certificado"), True, T("vence en {0:.0f} días", left))
 
 

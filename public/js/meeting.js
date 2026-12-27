@@ -355,7 +355,7 @@ export function installMeeting(TeamView, k) {
       this._mtCloseTimer = 0;
       if (this._mt.data?.id !== d.id) return;
       const ok = props.filter((p) => p.status === "approved").length;
-      this.d.toast(ok ? T`Listo: ${ok} ${ok === 1 ? "tarea creada" : "tareas creadas"}. Reunión cerrada.` : T("Listo: reunión cerrada."), 3500);
+      this.d.toast(ok ? T`Listo: ${ok} ${ok === 1 ? T("tarea creada") : T("tareas creadas")}. Reunión cerrada.` : T("Listo: reunión cerrada."), 3500);
       this._mtClose(true);
     }, 1800);
   };

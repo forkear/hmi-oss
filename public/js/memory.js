@@ -249,7 +249,7 @@ export class MemoryView {
     if (q !== this.input.value.trim()) return;
     if (error) { this._banner(`⚠ ${error}`, 5000); return; }
     this._light(hits.map((h) => [h.id, h.score]));
-    this._banner(hits.length ? `${hits.length} ${hits.length === 1 ? T("recuerdo parecido") : "recuerdos parecidos"} a «${q}»`
+    this._banner(hits.length ? T`${hits.length} ${hits.length === 1 ? T("recuerdo parecido") : T("recuerdos parecidos")} a «${q}»`
       : T`Nada parecido a «${q}»`, 4000);
   }
 

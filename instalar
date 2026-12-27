@@ -9,6 +9,7 @@
 # 4. Arranca el stack y corre ./hmictl doctor.
 #
 # No instala ni configura servidores de modelos: la HMI se conecta al que ya tengas (http://IP:puerto/v1).
+# In English: ./install (the same installer; every option works in both languages).
 # Opciones: --carpeta DIR (HMI_HOME; por defecto la ya instalada o ~/hmi)  --puerto N (ídem, 8443)  --si (no preguntar)
 #           --idioma es|en (--lang)
 #           --respuestas ARCHIVO.yaml (sin asistente: ver hmi/installer.py, from_answers)
@@ -22,23 +23,28 @@ HMI_HOME="${HMI_HOME:-$(instalado HMI_HOME)}"; HMI_HOME="${HMI_HOME:-$HOME/hmi}"
 PORT="$(instalado HMI_PORT)"; PORT="${PORT:-8443}"
 YES=0
 ANSWERS=""
-while [ $# -gt 0 ]; do
+AYUDA=0; MAL=""
+while [ $# -gt 0 ] && [ -z "$MAL" ]; do
   case "$1" in
-    --carpeta) HMI_HOME="$2"; shift 2 ;;
-    --puerto) PORT="$2"; shift 2 ;;
-    --si|-y) YES=1; shift ;;
-    --idioma|--lang) export HMI_LANG="$2"; shift 2 ;;
-    --respuestas) ANSWERS="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; YES=1; shift 2 ;;
-    -h|--help) sed -n 2,14p "$0"; exit 0 ;;
-    *) echo "opción desconocida: $1" >&2; exit 2 ;;
+    --carpeta|--folder|--puerto|--port|--idioma|--lang|--language|--respuestas|--answers)
+      [ $# -gt 1 ] || { MAL="$1"; break; } ;;
+  esac
+  case "$1" in
+    --carpeta|--folder) HMI_HOME="$2"; shift 2 ;;
+    --puerto|--port) PORT="$2"; shift 2 ;;
+    --si|--yes|-y) YES=1; shift ;;
+    --idioma|--lang|--language) export HMI_LANG="$2"; shift 2 ;;
+    --respuestas|--answers) ANSWERS="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; YES=1; shift 2 ;;
+    -h|--help|--ayuda) AYUDA=1; shift ;;
+    *) MAL="$1" ;;
   esac
 done
 
 . deploy/lib.sh          # colores, cartel e idioma
 # Idioma: el que se pasó, el que ya tenía, o se pregunta (Enter: el del sistema). Después cada persona elige el suyo en la app.
 if [ -z "$IDIOMA" ]; then
-  case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in es*) IDIOMA=es ;; *) IDIOMA=en ;; esac
-  if [ "$YES" != 1 ]; then
+  case "${HMI_SUGERIDO:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}" in es*) IDIOMA=es ;; *) IDIOMA=en ;; esac      # con ./install, inglés
+  if [ "$YES" != 1 ] && [ "$AYUDA" = 0 ] && [ -z "$MAL" ]; then
     [ "$IDIOMA" = es ] && N=1 || N=2
     printf '\n   %sIdioma / Language%s\n     1. Español\n     2. English\n' "$C$B" "$O"
     read -r -p "   [$N] › " r </dev/tty || r=""
@@ -47,6 +53,34 @@ if [ -z "$IDIOMA" ]; then
 fi
 case "$IDIOMA" in es|en) ;; *) echo "idioma / language: es | en" >&2; exit 2 ;; esac
 export HMI_LANG="$IDIOMA"
+if [ "${HMI_SUGERIDO:-}" = en ] && [ "$AYUDA$MAL" != 0 ]; then IDIOMA=en; fi
+if [ -n "$MAL" ]; then echo "$(L "opción desconocida o incompleta: $MAL (mirá ./instalar --ayuda)" "unknown or incomplete option: $MAL (see ./install --help)")" >&2; exit 2; fi
+if [ "$AYUDA" = 1 ]; then
+  if [ "$IDIOMA" = en ]; then cat <<'FIN'
+Installs HMI. You can run it again: it deletes nothing.
+
+  ./install [options]
+
+  --folder DIR          where your data lives (default: the current one, or ~/hmi)
+  --port N              the port to open HMI on (default: the current one, or 8443)
+  --lang es|en          the language of the terminal and of new accounts
+  --yes, -y             don't ask before running commands
+  --answers FILE.yaml   no questions: everything comes from the file
+FIN
+  else cat <<'FIN'
+Instala la HMI. Se puede correr de nuevo: no borra nada.
+
+  ./instalar [opciones]
+
+  --carpeta DIR             dónde viven tus datos (por defecto la de ahora, o ~/hmi)
+  --puerto N                el puerto para abrir la HMI (por defecto el de ahora, u 8443)
+  --idioma es|en            el idioma de la terminal y de las cuentas nuevas
+  --si, -y                  no preguntar antes de correr comandos
+  --respuestas ARCHIVO.yaml sin preguntas: todo sale del archivo
+FIN
+  fi
+  exit 0
+fi
 paso() { printf '\n%s// %s%s%s\n' "$M" "$C$B" "$1" "$O"; }
 ok()   { printf '   %s✓%s %s\n' "$C" "$O" "$1"; }
 aviso(){ printf '   %s!%s %s\n' "$G" "$O" "$1"; }
@@ -56,7 +90,7 @@ correr() {
   printf '   %s$ %s%s\n' "$D" "$*" "$O"
   if [ "$YES" != 1 ]; then
     read -r -p "   $(L "¿Lo corro? [S/n]" "Run it? [Y/n]") " r </dev/tty
-    case "$r" in n|N|no) falla "$(L "cancelado: corrélo vos y volvé a ejecutar ./instalar" "cancelled: run it yourself and then run ./instalar again")" ;; esac
+    case "$r" in n|N|no) falla "$(L "cancelado: corrélo vos y volvé a ejecutar ./instalar" "cancelled: run it yourself and then run ./install again")" ;; esac
   fi
   "$@"
 }
@@ -83,12 +117,12 @@ docker_ok() { docker info >/dev/null 2>&1 && docker compose version >/dev/null 2
 
 paso "Docker"
 if docker_ok; then
-  ok "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null) con Compose"
+  ok "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null) $(L "con" "with") Compose"
 elif [ "$OS" = Darwin ]; then
   if command -v docker >/dev/null 2>&1 && ! docker info >/dev/null 2>&1; then
     if command -v colima >/dev/null 2>&1; then correr colima start
     elif command -v orb >/dev/null 2>&1; then correr orb start
-    else aviso "$(L "Docker está instalado pero no arrancado: abrí Docker Desktop (o el que uses) y volvé a correr ./instalar" "Docker is installed but not running: open Docker Desktop (or the one you use) and run ./instalar again")"; exit 1
+    else aviso "$(L "Docker está instalado pero no arrancado: abrí Docker Desktop (o el que uses) y volvé a correr ./instalar" "Docker is installed but not running: open Docker Desktop (or the one you use) and run ./install again")"; exit 1
     fi
   else
     aviso "$(L "No hay ningún motor de contenedores. Instalo Colima (libre, MIT) con Homebrew." "There's no container engine. Installing Colima (free, MIT) with Homebrew.")"
@@ -111,12 +145,12 @@ else
     *arch*)
       aviso "$(L "Falta Docker." "Docker is missing.")"
       correr $SUDO pacman -S --needed docker docker-compose ;;
-    *) falla "$(L "no sé instalar Docker en $DISTRO: instalalo (con Compose) y volvé a correr ./instalar" "I don't know how to install Docker on $DISTRO: install it (with Compose) and run ./instalar again")" ;;
+    *) falla "$(L "no sé instalar Docker en $DISTRO: instalalo (con Compose) y volvé a correr ./instalar" "I don't know how to install Docker on $DISTRO: install it (with Compose) and run ./install again")" ;;
   esac
   correr $SUDO systemctl enable --now docker
   if ! id -nG | grep -qw docker; then
     correr $SUDO usermod -aG docker "$USER"
-    aviso "$(L "Te sumé al grupo docker: cerrá la sesión, volvé a entrar y corré ./instalar de nuevo." "You were added to the docker group: log out, log back in and run ./instalar again.")"
+    aviso "$(L "Te sumé al grupo docker: cerrá la sesión, volvé a entrar y corré ./instalar de nuevo." "You were added to the docker group: log out, log back in and run ./install again.")"
     exit 0
   fi
 fi
@@ -183,7 +217,7 @@ fi
 if [ "$OS" = Linux ] && [ "${HMI_ACTUALIZADOR:-}" != 1 ] && command -v systemctl >/dev/null 2>&1 && [ -d .git ] \
    && ! deploy/instalar-actualizador.sh --revisar; then
   aviso "$(L "Para poder actualizar desde la app falta un servicio en esta máquina (solo busca e instala versiones de la HMI)." "To update from the app, this machine needs a service (it only looks for and installs HMI versions).")"
-  ( correr $SUDO deploy/instalar-actualizador.sh "$(id -un)" ) || aviso "$(L "sin el servicio, se actualiza con ./hmictl actualizar" "without the service, update with ./hmictl actualizar")"
+  ( correr $SUDO deploy/instalar-actualizador.sh "$(id -un)" ) || aviso "$(L "sin el servicio, se actualiza con ./hmictl actualizar" "without the service, update with ./hmictl update")"
 fi
 # Opcional: detrás de tu nginx, con tu dominio y tu certificado (en vez del certificado propio de la HMI)
 if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then

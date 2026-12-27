@@ -104,6 +104,11 @@ _MARK = re.compile(r"\x00(\d+)\x00")
 
 
 
+def image_prompt() -> str:
+    """Lo que se pregunta cuando mandan una foto sola."""
+    return T("¿Qué ves en esta imagen?")
+
+
 async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefix: str = "") -> None:
     """prefix: contexto oculto que va antes del mensaje (al retomar una charla de otro canal)."""
     said = user_text                         # lo que escribió la persona, para sus notas (people.learn)
@@ -167,7 +172,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
         if image:
             # La foto se describe acá y se descarta: a Hermes solo le llega el texto.
             await hub.broadcast({"type": "looking", "turn": turn.id})
-            question = "" if user_text == IMAGE_PROMPT else user_text
+            question = "" if user_text == image_prompt() else user_text
             summary = await eyes.describe(image, question)
             image = None
             log.info("foto descrita (%d caracteres)", len(summary))
@@ -328,7 +333,6 @@ async def stop_current_turn(timeout: float = 5) -> None:
     await asyncio.wait({turn.task}, timeout=timeout)
 
 
-IMAGE_PROMPT = "¿Qué ves en esta imagen?"
 _DATA_URL = re.compile(r"data:image/(jpeg|png|webp);base64,([A-Za-z0-9+/=]+)")
 
 
@@ -357,7 +361,7 @@ async def start_turn(client: Client, text: str, source: str, image: bytes | None
     """shot: id que el teléfono le puso a su foto; con eso la muestra él mismo (no vuelve por la red)."""
     text = text.strip()[: settings.max_text_chars]
     if not text and image:
-        text = IMAGE_PROMPT
+        text = image_prompt()
     if not text:
         return
     if hub.turn:
