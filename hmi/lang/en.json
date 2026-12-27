@@ -1112,5 +1112,7 @@
  "Al proyecto le falta algo instalado para poder probarlo.": "The project is missing something it needs installed to be tested.",
  "Pedile en un comentario que lo instale y desbloqueala.": "Ask for it to be installed in a comment and unblock it.",
  "Lo que hizo no pasó las pruebas y no pudo corregirlo.": "What it did didn't pass the tests and it couldn't fix it.",
- "Tocá «Desbloquear» para que lo intente de nuevo, o pasásela a otro agente.": "Tap “Unblock” to have it try again, or hand it to another agent."
+ "Tocá «Desbloquear» para que lo intente de nuevo, o pasásela a otro agente.": "Tap “Unblock” to have it try again, or hand it to another agent.",
+ "falta más de una hora y media": "more than an hour and a half to go",
+ "arranca en unos {0} min": "starts in about {0} min"
 }

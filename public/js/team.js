@@ -1813,7 +1813,7 @@ export class TeamView {
         h("span.tv-inprj__i", { html: svg("folder") }), this.projectName(t.project)))] : null,
       h("dt", T("Agente")), h("dd", h("button.tv-link", { type: "button", on: { click: () => p && this.push({ kind: "agent", id: p.id }) } }, this.avatar(p || { id: t.assignee }, "xs"), ` ${display(p || { id: t.assignee || "?" })}`)),
       h("dt", T("Pedida")), h("dd", `${ago(t.created)}${t.created_by ? T` · por ${creator(t.created_by)}` : ""}`),
-      took != null ? [h("dt", T("Tardó")), h("dd", dur(took))] : WORKING.has(t.status) ? [h("dt", T("Trabajando")), h("dd", ago(t.started))] : null,
+      took != null ? [h("dt", T("Tardó")), h("dd", dur(took))] : WORKING.has(t.status) ? [h("dt", T("Trabajando")), h("dd", [ago(t.started), t.now?.usual ? T`suele tardar unos ${t.now.usual} min` : null].filter(Boolean).join(" · "))] : null,
       waitText(t) ? [h("dt", T("Ahora")), h("dd", waitText(t))] : null,
       t.workspace && !t.project ? [h("dt", T("Carpeta")), h("dd.tv-mono", t.workspace.replace(/^\/home\/[^/]+/, "~"))] : null);
     const comments = t.comments || [];

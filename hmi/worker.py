@@ -310,12 +310,17 @@ def doing(task_id: str, status: str) -> dict | None:
             return {"kind": "wait", "text": T("El servicio pidió esperar un poco")}
         if job.step == "check":
             return {"kind": "check", "text": T("Verificando el trabajo")}
-        return {"kind": "work", "text": ""}
+        from . import eta
+        times = eta.usual().get(job.agent) or eta.usual().get("")
+        return {"kind": "work", "text": "", **({"usual": max(1, round(times[0]))} if times else {})}
     if status != "ready":
         return None
-    why, n = (held.get(task_id) or {}).get("text", ""), (_tries().get(task_id) or {}).get("n", 0)
+    from . import eta
+    h = held.get(task_id) or {}
+    why, n = h.get("text", ""), (_tries().get(task_id) or {}).get("n", 0)
     again = T("Intento {0} de {1}", n + 1, RETRIES + 1) if n else ""
-    text = ". ".join(x for x in (again, why) if x)
+    soon = eta.text(h.get("eta"))
+    text = ". ".join(x for x in (again, why, soon[:1].upper() + soon[1:]) if x)
     return {"kind": "wait", "text": text} if text else None
 
 
@@ -463,13 +468,13 @@ def open_slots() -> dict[str, int]:
 def pick(ready: list[dict]) -> list[dict]:
     """Las que pueden arrancar ya: una por agente, y en cada servidor hasta sus lugares libres. De las demás anota en
     `held` qué esperan."""
-    from . import model_down, sharing
+    from . import eta, model_down, sharing
     from .nodes import place, place_of, short_model, NodeError
     from .team_actions import TASK_MODEL
     waiting: dict[str, dict] = {}
 
-    def hold(t: dict, text: str, needs: bool = False) -> None:
-        waiting[t["id"]] = {"text": text, "needs": needs, "since": (held.get(t["id"]) or {}).get("since") or time.time(),
+    def hold(t: dict, text: str, needs: bool = False, by: str = "", url: str = "") -> None:
+        waiting[t["id"]] = {"text": text, "needs": needs, "by": by, "url": url, "since": (held.get(t["id"]) or {}).get("since") or time.time(),
                             "told": (held.get(t["id"]) or {}).get("told", False)}
     slots, busy = open_slots(), running_by_node()
     busy_agents = {j.agent for j in jobs.values()}
@@ -479,7 +484,7 @@ def pick(ready: list[dict]) -> list[dict]:
         if t["id"] in jobs:
             continue
         if a in busy_agents:
-            hold(t, T("{0} está con otra tarea", a.capitalize()))
+            hold(t, T("{0} está con otra tarea", a.capitalize()), by="agent")
             continue
         try:
             now = place(a, t.get("body") or "")
@@ -498,12 +503,19 @@ def pick(ready: list[dict]) -> list[dict]:
                 now, url = {"id": other}, place_of(other)["url"]
         if url and busy.get(url, 0) >= slots.get(url, 1):        # url "": modelo de internet, sin cupo de servidor
             who = ", ".join(x for x in [_who(url), *(o["assignee"].capitalize() for o in out if o["node"] == url)] if x)
-            hold(t, T("Espera lugar en {0}: lo está usando {1}", _server(url), who) if who else T("Espera lugar en {0}", _server(url)))
+            hold(t, T("Espera lugar en {0}: lo está usando {1}", _server(url), who) if who else T("Espera lugar en {0}", _server(url)),
+                 by="place", url=url)
             continue
         busy[url] = busy.get(url, 0) + 1
         busy_agents.add(a)
         out.append({**t, "node": url, "model": now["id"], "moved": moved,
                     "instead": moved or (T("{0}: trabajo con {1}", now["why"], short_model(now["id"])) if now.get("why") else "")})
+    try:
+        now = time.time()
+        for tid, wait in eta.starts(ready, waiting, [{"agent": j.agent, "node": j.node, "started": j.started} for j in list(jobs.values())], now).items():
+            waiting[tid]["eta"] = wait
+    except Exception:  # noqa: BLE001 — es solo una idea de cuánto falta
+        log.exception("trabajador: no pude estimar las esperas")
     held.clear()
     held.update(waiting)
     return out

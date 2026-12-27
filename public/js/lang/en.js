@@ -2370,5 +2370,6 @@ export default {
  "Servidor ocupado": "Server busy",
  "Se repetía el error": "The error kept repeating",
  "Qué pasó": "What happened",
- "Detalle técnico": "Technical detail"
+ "Detalle técnico": "Technical detail",
+ "suele tardar unos {0} min": "usually takes about {0} min"
 };
