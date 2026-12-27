@@ -667,7 +667,6 @@
  "no se pudo verificar el trabajo": "the work couldn't be verified",
  "el trabajo quedó en la rama {0} pero no se pudo integrar al proyecto ({1}): choca con cambios de otra tarea. Reintentala para que lo rehaga sobre lo nuevo.": "the work stayed on branch {0} but couldn't be merged into the project ({1}): it conflicts with another task's changes. Retry it so it's redone on top of the new code.",
  "OpenCode no llegó a trabajar: {0}": "OpenCode did not get to work: {0}",
- "OpenCode tardó más de {0} min": "OpenCode took more than {0} min",
  "se cortó porque {0}": "it was cut short because it {0}",
  "no cambió ningún archivo": "it didn't change any file",
  "la respuesta se cortó por larga": "the answer was cut off for being too long",
@@ -1078,5 +1077,7 @@
  "No coinciden.": "They don't match.",
  "Contraseña guardada: se cerraron sus sesiones abiertas.": "Password saved: their open sessions were closed.",
  "solo un rol «Especial» lleva nombre e ícono propios": "only a “Special” role has its own name and icon",
- "Rol de {0} guardado.": "{0}'s role saved."
+ "Rol de {0} guardado.": "{0}'s role saved.",
+ "se quedó sin tiempo: {0} min": "it ran out of time: {0} min",
+ "Lleva {0} min y sigue avanzando: le doy más tiempo.": "It has been {0} min and it's still making progress: I'm giving it more time."
 }

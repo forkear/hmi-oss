@@ -102,7 +102,7 @@ def test_gives_up_after_max_rounds(monkeypatch, tmp_path):
     monkeypatch.setattr(worker, "model_for", lambda *a: "p/m")
     monkeypatch.setattr(worker, "_watch_loops", lambda *a: None)
     res = worker.run_task(worker.Job(task="t", agent="nova", node=""), {"id": "t", "title": "x", "workspace": str(tmp_path)})
-    assert not res["ok"] and len(n) == worker.MAX_ROUNDS + 1 and "FALLÓ" in res["reason"]
+    assert not res["ok"] and len(n) == worker.SAME_WAY and "FALLÓ" in res["reason"]        # siempre lo mismo: no insiste hasta el final
 
 
 def test_cut_answer_thinks_less_instead_of_repeating(monkeypatch, tmp_path):
@@ -297,3 +297,59 @@ def test_silent_run_is_cut_and_picked_up(monkeypatch, tmp_path):
     job.silent, ticks = False, iter([False, False, True])
     worker._watch_loops(job, str(tmp_path))
     assert not job.silent and killed == ["c"]
+
+
+def _stage(monkeypatch, run):
+    from hmi import opencode_bridge
+    monkeypatch.setattr(opencode_bridge, "run_opencode", run)
+    monkeypatch.setattr(worker, "agent_card", lambda a: {"name": a, "description": "", "soul": "", "role": "dev"})
+    monkeypatch.setattr(worker, "model_for", lambda *a: "p/m")
+    monkeypatch.setattr(worker, "_watch_loops", lambda *a: None)
+
+
+def test_different_problems_get_every_round_and_the_same_one_another_way(monkeypatch, tmp_path):
+    asked, checks = [], iter([["a.js: FALLÓ, 3 failed in 1.2s"], ["a.js: FALLÓ, 3 failed in 9.9s"], ["b.js: FALLÓ"], ["c.js: FALLÓ"]])
+
+    def run(work, model, message, **k):
+        asked.append(message)
+        (Path(work) / "a.js").write_text(str(len(asked)))
+        return {"session": "s1", "text": ["x"], "errors": [], "timed_out": False, "code": 0}
+    _stage(monkeypatch, run)
+    monkeypatch.setattr(worker, "verify", lambda *a: (False, next(checks)))
+    res = worker.run_task(worker.Job(task="t", agent="nova", node=""), {"id": "t", "title": "x", "workspace": str(tmp_path)})
+    assert len(asked) == worker.MAX_ROUNDS + 1 and not res["ok"] and "c.js" in res["sig"]
+    assert [worker.OTHER_WAY in m for m in asked] == [False, False, True, False]         # los segundos no lo hacen distinto
+
+
+def test_out_of_time_twice_stops_and_asks_for_smaller_steps(monkeypatch, tmp_path):
+    asked = []
+
+    def run(work, model, message, **k):
+        asked.append(message)
+        return {"session": "s1", "text": ["x"], "errors": [], "timed_out": True, "code": -9}
+    _stage(monkeypatch, run)
+    res = worker.run_task(worker.Job(task="t", agent="nova", node=""), {"id": "t", "title": "x", "workspace": str(tmp_path)})
+    assert not res["ok"] and len(asked) == 2 and asked[1] == worker.OUT_OF_TIME and "25 min" in res["reason"]
+
+
+def test_moving_means_writing_or_doing_new_things():
+    now, old = 10_000, 10_000 - worker.MOVING - 1
+    look = lambda at, *names: [(at, ("read", n)) for n in names]  # noqa: E731
+    assert worker._moving([(now - 5, ("edit", "a.js"))], now) and worker._moving(look(now - 5, "a", "b", "c"), now)
+    assert not worker._moving([], now) and not worker._moving([(old, ("edit", "a.js"))], now)
+    assert not worker._moving(look(old, "a", "b", "c") + look(now - 5, "a", "b", "c"), now)          # da vueltas sobre lo mismo
+
+
+@pytest.mark.asyncio
+async def test_the_same_failure_twice_goes_to_a_person_and_a_big_request_at_once(home, monkeypatch):
+    from hmi import team_actions
+
+    async def hermes(*args):
+        return ""
+    monkeypatch.setattr(team_actions, "run_hermes", hermes)
+    job, task = worker.Job(task="t_9", agent="nova", node=""), {"id": "t_9"}
+    bad = {"ok": False, "reason": "fallan 3 tests", "report": [], "sig": "fallan # tests"}
+    assert await worker._again(job, task, bad, True) and not await worker._again(job, task, bad, True)
+    assert await worker._again(job, task, {**bad, "sig": "otra cosa"}, True)
+    worker._set_try("t_9", None)
+    assert not await worker._again(job, task, {**bad, "final": True}, True)

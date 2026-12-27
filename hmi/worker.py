@@ -34,7 +34,10 @@ log = logging.getLogger("hmi.worker")
 
 TICK = 5                    # segundos entre vueltas del despachador
 MAX_ROUNDS = 3              # vueltas de corregir después de una verificación fallida
-RUN_TIMEOUT = 25 * 60       # una corrida de OpenCode
+RUN_TIMEOUT = 25 * 60       # una corrida de OpenCode; si a esa altura sigue avanzando, puede llegar hasta MAX_RUN
+MAX_RUN = 60 * 60
+MOVING = 10 * 60            # «sigue avanzando»: escribió algo, o hizo cosas nuevas, en este último rato
+SAME_WAY = 3                # el mismo problema tantas vueltas seguidas: insistir no lo arregla
 SHORT_WAITS = 3             # veces que se le hace caso a un «esperá un momento» antes de cambiar de modelo
 PLACE_WAIT = 600            # esperar lugar en el servidor del modelo que reemplaza al suyo; después vuelve a la cola
 SILENT = 600                # sin ninguna señal de OpenCode: se corta y se retoma
@@ -266,6 +269,8 @@ class Job:
     waiting: bool = False                # cambió de modelo y espera lugar en ese servidor
     folder: str = ""                     # dónde trabaja de verdad: el proyecto o su rama aparte
     step: str = "start"                  # start · work (OpenCode) · check (verificación) · rest (el servicio pidió esperar)
+    run_at: float = 0                    # cuándo empezó esta corrida de OpenCode
+    late: bool = False                   # se cortó por tiempo, y ya no avanzaba
     silent: bool = False                 # se cortó porque OpenCode no daba señales
     think: str = ""                      # pensaba de más y se cortaba: con este nivel sigue la tarea (ver effort.less)
     halted: bool = False                 # la detuvo una persona
@@ -345,9 +350,11 @@ async def _again(job: Job, task: dict, res: dict, branched: bool) -> bool:
     """La tarea no salió: vuelve sola a la cola, con lo hecho guardado. False = ya se intentó bastante: que decida
     una persona. Si lo que faltó fue el modelo no gasta un intento: arranca cuando haya con qué (ver pick)."""
     from .team_actions import run_hermes
-    if job.halted or res["reason"] == "detenida":
+    if job.halted or res["reason"] == "detenida" or res.get("final"):
         return False
     old = _tries().get(task["id"]) or {}
+    if old.get("n") and res.get("sig") and res["sig"] == old.get("sig"):       # otra vez lo mismo: que lo sepa una persona ya
+        return False
     n, waits = old.get("n", 0), old.get("waits", 0)
     if res.get("wait"):
         waits += 1
@@ -358,7 +365,7 @@ async def _again(job: Job, task: dict, res: dict, branched: bool) -> bool:
     if n > RETRIES or waits > MODEL_WAITS:
         return False
     _set_try(task["id"], {"n": n, "waits": waits, "why": res["reason"][:1500], "branch": branched, "fresh": bool(res.get("fresh")),
-                          "think": job.think})
+                          "think": job.think, "sig": res.get("sig") or ""})
     said = "".join(f"{text}\n" for _, text in job.said)
     try:
         await run_hermes("kanban", "reclaim", task["id"])
@@ -642,11 +649,33 @@ def _change_model(job: Job, v: dict, tried: set[str]) -> str:
 
 # ---------------------------------------------------------------- correr y verificar
 
+WRITES = {"edit", "write", "patch", "multiedit", "apply_patch"}
+
+
+def _moving(steps: list[tuple[float, tuple]], now: float) -> bool:
+    """¿Sigue avanzando? steps: [(cuándo, (herramienta, sobre qué))] de lo que fue terminando, en orden."""
+    known, new = set(), 0
+    for at, what in steps:
+        if now - at <= MOVING:
+            if what[0] in WRITES:
+                return True
+            new += what not in known
+        known.add(what)
+    return new >= 3
+
+
+def _alike(problems: list[str]) -> str:
+    """Para saber si dos intentos fallaron igual: el problema sin números (tiempos, renglones, cantidades)."""
+    return re.sub(r"\d+", "#", " | ".join(sorted(set(problems))).lower())[:600]
+
+
 def _watch_loops(job: Job, workspace: str) -> None:
     """Mira los pasos de OpenCode mientras trabaja; si repite la misma acción o no da señales, corta la corrida."""
     from . import live, mcp_server, sandbox, services
     after, looks = 0, 0
     calls: list[tuple] = []
+    steps: list[tuple[float, tuple]] = []
+    given = 0.0                                   # a qué corrida ya se le dio más tiempo
     seen, using = time.time(), {}                 # última señal, y en qué anda cada herramienta
     while not job.stop.wait(10):
         looks += 1
@@ -673,6 +702,16 @@ def _watch_loops(job: Job, workspace: str) -> None:
         for it in items:
             if it.get("kind") == "call" and it.get("status") in ("completed", "error"):
                 calls.append((it.get("tool"), it.get("args")))
+                steps.append((time.time(), calls[-1]))
+        if job.step == "work" and not job.waiting and not job.late and job.run_at and time.time() - job.run_at > RUN_TIMEOUT:
+            if not _moving(steps, time.time()):
+                job.late = True
+                log.warning("trabajador: %s %s: %d min y ya no avanza: lo corto", job.task, job.agent, RUN_TIMEOUT // 60)
+                if job.container:
+                    sandbox.kill(job.container)
+            elif given != job.run_at:
+                given = job.run_at
+                job.say(T("Lleva {0} min y sigue avanzando: le doy más tiempo.", RUN_TIMEOUT // 60))
         tail = calls[-LOOP_TIMES:]
         turns = mcp_server.stuck(job.task)       # cada edición es distinta, pero el problema es el mismo
         if turns >= SAME_FAULT or (len(tail) == LOOP_TIMES and len(set(tail)) == 1):
@@ -748,6 +787,13 @@ y cerrá con el resumen corto."""
 ASKED_FOR = """El trabajo anda, pero al compararlo con el pedido parece que falta esto. Resolvelo ahora. Si algún punto ya está hecho o no se puede, \
 no lo fuerces: decilo claro en tu resumen, con el motivo. Terminá con el resumen corto de todo lo que quedó, contando solo lo que de verdad está:
 """
+OUT_OF_TIME = """Se acabó el tiempo de esta vuelta y no quedó terminado. No sigas por donde venías. Mirá qué quedó hecho en la carpeta (git status, \
+git diff), elegí la parte más chica del pedido que falta, terminala y probala; recién después pasá a la siguiente. Evitá los comandos que tardan \
+o que no terminan solos. Cerrá con el resumen corto de lo que quedó hecho y lo que falta."""
+OTHER_WAY = """
+
+Es la segunda vez seguida que da exactamente este problema: lo que venís probando no lo arregla. Antes de tocar nada, leé el error completo y \
+el archivo que nombra, y pensá otra causa. Después resolvelo de otra forma, más simple."""
 CARRY_ON = """El modelo que venía haciendo esta tarea dejó de responder y seguís vos (o volvió, y seguís). Mirá qué quedó hecho en la carpeta (git
 status, git diff), completá lo que falte del pedido y cerrá con el resumen corto."""
 
@@ -816,15 +862,19 @@ def run_task(job: Job, task: dict) -> dict:
     watcher.start()
     compared, short = False, []
     session, texts, report, ok, round_, tried, waits, quiet = "", [], [], False, 1, {job.model}, 0, 0
+    alike, same = "", 0                      # el último problema, y cuántas vueltas seguidas lleva
     try:
         message = prompt
         while True:
             job.why_stopped = ""
             refused = model_down.Refused(job.model)
-            job.step, job.silent = "work", False
-            res = run_opencode(workspace, job.model, message, session=session, title=task["title"], timeout=RUN_TIMEOUT,
+            job.step, job.silent, job.late, job.run_at = "work", False, False, time.time()
+            res = run_opencode(workspace, job.model, message, session=session, title=task["title"],
+                               timeout=MAX_RUN if sandbox.enabled() else RUN_TIMEOUT,       # antes corta _watch_loops, si no avanza
                                agent="plan" if read_only(card) else "", name=job.container, extra_env=env,
                                variant=variant, give_up=refused, read=skills_at)
+            job.late = bool(job.late or res.get("timed_out"))
+            res["timed_out"] = job.late
             worked = bool(res.get("text") or res.get("tools"))
             kind, detail = ("", "") if job.why_stopped or job.stop.is_set() else _trouble(refused, res)
             job.step = "check"
@@ -860,7 +910,7 @@ def run_task(job: Job, task: dict) -> dict:
                         return {"ok": False, "reason": "detenida", "summary": "", "report": report}
                     report = [job.problem or T("no hubo lugar en el servidor para seguir con otro modelo")]
                     return {"ok": False, "summary": (texts[-1] if texts else "")[:3000], "report": report, "reason": _no_model(job),
-                            "wait": job.lost != "context"}         # no entró en el contexto: esperar no lo arregla
+                            "wait": job.lost != "context", "final": job.lost == "context"}       # no entró en el contexto: esperar no lo arregla
                 env, variant = setup()
                 continue
             if worked and not res.get("errors"):
@@ -873,7 +923,7 @@ def run_task(job: Job, task: dict) -> dict:
             changed = sorted({*changed_files(workspace, before), *(task.get("had") or [])})
             problems = []
             if res.get("timed_out"):
-                problems.append(T("OpenCode tardó más de {0} min", RUN_TIMEOUT // 60))
+                problems.append(T("se quedó sin tiempo: {0} min", max(RUN_TIMEOUT, round(time.time() - job.run_at)) // 60))
             if job.why_stopped:
                 problems.append(T("se cortó porque {0}", job.why_stopped))
             if res.get("errors"):
@@ -898,12 +948,16 @@ def run_task(job: Job, task: dict) -> dict:
                 break
             problems += [r for r in report if FAILED.search(r)]
             log.info("trabajador: %s vuelta %d: %s", task["id"], round_, "; ".join(problems)[:300])
-            if round_ > MAX_ROUNDS or not session:
+            now = _alike(problems)
+            alike, same = now, same + 1 if now == alike else 1
+            if round_ > MAX_ROUNDS or not session or same >= (2 if job.late else SAME_WAY):
                 report = problems + report
                 break
             round_ += 1
             message = ("La verificación automática encontró problemas. Corregilos (son errores reales, no sugerencias) y "
-                       "volvé a contestar con el resumen corto:\n- " + "\n- ".join(problems))
+                       "volvé a contestar con el resumen corto:\n- " + "\n- ".join(problems)) + (OTHER_WAY if same > 1 else "")
+            if job.late:
+                message = OUT_OF_TIME
             if long:                                  # repetirle lo mismo da lo mismo: piensa menos y va por partes
                 message = CUT_SHORT
                 if lower := effort.less(job.agent, job.model, job.think):
@@ -922,6 +976,7 @@ def run_task(job: Job, task: dict) -> dict:
         report = [*report, note]
         final = f"{final[:2000]}\n\n{note}".strip()
     return {"ok": ok, "summary": final[:3000], "report": report,
+            "sig": "" if ok else alike,
             "reason": "" if ok else ("; ".join(report)[:600] or T("no se pudo verificar el trabajo"))}
 
 
