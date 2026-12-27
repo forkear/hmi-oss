@@ -544,7 +544,7 @@ async def ws_endpoint(ws: WebSocket):
                 if mode in NOTIFY_MODES:
                     state.update(team_notify=mode)
                     log.info("equipo: avisos → %s", mode)
-                    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+                    await hub.broadcast(await asyncio.to_thread(team.message))
             elif kind == "settings":
                 client.tts = bool(msg.get("tts"))
             elif kind == "chat":
@@ -696,7 +696,7 @@ async def ws_endpoint(ws: WebSocket):
             elif kind == "summarize_session":
                 asyncio.create_task(summarize_and_continue(client))
             elif kind == "team":
-                asyncio.create_task(send_team(client))
+                asyncio.create_task(send_team(client, str(msg.get("have") or "")[:40]))
             elif kind in ("team_create", "team_delete", "team_restore", "team_purge", "team_assign", "team_task", "team_queue", "team_request",
                           "team_project", "team_project_action", "team_role"):
                 asyncio.create_task(team_do(client, kind, msg))
@@ -886,7 +886,7 @@ async def set_main_model(client: Client, url: str, model: str) -> None:
             return
     await client.send({"type": "main_model", "ok": True, "message": T("Listo: {0} piensa con {1}.", identity.main_label(), nodes_short(m["model"]))})
     await nodes_action(client, "nodes", {})
-    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    await hub.broadcast(await asyncio.to_thread(team.message))
 
 
 async def set_main_name(client: Client, name: str) -> None:
@@ -896,7 +896,7 @@ async def set_main_name(client: Client, name: str) -> None:
         await client.send({"type": "error", "message": T("No pude cambiar el nombre: {0}.", e)})
         return
     await hub.broadcast({"type": "identity", "main_name": identity.main_name(), "agent": agent_info()})
-    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    await hub.broadcast(await asyncio.to_thread(team.message))
 
 
 async def spread_team(client: Client) -> None:
@@ -910,7 +910,7 @@ async def spread_team(client: Client) -> None:
         await client.send({"type": "nodes", "error": str(e)})
         return
     await nodes_action(client, "nodes", {}, T("Listo: ahora pueden trabajar {0} a la vez. Vale desde la próxima tarea.", plan["best"]) if plan["moves"] else "")
-    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    await hub.broadcast(await asyncio.to_thread(team.message))
 
 
 async def memory_add(client: Client, text: str) -> None:
@@ -1005,8 +1005,8 @@ async def memory_restore(client: Client, trash_id: str) -> None:
     await hub.broadcast({"type": "memory_changed"})
 
 
-async def send_team(client: Client) -> None:
-    await client.send({"type": "team", **await asyncio.to_thread(team.team)})
+async def send_team(client: Client, have: str = "") -> None:
+    await client.send(await asyncio.to_thread(team.message, have))
 
 
 _team_lock = asyncio.Lock()
@@ -1390,7 +1390,7 @@ async def project_importing(client: Client, kind: str, msg: dict) -> None:
                                             s("token", 400), s("env", project_import.MAX_ENV + 1))
             message = await project_imported(r, who, msg.get("learn") is not False)
             await client.send({"type": "import_done", "ok": True, "slug": r["slug"], "message": message, "report": r["report"]})
-            await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+            await hub.broadcast(await asyncio.to_thread(team.message))
     except (projects.ProjectError, team_actions.TeamError, members.MembersError) as e:
         await client.send({"type": "import_done", "ok": False, "step": kind, "message": str(e)})
     except Exception as e:  # noqa: BLE001 — que la pantalla no quede esperando
@@ -1514,7 +1514,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
             await client.send({"type": "team_done", "action": kind, "id": done_id, "ok": False, "message": T("falló ({0})", type(e).__name__)})
             return
     await client.send({"type": "team_done", "action": kind, "id": done_id, "ok": True, "message": message})
-    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    await hub.broadcast(await asyncio.to_thread(team.message))
     if kind == "team_request":
         await hub.broadcast(await requests_payload())
 
@@ -1638,7 +1638,7 @@ async def watch_team(every: float = 5) -> None:
                     await run_flow(t, mode)
             await deliver_notices()
             if changes:
-                await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+                await hub.broadcast(await asyncio.to_thread(team.message))
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 — el vigía no puede morir por un error puntual
@@ -1912,7 +1912,7 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
         return
     await client.send({"type": "team_done", "action": kind, "ok": True, "message": message})
     await send_opencode(client, refresh=kind not in ("agent_opencode", "opencode_account_add"))
-    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    await hub.broadcast(await asyncio.to_thread(team.message))
 
 
 _opencode_testing: set[str] = set()
@@ -1997,7 +1997,7 @@ async def voice_service(client: Client, kind: str, msg: dict) -> None:
         return
     await client.send({"type": "voice_service", "ok": True, "message": note})
     await send_voices(client)
-    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    await hub.broadcast(await asyncio.to_thread(team.message))
 
 
 async def stt_server(client: Client, kind: str, msg: dict) -> None:
@@ -2116,7 +2116,7 @@ async def set_agent_voice(client: Client, agent: str, key: str, speaker=None) ->
         await hub.broadcast({"type": "voice_current", "current": voices.current()})
     log.info("voz de %s: %s%s", agent, voices.label(key, spk), f" (hablante {spk})" if spk is not None else "")
     await send_voices(client)
-    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    await hub.broadcast(await asyncio.to_thread(team.message))
     asyncio.create_task(voice_demo(client, key, spk))
 
 

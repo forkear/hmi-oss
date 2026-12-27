@@ -271,7 +271,7 @@ export class TeamView {
     document.body.classList.add("team-open");
     this._leaveTask();
     if (tab) { this.tab = tab; this.stack = []; }
-    this.d.send({ type: "team" });
+    this.d.send({ type: "team", have: this.data?.sig || "" });
     this.d.send({ type: "opencode" });
     if (this.tab === "settings") {                       // lo de cada pantalla, al día
       this.mainAsk = this.spreadAsk = false;
@@ -280,7 +280,7 @@ export class TeamView {
       if (["main", "voices"].includes(this.page)) { this._voxAsked = true; this.d.send({ type: "voices" }); }
     }
     clearInterval(this.timer);
-    this.timer = setInterval(() => this.isOpen && this.d.send({ type: "team" }), 8000);
+    this.timer = setInterval(() => this.isOpen && this.d.send({ type: "team", have: this.data?.sig || "" }), 8000);
     this.render();
   }
 
@@ -340,6 +340,7 @@ export class TeamView {
 
   // ------------------------------------------------------------ datos del servidor
   update(m) {
+    if (m.same) { if (!this.data) return this.d.send({ type: "team" }); m = this.data; }      // no cambió nada: vale lo que ya estaba
     this.data = m;
     // si se está mirando una tarea o un proyecto, pedir su detalle actualizado
     const s = this.screen;
@@ -441,8 +442,12 @@ export class TeamView {
     if (document.activeElement?.tagName === "SELECT" && this.isOpen) this.render(); else this._soft();
   }
 
+  /** Se cambió algo en pantalla antes de que el servidor lo confirme: la próxima vez, que mande todo (si falló, se corrige). */
+  _dirty() { if (this.data) this.data.sig = ""; }
+
   /** Resultado de una acción (team_done). Devuelve true si no hace falta avisar (ya se mostró al tocar). */
   done(m) {
+    this._dirty();
     const o = m.action === "team_task" && m.id ? this.optim.get(m.id) : null;
     if (o && !o.ok) {
       if (m.ok) {                                    // se queda hasta que llegue el equipo actualizado
@@ -524,6 +529,7 @@ export class TeamView {
     add ? cur.add(id) : cur.delete(id);
     const list = [...cur].sort();
     for (const p of [this.projects.get(slug), (this.data?.projects || []).find((x) => x.slug === slug)]) if (p) p.members = list;
+    this._dirty();
     this.d.send({ type: "team_project_action", slug, action: "members", agent: id, add });
     this.render();
   }
@@ -1901,7 +1907,7 @@ export class TeamView {
           : t.started ? this.btn(h("span", { html: T`${svg("eye")} Ver paso a paso qué hizo` }), "tv-btn--wide", () => this.push({ kind: "live", id: t.id })) : null,
         t.error ? this.section(T("Problema"), h("div.tv-block.tv-block--bad", t.error)) : null,
         t.summary ? this.section(t.status === "done" ? T("Resultado") : T("Último avance"), h("div.tv-md.tv-block", { html: renderMarkdown(t.summary) })) : null,
-        this.section(T("Pedido"), h("div.tv-md.tv-block", { html: renderMarkdown(t.body || T("(sin descripción)")) })),
+        this.section(T("Pedido"), t.body == null && !this.tasks.has(t.id) ? skeleton("text", 4) : h("div.tv-md.tv-block", { html: renderMarkdown(t.body || T("(sin descripción)")) })),
         deps,
         comments.length ? this.section(T`Comentarios · ${comments.length}`, h("div.tv-thread", comments.map((c) =>
           h(`div.tv-msg${c.author === "usuario" ? ".is-me" : ""}`, h("span.tv-msg__who", `${c.author === "usuario" ? T("Vos") : c.author} · ${ago(c.at)}`), h("p", c.body))))) : null,
@@ -2287,7 +2293,7 @@ export class TeamView {
     if (!this.drafts.has(key)) this.drafts.set(key, { ...was });
     const st = this.drafts.get(key);
     const save = this.btn(T("Guardar"), "tv-btn--primary", () => { this.d.send({ type: "team_role", look: true, agent: p.id, icon: st.icon, label: st.label.trim() });
-      p.look = { icon: st.icon, label: st.label.trim() }; this.drafts.delete(key); this.render(); });
+      p.look = { icon: st.icon, label: st.label.trim() }; this._dirty(); this.drafts.delete(key); this.render(); });
     const sync = () => { save.disabled = st.label.trim() === was.label && (st.icon || "spark") === (was.icon || "spark"); };
     sync();
     return h("div.tv-look", this.rolePicker(st, sync), h("div.tv-actions", save));

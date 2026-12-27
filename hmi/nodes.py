@@ -18,19 +18,23 @@ La lista de nodos junta los guardados con los que ya usan Hermes (agente princip
 
 from __future__ import annotations
 
+import contextvars
 import ipaddress
 import json
 import logging
 import os
 import re
 import socket
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 
+from . import yamlfile
 from .i18n import T
 from .config import settings
 
@@ -38,6 +42,7 @@ log = logging.getLogger("hmi.nodes")
 
 KINDS = {"llamacpp": "llama.cpp", "ollama": "Ollama", "lmstudio": "LM Studio", "mlx": "MLX", "openai": "Compatible OpenAI"}
 CACHE_TTL = 60
+STALE = 600                 # pasado CACHE_TTL y hasta acá, se usa lo último que se supo y se pregunta de nuevo por detrás
 CHARS_PER_TOKEN = 3.4
 _URL = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~\-/]*)?$")
 
@@ -351,7 +356,7 @@ def _discovered() -> list[Node]:
              if (settings.hermes_home / "profiles").is_dir() else [settings.hermes_home])
     for home in homes:
         try:
-            m = (yaml.safe_load((home / "config.yaml").read_text()) or {}).get("model") or {}
+            m = yamlfile.load(home / "config.yaml").get("model") or {}
         except (OSError, yaml.YAMLError):
             continue
         if str(m.get("base_url") or "").startswith("http"):
@@ -388,18 +393,40 @@ def listing(refresh: bool = False) -> list[Node]:
             by_url[n.url] = n
         elif not by_url[n.url].key and n.key:
             by_url[n.url].key = n.key
-    out = []
+    out, ask = [], []
     for url, n in by_url.items():
         n.id = n.id or node_id(url)
         n.name = n.name or re.sub(r"^https?://", "", base_of(url))
         hit = _cache.get(url)
-        if hit and not refresh and time.time() - hit[0] < CACHE_TTL and hit[1].declared == n.declared:
-            out.append(hit[1])
+        age = time.time() - hit[0] if hit else STALE
+        if not hit or refresh or age >= STALE or hit[1].declared != n.declared:
+            ask.append(n)
+            out.append(n)
             continue
-        probe(n)
-        _cache[url] = (time.time(), n)
-        out.append(n)
+        out.append(hit[1])
+        if age >= CACHE_TTL and url not in _asking:           # uno apagado tarda segundos en no contestar: nadie lo espera
+            _asking.add(url)
+            threading.Thread(target=contextvars.copy_context().run, args=(_again, n, hit), daemon=True).start()
+    if len(ask) == 1:
+        probe(ask[0])
+    elif ask:
+        with ThreadPoolExecutor(min(8, len(ask))) as pool:       # a la vez: se espera al más lento, no a la suma
+            list(pool.map(lambda x: x[0].run(probe, x[1]), [(contextvars.copy_context(), n) for n in ask]))
+    for n in ask:
+        _cache[n.url] = (time.time(), n)
     return out
+
+
+_asking: set[str] = set()
+
+
+def _again(n: Node, old: tuple[float, Node]) -> None:
+    try:
+        probe(n)
+        if _cache.get(n.url) is old:                          # si mientras tanto lo cambiaron o sacaron, esto ya no vale
+            _cache[n.url] = (time.time(), n)
+    finally:
+        _asking.discard(n.url)
 
 
 def find(url: str) -> Node | None:
@@ -575,7 +602,7 @@ def _profile_cfg(agent: str) -> tuple[Path, dict]:
         raise NodeError(T("no existe el subagente «{0}»", agent))
     path = profile_dir(agent) / "config.yaml"
     try:
-        return path, (yaml.safe_load(path.read_text()) or {})
+        return path, yamlfile.load(path)
     except (OSError, yaml.YAMLError) as e:
         raise NodeError(T("no pude leer la configuración de {0}: {1}", agent, e)) from None
 

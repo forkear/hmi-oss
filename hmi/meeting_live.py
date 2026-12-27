@@ -188,7 +188,7 @@ async def _maybe_finished(mt: Meeting) -> bool:
                             T("El proyecto «{0}» quedó terminado: en la reunión nadie propuso nada nuevo y no "
                               "quedan tareas abiertas. Si el usuario quiere seguir, que te cuente qué más hacer (tarea nueva o "
                               "cambio de rumbo) y se reabre solo.", mt.project_name))
-    await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+    await hub.broadcast(await asyncio.to_thread(team.message))
     return True
 
 
@@ -260,7 +260,7 @@ async def run_auto(slug: str, slot: str) -> None:
                            (T("se crearon {0} tareas: {1}.", len(made), names) if made else T("no se creó ninguna tarea."))
                            + (T(" El proyecto quedó terminado.") if finished else T(" El proyecto quedó en reposo.") if rest else ""))
     if made:
-        await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+        await hub.broadcast(await asyncio.to_thread(team.message))
     # lista para escuchar cuando quieran (en el teléfono, yendo al trabajo): aviso con "Escuchar"
     await hub.broadcast_all({"type": "meeting_ready", "project": slug, "project_name": mt.project_name, "id": mt.id,
                              "made": len(made), "pending": sum(1 for p in ranked if p.get("status") == "pending")})
@@ -400,7 +400,7 @@ async def proposal(client: Client, n: int, action: str, edit: dict | None = None
             await hub.broadcast({"type": "meeting_proposals", "id": mt.id, "proposals": meeting.rank(list(mt.proposals)), "dropped": list(mt.dropped)})
             return
         p.update(status="approved", task=r["id"], agent=r["agent"])
-        await hub.broadcast({"type": "team", **await asyncio.to_thread(team.team)})
+        await hub.broadcast(await asyncio.to_thread(team.message))
     else:
         return
     await asyncio.to_thread(_persist, mt, p)

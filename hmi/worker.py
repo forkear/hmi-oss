@@ -483,9 +483,9 @@ def pick(ready: list[dict]) -> list[dict]:
 # ---------------------------------------------------------------- el pedido
 
 def _yaml(path: Path) -> dict:
-    import yaml
+    from . import yamlfile
     try:
-        return yaml.safe_load(path.read_text()) or {}
+        return yamlfile.load(path)
     except (OSError, ValueError):
         return {}
 

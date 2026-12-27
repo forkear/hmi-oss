@@ -406,6 +406,7 @@ export function installSettings(TeamView, k) {
           return h("button.tv-fchip", { type: "button", "aria-pressed": String(uses), disabled: !allowed && !uses, on: { click: () => {
             if (uses && !p.opencode) return this.d.toast(T("Es el modelo predeterminado: para cambiarlo, tocá a este agente en otro modelo."), 5000);
             p.opencode = uses ? "" : id;
+            this._dirty();
             this.d.send({ type: "agent_opencode", agent: p.id, model: p.opencode });
             this.render();
           } } }, this.avatar(p, "sm"), display(p));

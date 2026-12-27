@@ -13,6 +13,8 @@ OpenCode
 from __future__ import annotations
 
 import asyncio
+import functools
+import hashlib
 import json
 import logging
 import os
@@ -23,6 +25,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import yamlfile
 from .i18n import T
 from .config import settings
 from .identity import main_label
@@ -39,8 +42,7 @@ _MODEL = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._:/@+-]+$")
 
 def _yaml(path: Path) -> dict:
     try:
-        import yaml
-        return yaml.safe_load(path.read_text()) or {}
+        return yamlfile.load(path)
     except Exception:  # noqa: BLE001 — archivo ausente o inválido: sin datos
         return {}
 
@@ -100,8 +102,12 @@ def is_paused(row) -> bool:
     return row["status"] == "scheduled" and not (row["scheduled_until"] if "scheduled_until" in keys else None)
 
 
+# buscar claves en el texto de cada tarea es lo que más tarda, y las terminadas ya no cambian
+_redact = functools.lru_cache(maxsize=4096)(redact)
+
+
 def _clip(text, n: int = MAX_TEXT) -> str:
-    text = redact(str(text or "")).strip()
+    text = _redact(str(text or "")).strip()
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
@@ -361,6 +367,19 @@ def _eyes(cfg: dict) -> dict:
 
 _CLASS_HINTS = [("architect", r"arquitect|architect"), ("designer", r"diseñador/?a? 3d|modela.* 3d|3d designer"), ("vision", r"visi[oó]n|capturas|imágenes|screenshot"), ("security", r"seguridad|vulnerab|auditor|security"), ("research", r"investig|busca.*informaci|fuentes|research"),
                 ("dev", r"desarroll|program|opencode|código|develop"), ("writer", r"redact|textos|escrib|writer|copywrit")]
+
+
+# Lo que la lista muestra de una tarea terminada; el pedido, el resultado y los comentarios se piden al abrirla
+_ROW = ("id", "title", "assignee", "status", "created_by", "created", "started", "completed", "project", "took", "runs", "needed", "after", "paused")
+
+
+def message(have: str = "") -> dict:
+    """El equipo para la app. `have`: la firma de lo que esa pantalla ya tiene; si no cambió nada, solo se le avisa."""
+    data = team()
+    data["tasks"] = [{k: t[k] for k in _ROW if t.get(k)} if t.get("status") in FINISHED else t for t in data.get("tasks") or []]
+    now = data.pop("updated", 0)
+    sig = hashlib.sha1(json.dumps(data, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()[:16]
+    return {"type": "team", "sig": sig, "same": True} if have == sig else {"type": "team", "sig": sig, "updated": now, **data}
 
 
 def role_of(p: dict) -> str:
