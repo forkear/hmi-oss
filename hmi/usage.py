@@ -165,9 +165,27 @@ def _slug_of(directory: str) -> str:
     return rel.parts[0] if rel.parts and not rel.parts[0].startswith(".") else ""
 
 
-def _result(status: str, outcome: str, text: str) -> str:
+# Lo que deja escrito el trabajador (worker._again) cuando devuelve sola una tarea que no salió, y lo que queda cuando
+# la detiene una persona: en el tablero, sin esto, se confunden con un reinicio y con un bloqueo del agente.
+_RETRY = re.compile(r"(?:El intento \d+ no salió|Attempt \d+ didn't work)")
+_STOPPED = re.compile(r"^(?:Detenida por el usuario|Stopped by the user)")
+
+
+def _retries(kb) -> dict[str, list[int]]:
+    """tarea → cuándo la HMI la reintentó sola porque el trabajo no salió."""
+    out: dict[str, list[int]] = {}
+    with contextlib.suppress(sqlite3.Error):
+        for r in kb.execute("SELECT task_id, body, created_at FROM task_comments WHERE body LIKE '%intento%' OR body LIKE '%ttempt%'").fetchall():
+            if _RETRY.search(r["body"] or ""):
+                out.setdefault(r["task_id"], []).append(int(r["created_at"]))
+    return out
+
+
+def _result(status: str, outcome: str, text: str, retried: bool = False) -> str:
     """ok, bucle, bloqueada, falló, en curso. «»: la pausó o la cortó una persona o un reinicio (no cuenta)."""
     if (outcome or status) in ("reclaimed", "scheduled"):
+        return "falló" if retried else ""
+    if _STOPPED.match(text.strip()):
         return ""
     from .context_stats import outcome_of
     return outcome_of(status, outcome, text)
@@ -178,14 +196,17 @@ def _sync_runs(con) -> None:
     if kb is None:
         return
     try:
+        again = _retries(kb)
         for r in kb.execute("SELECT r.id, r.task_id, r.profile, r.status, r.outcome, r.started_at, r.ended_at, r.summary, r.error, "
                             "t.title, t.workspace_kind, t.workspace_path FROM task_runs r JOIN tasks t ON t.id = r.task_id "
                             "WHERE r.started_at IS NOT NULL").fetchall():
             work = r["workspace_path"] if r["workspace_kind"] == "dir" else ""
+            ended = r["ended_at"] or 0
+            retried = any(-5 <= at - ended <= 120 for at in again.get(r["task_id"], ()))      # el comentario va enseguida del corte
             con.execute("INSERT OR REPLACE INTO corrida VALUES (?,?,?,?,?,?,?,?,?)",
                         (f"{r['task_id']}:{r['id']}", r["task_id"], r["title"] or "", r["profile"] or "", _slug_of(work or ""), work or "",
                          int(r["started_at"]), int(r["ended_at"]) if r["ended_at"] else None,
-                         _result(r["status"] or "", r["outcome"] or "", f"{r['summary'] or ''} {r['error'] or ''}")))
+                         _result(r["status"] or "", r["outcome"] or "", f"{r['summary'] or ''} {r['error'] or ''}", retried)))
     finally:
         kb.close()
 

@@ -205,3 +205,24 @@ def test_opencode_error_reason_is_kept():
     from hmi.opencode_bridge import parse_events
     e = {"type": "error", "error": {"name": "APIError", "data": {"message": "Conflicting thinking settings"}}}
     assert parse_events([json.dumps(e)])["errors"] == ["Conflicting thinking settings"]
+
+
+def test_an_automatic_retry_is_a_failed_try_but_a_restart_or_a_person_is_not(home):
+    run(home, "solo", 0, 60, "reclaimed"); run(home, "solo", 100, 160)            # no salió: la HMI la reintentó
+    run(home, "luz", 200, 260, "reclaimed"); run(home, "luz", 300, 360)           # se reinició la máquina
+    run(home, "freno", 400, 460, "blocked"); run(home, "freno", 500, 560)         # la detuvo una persona
+    con = sqlite3.connect(home / "hermes" / "kanban.db")
+    con.execute("CREATE TABLE task_comments (id INTEGER PRIMARY KEY, task_id TEXT, author TEXT, body TEXT, created_at INT)")
+    con.execute("INSERT INTO task_comments VALUES (1,'solo','nova','Sigo.\nEl intento 1 no salió: no cambió ningún archivo. Lo reintenta solo.',?)", (NOW + 61,))
+    con.execute("INSERT INTO task_comments VALUES (2,'luz','ana','este intento me gusta',?)", (NOW + 261,))
+    con.execute("UPDATE task_runs SET summary = 'Detenida por el usuario desde el HMI.' WHERE task_id = 'freno' AND outcome = 'blocked'")
+    con.commit(); con.close()
+    usage.sync(True)
+    with usage._db() as con:
+        got = {}
+        for r in con.execute("SELECT task, result FROM corrida ORDER BY started"):
+            got.setdefault(r["task"], []).append(r["result"])
+        from hmi import team_stats
+        nova = team_stats.agents([dict(r) for r in con.execute("SELECT * FROM corrida ORDER BY started")])["nova"]
+    assert got == {"solo": ["falló", "ok"], "luz": ["", "ok"], "freno": ["", "ok"]}
+    assert (nova["tried"], nova["first"], nova["stuck"]) == (3, 2, 1)
