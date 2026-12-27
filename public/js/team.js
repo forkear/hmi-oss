@@ -1799,6 +1799,8 @@ export class TeamView {
     const p = this.person(t.assignee);
     const took = t.started && t.completed ? t.completed - t.started : null;
     const meta = h("dl.tv-meta",
+      t.project ? [h("dt", T("Proyecto")), h("dd", h("button.tv-link", { type: "button", title: T("Ir al proyecto"), on: { click: () => this.push({ kind: "project", id: t.project }) } },
+        h("span.tv-inprj__i", { html: svg("folder") }), this.projectName(t.project)))] : null,
       h("dt", T("Agente")), h("dd", h("button.tv-link", { type: "button", on: { click: () => p && this.push({ kind: "agent", id: p.id }) } }, this.avatar(p || { id: t.assignee }, "xs"), ` ${display(p || { id: t.assignee || "?" })}`)),
       h("dt", T("Pedida")), h("dd", `${ago(t.created)}${t.created_by ? T` · por ${creator(t.created_by)}` : ""}`),
       took != null ? [h("dt", T("Tardó")), h("dd", dur(took))] : WORKING.has(t.status) ? [h("dt", T("Trabajando")), h("dd", ago(t.started))] : null,
@@ -1885,7 +1887,6 @@ export class TeamView {
     return {
       title: T("Tarea"), sub: t.id,
       body: [
-        t.project ? this.projectLink(t.project) : null,
         h("div.tv-taskhead", this.pill(pillOf(t)), h("h1.tv-h1", t.title)),
         t.paused ? h("p.tv-hint", T("Pausada: no se ejecuta hasta que la reanudes. Al reanudarla vuelve a la cola.")) : null,
         t.status === "triage" ? h("p.tv-hint", T("Se trabó dos veces por lo mismo, así que quedó apartada y nadie la va a tomar sola ")
