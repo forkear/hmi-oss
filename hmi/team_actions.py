@@ -221,6 +221,45 @@ def store_role(name: str, role: str) -> None:
     _roles_path().write_text(json.dumps(data, indent=1))
 
 
+# Los que se pueden elegir para un rol propio («Especial»). El dibujo de cada uno está en public/js/roles.js
+ROLE_ICONS = ("spark", "bars", "calc", "scale", "book", "school", "heart", "leaf", "flask", "wrench", "gear", "globe", "megaphone",
+              "chat", "cart", "music", "camera", "game")
+
+
+def _looks() -> dict:
+    try:
+        data = json.loads((settings.data_dir / "agent-looks.json").read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def look_of(name: str) -> dict:
+    """Cómo se muestra un agente con un rol propio: {"icon", "label"} (vacío: el de «Especial»)."""
+    look = _looks().get(name)
+    return look if isinstance(look, dict) else {}
+
+
+def store_look(name: str, icon: str = "", label: str = "") -> None:
+    data = _looks()
+    look = {"icon": icon if icon in ROLE_ICONS else "", "label": " ".join(label.split())[:24]}
+    if any(look.values()):
+        data[name] = look
+    elif data.pop(name, None) is None:
+        return
+    (settings.data_dir / "agent-looks.json").write_text(json.dumps(data, indent=1, ensure_ascii=False))
+
+
+def set_look(name: str, icon: str, label: str) -> str:
+    name = check_name(name)
+    if name not in existing_profiles():
+        raise TeamError(T("ese subagente no existe"))
+    if agent_role(name) != "custom":
+        raise TeamError(T("solo un rol «Especial» lleva nombre e ícono propios"))
+    store_look(name, icon, label)
+    return T("Rol de {0} guardado.", name.capitalize())
+
+
 def custom_soul(name: str, role: str) -> bool:
     """¿Sus instrucciones no son las de fábrica de su rol? (las escribió alguien o vienen de una versión anterior)"""
     try:
@@ -232,7 +271,7 @@ def custom_soul(name: str, role: str) -> bool:
     return not re.fullmatch(base, body)
 
 
-async def create_agent(name: str, role: str, description: str = "", soul: str = "") -> dict:
+async def create_agent(name: str, role: str, description: str = "", soul: str = "", icon: str = "", label: str = "") -> dict:
     """Agente nuevo: su ficha (crew.py), con el servidor del agente principal anotado."""
     import yaml
     from . import crew
@@ -251,6 +290,7 @@ async def create_agent(name: str, role: str, description: str = "", soul: str = 
         raise TeamError(str(e)) from None
     (team_root() / name).mkdir(parents=True, exist_ok=True)
     store_role(name, role)
+    store_look(name, *((icon, label) if role == "custom" else ()))      # si hubo otro con ese nombre, no hereda el suyo
     log.info("equipo: alta de %s (%s)", name, role)
     return {"name": name, "role": role}
 

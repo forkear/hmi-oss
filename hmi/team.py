@@ -290,7 +290,9 @@ def team(home: Path | None = None) -> dict:
             log.exception("equipo: no pude saber con qué trabaja %s", p["id"])
         p["class"] = role_of(p)
         if not p["main"]:
-            from .team_actions import custom_soul
+            from .team_actions import custom_soul, look_of
+            if p["class"] == "custom":
+                p["look"] = look_of(p["id"])
             p["own_soul"] = custom_soul(p["id"], p["class"])
         p["waiting"] = sum(t["status"] in ("blocked", "review", "triage") for t in mine)  # espera una decisión tuya
     from .team_actions import ROLES, SOULS, trash_listing

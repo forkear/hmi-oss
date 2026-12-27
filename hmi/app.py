@@ -1413,7 +1413,8 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
     async with _team_lock:
         try:
             if kind == "team_create":
-                r = await team_actions.create_agent(s("name", 40), s("role", 20), s("description", 400), s("soul", 6000))
+                r = await team_actions.create_agent(s("name", 40), s("role", 20), s("description", 400), s("soul", 6000),
+                                                    s("icon", 20), s("label", 60))
                 message = T("Listo: {0} se sumó al equipo.", r['name'])
             elif kind == "team_delete":
                 name = s("name", 40)
@@ -1430,7 +1431,10 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                 r = await team_actions.restore_agent(s("id", 80))
                 message = T("{0} volvió al equipo.", r['name'])
             elif kind == "team_role":
-                message = await team_actions.set_role(s("agent", 40), s("role", 20))
+                if msg.get("look"):                       # solo cómo se ve su rol: no le cambia las instrucciones
+                    message = await asyncio.to_thread(team_actions.set_look, s("agent", 40), s("icon", 20), s("label", 60))
+                else:
+                    message = await team_actions.set_role(s("agent", 40), s("role", 20))
             elif kind == "team_request":
                 req = team_requests.get(s("id", 40)) or {}
                 busy = req.get("kind") == "baja" and any(

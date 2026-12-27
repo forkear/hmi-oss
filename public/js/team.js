@@ -20,6 +20,7 @@ import { installSettings } from "./settings.js";
 import { can, applyNeeds } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
 import { skeleton } from "./skeleton.js";
+import { AGENT_ROLE, PICK_ICONS, iconOf, roleIcon, roleOf, roleSvg } from "./roles.js";
 
 const STATUS = {
   running: [T("Trabajando"), "run"], claimed: [T("Arrancando"), "run"], ready: [T("En cola"), "wait"], todo: [T("En cola"), "wait"],
@@ -59,8 +60,6 @@ const fileUrl = (slug, path) => `/api/project/${encodeURIComponent(slug)}/file?p
 /** Una tomada puede estar esperando lugar en el servidor o verificándose: lo dice el servidor en `now`, igual para todas las pantallas. */
 const pillOf = (t) => (t.paused ? "paused" : WORKING.has(t.status) && t.now?.kind === "wait" ? "waiting" : WORKING.has(t.status) && t.now?.kind === "check" ? "checking" : t.status);
 const waitText = (t) => (!t.paused && t.now?.kind === "wait" && (WORKING.has(t.status) || t.status === "ready") ? t.now.text : "");
-/** Cómo se nombra el rol con que se dio de alta a cada agente. */
-const AGENT_ROLE = { lead: T("Líder"), dev: T("Desarrollo"), security: T("Seguridad"), research: T("Investigación"), writer: T("Redacción"), vision: T("Visión"), architect: T("Arquitectura"), designer: T("Diseño 3D"), custom: T("Especial") };
 /** Agrupa las tareas en flujos: cada una que espera a otra de la lista va debajo de ella (si espera a varias, debajo
  *  de la que está más abajo en la cadena, para que no se repita). Devuelve [[{t, level, last}], …] en orden. */
 function taskChains(list) {
@@ -652,9 +651,9 @@ export class TeamView {
 
   // ------------------------------------------------------------ piezas
   avatar(p, size = "") {
-    const id = p?.id || "?";
+    const id = p?.id || "?", who = p?.class ? p : this.person(id);       // el color es de cada agente; el dibujo, de su rol
     const a = h(`span.tv-av${size ? `.tv-av--${size}` : ""}${p?.main ? ".is-main" : ""}`, { "aria-hidden": "true" },
-      p?.main ? "★" : (id[0] || "?").toUpperCase());
+      p?.main ? "★" : who?.class ? h("span.tv-av__i", { html: iconOf(who) }) : (id[0] || "?").toUpperCase());
     if (!p?.main) a.style.setProperty("--h", hue(id));
     return a;
   }
@@ -789,7 +788,7 @@ export class TeamView {
 
   /** Un agente en una fila: quién es, su rol y qué está haciendo. `still`: arriba de su ficha (el nombre ya está en la cabecera). */
   agentRow(p, queued, { still = false } = {}) {
-    const role = AGENT_ROLE[p.class] || AGENT_ROLE.custom;
+    const role = roleOf(p);
     const inMeeting = this.meetingActive?.() && (this._mt?.data?.people || []).some((x) => x.id === p.id);
     const doing = p.current && this.allTasks.find((t) => t.id === p.current.id);
     const [state, text] = inMeeting ? ["talk", T("En la reunión")]
@@ -2253,16 +2252,40 @@ export class TeamView {
     const pick = (role) => { this.roleAsk = role ? { id: p.id, role } : null; this.render(); };
     return this.section(T("Rol"),
       h("div.tv-filter.tv-roles", roles.map((r) => h("button.tv-fchip", { type: "button", "aria-pressed": String((ask?.id || p.class) === r.id), disabled: !!p.current || !!this.roleBusy,
-        on: { click: () => pick(r.id === p.class ? null : r.id) } }, AGENT_ROLE[r.id] || r.label))),
+        on: { click: () => pick(r.id === p.class ? null : r.id) } }, h("span.tv-rolei", { html: r.id === "custom" && p.class === "custom" ? iconOf(p) : roleIcon(r.id) }), AGENT_ROLE[r.id] || r.label))),
       p.current ? h("p.tv-hint", T("Está trabajando: se puede cambiar cuando termine.")) : null,
       ask ? h("div.tv-card",
         h("p", h("b", T`${display(p)} pasa a ${AGENT_ROLE[ask.id] || ask.label}`)),
+        ask.description ? h("p", ask.description) : null,
         h("p.tv-hint", ["security", "research"].includes(ask.id) ? T("En el código solo va a leer e informar: no modifica archivos.") : T("Va a poder modificar los archivos de sus proyectos."),
           " ", T("Conserva su nombre, voz, modelo, proyectos e historial.")),
         p.own_soul ? h("p.tv-hint", T("Tiene instrucciones propias o de una versión anterior: se reemplazan por las del rol nuevo (queda una copia).")) : null,
         waiting ? h("p.tv-hint", T`Tiene ${waiting} tareas pendientes de su rol actual: si no van con el nuevo, pasáselas a otro.`) : null,
         h("div.tv-actions", this.btn(T("Cambiar el rol"), "tv-btn--primary", () => { this.roleBusy = true; this.d.send({ type: "team_role", agent: p.id, role: ask.id }); this.render(); }, { disabled: !!this.roleBusy }),
-          this.btn(T("Cancelar"), "", () => pick(null)))) : null);
+          this.btn(T("Cancelar"), "", () => pick(null)))) : p.class === "custom" ? this.agentLook(p) : null);
+  }
+
+  /** Rol propio («Especial»): cómo se llama y con qué ícono se lo reconoce. `st`: {label, icon}. */
+  rolePicker(st, changed = () => {}) {
+    const now = st.icon || "spark";
+    return [
+      field(T("¿Cómo se llama su rol?"), h("input.tv-input", { value: st.label || "", maxLength: 24, placeholder: T("ej. Contabilidad"), autocomplete: "off",
+        on: { input: (e) => { st.label = e.target.value; changed(); } } })),
+      field(T("Ícono"), h("div.tv-icons", { role: "group", "aria-label": T("Ícono") }, PICK_ICONS.map(([id, name]) => h("button.tv-icons__b", { type: "button", title: name, "aria-label": name,
+        "aria-pressed": String(id === now), html: roleSvg(id), on: { click: () => { st.icon = id; this.render(); } } })))),
+    ];
+  }
+
+  /** Cambiarle el nombre y el ícono a un rol propio que ya existe. */
+  agentLook(p) {
+    const key = `look:${p.id}`, was = { label: p.look?.label || "", icon: p.look?.icon || "" };
+    if (!this.drafts.has(key)) this.drafts.set(key, { ...was });
+    const st = this.drafts.get(key);
+    const save = this.btn(T("Guardar"), "tv-btn--primary", () => { this.d.send({ type: "team_role", look: true, agent: p.id, icon: st.icon, label: st.label.trim() });
+      p.look = { icon: st.icon, label: st.label.trim() }; this.drafts.delete(key); this.render(); });
+    const sync = () => { save.disabled = st.label.trim() === was.label && (st.icon || "spark") === (was.icon || "spark"); };
+    sync();
+    return h("div.tv-look", this.rolePicker(st, sync), h("div.tv-actions", save));
   }
 
   dangerZone(p) {
@@ -2561,9 +2584,11 @@ export class TeamView {
         body: [
           field(T("Nombre"), h("input.tv-input", { value: st.name, maxLength: 24, placeholder: T("ej. lucia"), autocomplete: "off", autocapitalize: "none", on: { input: bind("name") } }),
             T("Minúsculas, sin acentos ni espacios.")),
-          field(T("Rol"), h("div.tv-pick.tv-pick--col", roles.map((r) => h("button.tv-option", { type: "button", "aria-pressed": String(r.id === st.role),
+          field(T("Rol"), h("div.tv-pick.tv-pick--col", roles.map((r) => h("button.tv-option.tv-option--role", { type: "button", "aria-pressed": String(r.id === st.role),
             on: { click: () => { st.role = r.id; st.description = r.description; st.soul = ""; this.render(); } } },
-          h("b", r.label), r.description ? h("small", r.description) : null)))),
+          h("span.tv-rolei", { html: r.id === "custom" ? roleSvg(st.icon || "spark") : roleIcon(r.id) }),
+          h("span.tv-option__txt", h("b", r.label), h("small", r.description || T("Un rol tuyo: le ponés nombre, ícono y qué hace."))))))),
+          st.role === "custom" ? this.rolePicker(st) : null,
           field(T`Qué hace (para que ${mainName()} sepa qué encargarle)`, h("textarea.tv-input", { rows: 3, maxLength: 400, value: st.description ?? role.description ?? "", on: { input: bind("description") } })),
           h("details.tv-more", h("summary", T("Personalidad (avanzado)")),
             h("textarea.tv-input", { rows: 8, maxLength: 6000, value: st.soul || (role.soul || "").replaceAll("{name}", st.name || "{name}"), on: { input: bind("soul") } })),
@@ -2573,7 +2598,7 @@ export class TeamView {
           const name = (st.name || "").trim().toLowerCase();
           if (!/^[a-z][a-z0-9-]{1,23}$/.test(name)) return this.d.toast(T("Nombre: minúsculas, números y guiones; empieza con letra (2 a 24)."));
           this.busy = true; this.render();
-          this.d.send({ type: "team_create", name, role: st.role, description: st.description ?? role.description, soul: (st.soul || "").replaceAll("{name}", name) });
+          this.d.send({ type: "team_create", name, role: st.role, description: st.description ?? role.description, icon: st.icon || "", label: (st.label || "").trim(), soul: (st.soul || "").replaceAll("{name}", name) });
         }, { disabled: this.busy }),
       };
     }

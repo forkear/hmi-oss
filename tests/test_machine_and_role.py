@@ -77,3 +77,26 @@ def test_not_while_working_nor_to_an_unknown_role(agent):
     assert A.stored_role("orion") == "dev"
     from hmi.users import allowed
     assert allowed("dueno", "team_role") and not allowed("lider", "team_role")
+
+
+def test_own_role_has_name_and_icon(agent):
+    from hmi.team import role_of
+    with pytest.raises(A.TeamError, match="Especial"):                       # los roles fijos ya tienen los suyos
+        A.set_look("orion", "calc", "Cuentas")
+    A.store_role("orion", "custom")
+    soul = (crew.dir_of("orion") / "SOUL.md").read_text()
+    A.set_look("orion", "calc", "  Conta\n bilidad general de la casa ")
+    assert A.look_of("orion") == {"icon": "calc", "label": "Conta bilidad general de"}
+    assert (crew.dir_of("orion") / "SOUL.md").read_text() == soul and role_of({"id": "orion"}) == "custom"
+    A.set_look("orion", "<svg>", "")
+    assert A.look_of("orion") == {}                                          # un ícono que no está en la lista no entra
+
+
+def test_icons_are_the_same_in_the_app_and_the_server():
+    import re
+    from pathlib import Path
+    s = (Path(__file__).parent.parent / "public/js/roles.js").read_text()
+    drawn = set(re.findall(r"^  (\w+): '<", s, re.M))
+    assert tuple(re.findall(r'\["(\w+)", T\(', s)) == A.ROLE_ICONS and set(A.ROLE_ICONS) <= drawn
+    used = dict(re.findall(r'(\w+): "(\w+)"', s.split("ROLE_ICON = {")[1].split("}")[0]))
+    assert set(A.ROLES) <= set(used) and set(used.values()) <= drawn

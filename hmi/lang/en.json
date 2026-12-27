@@ -1076,5 +1076,7 @@
  "Muy corta.": "Too short.",
  "Repetila: ": "Repeat it: ",
  "No coinciden.": "They don't match.",
- "Contraseña guardada: se cerraron sus sesiones abiertas.": "Password saved: their open sessions were closed."
+ "Contraseña guardada: se cerraron sus sesiones abiertas.": "Password saved: their open sessions were closed.",
+ "solo un rol «Especial» lleva nombre e ícono propios": "only a “Special” role has its own name and icon",
+ "Rol de {0} guardado.": "{0}'s role saved."
 }

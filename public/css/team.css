@@ -689,6 +689,22 @@ button.tv-card:active, button.tv-row:active { background: rgba(30, 44, 78, 0.95)
 .tv-inprj:hover .tv-inprj__n { text-decoration: underline; }
 .tv-inprj.is-none { color: var(--muted); cursor: default; }
 
+/* íconos de los roles: en el círculo de cada agente, en la lista de roles y para elegir */
+.tv-av__i { display: grid; place-items: center; }
+.tv-av .tv-i { width: 1.35em; height: 1.35em; }
+.tv-rolei { flex: none; display: grid; place-items: center; color: var(--cyan); }
+.tv-rolei .tv-i { width: 18px; height: 18px; }
+.tv-option--role { flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px; }
+.tv-option--role .tv-rolei { width: 38px; height: 38px; border: 1px solid rgba(0, 240, 255, 0.3); border-radius: 50%; background: rgba(0, 240, 255, 0.06); }
+.tv-option--role .tv-rolei .tv-i { width: 21px; height: 21px; }
+.tv-option__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.tv-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px; }
+.tv-icons__b { height: 46px; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--panel-2); color: var(--muted); cursor: pointer; }
+.tv-icons__b .tv-i { width: 22px; height: 22px; }
+.tv-icons__b:hover { border-color: var(--stroke-hi); color: var(--text); }
+.tv-icons__b[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); background: rgba(0, 240, 255, 0.12); box-shadow: inset 0 0 0 1px var(--cyan); }
+.tv-look { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+
 /* tareas a medio armar: volver a ellas */
 .tv-pend__row { display: flex; align-items: center; gap: 8px; }
 .tv-pend__row .tv-row { flex: 1; min-width: 0; }
