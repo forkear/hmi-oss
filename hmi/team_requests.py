@@ -221,13 +221,15 @@ def _one(text, n: int = 160) -> str:
     return text if len(text) <= n else text[: n - 1] + "…"
 
 
-def change_text(t: dict) -> str:
+def change_text(t: dict, plain: bool = False) -> str:
+    """plain: para una persona, sin el motivo técnico (el agente principal lo recibe entero)."""
     verb = T(NOTABLE[t["status"]])
     extra = ""
     if t["status"] == "done" and t.get("summary"):
         extra = ": " + _one(t["summary"])
     elif t["status"] == "blocked" and (t.get("error") or t.get("summary")):
-        extra = ": " + _one(t.get("error") or t.get("summary"))
+        easy = plain and t.get("plain")
+        extra = ": " + (f"{easy['what']} {easy['do']}" if easy else _one(t.get("error") or t.get("summary")))
     return T("{0} {1} la tarea «{2}» ({3}){4}", t["assignee"], verb, t["title"], t["id"], extra)
 
 

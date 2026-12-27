@@ -2368,5 +2368,7 @@ export default {
  "En otro de tus servidores, nunca en internet. Con el mismo modelo se hace siempre.": "On another of your servers, never on the internet. With the same model it's always done.",
  " · de a {0}, y uno más cuando nadie charla": " · {0} at a time, plus one more when nobody is chatting",
  "Servidor ocupado": "Server busy",
- "Se repetía el error": "The error kept repeating"
+ "Se repetía el error": "The error kept repeating",
+ "Qué pasó": "What happened",
+ "Detalle técnico": "Technical detail"
 };

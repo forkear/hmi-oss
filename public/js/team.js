@@ -722,7 +722,7 @@ export class TeamView {
     const deps = nested ? [t.waits > 1 ? T`↑ espera a esta y ${t.waits - 1} más` : T("↑ espera a la de arriba")]
       : [t.waits ? T`⛓ espera ${t.waits === 1 ? T("a otra tarea") : T`a ${t.waits} tareas`}` : null,
         t.needed ? `⛓ ${t.needed === 1 ? T("otra la espera") : T`${t.needed} la esperan`}` : null];
-    const meta = [showAgent ? display(p || { id: t.assignee || "?" }) : null, showProject && t.project ? this.projectName(t.project) : null, when(t), waitText(t), ...deps]
+    const meta = [showAgent ? display(p || { id: t.assignee || "?" }) : null, showProject && t.project ? this.projectName(t.project) : null, t.plain?.what || when(t), waitText(t), ...deps]
       .filter(Boolean).join(" · ");
     return h(`button.tv-row.tv-row--${(STATUS[pillOf(t)] || [])[1] || "muted"}`, { type: "button", on: { click: () => this.push({ kind: "task", id: t.id }) } },
       showAgent ? this.avatar(p || { id: t.assignee }, "sm") : null,
@@ -1905,8 +1905,11 @@ export class TeamView {
         WORKING.has(t.status) ? this.btn(h("span", { html: T`${svg("eye")} Ver en vivo qué está haciendo` }), "tv-btn--add tv-btn--wide tv-live-btn",
           () => this.push({ kind: "live", id: t.id }))
           : t.started ? this.btn(h("span", { html: T`${svg("eye")} Ver paso a paso qué hizo` }), "tv-btn--wide", () => this.push({ kind: "live", id: t.id })) : null,
-        t.error ? this.section(T("Problema"), h("div.tv-block.tv-block--bad", t.error)) : null,
-        t.summary ? this.section(t.status === "done" ? T("Resultado") : T("Último avance"), h("div.tv-md.tv-block", { html: renderMarkdown(t.summary) })) : null,
+        // trabada: qué pasó y qué hacer, en simple; lo que dijo el sistema queda a un toque
+        t.plain ? this.section(T("Qué pasó"), h("div.tv-block.tv-why", h("b", t.plain.what), h("p", t.plain.do),
+          h("details.tv-more", h("summary", T("Detalle técnico")), h("p.tv-mono", [...new Set([t.error, t.summary].filter(Boolean))].join("\n\n"))))) : null,
+        t.error && !t.plain ? this.section(T("Problema"), h("div.tv-block.tv-block--bad", t.error)) : null,
+        t.summary && !t.plain ? this.section(t.status === "done" ? T("Resultado") : T("Último avance"), h("div.tv-md.tv-block", { html: renderMarkdown(t.summary) })) : null,
         this.section(T("Pedido"), t.body == null && !this.tasks.has(t.id) ? skeleton("text", 4) : h("div.tv-md.tv-block", { html: renderMarkdown(t.body || T("(sin descripción)")) })),
         deps,
         comments.length ? this.section(T`Comentarios · ${comments.length}`, h("div.tv-thread", comments.map((c) =>

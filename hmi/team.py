@@ -25,7 +25,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import yamlfile
+from . import plain, yamlfile
 from .i18n import T
 from .config import settings
 from .identity import main_label
@@ -112,6 +112,12 @@ def _clip(text, n: int = MAX_TEXT) -> str:
 
 
 FINISHED = ("done", "archived")
+STUCK = ("blocked", "triage")
+
+
+def _why(run, task) -> str:
+    """Con qué motivo se trabó: lo que quedó en su última ejecución o en la tarea."""
+    return str((run["error"] or run["summary"] if run else "") or task["last_failure_error"] or "")
 
 
 def _has_links(con) -> bool:
@@ -193,6 +199,7 @@ def tasks(home: Path | None = None, limit: int = 40) -> list[dict]:
                 "summary": _clip((run["summary"] if run else None) or r["result"] or ""),
                 "error": _clip((run["error"] if run else None) or r["last_failure_error"] or "", 400),
                 "outcome": run["outcome"] if run else None, "took": took, "runs": runs,
+                "plain": plain.explain(_why(run, r)) if r["status"] in STUCK else None,
                 "waits": waits.get(r["id"], 0), "needed": needed.get(r["id"], 0), "after": after.get(r["id"], []),
                 "comments": [{"author": c["author"], "body": _clip(c["body"], 300), "at": c["created_at"]}
                              for c in comments]})
@@ -234,6 +241,7 @@ def task_detail(task_id: str, home: Path | None = None) -> dict | None:
             "project": project_of(r["workspace_path"]) if r["workspace_kind"] == "dir" else None,
             "summary": _clip((last["summary"] if last else None) or r["result"] or "", 6000),
             "error": _clip((last["error"] if last else None) or r["last_failure_error"] or "", 2000),
+            "plain": plain.explain(_why(last, r)) if r["status"] in STUCK else None,
             "comments": [{"author": c["author"], "body": _clip(c["body"], 2000), "at": c["created_at"]} for c in comments],
             "runs": [{"id": x["id"], "status": x["status"], "outcome": x["outcome"], "started": x["started_at"],
                       "ended": x["ended_at"], "summary": _clip(x["summary"], 400), "error": _clip(x["error"], 300)}

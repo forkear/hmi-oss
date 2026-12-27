@@ -1629,6 +1629,8 @@ async def watch_team(every: float = 5) -> None:
                 text = team_requests.change_text(t) + (f" [commit {commit} en {t['project']}]" if commit else "") \
                     + (T(" — ojo: cambió código sin usar OpenCode") if no_oc else "")
                 await asyncio.to_thread(team_requests.add_news, text)
+                if t.get("plain"):
+                    text = await asyncio.to_thread(team_requests.change_text, t, True)
                 await hub.broadcast({"type": "team_event", "text": text, "task": t["id"], "status": t["status"],
                                      "project": t.get("project"), "commit": commit, "notify": mode})
                 if mode != "off" and t["status"] in ("done", "blocked", "triage", "review"):
