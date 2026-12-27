@@ -321,11 +321,10 @@ function openTask(id) {
   teamView.push({ kind: "task", id });
 }
 
-/** Volver a escuchar una reunión guardada (una automática que quedó lista, o una de las anteriores). */
-function openReplay(project, id) {
+/** Ver una reunión guardada (una automática que quedó lista), o escucharla de una. */
+function openMinute(project, id, opts) {
   setSection("team");
-  teamView.push({ kind: "meeting" });
-  send({ type: "meeting_replay", project, id });
+  teamView.openMinute(project, id, opts);
 }
 
 // ---------------------------------------------------------------- avisos en el teléfono (Web Push)
@@ -338,7 +337,7 @@ if ("serviceWorker" in navigator) {
 }
 function openFromNotice(d) {
   if (d.kind === "system") { setSection("more", "sys"); return; }
-  if (d.kind === "meeting" && d.id) openReplay(d.project || "", d.id);
+  if (d.kind === "meeting" && d.id) openMinute(d.project || "", d.id);
   else if (d.task) openTask(d.task);
 }
 function b64urlToBytes(s) {
@@ -937,7 +936,7 @@ const handlers = {
   meeting_ready(m) {
     notify({ kind: "team", title: T`La reunión de ${m.project_name || T("el equipo")} está lista`,
       body: `${m.made ? T`${m.made} tareas creadas solas. ` : ""}${m.pending ? T`${m.pending} propuestas para decidir.` : ""}`.trim() || T("Escuchala cuando quieras."),
-      action: { label: T("Escuchar"), run: () => openReplay(m.project, m.id) }, ms: 15000 });
+      action: { label: T("Escuchar"), run: () => openMinute(m.project, m.id, { play: true }) }, ms: 15000 });
   },
   meeting_voice(m) { toast(m.message, 5000); teamView.onMeeting(m); },
   // Un Dueño le cambió el rol: vale ya, sin volver a entrar.
@@ -2156,6 +2155,7 @@ handlers.team_live = (m) => teamView.onLive(m);
 for (const t of ["meeting", "meeting_line", "meeting_phase", "meeting_proposals", "meeting_listen", "meeting_error", "meeting_minutes", "meeting_saved"]) {
   handlers[t] = (m) => teamView.onMeeting(m);
 }
+for (const t of ["meeting_view", "meeting_clip", "meeting_changed"]) handlers[t] = (m) => teamView.onMinutes(m);
 handlers.meeting_schedule = (m) => teamView.onProjectAuto(m);
 handlers.meeting_schedule_draft = (m) => teamView.onProjectAuto(m);
 handlers.project_rumbo = (m) => teamView.onProjectAuto(m);
@@ -2911,7 +2911,7 @@ async function init() {
       history.replaceState(null, "", location.pathname);
       setTimeout(() => {
         if (hm[1] === "tarea") openTask(decodeURIComponent(hm[2]));
-        else { const [p, id] = hm[2].split(":").map(decodeURIComponent); openReplay(p, id); }
+        else { const [p, id] = hm[2].split(":").map(decodeURIComponent); openMinute(p, id); }
       }, 1500);
     }
     if (!me.configured) el.loginError.textContent = T("Falta configurar la contraseña en el servidor.");

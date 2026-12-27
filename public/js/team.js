@@ -12,6 +12,7 @@ import { renderMarkdown, renderMarkdownDoc, headingSlug } from "./markdown.js";
 import { toolName } from "./monitor.js";
 import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
+import { installMinutes } from "./minutes.js";
 import { installSkills } from "./skills.js";
 import { installVoices } from "./voices.js";
 import { installUsage } from "./usage.js";
@@ -558,6 +559,7 @@ export class TeamView {
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
       doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
+      minutes: () => this.vMinutes(s), minute: () => this.vMinute(s),
     }[s.kind];
     const out = fn ? fn() : { title: T("Equipo"), body: [] };
     // misma pantalla redibujada (sondeo cada 8 s, detalle que llega…): quedarse donde estaba el scroll
@@ -605,6 +607,7 @@ export class TeamView {
 
   /** La cara y la memoria del agente principal viven en main.js: se prestan a su pantalla mientras está a la vista. */
   _borrowed(open = true) {
+    this._mnLeave(open);
     for (const x of [this.d.face, this.d.memory]) x?.sync(open && this.body.contains(x.box));
   }
 
@@ -1367,6 +1370,7 @@ export class TeamView {
     const acts = [
       this.subagents.length && !p.archived && can("meeting_start") ? tile("button", "people", T("Reunión"), T("hablar ahora"),
         { type: "button", on: { click: () => { this._mtForm = null; this.push({ kind: "meeting", project: slug, fresh: true }); } } }) : null,
+      tile("button", "chat", T("Anteriores"), T("qué se habló"), { type: "button", "aria-label": T("Reuniones anteriores"), on: { click: () => this.push({ kind: "minutes", id: slug }) } }),
       this.subagents.length && !p.archived && can("team_project_action") ? tile("button", "clock", T("Automáticas"), this.meetSummary(slug, true),
         { type: "button", "aria-label": T`Reuniones automáticas: ${this.meetSummary(slug, true)}`, on: { click: () => this.openMeetSettings(slug) } }) : null,
       can("project_file") ? tile("a", "download", T("Descargar"), T("todo en un ZIP"), { href: `/api/project/${encodeURIComponent(slug)}/zip`, download: `${slug}.zip`, on: { click: () => this.d.toast(T("Armando el ZIP: la descarga empieza sola.")) } }) : null,
@@ -2776,6 +2780,7 @@ function size(n) {
 }
 
 installMeeting(TeamView, { h, svg, display, hue, mainName });
+installMinutes(TeamView, { h, svg, display });
 installVoices(TeamView, { h, svg, display, mainName, field });
 installUsage(TeamView, { h, svg, display });
 installCrew(TeamView, { h, svg, display, ago });

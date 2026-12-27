@@ -1,6 +1,6 @@
 """Minutas de las reuniones del equipo: lo que queda de cada reunión para que la siguiente no repita lo mismo.
 
-Se guarda el resultado, no la charla: fecha, participantes, una minuta corta, qué tareas se repasaron (con el
+Se guarda la fecha, los participantes, lo que dijo cada uno, una minuta corta, qué tareas se repasaron (con el
 estado que tenían) y cada propuesta con su decisión (aprobada → tarea, descartada, sin decidir).
 Un archivo por tema: data/meetings/<proyecto>.json, o _equipo.json para las reuniones de todo el equipo.
 """
@@ -19,7 +19,7 @@ from .i18n import T
 from .config import settings
 
 TEAM_KEY = "_equipo"
-KEEP = 30                     # minutas por tema
+KEEP = 200                    # reuniones por tema: es la historia del proyecto, y son textos chicos
 _lock = threading.Lock()
 
 
@@ -93,6 +93,43 @@ def forget(project: str) -> None:
 def listing(project: str) -> list[dict]:
     """Para la pantalla: de la más nueva a la más vieja."""
     return list(reversed(load(project)))
+
+
+def _lead(summary: str) -> str:
+    """La primera frase de la minuta, para reconocer la reunión en la lista."""
+    first = next((ln for ln in (summary or "").splitlines() if ln.strip()), "")
+    first = re.sub(r"^[\s\-*•#]+", "", first).strip()
+    return first if len(first) <= 160 else first[:159].rsplit(" ", 1)[0] + "…"
+
+
+def _tally(m: dict, states: dict[str, dict]) -> dict:
+    """Cómo quedaron sus propuestas, y cuántas de las aprobadas ya están hechas."""
+    ps = m.get("proposals") or []
+    out = {st: sum(p.get("status") == st for p in ps) for st in ("approved", "discarded", "pending")}
+    done = sum(states.get(p.get("task") or "", {}).get("status") == "done" for p in ps if p.get("status") == "approved")
+    return {"total": len(ps), **out, "done": done}
+
+
+def heads(project: str) -> list[dict]:
+    """La lista de reuniones, de la más nueva a la más vieja: lo justo para reconocer cada una (la charla va aparte)."""
+    from . import team
+    ms = load(project)
+    states = team.brief([p["task"] for m in ms for p in m.get("proposals") or [] if p.get("task")])
+    return [{"id": m.get("id"), "date": m.get("date"), "auto": bool(m.get("auto")), "participants": m.get("participants") or [],
+             "lead": _lead(m.get("summary") or ""), "tally": _tally(m, states), "talk": bool(m.get("lines"))} for m in reversed(ms)]
+
+
+def view(project: str, minute_id: str) -> dict:
+    """Una reunión entera, con cómo están hoy sus tareas y cuáles son la anterior y la siguiente."""
+    from . import team
+    ms = load(project)
+    i = next((i for i, m in enumerate(ms) if m.get("id") == minute_id), None)
+    if i is None:
+        return {"minute": None}
+    m = ms[i]
+    states = team.brief([*(p["task"] for p in m.get("proposals") or [] if p.get("task")), *(m.get("covered") or {})])
+    near = lambda k: {"id": ms[k].get("id"), "date": ms[k].get("date")} if 0 <= k < len(ms) else None  # noqa: E731
+    return {"minute": {**m, "tally": _tally(m, states)}, "tasks": states, "prev": near(i - 1), "next": near(i + 1)}
 
 
 # ------------------------------------------------------------ lo que sabe la próxima reunión

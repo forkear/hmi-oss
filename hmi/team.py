@@ -135,6 +135,27 @@ def _related(con, task_id: str, side: str) -> list[dict]:
              "created": r["created_at"], "started": r["started_at"], "completed": r["completed_at"]} for r in rows]
 
 
+def brief(ids: list[str], home: Path | None = None) -> dict[str, dict]:
+    """{id: título y estado} de esas tareas, también las archivadas. Las que se borraron no aparecen."""
+    ids = list(dict.fromkeys(ids))
+    con = _db(home or settings.hermes_home) if ids else None
+    if con is None:
+        return {}
+    try:
+        out = {}
+        for i in range(0, len(ids), 500):                # SQLite acepta una cantidad limitada de valores por consulta
+            part = ids[i:i + 500]
+            for r in con.execute(f"SELECT id, title, status, completed_at FROM tasks WHERE id IN ({','.join('?' * len(part))})", part):
+                done = r["status"] == "archived" and r["completed_at"]          # se hizo y después se guardó
+                out[r["id"]] = {"title": _clip(r["title"], 200), "status": "done" if done else r["status"]}
+        return out
+    except sqlite3.Error as e:
+        log.warning("kanban: %s", e)
+        return {}
+    finally:
+        con.close()
+
+
 def dependents(ids: list[str], home: Path | None = None) -> list[dict]:
     """Tareas sin terminar (fuera de `ids`) que esperan a alguna de `ids`."""
     con = _db(home or settings.hermes_home)

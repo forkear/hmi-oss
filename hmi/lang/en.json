@@ -1146,5 +1146,7 @@
  "aprobada la {0}": "approved number {0}",
  "descartada la {0}": "discarded number {0}",
  "Listo: {0}.": "Done: {0}.",
- "¿Qué ves en esta imagen?": "What do you see in this image?"
+ "¿Qué ves en esta imagen?": "What do you see in this image?",
+ "tarea creada": "task created",
+ "tareas creadas": "tasks created"
 }
