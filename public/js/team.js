@@ -13,6 +13,7 @@ import { toolName } from "./monitor.js";
 import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
 import { installMinutes } from "./minutes.js";
+import { IDEAS, installIdeas } from "./ideas.js";
 import { installSkills } from "./skills.js";
 import { installVoices } from "./voices.js";
 import { installUsage } from "./usage.js";
@@ -534,7 +535,7 @@ export class TeamView {
     this.d.send({ type: "team_project_action", slug, action: "members", agent: id, add });
     this.render();
   }
-  projectName(slug) { return (this.data?.projects || []).find((p) => p.slug === slug)?.name || slug; }
+  projectName(slug) { return slug === IDEAS ? T("Ideas para proyectos nuevos") : (this.data?.projects || []).find((p) => p.slug === slug)?.name || slug; }
   /** Lo que espera una decisión: en el Equipo, las solicitudes (altas, bajas, rumbo); en Tareas, las tareas. */
   attention() { return this.requests.length; }
   waiting() { return this.allTasks.filter((t) => needsYou(t)).length; }
@@ -886,6 +887,7 @@ export class TeamView {
     return {
       title: T("Proyectos"), sub: all.length ? T`${all.length} en ~/equipo/proyectos` : null,
       body: [
+        this.projArchived ? null : this.ideasLink(),
         all.length ? seg : null,
         all.length && !this.projArchived ? this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "tv-btn--wide", () => this.openImport(), { needs: "import_clone" }) : null,
         show.length ? h("div.tv-list.tv-prjs", show.map(row))
@@ -2781,6 +2783,7 @@ function size(n) {
 
 installMeeting(TeamView, { h, svg, display, hue, mainName });
 installMinutes(TeamView, { h, svg, display });
+installIdeas(TeamView, { h, svg, display, mainName, grow });
 installVoices(TeamView, { h, svg, display, mainName, field });
 installUsage(TeamView, { h, svg, display });
 installCrew(TeamView, { h, svg, display, ago });

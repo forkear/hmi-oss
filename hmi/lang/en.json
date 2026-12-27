@@ -1148,5 +1148,21 @@
  "Listo: {0}.": "Done: {0}.",
  "¿Qué ves en esta imagen?": "What do you see in this image?",
  "tarea creada": "task created",
- "tareas creadas": "tasks created"
+ "tareas creadas": "tasks created",
+ "Idea del equipo que aprobaste en una reunión": "The team's idea you approved in a meeting",
+ "no hay agentes para hacerlo": "there are no agents to do it",
+ "El usuario aprobó la idea «{0}»: ya es un proyecto ({1}) con {2} tareas encargadas, y el equipo sigue solo hasta terminarlo.": "The user approved the idea “{0}”: it's now a project ({1}) with {2} tasks assigned, and the team carries on by itself until it's finished.",
+ "Nadie propuso nada que valga la pena.": "Nobody proposed anything worthwhile.",
+ "Funciones que no hagan falta para el objetivo.": "Features that aren't needed for the goal.",
+ "contá un poco más": "tell a bit more",
+ "idea de otra reunión": "idea from another meeting",
+ "Todavía se está escribiendo su plan: probá en unos segundos.": "Its plan is still being written: try again in a few seconds.",
+ "Hace lo que dice el objetivo y se puede probar sin errores.": "It does what the goal says and can be tried without errors.",
+ "tuvo menos votos": "it got fewer votes",
+ "Primera versión que se pueda probar": "First version that can be tried",
+ "No se pudo crear el proyecto «{0}»: {1}": "Couldn't create the project “{0}”: {1}",
+ "un proyecto que ya hay": "an existing project",
+ "Armá una primera versión simple de «{0}»: {1} Tiene que poder abrirse y probarse.": "Build a simple first version of “{0}”: {1} It must be possible to open it and try it.",
+ "Ideas para proyectos nuevos": "Ideas for new projects",
+ "Que la primera versión funcione de punta a punta.": "That the first version works end to end."
 }

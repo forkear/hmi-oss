@@ -691,6 +691,8 @@ async def ws_endpoint(ws: WebSocket):
                 await switch_session(new_session_id(), [], pending_context=start_context(node, related),
                                      memory={"label": node["label"], "text": node["text"][:600],
                                              "group": node["group"], "kind": node["kind"]})
+            elif kind in ("guideline", "guideline_set", "guideline_draft"):
+                asyncio.create_task(guideline(client, kind, msg))
             elif kind in ("project_rumbo_set", "rumbo_draft"):
                 asyncio.create_task(project_rumbo(client, kind, msg))
             elif kind == "summarize_session":
@@ -2215,6 +2217,24 @@ async def transcribe_b64(data: str, mime: str) -> str:
     if is_noise_transcript(text):
         raise ValueError(T("no se escuchó nada: probá de nuevo más cerca del micrófono"))
     return text.strip()
+
+
+async def guideline(client: Client, kind: str, msg: dict) -> None:
+    """El lineamiento general (para las reuniones de ideas): verlo, guardarlo o armar un borrador con lo que se cuenta."""
+    from . import ideas
+    try:
+        if kind == "guideline_draft":
+            text = await transcribe_b64(msg["data"], str(msg.get("mime") or "")) if msg.get("data") else str(msg.get("text") or "")
+            if msg.get("data"):
+                await client.send({"type": "guideline", "heard": text})
+            await client.send({"type": "guideline", "draft": await ideas.draft_guideline(text)})
+        elif kind == "guideline_set":
+            await client.send({"type": "guideline", "saved": True, "guideline": await asyncio.to_thread(
+                ideas.set_guideline, msg.get("guideline") if isinstance(msg.get("guideline"), dict) else {})})
+        else:
+            await client.send({"type": "guideline", "guideline": await asyncio.to_thread(ideas.guideline)})
+    except (ValueError, OSError, ideas.MeetingError) as e:
+        await client.send({"type": "guideline", "error": f"{str(e)[:1].upper()}{str(e)[1:]}."})
 
 
 async def project_rumbo(client: Client, kind: str, msg: dict) -> None:

@@ -63,7 +63,7 @@ def add(project: str, minute: dict) -> None:
         _save(project, ms)
 
 
-def decide(project: str, minute_id: str, n: int, status: str, task: str | None = None, agent: str = "") -> bool:
+def decide(project: str, minute_id: str, n: int, status: str, task: str | None = None, agent: str = "", **more) -> bool:
     """Guarda la decisión sobre una propuesta (de esta reunión o de una anterior)."""
     with _lock:
         ms = load(project)
@@ -72,7 +72,7 @@ def decide(project: str, minute_id: str, n: int, status: str, task: str | None =
                 continue
             for p in m.get("proposals", []):
                 if p.get("n") == n:
-                    p.update(status=status, decided=time.time())
+                    p.update(status=status, decided=time.time(), **{k: v for k, v in more.items() if v})
                     if task:
                         p["task"] = task
                     if agent:

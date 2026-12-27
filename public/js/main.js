@@ -2156,6 +2156,7 @@ for (const t of ["meeting", "meeting_line", "meeting_phase", "meeting_proposals"
   handlers[t] = (m) => teamView.onMeeting(m);
 }
 for (const t of ["meeting_view", "meeting_clip", "meeting_changed"]) handlers[t] = (m) => teamView.onMinutes(m);
+handlers.guideline = (m) => teamView.onGuideline(m);
 handlers.meeting_schedule = (m) => teamView.onProjectAuto(m);
 handlers.meeting_schedule_draft = (m) => teamView.onProjectAuto(m);
 handlers.project_rumbo = (m) => teamView.onProjectAuto(m);

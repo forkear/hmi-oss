@@ -15,7 +15,7 @@ import secrets
 import time
 
 from .i18n import T
-from . import agents, meeting, minutes, projects, team, team_actions, voices
+from . import agents, ideas, meeting, minutes, projects, team, team_actions, voices
 from .meeting import Meeting, MeetingError
 from .runtime import Client, hub
 
@@ -130,14 +130,22 @@ async def prepare(project: str, selected: list[str] | None = None, auto: bool = 
     return mt, tasks, detail
 
 
-async def start(client: Client, project: str = "", selected: list[str] | None = None) -> None:
+async def start(client: Client, project: str = "", selected: list[str] | None = None, about_me: bool = False) -> None:
     global current, listener
     async with _starting:
         if running():
             await client.send({"type": "meeting_error", "message": T("Ya hay una reunión en curso.")})
             return
         try:
-            mt, tasks, detail = await prepare(project, selected)
+            if project == ideas.KEY:
+                ppl = await asyncio.to_thread(people, selected)
+                if len(ppl) < 2:
+                    raise MeetingError(T("hace falta al menos un subagente para reunirse"))
+                from . import people as persons                     # lo que se sabe de quien la pide, solo si quiere
+                notes = [n["text"] for n in await asyncio.to_thread(persons.notes, client.user)] if about_me and client.user else []
+                mt, context = await asyncio.to_thread(ideas.prepare, ppl, notes)
+            else:
+                mt, tasks, detail = await prepare(project, selected)
         except MeetingError as e:
             await client.send({"type": "meeting_error", "message": f"{str(e)[:1].upper()}{str(e)[1:]}."})
             return
@@ -146,11 +154,17 @@ async def start(client: Client, project: str = "", selected: list[str] | None = 
     log.info("reunión %s: %s, con %s", mt.id, project or "todo el equipo", ", ".join(p["id"] for p in mt.people[1:]))
     await hub.broadcast({"type": "meeting", **mt.snapshot(), "listening": False})
     await client.send({"type": "meeting_listen", "id": mt.id, "on": True})
-    mt.task = asyncio.create_task(_run(mt, tasks, detail))
+    mt.task = asyncio.create_task(_run_ideas(mt, context) if mt.kind == "ideas" else _run(mt, tasks, detail))
 
 
 async def _run(mt: Meeting, tasks: list[dict], detail: dict | None) -> None:
     await meeting.run(mt, tasks, detail, hub.broadcast, _say)
+    if mt.phase == "done":
+        await _save(mt)
+
+
+async def _run_ideas(mt: Meeting, context: str) -> None:
+    await ideas.run(mt, context, hub.broadcast, _say)
     if mt.phase == "done":
         await _save(mt)
 
@@ -174,7 +188,7 @@ async def _save(mt: Meeting) -> None:
 async def _maybe_finished(mt: Meeting) -> bool:
     """Sin propuestas nuevas, nada pendiente de antes y ninguna tarea abierta: el equipo no ve nada más para
     hacer y el proyecto queda terminado (no hay más reuniones automáticas) hasta que el usuario pida algo nuevo."""
-    if not mt.project or any(p.get("status") == "pending" or not p.get("carried") for p in mt.proposals):
+    if not mt.project or mt.kind or any(p.get("status") == "pending" or not p.get("carried") for p in mt.proposals):
         return False
     from . import projects
     tasks = await asyncio.to_thread(team.tasks, None, 200)
@@ -273,15 +287,19 @@ async def run_auto(slug: str, slot: str) -> None:
         await hub.broadcast({"type": "meeting", "id": "", "phase": "none"})
 
 
+IDEA_FIELDS = ("for", "why", "based", "size", "different", "plan", "made", "reason")      # lo que además tiene una idea de proyecto
+
+
 def minute_of(mt: Meeting) -> dict:
     """Lo que queda de la reunión: minuta, tareas repasadas y propuestas nuevas con su decisión."""
     own = [p for p in meeting.rank(list(mt.proposals)) if not p.get("carried")]
-    return {"id": mt.id, "date": mt.started, "auto": mt.auto, "project": mt.project, "project_name": mt.project_name,
+    return {"id": mt.id, "date": mt.started, "auto": mt.auto, "kind": mt.kind, "project": mt.project, "project_name": mt.project_name,
             "participants": [p["name"] for p in mt.people], "summary": mt.summary, "covered": mt.covered,
             # el episodio: quiénes y qué dijo cada uno, para volver a leerla o escucharla
             "people": [{"id": p["id"], "name": p["name"], "main": p.get("main", False)} for p in mt.people],
             "lines": [{k: ln.get(k) for k in ("agent", "name", "main", "phase", "text")} for ln in mt.lines],
             "proposals": [{k: p.get(k) for k in ("n", "title", "body", "by", "by_name", "agent", "score", "status", "task", "auto", "kind", "serves")}
+                          | {k: p[k] for k in IDEA_FIELDS if p.get(k)}
                           | {"votes": [{"name": v["name"], "score": v["score"], "why": v.get("why", "")} for v in p.get("votes", [])],
                              "objections": [{"name": o["name"], "why": o["why"]} for o in p.get("objections", [])]}
                           for p in own]}
@@ -368,10 +386,11 @@ async def _already(project: str, title: str) -> str:
 
 async def proposal(client: Client, n: int, action: str, edit: dict | None = None) -> None:
     """Aprobar (crea la tarea) o descartar una propuesta de la reunión que está abierta."""
-    if not current or not (0 <= n < len(current.proposals)):
+    p = next((p for p in current.proposals if p.get("n") == n), None) if current else None
+    if not p:
         await client.send({"type": "meeting_error", "message": T("Esa propuesta ya no está.")})
         return
-    await _decide(client, current, current.proposals[n], action, edit)
+    await _decide(client, current, p, action, edit)
 
 
 async def _decide(client: Client, mt: Meeting, p: dict, action: str, edit: dict | None = None) -> None:
@@ -379,6 +398,23 @@ async def _decide(client: Client, mt: Meeting, p: dict, action: str, edit: dict 
         return
     if action == "discard":
         p["status"] = "discarded"
+        if why := re.sub(r"\s+", " ", str((edit or {}).get("reason") or "")).strip()[:200]:
+            p["reason"] = why
+    elif action == "approve" and mt.kind == "ideas":
+        if p.get("planning"):
+            await client.send({"type": "meeting_error", "message": T("Todavía se está escribiendo su plan: probá en unos segundos.")})
+            return
+        p.update(status="approved", made=None)
+        await hub.broadcast({"type": "meeting_proposals", "id": mt.id, "proposals": meeting.rank(list(mt.proposals)), "dropped": list(mt.dropped)})
+        try:
+            r = await ideas.launch(p)
+        except MeetingError as e:
+            p["status"] = "pending"
+            await client.send({"type": "meeting_error", "message": T("No se pudo crear el proyecto «{0}»: {1}", p["title"][:60], e)})
+            await hub.broadcast({"type": "meeting_proposals", "id": mt.id, "proposals": meeting.rank(list(mt.proposals)), "dropped": list(mt.dropped)})
+            return
+        p["made"] = r["project"]
+        await hub.broadcast_all(await asyncio.to_thread(team.message))
     elif action == "approve":
         edit = edit or {}
         agent = str(edit.get("agent") or p["agent"])[:40]
@@ -411,10 +447,11 @@ async def _decide(client: Client, mt: Meeting, p: dict, action: str, edit: dict 
 
 def _persist(mt: Meeting, p: dict) -> None:
     """La decisión queda en la minuta: la de esta reunión (si ya se guardó) o la de la reunión de donde vino."""
+    extra = {k: p[k] for k in ("made", "reason") if p.get(k)}
     if p.get("carried"):
-        minutes.decide(mt.project, p["from"], p["orig_n"], p["status"], p.get("task"), p.get("agent", ""))
+        minutes.decide(mt.project, p["from"], p["orig_n"], p["status"], p.get("task"), p.get("agent", ""), **extra)
     elif mt.saved:
-        minutes.decide(mt.project, mt.id, p["n"], p["status"], p.get("task"), p.get("agent", ""))
+        minutes.decide(mt.project, mt.id, p["n"], p["status"], p.get("task"), p.get("agent", ""), **extra)
 
 
 # ---------------------------------------------------------------- reuniones guardadas: mirarlas, escucharlas, decidir
@@ -453,14 +490,14 @@ async def say(client: Client, project: str, minute_id: str, n: int) -> None:
 _deciding: set[tuple] = set()
 
 
-async def decide_saved(client: Client, project: str, minute_id: str, n: int, action: str, agent: str = "") -> None:
+async def decide_saved(client: Client, project: str, minute_id: str, n: int, action: str, agent: str = "", reason: str = "") -> None:
     """Decidir algo que quedó pendiente en una reunión guardada."""
     key = (project, minute_id, n)
     if key in _deciding:                               # dos toques, o dos personas a la vez: una sola tarea
         return
     _deciding.add(key)
     try:
-        edit = {"agent": agent} if agent else None
+        edit = {"agent": agent, "reason": reason} if agent or reason else None
         # si esa propuesta está en la reunión abierta (es la suya, o pasó de una anterior), se decide ahí: que no queden distintas
         here = next((p for p in current.proposals if current.project == project
                      and ((p.get("from"), p.get("orig_n")) if p.get("carried") else (current.id, p.get("n"))) == (minute_id, n)), None) \
@@ -473,7 +510,7 @@ async def decide_saved(client: Client, project: str, minute_id: str, n: int, act
             if not p:
                 await client.send({"type": "meeting_error", "message": T("Esa propuesta ya no está.")})
                 return
-            mt = Meeting(id=minute_id, project=project, project_name=m.get("project_name") or project, people=[], saved=True)
+            mt = Meeting(id=minute_id, project=project, project_name=m.get("project_name") or project, people=[], saved=True, kind=m.get("kind") or "")
             mt.proposals = [{"score": 0, **x} for x in m["proposals"]]
             await _decide(client, mt, next(x for x in mt.proposals if x.get("n") == n), action, edit)
     finally:
@@ -600,7 +637,7 @@ async def handle(client: Client, kind: str, msg: dict) -> None:
     try:
         if kind == "meeting_start":
             sel = [str(x)[:40] for x in (msg.get("agents") or []) if isinstance(x, str)][:meeting.MAX_AGENTS]
-            await start(client, str(msg.get("project") or "")[:60], sel)
+            await start(client, str(msg.get("project") or "")[:60], sel, bool(msg.get("about_me")))
         elif kind == "meeting_stop":
             await stop()
         elif kind == "meeting_close":
@@ -627,7 +664,7 @@ async def handle(client: Client, kind: str, msg: dict) -> None:
             await say(client, str(msg.get("project") or "")[:60], str(msg.get("id") or "")[:40], int(msg.get("n", -1)))
         elif kind == "meeting_decide":
             await decide_saved(client, str(msg.get("project") or "")[:60], str(msg.get("id") or "")[:40], int(msg.get("n", -1)),
-                               str(msg.get("action") or ""), str(msg.get("agent") or "")[:40])
+                               str(msg.get("action") or ""), str(msg.get("agent") or "")[:40], str(msg.get("reason") or "")[:200])
         elif kind == "meeting_voice":
             await voice_decide(client, msg)
         elif kind == "meeting_proposal":

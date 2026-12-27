@@ -282,6 +282,14 @@ export function installMinutes(TeamView, k) {
   P._mnProps = function (s, m, tasks) {
     const props = [...(m.proposals || [])].sort((a, b) => (b.status === "pending") - (a.status === "pending") || (b.score || 0) - (a.score || 0));
     if (!props.length) return [this.empty(T("No hubo propuestas nuevas en esta reunión."))];
+    if (m.kind === "ideas") {
+      const decide = (p) => (action, reason) => {
+        this.d.send({ type: "meeting_decide", project: s.project, id: s.id, n: p.n, action, reason });
+        Object.assign(p, action === "approve" ? { status: "approved", made: null } : { status: "discarded", reason });
+        this.render();
+      };
+      return [h("div.tv-list.mn-props", props.map((p) => this.ideaCard(p, { decide: can("meeting_decide") ? decide(p) : null })))];
+    }
     return [h("div.tv-list.mn-props", props.map((p) => {
       const by = this.person(p.by) || { id: p.by || "?" }, who = this.person(p.agent);
       const votes = p.votes || [];

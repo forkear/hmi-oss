@@ -457,6 +457,7 @@ class Meeting:
     recent: list = field(default_factory=list)     # tareas recientes del proyecto {"id","title"} (para las parecidas)
     priorities: bool = True            # el rumbo tiene prioridades (si no, el principal se las pide al usuario)
     dropped: list = field(default_factory=list)    # propuestas que quedaron fuera por el equilibrio
+    kind: str = ""                     # "ideas": propone proyectos nuevos (ideas.py)
 
     @property
     def main(self) -> dict:
@@ -471,12 +472,66 @@ class Meeting:
                 "started": self.started, "error": self.error, "summary": self.summary, "followup": bool(self.history), "auto": self.auto,
                 "people": [{"id": p["id"], "name": p["name"], "main": p.get("main", False)} for p in self.people],
                 "lines": self.lines, "proposals": rank(list(self.proposals)), "dropped": list(self.dropped),
-                "priorities": self.priorities}
+                "priorities": self.priorities, "kind": self.kind}
 
 
 def plan_turns(n_subs: int) -> int:
     """Cuántas intervenciones habladas tiene una reunión: apertura + reporte e ideas de cada uno + cierre."""
     return 2 + 2 * n_subs
+
+
+class Stage:
+    """Lo que sale de una reunión (voz y avisos) va en fila, en orden, sin frenarla: mientras se sintetiza la voz de una
+    intervención, el modelo ya escribe la siguiente."""
+
+    def __init__(self, mt: Meeting, emit: Emit, say: Say, limits: dict[str, int]):
+        self.mt, self.emit, self.say, self.limits = mt, emit, say, limits
+        self.tail: asyncio.Task | None = None
+
+    def out(self, fn: Callable[[dict], Awaitable[None]], arg: dict) -> None:
+        prev = self.tail
+
+        async def go() -> None:
+            if prev is not None:
+                await asyncio.gather(prev, return_exceptions=True)
+            try:
+                await fn(arg)
+            except Exception:                     # noqa: BLE001 — un aviso que falla no corta la reunión
+                log.exception("reunión %s: no pude publicar", self.mt.id)
+        self.tail = asyncio.create_task(go())
+
+    async def flush(self) -> None:
+        if self.tail is not None:
+            await asyncio.gather(self.tail, return_exceptions=True)
+
+    async def speak(self, p: dict, text: str, phase: str) -> None:
+        text = re.sub(rf"^\s*\**{re.escape(p['name'])}\**\s*:\s*", "", clean_say(text), flags=re.I)   # "Dev: …"
+        text = trim_words(text, self.limits.get(phase, IDEA_WORDS))
+        if not text:
+            return
+        line = {"n": len(self.mt.lines), "agent": p["id"], "name": p["name"], "main": p.get("main", False),
+                "text": text, "phase": phase}
+        self.mt.lines.append(line)
+        self.out(self.say, line)
+
+    def proposals_changed(self) -> None:
+        self.out(self.emit, {"type": "meeting_proposals", "id": self.mt.id, "proposals": [dict(p) for p in rank(list(self.mt.proposals))],
+                             "dropped": list(self.mt.dropped)})
+
+    def phase(self, name: str) -> None:
+        self.mt.phase = name
+        self.out(self.emit, {"type": "meeting_phase", "id": self.mt.id, "phase": name})
+
+    async def stopped(self) -> None:
+        self.mt.phase = "stopped"
+        if self.tail is not None:
+            self.tail.cancel()
+        await self.emit({"type": "meeting_phase", "id": self.mt.id, "phase": "stopped"})
+
+    async def failed(self, e: Exception) -> None:
+        self.mt.phase, self.mt.error = "error", str(e)
+        await self.flush()
+        await self.emit({"type": "meeting_phase", "id": self.mt.id, "phase": "error", "error": str(e)})
 
 
 async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, say: Say) -> None:
@@ -496,40 +551,8 @@ async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, 
             else "- (nada nuevo desde la última reunión)"
         return {"role": "system", "content": system_prompt(p, p["name"], brief, lines, since)}
 
-    # Lo que sale (voz y avisos) va en fila, en orden, sin frenar la reunión: mientras se sintetiza la voz de una
-    # intervención, el modelo ya escribe la siguiente.
-    tail: asyncio.Task | None = None
-
-    def out(fn: Callable[[dict], Awaitable[None]], arg: dict) -> None:
-        nonlocal tail
-        prev = tail
-
-        async def go() -> None:
-            if prev is not None:
-                await asyncio.gather(prev, return_exceptions=True)
-            try:
-                await fn(arg)
-            except Exception:                     # noqa: BLE001 — un aviso que falla no corta la reunión
-                log.exception("reunión %s: no pude publicar", mt.id)
-        tail = asyncio.create_task(go())
-
-    async def flush() -> None:
-        if tail is not None:
-            await asyncio.gather(tail, return_exceptions=True)
-
-    async def speak(p: dict, text: str, phase: str) -> None:
-        text = re.sub(rf"^\s*\**{re.escape(p['name'])}\**\s*:\s*", "", clean_say(text), flags=re.I)   # "Dev: …"
-        text = trim_words(text, LIMITS.get(phase, IDEA_WORDS))
-        if not text:
-            return
-        line = {"n": len(mt.lines), "agent": p["id"], "name": p["name"], "main": p.get("main", False),
-                "text": text, "phase": phase}
-        mt.lines.append(line)
-        out(say, line)
-
-    def proposals_changed() -> None:
-        out(emit, {"type": "meeting_proposals", "id": mt.id, "proposals": rank(list(mt.proposals)),
-                   "dropped": list(mt.dropped)})
+    st = Stage(mt, emit, say, LIMITS)
+    speak, phase, flush, proposals_changed = st.speak, st.phase, st.flush, st.proposals_changed
 
     async def grounded(p: dict, msgs: list[dict], raw: str) -> str:
         """Lo que va a decir, sin inventos: si nombra archivos, tareas o números que no están en sus datos, se le
@@ -549,10 +572,6 @@ async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, 
             return again
         cut = drop_sentences(again or text, still if again else bad)
         return cut or T("No tengo nada concreto para contar desde la última reunión.")
-
-    def phase(name: str) -> None:
-        mt.phase = name
-        out(emit, {"type": "meeting_phase", "id": mt.id, "phase": name})
 
     try:
         # en las de seguimiento, quien no tuvo tareas nuevas no reporta: lo dice el principal al abrir
@@ -638,12 +657,7 @@ async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, 
         await flush()
         log.info("reunión %s: %d intervenciones, %d propuestas", mt.id, len(mt.lines), len(mt.proposals))
     except asyncio.CancelledError:
-        mt.phase = "stopped"
-        if tail is not None:
-            tail.cancel()
-        await emit({"type": "meeting_phase", "id": mt.id, "phase": "stopped"})
+        await st.stopped()
         raise
     except MeetingError as e:
-        mt.phase, mt.error = "error", str(e)
-        await flush()
-        await emit({"type": "meeting_phase", "id": mt.id, "phase": "error", "error": str(e)})
+        await st.failed(e)
