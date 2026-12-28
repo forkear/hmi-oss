@@ -190,9 +190,12 @@ export function installTerminal(TeamView, { h, svg }) {
   /** Go, Rust y Java se instalan la primera vez que hacen falta. */
   P.languageCard = function (pv) {
     const need = pv.missing, now = this.langs?.get(need.id) || need, going = now.pct != null && !now.error;
-    return h("div.tv-card.tv-pv", h("b", going ? T`Instalando ${need.label}…` : T`Falta instalar ${need.label}`),
+    const note = !going ? T`Se baja de su sitio oficial (${need.mb} MB) y ocupa ${need.disk} MB. Es una sola vez: sirve para todos los proyectos.`
+      : now.pct >= 85 ? T("Ya se descargó: falta prepararlo. Los agentes arrancan apenas esté listo.")
+      : T`Descargando ${need.mb} MB, una sola vez. Los agentes arrancan apenas esté listo; podés seguir usando HMI.`;
+    return h("div.tv-card.tv-pv", h("div.tm-lang", h("b", going ? T`Instalando ${need.label}…` : T`Falta instalar ${need.label}`), going ? h("span", `${now.pct} %`) : null),
       going ? h("div.tm-meter", { role: "progressbar", "aria-label": T`Instalando ${need.label}…`, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(now.pct) }, (() => { const i = h("i"); i.style.width = `${Math.max(3, now.pct)}%`; return i; })()) : null,
-      h("p.tv-hint", now.error || T`Se baja de su sitio oficial (${need.mb} MB) y ocupa ${need.disk} MB. Es una sola vez: sirve para todos los proyectos.`),
+      h("p.tv-hint", now.error || note),
       going || !can("lang_install") ? null : h("div.tv-actions", this.btn(now.error ? T("Probar de nuevo") : T`Instalar ${need.label}`, "tv-btn--primary", () => {
         (this.langs ??= new Map()).set(need.id, { pct: 0 });
         this.d.send({ type: "lang_install", lang: need.id });
@@ -201,6 +204,8 @@ export function installTerminal(TeamView, { h, svg }) {
   };
 
   P.onLang = function (m) {
+    const was = this.langs?.get(m.id);
+    if (was && m.pct != null && was.pct === m.pct) return;
     (this.langs ??= new Map()).set(m.id, m.error ? { error: m.error } : { pct: m.pct ?? 100 });
     if (m.done) {
       this.langs.delete(m.id);

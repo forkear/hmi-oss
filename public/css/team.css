@@ -1524,6 +1524,7 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 .tm-try b { font-weight: 600; }
 .tm-try code { font: 12.5px var(--mono); color: var(--cyan-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tm-try:active, .tm-chip:active, .tm-key:active { background: #16203a; }
+.tm-lang { display: flex; justify-content: space-between; gap: 12px; } .tm-lang span { color: var(--cyan-2); font: 14px var(--mono); }
 .tm-meter { height: 6px; background: var(--line); overflow: hidden; }
 .tm-meter i { display: block; height: 100%; background: var(--cyan); transition: width 0.4s; }
 .tm { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }

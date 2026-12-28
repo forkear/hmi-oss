@@ -859,17 +859,32 @@ def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dic
     return {"OPENCODE_CONFIG_CONTENT": json.dumps({"mcp": mcp, "permission": rules, **extra})}, None
 
 
-def _ready_lang(job: Job, slug: str) -> None:
-    """Go, Rust y Java se instalan la primera vez que un proyecto los usa."""
-    from . import console, languages, projects
+def _ready_lang(job: Job, slug: str) -> str:
+    """Go, Rust y Java se instalan la primera vez que un proyecto los usa: el agente no empieza hasta que esté. Devuelve por
+    qué no se puede empezar, o vacío."""
+    from . import console, languages, projects, sandbox
     lang = projects.lang_of(slug) or console.language(Path(job.folder or job.workspace))
     if need := languages.missing(lang):
         job.say(T("Instalando {0}: es la primera vez que se usa.", need["label"]))
-        try:
-            languages.ensure(lang)
-        except languages.LanguageError as e:            # que el agente lo sepa: puede avisar o hacer lo que no lo necesita
-            log.warning("trabajador: %s: %s", job.task, e)
-            job.say(str(e))
+        failed: list[str] = []
+
+        def install() -> None:
+            try:
+                languages.ensure(lang)
+            except languages.LanguageError as e:
+                failed.append(str(e))
+        waiting = threading.Thread(target=install, daemon=True)
+        waiting.start()
+        while waiting.is_alive():
+            if job.stop.is_set():                       # la descarga sigue: sirve para la próxima
+                return "detenida"
+            waiting.join(0.5)
+        if failed:
+            log.warning("trabajador: %s: %s", job.task, failed[0])
+            if sandbox.enabled():
+                return failed[0]
+            job.say(failed[0])                          # sin entorno aislado puede estar en la máquina: que pruebe
+    return ""
 
 
 def run_task(job: Job, task: dict) -> dict:
@@ -890,8 +905,8 @@ def run_task(job: Job, task: dict) -> dict:
         job.think = effort.least(job.agent, job.model)
     job.think = job.think or effort.learned(job.agent, job.model, kind)
     prompt = build_prompt(task, card) + (AGAIN.format(why=task["again"]) if task.get("again") else "")
-    if kind == "console":
-        _ready_lang(job, task["slug"])
+    if kind == "console" and (why_not := _ready_lang(job, task["slug"])):
+        return {"ok": False, "summary": "", "report": [] if why_not == "detenida" else [why_not], "reason": why_not, "sig": "lang"}
     known = None                             # importado: qué fallaba ya, para no cargárselo a esta tarea
     if task.get("slug") and project_import.info(task["slug"]) and not read_only(card):
         known = known_failures(workspace)

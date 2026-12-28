@@ -62,6 +62,8 @@ async def lifespan(_app: FastAPI):
     if not settings.hermes_key:
         log.warning("Sin HERMES_API_KEY: el agente no va a poder responder.")
     await restore_agent()                     # agente con el que se hablaba, su cliente y su voz
+    loop = asyncio.get_running_loop()
+    languages.on_change = lambda m: asyncio.run_coroutine_threadsafe(hub.broadcast_all(m), loop)
     if settings.stack:                        # al actualizar: las skills de la HMI y las instrucciones del principal
         try:
             from . import stack_init
@@ -1156,15 +1158,10 @@ async def install_language(lang: str) -> None:
     """Go, Rust o Java: se instalan una vez y sirven para todos los proyectos. Todos ven cuánto falta."""
     if not languages.missing(lang) or lang in languages.busy:
         return
-    job = asyncio.create_task(asyncio.to_thread(languages.ensure, lang))
-    label = languages.NAMES[lang]
-    while not job.done():
-        await hub.broadcast_all({"type": "lang_state", "id": lang, "label": label, "pct": (languages.busy.get(lang) or {}).get("pct", 0)})
-        await asyncio.wait({job}, timeout=2)
-    error = job.exception()
-    if error:
-        log.warning("lenguajes: %s: %s", lang, error)
-    await hub.broadcast_all({"type": "lang_state", "id": lang, "label": label, **({"error": str(error)} if error else {"done": True})})
+    try:
+        await asyncio.to_thread(languages.ensure, lang)
+    except languages.LanguageError as e:            # ya lo vieron todos (languages.on_change)
+        log.warning("lenguajes: %s: %s", lang, e)
 
 
 async def draft_project(client: Client, msg: dict) -> None:

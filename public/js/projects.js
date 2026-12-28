@@ -133,7 +133,7 @@ export function installProjects(TeamView, k) {
         st.picking ? h("div.tv-pick.tv-pick--col", kinds.map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(kind[0] === id),
           on: { click: () => { st.kind = id; st.picking = false; this.render(); } } }, h("b", label), h("small", desc)))) : null)),
       kind[0] === "console" ? field(T("Lenguaje"), h("select.tv-input", { on: { change: (e) => { st.lang = e.target.value; this.render(); } } }, LANGS.map(([id, label]) => h("option", { value: id, selected: id === (st.lang || "") }, label))),
-        LANGS.find(([id]) => id === st.lang)?.[2] ? T`Si nadie lo usó todavía, se instala al crear el proyecto (${LANGS.find(([id]) => id === st.lang)[2]} MB, una sola vez).` : "") : null,
+        LANGS.find(([id]) => id === st.lang)?.[2] ? (this.data?.langs_missing || []).includes(st.lang) ? T`Todavía no está en HMI: al crear el proyecto se descarga (${LANGS.find(([id]) => id === st.lang)[2]} MB, una sola vez) y los agentes esperan a que termine.` : T("Ya está instalado.") : "") : null,
       h("details.tv-more", { "data-fold": "limits" }, h("summary", more ? T`Prioridades y límites · ${more} de 3` : T("Prioridades y límites (opcional)")),
         field(T("Lo primero"), h("textarea.tv-input", { rows: 2, value: st.prioridades, maxLength: 1200, placeholder: T("Qué tiene que funcionar antes que nada."), on: { input: set("prioridades") } })),
         field(T("Queda afuera"), h("textarea.tv-input", { rows: 2, value: st.fuera, maxLength: 1200, placeholder: T("Qué NO hacer. Ej.: nada de funciones nuevas sin pedirlas."), on: { input: set("fuera") } })),

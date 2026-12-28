@@ -948,6 +948,7 @@ const handlers = {
     toast(T`Tu rol ahora es ${m.user?.role_label || m.user?.role}.`, 4000);
   },
   ready(m) {
+    teamView.langs?.clear();                  // lo que se estaba instalando se vuelve a avisar solo
     // ¿Se actualizó la HMI mientras esta pantalla estaba abierta? Recargar para no seguir con la versión vieja
     // (la app instalada en el teléfono no se recarga sola). Si está grabando o hablando, cuando termine.
     if (m.build) {

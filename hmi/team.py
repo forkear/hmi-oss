@@ -25,7 +25,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import plain, yamlfile
+from . import languages, plain, yamlfile
 from .i18n import T
 from .config import settings
 from .identity import main_label
@@ -334,7 +334,7 @@ def team(home: Path | None = None) -> dict:
     return {"profiles": people, "tasks": items, "updated": int(time.time()),
             "roles": [{"id": k, "label": v["label"], "description": v["description"], "soul": SOULS[k]}
                       for k, v in ROLES.items()],
-            "trash": trash_listing(), "projects": project_listing(),
+            "trash": trash_listing(), "projects": project_listing(), "langs_missing": [x["id"] for x in languages.listing() if x.get("mb")],
             "notify": _notify_mode()}
 
 

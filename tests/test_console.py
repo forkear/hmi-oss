@@ -139,6 +139,32 @@ def test_no_se_instala_lo_que_no_coincide(monkeypatch, tmp_path):
     assert not languages.installed("go") and list(tmp_path.iterdir()) == []
 
 
+def test_el_agente_espera_al_lenguaje(monkeypatch):
+    import threading
+    from hmi import sandbox, worker
+    told, gate = [], threading.Event()
+    job = SimpleNamespace(task="t_1", folder="/tmp", workspace="/tmp", stop=threading.Event(), said=[], say=lambda t: job.said.append(t))
+    monkeypatch.setattr(projects, "lang_of", lambda s: "rust")
+    monkeypatch.setattr(sandbox, "enabled", lambda: True)
+    monkeypatch.setattr(languages, "missing", lambda x: {"label": "Rust"})
+    monkeypatch.setattr(languages, "installed", lambda x: False)
+    monkeypatch.setattr(languages, "on_change", told.append)
+    monkeypatch.setattr(languages, "_install", lambda x: gate.wait(5))
+    threading.Timer(0.3, gate.set).start()
+    assert worker._ready_lang(job, "x") == "" and gate.is_set()
+    assert told[0]["pct"] == 0 and told[-1]["done"] and "Rust" in job.said[0]
+
+    def broken(x):
+        raise OSError("sin red")
+    monkeypatch.setattr(languages, "_install", broken)
+    assert "sin red" in worker._ready_lang(job, "x") and "sin red" in told[-1]["error"]      # no empieza sin el lenguaje
+    gate.clear()
+    monkeypatch.setattr(languages, "_install", lambda x: gate.wait(5))
+    job.stop.set()
+    assert worker._ready_lang(job, "x") == "detenida"
+    gate.set()
+
+
 def test_juntas_no_se_pisan():
     ps = [{"title": "Programa", "by": "nova", "status": "approved", "task": "t_1", "at": 1}, {"title": "Makefile", "by": "nova", "status": "pending"}, {"title": "Otra", "status": "discarded"}]
     before, note = proposals.together(ps, ps[1], True)

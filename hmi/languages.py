@@ -51,6 +51,15 @@ TIMEOUT = 1800
 
 _locks = {k: threading.Lock() for k in EXTRA}
 busy: dict[str, dict] = {}            # lo que se está instalando: {"pct"}
+on_change = None                     # app.py: que todos vean cuánto falta, lo haya pedido una persona o una tarea
+
+
+def _tell(lang: str, **state) -> None:
+    if on_change:
+        try:
+            on_change({"type": "lang_state", "id": lang, "label": NAMES[lang], **state})
+        except Exception:  # noqa: BLE001 — es solo el aviso
+            log.debug("lenguajes: no pude avisar", exc_info=True)
 
 
 class LanguageError(RuntimeError):
@@ -114,55 +123,72 @@ done
 
 def ensure(lang: str) -> None:
     """Lo instala si hace falta y espera a que esté. Si otro ya lo está instalando, espera a ese."""
-    from . import sandbox
     if installed(lang) or lang not in EXTRA:
         return
     with _locks[lang]:
         if installed(lang):
             return
-        if not sandbox.enabled():
-            raise LanguageError(T("{0} no está instalado en esta computadora", NAMES[lang]))
-        spec = EXTRA[lang]
-        files = spec["files"].get({"arm64": "aarch64", "amd64": "x86_64"}.get(platform.machine(), platform.machine()))
-        if not files:
-            raise LanguageError(T("{0} no tiene versión para este procesador", spec["label"]))
-        home = _home()
-        if shutil.disk_usage(home).free < (spec["disk"] * 2 + 500) * 1_000_000:
-            raise LanguageError(T("no hay lugar en el disco para instalar {0}: hacen falta {1} MB", spec["label"], spec["disk"] * 2 + 500))
-        busy[lang] = {"pct": 0}
-        work = home / f".{lang}-{int(time.time())}"
-        shutil.rmtree(home / lang, ignore_errors=True)
+        _tell(lang, pct=0)
         try:
-            for old in home.glob(f".{lang}-*"):
-                shutil.rmtree(old, ignore_errors=True)
-            (work / "listo").mkdir(parents=True)
-            sandbox.check()
-            log.info("lenguajes: instalando %s", lang)
-            name = f"hmi-lang-{lang}"
+            _install(lang)
+        except LanguageError as e:
+            _tell(lang, error=str(e))
+            raise
+        except Exception as e:  # noqa: BLE001 — sin Docker, sin permiso para escribir…
+            log.exception("lenguajes: %s no se instaló", lang)
+            why = T("no se pudo instalar {0}: {1}", NAMES[lang], str(e)[:200] or type(e).__name__)
+            _tell(lang, error=why)
+            raise LanguageError(why) from e
+        _tell(lang, done=True)
+
+
+def _install(lang: str) -> None:
+    from . import sandbox
+    if not sandbox.enabled():
+        raise LanguageError(T("{0} no está instalado en esta computadora", NAMES[lang]))
+    spec = EXTRA[lang]
+    files = spec["files"].get({"arm64": "aarch64", "amd64": "x86_64"}.get(platform.machine(), platform.machine()))
+    if not files:
+        raise LanguageError(T("{0} no tiene versión para este procesador", spec["label"]))
+    home = _home()
+    if shutil.disk_usage(home).free < (spec["disk"] * 2 + 500) * 1_000_000:
+        raise LanguageError(T("no hay lugar en el disco para instalar {0}: hacen falta {1} MB", spec["label"], spec["disk"] * 2 + 500))
+    busy[lang] = {"pct": 0}
+    work = home / f".{lang}-{int(time.time())}"
+    shutil.rmtree(home / lang, ignore_errors=True)
+    try:
+        for old in home.glob(f".{lang}-*"):
+            shutil.rmtree(old, ignore_errors=True)
+        (work / "listo").mkdir(parents=True)
+        sandbox.check()
+        log.info("lenguajes: instalando %s", lang)
+        name = f"hmi-lang-{lang}"
+        sandbox.kill(name)
+        args = [sandbox._docker(), "run", "--rm", "--init", "--network", sandbox.settings.sandbox_network, "--cap-drop", "ALL",
+                "--security-opt", "no-new-privileges", "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--label", sandbox.LABEL,
+                "-v", f"{work}:{work}", "-w", str(work), "--name", name, sandbox.settings.sandbox_image,
+                "bash", "-c", _SCRIPT + f'cd "$out"; {{ {spec["test"]}; }} >&2', "hmi", str(work), str(work / "listo"), *[x for f in files for x in f]]
+        done = threading.Event()
+        watcher = threading.Thread(target=_watch, args=(lang, work, spec, done), daemon=True)
+        watcher.start()
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
             sandbox.kill(name)
-            args = [sandbox._docker(), "run", "--rm", "--init", "--network", sandbox.settings.sandbox_network, "--cap-drop", "ALL",
-                    "--security-opt", "no-new-privileges", "--memory", "2g", "--cpus", "2", "--pids-limit", "256", "--label", sandbox.LABEL,
-                    "-v", f"{work}:{work}", "-w", str(work), "--name", name, sandbox.settings.sandbox_image,
-                    "bash", "-c", _SCRIPT + f'cd "$out"; {{ {spec["test"]}; }} >&2', "hmi", str(work), str(work / "listo"), *[x for f in files for x in f]]
-            done = threading.Event()
-            threading.Thread(target=_watch, args=(lang, work, spec, done), daemon=True).start()
-            try:
-                r = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT, stdin=subprocess.DEVNULL)
-            except subprocess.TimeoutExpired:
-                sandbox.kill(name)
-                raise LanguageError(T("la descarga de {0} tardó demasiado", spec["label"])) from None
-            finally:
-                done.set()
-            if r.returncode != 0:
-                why = (re.sub(r"\s+", " ", (r.stderr or r.stdout).strip().splitlines()[-1]) if (r.stderr or r.stdout).strip() else "?")[:200]
-                log.warning("lenguajes: %s no se instaló: %s", lang, why)
-                raise LanguageError(T("no se pudo instalar {0}: {1}", spec["label"], why))
-            (work / "listo" / ".ok").write_text(time.strftime("%Y-%m-%d"))
-            (work / "listo").rename(home / lang)
-            log.info("lenguajes: %s listo", lang)
+            raise LanguageError(T("la descarga de {0} tardó demasiado", spec["label"])) from None
         finally:
-            busy.pop(lang, None)
-            shutil.rmtree(work, ignore_errors=True)
+            done.set()
+            watcher.join(5)                       # que ningún «va por el 90 %» llegue después del final
+        if r.returncode != 0:
+            why = (re.sub(r"\s+", " ", (r.stderr or r.stdout).strip().splitlines()[-1]) if (r.stderr or r.stdout).strip() else "?")[:200]
+            log.warning("lenguajes: %s no se instaló: %s", lang, why)
+            raise LanguageError(T("no se pudo instalar {0}: {1}", spec["label"], why))
+        (work / "listo" / ".ok").write_text(time.strftime("%Y-%m-%d"))
+        (work / "listo").rename(home / lang)
+        log.info("lenguajes: %s listo", lang)
+    finally:
+        busy.pop(lang, None)
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def _watch(lang: str, work: Path, spec: dict, done: threading.Event) -> None:
@@ -175,3 +201,4 @@ def _watch(lang: str, work: Path, spec: dict, done: threading.Event) -> None:
         top = max(top, now)
         if lang in busy:
             busy[lang]["pct"] = min(90, int((before + top) / (spec["mb"] * 1_050_000) * 90))
+            _tell(lang, pct=busy[lang]["pct"])

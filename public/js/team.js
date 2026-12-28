@@ -643,11 +643,15 @@ export class TeamView {
       const list = [out.body].flat(), at = s.kind === "home" && this.data ? 1 : 0;      // en Equipo, debajo de las pestañas
       out.body = [...list.slice(0, at), this.pendingTasks(), ...list.slice(at)];
     }
+    if (s.form === "task") {                         // se puede asignar ya: los agentes esperan a que esté el lenguaje
+      const pv = this.projects.get(this.drafts.get(s.key)?.project)?.preview;
+      if (pv?.missing) out.body = [this.languageCard(pv), out.body];
+    }
     this._head(out.title, out.sub, out.action);
     if (!(out.keep && this.body.contains([out.body].flat()[0]))) {
       // lo desplegado sigue desplegado al redibujar (antes, el sondeo de cada 8 s lo cerraba)
       const opened = same ? new Set([...this.body.querySelectorAll("details[open]")].map(foldKey)) : null;
-      this.body.replaceChildren(...[out.body].flat(2).filter(Boolean));
+      this.body.replaceChildren(...[out.body].flat(3).filter(Boolean));
       if (typed?.size) this.body.querySelectorAll("[data-keep]").forEach((el) => { if (typed.has(el.dataset.keep)) el.value = typed.get(el.dataset.keep); });
       if (opened?.size) this.body.querySelectorAll("details").forEach((d) => { if (opened.has(foldKey(d))) d.open = true; });
       this.bar.replaceChildren(...[out.bar || []].flat().filter(Boolean));
