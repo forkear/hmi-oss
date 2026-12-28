@@ -247,7 +247,7 @@ The type sets what it delivers:
 | **3D parts and drawings (CAD)** | parts in STL for printing, measurements, and drawings in SVG and DXF |
 | **House plans** | sheets in PDF, DXF with dimensions and the 3D model |
 
-From the project you can see files, PDFs and 3D models without leaving the app. You can download everything as a ZIP, call a team meeting, go over past ones, push it to a Git repository or change its type. You can also [import one that already exists](EQUIPO.md#7-importing-an-existing-project).
+From the project you can see files, PDFs and 3D models without leaving the app. You can download everything as a ZIP, call a team meeting, go over past ones, push it to a Git repository or change its type. The pencil at the top renames it. You can also [import one that already exists](EQUIPO.md#7-importing-an-existing-project).
 
 **Not sure what to make?** In **What shall we do next?**, at the top of the list, the team proposes new projects. If you approve one, it sets it up and carries on by itself until it's finished: [how it works](EQUIPO.md#letting-the-team-propose-projects).
 

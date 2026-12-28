@@ -247,7 +247,7 @@ El tipo define qué entrega:
 | **Piezas 3D y planos (CAD)** | piezas en STL para imprimir, medidas, y planos en SVG y DXF |
 | **Planos de casas** | láminas en PDF, DXF con cotas y la maqueta en 3D |
 
-Desde el proyecto se ven los archivos, los PDF y los modelos 3D sin salir de la app. Se puede bajar todo en un ZIP, pedir una reunión del equipo, repasar las anteriores, subirlo a un repositorio Git o cambiarle el tipo. También se puede [importar uno que ya existe](EQUIPO.md#7-importar-un-proyecto-que-ya-existe).
+Desde el proyecto se ven los archivos, los PDF y los modelos 3D sin salir de la app. Se puede bajar todo en un ZIP, pedir una reunión del equipo, repasar las anteriores, subirlo a un repositorio Git o cambiarle el tipo. Con el lápiz de arriba le cambiás el nombre. También se puede [importar uno que ya existe](EQUIPO.md#7-importar-un-proyecto-que-ya-existe).
 
 **¿No sabés qué hacer?** En **¿Qué hacemos ahora?**, arriba de la lista, el equipo te propone proyectos nuevos. Si aprobás uno, lo arma y sigue solo hasta terminarlo: [cómo funciona](EQUIPO.md#que-el-equipo-proponga-proyectos).
 

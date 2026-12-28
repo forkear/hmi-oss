@@ -10,7 +10,7 @@ Son ideas con un orden, no promesas. Lo que hay hoy está en [Cómo se usa](GUIA
 ## Después
 
 - **Reuniones de ideas automáticas**: por ejemplo una por mes, con un aviso cuando haya propuestas.
-- **Más tecnologías**: Node (Express, Next.js) y .NET, con vista previa y comprobación como las de Python.
+- **Webs en más tecnologías**: Node (Express, Next.js) y ASP.NET, con vista previa y comprobación como las de Python. Los programas de consola en JavaScript y C# (.NET) ya funcionan.
 - **Trabajar sobre tu carpeta**, sin copiar el proyecto, con una foto antes de cada tarea.
 - **Comparar los tests de a uno** en proyectos importados que ya tenían fallas.
 - **Submódulos y Git LFS** al importar.
