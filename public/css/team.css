@@ -1461,8 +1461,6 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 .tv-pvrow { flex-wrap: nowrap; }
 .tv-pvrow > .tv-pvrow__out { flex: none; width: 52px; padding: 0; justify-content: center; }
 
-.mn-loose { display: flex; width: fit-content; margin-inline: auto; min-height: 44px; }
-
 /* lista de proyectos: compacta, y con buscador */
 .tv-seg[hidden] { display: none; }
 .tv-find { width: 100%; min-height: 44px; }

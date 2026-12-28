@@ -112,6 +112,7 @@ def test_run_auto_approves_best_saves_and_rests(monkeypatch, tmp_path):
     async def broadcast(msg):
         pass
 
+    monkeypatch.setattr(L.projects, "exists", lambda s: s == slug)
     monkeypatch.setattr(L, "prepare", prepare)
     monkeypatch.setattr(M, "complete", fake)
     monkeypatch.setattr(M, "persona", lambda a, home=None: "")

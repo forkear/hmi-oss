@@ -969,7 +969,6 @@ export class TeamView {
               this.btn(h("span", { html: T`${svg("plus")} Crear el primero` }), "tv-btn--add", () => this.form("project"), { needs: "team_project" }),
               this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "", () => this.openImport(), { needs: "import_clone" }))),
         all.length && !this.projArchived ? this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "tv-btn--wide", () => this.openImport(), { needs: "import_clone" }) : null,
-        this.looseMinutes(),
       ],
       action: all.length ? this.addBtn(T("Nuevo proyecto"), () => this.form("project"), "team_project") : null,
     };

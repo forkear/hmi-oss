@@ -8,7 +8,10 @@ Aprobar una idea la pone en marcha (launch): crea el proyecto con ese plan, enca
 reuniones automáticas «cuando se queda sin trabajo», así el equipo sigue solo hasta terminarlo. Una idea nunca se
 aprueba sola: eso lo decide siempre una persona.
 
-De qué parten: los proyectos que hay, las ideas anteriores (y por qué se descartaron), el lineamiento general
+Es pasajera: al terminarla, lo que no se aprobó se borra, y si la persona se va sin terminar la espera LIFE. No quedan
+minutas ni vuelven ideas viejas: de cada idea se recuerda solo el título y cómo terminó, para que no la repitan.
+
+De qué parten: los proyectos que hay, lo que ya propusieron (y por qué se descartó), el lineamiento general
 (data/guideline.json: a qué se dedican, qué les interesa, qué no) y, si quien la pide quiere, lo que el principal sabe
 de esa persona.
 """
@@ -30,7 +33,9 @@ from .meeting import Meeting, MeetingError, _json, clean_say, transcript_text
 
 log = logging.getLogger("hmi.ideas")
 
-KEY = "_ideas"                       # el tema con el que se guardan sus minutas (no es un proyecto)
+KEY = "_ideas"                       # el tema con el que se guarda la que está sin terminar (no es un proyecto)
+LIFE = 24 * 3600                     # lo que espera una reunión que nadie terminó
+SEEN = 60                            # títulos que se recuerdan
 KEEP = 3                             # ideas que quedan para decidir
 WORDS = {"opening": 30, "ideas": 45, "closing": 30}
 SIZES = ("chico", "mediano", "grande")
@@ -104,14 +109,49 @@ def projects_text(items: list[dict], tasks: list[dict]) -> str:
     return "\n".join(out) or "- (todavía no hay proyectos)"
 
 
+def _seen_path():
+    return settings.data_dir / "ideas-seen.json"
+
+
+def seen() -> list[dict]:
+    """Lo que ya se propuso: título, cómo terminó y el motivo si se descartó. No se muestra en ningún lado."""
+    try:
+        d = json.loads(_seen_path().read_text())
+    except (OSError, ValueError):
+        return []
+    return [x for x in d if isinstance(x, dict) and x.get("title")] if isinstance(d, list) else []
+
+
+def finish(proposals: list[dict] = ()) -> None:
+    """Se terminó la reunión: se borra entera y de sus ideas (más las de `proposals`) quedan los títulos."""
+    with _lock:
+        out = {x["title"]: x for x in seen()}
+        for p in [*(p for m in minutes.load(KEY) for p in m.get("proposals") or []), *proposals]:
+            if p.get("title"):
+                out.pop(p["title"], None)                  # al final: las últimas son las que se conservan
+                out[p["title"]] = {"title": p["title"], "status": p.get("status") if p.get("status") in ("approved", "discarded") else "",
+                                   **({"reason": p["reason"]} if p.get("reason") else {})}
+        p = _seen_path()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(list(out.values())[-SEEN:], ensure_ascii=False, indent=1))
+        os.replace(tmp, p)
+        minutes.forget(KEY)
+
+
+def waiting() -> dict | None:
+    """La reunión que quedó sin terminar, si tiene algo para decidir y no venció."""
+    m = next(iter(minutes.load(KEY)[-1:]), None)
+    if not m or time.time() - (m.get("date") or 0) > LIFE or not any(p.get("status") == "pending" for p in m.get("proposals") or []):
+        return None
+    return m
+
+
 def past_text(past: list[dict]) -> str:
     """Lo que ya se propuso: que no lo repitan y que aprendan de los descartes."""
-    out = []
-    for m in past[-20:]:
-        for p in m.get("proposals") or []:
-            st = {"approved": "se aprobó y se hizo proyecto", "discarded": "se DESCARTÓ", "pending": "espera la decisión"}.get(p.get("status"), "")
-            out.append(f"- «{p.get('title')}»: {st}" + (f", porque {p['reason']}" if p.get("reason") else ""))
-    return "\n".join(out[-25:])
+    st = {"approved": "se aprobó y se hizo proyecto", "discarded": "se DESCARTÓ"}
+    return "\n".join(f"- «{p['title']}»: {st.get(p.get('status'), 'no la eligió')}" + (f", porque {p['reason']}" if p.get("reason") else "")
+                     for p in past[-25:])
 
 
 def brief(items: list[dict], tasks: list[dict], past: list[dict], notes: list[str]) -> str:
@@ -153,7 +193,7 @@ def opening_prompt() -> str:
 
 def idea_prompt(transcript: str, proposals: list[dict], me: str, different: bool) -> str:
     table = "\n".join(f"{p['n']}. «{p['title']}» (de {p['by_name']}): {p['body'][:220]}" for p in proposals)
-    others = [p for p in proposals if p["by"] != me and not p.get("carried")]
+    others = [p for p in proposals if p["by"] != me]
     return (f"Lo que se dijo:\n{transcript}\n\n" + (f"Ideas sobre la mesa:\n{table}\n\n" if table else "")
             + ("A vos te toca proponer algo DISTINTO de lo que se viene haciendo: otro tipo de proyecto, otro tema u otro público.\n" if different else "")
             + "Proponé UN proyecto nuevo, el mejor que se te ocurra desde tu especialidad, que le sirva a este usuario y que el equipo "
@@ -172,7 +212,7 @@ def vote_prompt(proposals: list[dict], me: str) -> str:
     items = "\n".join(f"{p['n']}. [{p['by_name']}] «{p['title']}»: {p['body']} Para: {p['for']}. Por qué: {p['why']}. Tamaño: {p['size']}."
                       + (f" OJO: se parece a «{p['similar']['title']}» ({p['similar']['where']})." if p.get("similar") else "")
                       + "".join(f" Reparo de {o['name']}: {o['why']}." for o in p.get("objections") or [])
-                      for p in proposals if p["by"] != me and not p.get("carried"))
+                      for p in proposals if p["by"] != me)
     return (f"Ideas de proyectos:\n{items}\n\nPuntuá cada una de 1 a 5 pensando en cuánto le serviría a este usuario y si el equipo puede "
             "terminarla bien. Usá toda la escala: 3 es «está bien»; un 5, como mucho a una. Una que va contra el lineamiento general o que "
             "ya existe vale 1.\nRespondé SOLO con JSON válido:\n"
@@ -251,7 +291,7 @@ def parse_plan(raw: str, p: dict, ids: list[str]) -> dict:
 
 def pick(proposals: list[dict]) -> list[dict]:
     """Las mejores, y al menos una distinta de lo de siempre si le fue bien."""
-    new = [p for p in meeting.rank([p for p in proposals if not p.get("carried")]) if p["score"] >= 2.5 or not p["votes"]]
+    new = [p for p in meeting.rank(list(proposals)) if p["score"] >= 2.5 or not p["votes"]]
     kept = new[:KEEP]
     if len(new) > KEEP and not any(p.get("different") for p in kept):
         other = next((p for p in new[KEEP:] if p.get("different") and p["score"] >= 3), None)
@@ -265,11 +305,8 @@ def pick(proposals: list[dict]) -> list[dict]:
 def prepare(people: list[dict], notes: list[str]) -> tuple[Meeting, str]:
     import secrets
     from . import projects, team
-    past = minutes.load(KEY)
-    context = brief(projects.listing(), team.tasks(None, 200), past, notes)
+    context = brief(projects.listing(), team.tasks(None, 200), seen(), notes)
     mt = Meeting(id=secrets.token_hex(4), project=KEY, project_name=T("Ideas para proyectos nuevos"), people=people, kind="ideas")
-    for c in minutes.carried(past)[-5:]:
-        mt.proposals.append({**c, "n": len(mt.proposals), "carried": True, "status": "pending"})
     mt.recent = [{"title": p["name"]} for p in projects.listing()]
     return mt, context
 
@@ -281,7 +318,7 @@ async def run(mt: Meeting, context: str, emit, say) -> None:
     i18n.use("")
     st = meeting.Stage(mt, emit, say, WORDS)
     sys_for = lambda p: {"role": "system", "content": system_prompt(p, context)}  # noqa: E731
-    old = [{"title": p["title"], "where": T("idea de otra reunión")} for m in minutes.load(KEY) for p in m.get("proposals") or []]
+    old = [{"title": p["title"], "where": T("idea de otra reunión")} for p in seen()]
     try:
         st.phase("opening")
         await st.speak(mt.main, await meeting.complete([sys_for(mt.main), {"role": "user", "content": opening_prompt()}], 120), "opening")
@@ -302,17 +339,17 @@ async def run(mt: Meeting, context: str, emit, say) -> None:
             await st.speak(p, said or T("Por ahora no tengo nada para proponer."), "ideas")
             st.proposals_changed()
 
-        if any(not x.get("carried") for x in mt.proposals):
+        if mt.proposals:
             st.phase("votes")
             for p in mt.people:
-                if any(x["by"] != p["id"] and not x.get("carried") for x in mt.proposals):
+                if any(x["by"] != p["id"] for x in mt.proposals):
                     raw = await meeting.complete([sys_for(p), {"role": "user", "content": vote_prompt(mt.proposals, p["id"])}], 400, 0.3)
                     for n, v in meeting.parse_votes(raw, mt.proposals, p["id"]).items():
                         mt.proposals[n]["votes"].append({"by": p["id"], "name": p["name"], **v})
                     st.proposals_changed()
 
         kept = pick(mt.proposals)
-        gone = [p for p in mt.proposals if not p.get("carried") and p not in kept]
+        gone = [p for p in mt.proposals if p not in kept]
         mt.dropped = [{"title": p["title"], "by_name": p["by_name"], "why": T("tuvo menos votos")} for p in gone]
         mt.proposals = [p for p in mt.proposals if p not in gone]
         for p in kept:

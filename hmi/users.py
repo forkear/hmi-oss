@@ -33,7 +33,7 @@ VIEW = {
     "team_project_detail", "team_task_detail", "team_context", "nodes", "opencode", "services", "usage", "team_stats", "model_log", "agent_effort",
     "voices", "skills", "skill_view", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
-    "meeting_get", "meeting_listen", "meeting_minutes", "meeting_view", "meeting_say", "users", "ui_lang", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
+    "meeting_get", "meeting_listen", "meeting_quiet", "meeting_minutes", "meeting_view", "meeting_say", "users", "ui_lang", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
 }
 DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",

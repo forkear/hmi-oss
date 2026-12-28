@@ -2465,7 +2465,6 @@ export default {
  "Por qué ahora:": "Why now:",
  "Contar algo más": "Tell something more",
  "La propuso {0} · {1}": "Proposed by {0} · {1}",
- "Las que no decidas quedan guardadas y vuelven en la próxima reunión de ideas.": "The ones you don't decide on are saved and come back in the next ideas meeting.",
  "Ej.: juegos para el celular, cosas para la casa, automatizar presupuestos.": "E.g.: mobile games, things for the home, automating quotes.",
  "Ver el plan completo": "See the full plan",
  "1. Primero": "1. First",
@@ -2496,9 +2495,16 @@ export default {
  "Todavía no hay nada para abrir: aparece acá cuando el equipo haga la primera versión.": "Nothing to open yet: it shows up here once the team makes the first version.",
  "En curso · {0}": "In progress · {0}",
  "Las reuniones se hacen desde cada proyecto.": "Meetings are held from each project.",
- "Reuniones viejas sin proyecto · {0}": "Old meetings without a project · {0}",
  "Ver los proyectos": "See the projects",
  "Buscar un proyecto…": "Search for a project…",
  "Ningún proyecto coincide con «{0}».": "No project matches “{0}”.",
- "archivado": "archived"
+ "archivado": "archived",
+ "Ir a las propuestas": "Go to the proposals",
+ "Terminar": "Finish",
+ "Listo: las ideas que no aprobaste se borraron.": "Done: the ideas you didn’t approve were deleted.",
+ "Están terminando de pensar, en silencio. Las ideas completas aparecen acá en un rato.": "They’re finishing their thinking, in silence. The full ideas will show up here in a little while.",
+ "Al terminar, las que no apruebes se borran. Si te vas sin terminar, te esperan hasta el {0}.": "When you finish, the ones you don’t approve are deleted. If you leave without finishing, they’ll wait for you until {0}.",
+ "1 idea espera tu decisión, hasta el {0}": "1 idea is waiting for your decision, until {0}",
+ "{0} ideas esperan tu decisión, hasta el {1}": "{0} ideas are waiting for your decision, until {1}",
+ "Las voces suenan en este dispositivo; si tenés la voz apagada, la leés.": "The voices play on this device; if your voice is off, you read along."
 };

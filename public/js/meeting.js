@@ -76,7 +76,7 @@ export function installMeeting(TeamView, k) {
     if (m.type === "meeting_minutes") {
       mt.minutes.set(m.project || "", m.minutes || []);
       this._mtForgetting = false;
-      if ((this.screen.kind === "meeting" && !mt.data) || ["minutes", "projects"].includes(this.screen.kind)) this._soft();
+      if ((this.screen.kind === "meeting" && !mt.data) || this.screen.kind === "minutes") this._soft();
       return;
     }
     if (m.type === "meeting_saved") {
@@ -107,6 +107,7 @@ export function installMeeting(TeamView, k) {
         mt.noVoice = m.id;
         this.d.toast(T("No se pudo generar la voz: revisá que haya una instalada en Más → Voz."), 6000);
       }
+      if (mt.quiet === m.id) m.audio = null;             // ya se fue a las propuestas: lo que venía en camino no suena
       if (m.audio?.length) mt.heard = m.id;
       const cue = [{ say: m.n, agent: m.agent }];
       if (m.audio?.length) m.audio.forEach((b64, i) => this._mtPlayer.enqueue(b64, (m.parts || [])[i] || "", i ? [] : cue));
@@ -153,9 +154,11 @@ export function installMeeting(TeamView, k) {
     if (s.fresh) {
       s.fresh = false;
       const old = this._mt.data;
-      if (old && !RUNNING.has(old.phase) && can("meeting_close")) this._mtClose(false);
+      if (old && old.kind !== "ideas" && !RUNNING.has(old.phase) && can("meeting_close")) this._mtClose(false);
     }
-    const d = this._mt.data;
+    let d = this._mt.data;
+    // las ideas que esperan una decisión no tapan la reunión de un proyecto
+    if (d?.kind === "ideas" && !RUNNING.has(d.phase) && s.project && s.project !== IDEAS) d = null;
     if (d) s.project ||= d.project;            // al cerrarla, se sigue en su proyecto
     if (!d && !s.project) return { title: T("Reunión del equipo"), body: this.empty(T("Las reuniones se hacen desde cada proyecto."), this.btn(T("Ver los proyectos"), "", () => this.go("projects"))) };
     if (!d) return this._mtSetup(s);
@@ -171,7 +174,7 @@ export function installMeeting(TeamView, k) {
     const ideas = st.project === IDEAS;
     if (!st.agents || st.agentsFor !== st.project) { st.agents = new Set((ideas ? this.ideaCrew() : subs).map((p) => p.id)); st.agentsFor = st.project; }
     const mins = this._mt.minutes.get(st.project);
-    if (!mins && this._mtAsked !== st.project) { this._mtAsked = st.project; this.d.send({ type: "meeting_minutes", project: st.project }); }
+    if (!mins && !ideas && this._mtAsked !== st.project) { this._mtAsked = st.project; this.d.send({ type: "meeting_minutes", project: st.project }); }
     const chips = h("div.tv-filter.mt-who", subs.map((p) => h("button.tv-fchip", {
       type: "button", "aria-pressed": String(st.agents.has(p.id)),
       on: { click: () => { st.agents.has(p.id) ? st.agents.delete(p.id) : st.agents.add(p.id); this.render(); } },
@@ -187,8 +190,8 @@ export function installMeeting(TeamView, k) {
         mins?.length && !ideas ? h("p.tv-hint.mt-follow", T`Sigue desde la reunión del ${day(mins[0].date)}: cada uno cuenta solo lo nuevo, `
           + T("no se vuelve a proponer lo que descartaste y lo que quedó sin decidir aparece en Propuestas.")) : null,
         h("p.tv-hint", T("En la reunión solo hablan: no usan herramientas, no tocan archivos y no crean tareas. ")
-          + T("Las voces suenan en este dispositivo; si tenés la voz apagada, la leés. Al terminar queda una minuta.")),
-        mins ? this.minutesLink(st.project, mins) || h("p.tv-hint", T("Es la primera reunión sobre este tema.")) : null,
+          + (ideas ? T("Las voces suenan en este dispositivo; si tenés la voz apagada, la leés.") : T("Las voces suenan en este dispositivo; si tenés la voz apagada, la leés. Al terminar queda una minuta."))),
+        mins && !ideas ? this.minutesLink(st.project, mins) || h("p.tv-hint", T("Es la primera reunión sobre este tema.")) : null,
       ],
       bar: this.btn(this._mtBusy ? T("Juntando al equipo…") : T("Empezar la reunión"), "tv-btn--primary", () => {
         if (this._mtBusy || !n) return;
@@ -269,13 +272,24 @@ export function installMeeting(TeamView, k) {
       this.render();
     }, { "aria-pressed": String(quiet) });
     const listenBtn = !mt.listening && live ? this.btn(T("Escuchar acá"), "tv-btn--sm tv-btn--primary", () => {
-      mt.muted = false;
+      mt.muted = false; mt.quiet = "";
       this._mtPlayer.setMuted(false);
       this.d.enableVoice();
       this.d.send({ type: "meeting_listen" });
     }) : null;
     // "en curso" = el servidor sigue generando o todavía hay frases por sonar
-    const endBtn = !can("meeting_stop") ? null : live || pending
+    const ideas = d.kind === "ideas";
+    const endBtn = ideas && (live || pending) && mt.quiet !== d.id
+      ? this.btn(T("Ir a las propuestas"), "tv-btn--sm tv-btn--primary", () => {
+        mt.quiet = d.id; mt.muted = true;                // sin voces: los demás terminan en silencio, mucho más rápido
+        this.d.send({ type: "meeting_quiet" });
+        this._mtPlayer.stop();
+        d.lines.forEach((l) => mt.shown.add(l.n));
+        mt.speaking = ""; mt.caption = "";
+        mt.tab = "props"; mt.autoTab = true;
+        this.render();
+      })
+      : !can("meeting_stop") ? null : live || pending
       ? this.btn(h("span", { html: T`${svg("stop")} Cortar` }), "tv-btn--sm tv-btn--danger", () => {
         if (live) this.d.send({ type: "meeting_stop" });
         this._mtPlayer.stop();
@@ -283,10 +297,11 @@ export function installMeeting(TeamView, k) {
         mt.speaking = ""; mt.caption = "";
         this.render();
       })
-      : this.btn(T("Terminar la reunión"), "tv-btn--sm", () => {
-        if (pend && d.phase === "done") this.d.toast(T`${pend} ${pend === 1 ? T("propuesta queda") : T("propuestas quedan")} para la próxima reunión.`, 4000);
+      : this.btn(ideas ? T("Terminar") : T("Terminar la reunión"), "tv-btn--sm", () => {
+        if (ideas) { if (pend) this.d.toast(T("Listo: las ideas que no aprobaste se borraron."), 3000); }
+        else if (pend && d.phase === "done") this.d.toast(T`${pend} ${pend === 1 ? T("propuesta queda") : T("propuestas quedan")} para la próxima reunión.`, 4000);
         this._mtClose(true);
-      });
+      }, { disabled: ideas && props.some((p) => p.status === "approved" && !p.made) });       // se está creando el proyecto
     return {
       title: d.project ? T`Reunión · ${d.project_name}` : T("Reunión del equipo"),
       sub: `${PHASES[phase] || phase}${live || pending ? T(" · en vivo") : ""}`,

@@ -154,7 +154,8 @@ def test_deciding_later_from_the_saved_meeting(place, monkeypatch):
 def test_a_discard_keeps_its_reason_for_next_time(place, monkeypatch):
     _saved(monkeypatch)
     asyncio.run(meeting_live.decide_saved(_Client(), ideas.KEY, "r1", 0, "discard", reason="ya tenemos juegos"))
-    assert "se DESCARTÓ, porque ya tenemos juegos" in ideas.past_text(minutes.load(ideas.KEY))
+    ideas.finish()
+    assert "se DESCARTÓ, porque ya tenemos juegos" in ideas.past_text(ideas.seen()) and not minutes.load(ideas.KEY)
     assert not projects.listing()
 
 
@@ -175,3 +176,95 @@ def test_the_general_guideline(place):
     ideas.set_guideline({"quienes": "Una familia", "evitar": "- redes", "otra": "x"})
     assert ideas.guideline() == {"quienes": "Una familia", "interesa": "", "evitar": "- redes"}
     assert "Una familia" in ideas.brief([], [], [], [])
+
+
+def _open(monkeypatch, **kw):
+    """Una reunión de ideas abierta y guardada, con dos ideas sin decidir."""
+    _saved(monkeypatch)
+    mt = meeting.Meeting(id="r1", project=ideas.KEY, project_name="Ideas", people=[MAIN, *TEAM], kind="ideas", phase="done", saved=True,
+                         proposals=[_idea(plan=PLAN), _idea(n=1, title="Otra cosa")], **kw)
+    minutes.add(ideas.KEY, meeting_live.minute_of(mt))
+    monkeypatch.setattr(meeting_live, "current", mt)
+    return mt
+
+
+def test_ending_it_deletes_everything_but_the_titles(place, monkeypatch):
+    mt = _open(monkeypatch)
+    mt.proposals[1].update(status="discarded", reason="no me sirve")
+    asyncio.run(meeting_live.close())
+    assert meeting_live.current is None and not minutes.load(ideas.KEY)
+    assert ideas.seen() == [{"title": "Reino de bolsillo", "status": ""}, {"title": "Otra cosa", "status": "discarded", "reason": "no me sirve"}]
+    asyncio.run(meeting_live.snapshot(c := _Client()))
+    assert c.got[-1]["phase"] == "none"                                                         # no vuelve
+
+
+def test_leaving_without_ending_it_waits_a_day(place, monkeypatch):
+    mt = _open(monkeypatch)
+    monkeypatch.setattr(meeting_live, "current", None)                                          # se reinició el HMI, o hubo otra reunión
+    asyncio.run(meeting_live.snapshot(c := _Client()))
+    assert c.got[-1]["kind"] == "ideas" and [p["title"] for p in c.got[-1]["proposals"]] == ["Reino de bolsillo", "Otra cosa"]
+    asyncio.run(meeting_live.expire_ideas())
+    assert minutes.load(ideas.KEY)
+    meeting_live.current.started = mt.started - ideas.LIFE - 1
+    asyncio.run(meeting_live.expire_ideas())
+    assert meeting_live.current is None and not minutes.load(ideas.KEY) and len(ideas.seen()) == 2
+
+
+def test_it_also_expires_when_nobody_has_it_open(place, monkeypatch):
+    _open(monkeypatch, started=1000.0)
+    monkeypatch.setattr(meeting_live, "current", None)
+    asyncio.run(meeting_live.snapshot(c := _Client()))
+    assert c.got[-1]["phase"] == "none"
+    asyncio.run(meeting_live.expire_ideas())
+    assert not minutes.load(ideas.KEY) and ideas.seen()
+
+
+def test_a_project_meeting_does_not_lose_the_ideas(place, monkeypatch):
+    _open(monkeypatch)
+    monkeypatch.setattr(meeting_live, "current", meeting.Meeting(id="p1", project="juego", project_name="Juego", people=[MAIN, *TEAM], phase="done"))
+    asyncio.run(meeting_live.close())
+    assert meeting_live.current.id == "r1" and minutes.load(ideas.KEY)
+
+
+def test_each_meeting_starts_from_zero(place, monkeypatch):
+    _open(monkeypatch)
+    ideas.finish()
+    mt, context = ideas.prepare([MAIN, *TEAM], [])
+    assert not mt.proposals and "«Reino de bolsillo»: no la eligió" in context
+
+
+def test_ended_while_they_talk_leaves_nothing(place, monkeypatch):
+    _open(monkeypatch)
+
+    async def go():
+        mt = meeting_live.current
+        mt.phase = "ideas"
+
+        async def talk(*a):
+            await asyncio.sleep(30)
+        monkeypatch.setattr(ideas, "run", talk)
+        mt.task = asyncio.create_task(meeting_live._run_ideas(mt, ""))
+        await asyncio.sleep(0)
+        await meeting_live.close()
+    asyncio.run(go())
+    assert not minutes.load(ideas.KEY) and meeting_live.current is None
+
+
+def test_going_to_the_proposals_silences_the_voices(monkeypatch):
+    c = _Client()
+    monkeypatch.setattr(meeting_live, "listener", c)
+    monkeypatch.setattr(meeting_live, "current", None)
+    asyncio.run(meeting_live.quiet(_Client()))
+    assert meeting_live.listener is c                                                           # solo calla el que escuchaba
+    asyncio.run(meeting_live.quiet(c))
+    assert meeting_live.listener is None and c.got[-1]["on"] is False
+
+
+def test_a_deleted_project_leaves_no_meetings(place):
+    slug = projects.create("Penales", "Un juego", "static")["slug"]
+    minutes.add(slug, {"id": "x", "proposals": []})
+    meeting_schedule.update(slug, enabled=True)
+    projects.set_archived(slug, True)
+    assert minutes.load(slug)                                                                   # archivar no borra nada
+    projects.delete(slug)
+    assert not minutes.load(slug) and not meeting_schedule.get(slug)["enabled"]

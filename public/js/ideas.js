@@ -13,6 +13,8 @@ import { roleOf } from "./roles.js";
 export const IDEAS = "_ideas";
 const SPEAKERS = 5;          // para que sea corta: uno de cada especialidad
 const SIZE = { chico: T("chico"), mediano: T("mediano"), grande: T("grande") };
+/** Hasta cuándo esperan las ideas de una reunión que no se terminó (LIFE en hmi/ideas.py). */
+const until = (started) => new Date((started + 86400) * 1000).toLocaleString(LOCALE, { weekday: "long", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const GUIDE = [
   ["quienes", T("Quiénes son"), T("A qué te dedicás, o quiénes usan esto. Ej.: una familia; un estudio de arquitectura.")],
   ["interesa", T("Qué interesa"), T("Ej.: juegos para el celular, cosas para la casa, automatizar presupuestos.")],
@@ -150,25 +152,27 @@ export function installIdeas(TeamView, k) {
 
   /** Las ideas de la reunión que está abierta. */
   P.ideasRoom = function (d, props, live) {
-    if (!props.length) return [this.empty(live ? T("Las ideas aparecen a medida que las cuentan.") : T("Esta vez nadie propuso nada que valga la pena."))];
+    const thinking = live && this._mt.quiet === d.id ? h("p.tv-hint", T("Están terminando de pensar, en silencio. Las ideas completas aparecen acá en un rato.")) : null;
+    if (!props.length) return [thinking, this.empty(live ? T("Las ideas aparecen a medida que las cuentan.") : T("Esta vez nadie propuso nada que valga la pena."))];
     const open = props.filter((p) => p.status === "pending"), rest = props.filter((p) => p.status !== "pending");
     const decide = (p) => (action, reason) => {
       this.d.send({ type: "meeting_proposal", n: p.n, action, edit: { reason } });
       Object.assign(p, action === "approve" ? { status: "approved", made: null } : { status: "discarded", reason });
       this.render();
     };
-    return [open.length && !live && can("meeting_voice") ? this._mtVoice() : null,
+    return [thinking, open.length && !live && can("meeting_voice") ? this._mtVoice() : null,
       h("div.tv-list.mn-props", open.map((p, i) => this.ideaCard(p, { num: i + 1, live, decide: can("meeting_proposal") ? decide(p) : null })), rest.map((p) => this.ideaCard(p))),
-      open.length && !live ? h("p.tv-hint", T("Las que no decidas quedan guardadas y vuelven en la próxima reunión de ideas.")) : null];
+      open.length && !live ? h("p.tv-hint", T`Al terminar, las que no apruebes se borran. Si te vas sin terminar, te esperan hasta el ${until(d.started)}.`) : null];
   };
 
   /** En Proyectos: pedirle ideas al equipo. */
   P.ideasLink = function () {
     if (!this.subagents.length || !can("meeting_start")) return null;
-    const m = this._mt?.data, going = m?.kind === "ideas" && this.meetingActive();
+    const m = this._mt?.data?.kind === "ideas" ? this._mt.data : null, live = !!m && this.meetingActive();
+    const wait = !m || live ? 0 : m.proposals.filter((p) => p.status === "pending").length, going = live || wait > 0;
     return h(`button.tv-card.mt-card${going ? ".is-live" : ""}`, { type: "button", on: { click: () => { if (!going) this._mtForm = null; this.push({ kind: "meeting", project: IDEAS, fresh: !going }); } } },
       h("span.mt-card__ic", { html: svg("people") }),
-      h("span.mt-card__main", h("span.mt-card__title", T("¿Qué hacemos ahora?")), h("span.mt-card__sub", going ? T("El equipo está pensando ideas") : T("El equipo te propone proyectos nuevos y vos decidís"))),
+      h("span.mt-card__main", h("span.mt-card__title", T("¿Qué hacemos ahora?")), h("span.mt-card__sub", live ? T("El equipo está pensando ideas") : wait ? wait === 1 ? T`1 idea espera tu decisión, hasta el ${until(m.started)}` : T`${wait} ideas esperan tu decisión, hasta el ${until(m.started)}` : T("El equipo te propone proyectos nuevos y vos decidís"))),
       h("span.tv-chev", { html: svg("chev") }));
   };
 }

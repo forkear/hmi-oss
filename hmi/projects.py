@@ -902,7 +902,7 @@ def set_archived(slug: str, on: bool) -> None:
 
 
 def delete(slug: str) -> None:
-    """Borra la carpeta del proyecto entera (código, notas e historial de git). No tiene vuelta atrás."""
+    """Borra la carpeta del proyecto entera (código, notas e historial de git) y sus reuniones. No tiene vuelta atrás."""
     import shutil
     if not exists(slug):
         raise ProjectError(T("ese proyecto ya no existe"))
@@ -917,6 +917,9 @@ def delete(slug: str) -> None:
     forget(slug)
     from . import skills
     skills.forget_project(slug)
+    from . import meeting_schedule, minutes                  # y sus reuniones: que no las herede otro con el mismo nombre
+    minutes.forget(slug)
+    meeting_schedule.forget(slug)
     log.info("equipo: proyecto %s eliminado", slug)
 
 

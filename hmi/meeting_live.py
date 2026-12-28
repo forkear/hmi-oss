@@ -143,6 +143,7 @@ async def start(client: Client, project: str = "", selected: list[str] | None = 
                     raise MeetingError(T("hace falta al menos un subagente para reunirse"))
                 from . import people as persons                     # lo que se sabe de quien la pide, solo si quiere
                 notes = [n["text"] for n in await asyncio.to_thread(persons.notes, client.user)] if about_me and client.user else []
+                await asyncio.to_thread(ideas.finish, _ideas_open())       # cada una arranca de cero
                 mt, context = await asyncio.to_thread(ideas.prepare, ppl, notes)
             elif not project:
                 raise MeetingError(T("las reuniones son de un proyecto: elegí cuál"))
@@ -166,12 +167,49 @@ async def _run(mt: Meeting, tasks: list[dict], detail: dict | None) -> None:
 
 
 async def _run_ideas(mt: Meeting, context: str) -> None:
-    await ideas.run(mt, context, hub.broadcast, _say)
-    if mt.phase == "done":
+    try:
+        await ideas.run(mt, context, hub.broadcast, _say)
+    except asyncio.CancelledError:                  # «Cortar»: lo que llegaron a proponer se puede decidir igual
+        pass
+    if mt.proposals and current is mt:
         await _save(mt)
 
 
+def _ideas_open() -> list[dict]:
+    return list(current.proposals) if current and current.kind == "ideas" else []
+
+
+def _back_to_ideas() -> None:
+    """Con la sala libre, vuelve la reunión de ideas que quedó sin terminar (si hay)."""
+    global current
+    if current or not (m := ideas.waiting()):
+        return
+    current = Meeting(id=m["id"], project=ideas.KEY, project_name=m.get("project_name") or "", people=m.get("people") or [], kind="ideas",
+                      phase="done", started=m.get("date") or 0, saved=True, summary=m.get("summary") or "", lines=[{"n": i, **ln} for i, ln in enumerate(m.get("lines") or [])],
+                      proposals=[{"votes": [], "objections": [], **p} for p in m["proposals"]])
+
+
+async def _free_room() -> None:
+    """Se cerró la reunión que estaba abierta."""
+    global current
+    current = None
+    _back_to_ideas()
+    await hub.broadcast({"type": "meeting", **current.snapshot(), "listening": False} if current else {"type": "meeting", "id": "", "phase": "none"})
+
+
+async def expire_ideas() -> None:
+    """La que nadie terminó se borra sola al vencer."""
+    here = current if current and current.kind == "ideas" else None
+    if here:
+        if not running() and time.time() - here.started > ideas.LIFE:
+            await close()
+    elif await asyncio.to_thread(minutes.load, ideas.KEY) and not await asyncio.to_thread(ideas.waiting):
+        await asyncio.to_thread(ideas.finish)
+
+
 async def _save(mt: Meeting) -> None:
+    if mt.project and mt.kind != "ideas" and not projects.exists(mt.project):
+        return                                      # se borró el proyecto mientras hablaban
     await asyncio.to_thread(minutes.add, mt.project, minute_of(mt))
     mt.saved = True
     log.info("reunión %s: minuta guardada (%s)", mt.id, minutes.key_for(mt.project))
@@ -235,8 +273,7 @@ async def run_auto(slug: str, slot: str) -> None:
     finally:
         if mt.phase != "done":
             if current is mt:
-                current = None
-                await hub.broadcast({"type": "meeting", "id": "", "phase": "none"})
+                await _free_room()
     if mt.phase != "done":
         sched.note(slug, T("{0} · se cortó: {1}", slot[-5:], mt.error or T("detenida")), "error")
         return
@@ -285,8 +322,7 @@ async def run_auto(slug: str, slot: str) -> None:
                           T("{0} tareas creadas solas", len(made)) + (T(", {0} propuestas para decidir", sum(1 for p in ranked if p.get('status') == 'pending')) if ranked else ""),
                           {"kind": "meeting", "project": slug, "id": mt.id})
     if current is mt:            # la automática no queda abierta en pantalla: queda su minuta
-        current = None
-        await hub.broadcast({"type": "meeting", "id": "", "phase": "none"})
+        await _free_room()
 
 
 IDEA_FIELDS = ("for", "why", "based", "size", "different", "plan", "made", "reason")      # lo que además tiene una idea de proyecto
@@ -339,15 +375,30 @@ async def stop() -> None:
         current.task.cancel()
 
 
+async def quiet(client: Client) -> None:
+    """Que sigan en silencio: sin voces, terminan mucho antes."""
+    global listener
+    if listener is client:
+        listener = None
+        await client.send({"type": "meeting_listen", "id": current.id if current else "", "on": False})
+
+
 async def close() -> None:
-    """Terminar y olvidar la reunión (lo que no se aprobó, se pierde)."""
+    """Terminar y olvidar la reunión. La de un proyecto deja su minuta; de la de ideas solo quedan los títulos."""
     global current
+    mt = current
     await stop()
-    current = None
-    await hub.broadcast({"type": "meeting", "id": "", "phase": "none"})
+    if mt and mt.kind == "ideas":
+        current = None                              # así no se guarda al cortarse
+        if mt.task:
+            await asyncio.gather(mt.task, return_exceptions=True)
+        await asyncio.to_thread(ideas.finish, mt.proposals)
+    if current in (None, mt):                       # mientras se cortaba pudo empezar otra
+        await _free_room()
 
 
 async def snapshot(client: Client) -> None:
+    _back_to_ideas()
     _resume(client)
     if current:
         await client.send({"type": "meeting", **current.snapshot(), "listening": client is listener})
@@ -642,6 +693,8 @@ async def handle(client: Client, kind: str, msg: dict) -> None:
             await start(client, str(msg.get("project") or "")[:60], sel, bool(msg.get("about_me")))
         elif kind == "meeting_stop":
             await stop()
+        elif kind == "meeting_quiet":
+            await quiet(client)
         elif kind == "meeting_close":
             await close()
         elif kind == "meeting_get":

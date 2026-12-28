@@ -197,20 +197,11 @@ export function installMinutes(TeamView, k) {
       h("span.tv-chev", { html: svg("chev") }));
   };
 
-  /** Al final de Proyectos: las reuniones viejas que se hicieron sin elegir uno. Ya no se hacen, pero se pueden leer y decidir lo que quedó. */
-  P.looseMinutes = function () {
-    this._mtInit();
-    const list = this._mt.minutes.get("");
-    if (!list && this._mtAsked !== "") this._mnAskList("");
-    if (!list?.length) return null;
-    return h("button.tv-link.mn-loose", { type: "button", on: { click: () => this.push({ kind: "minutes", id: "" }) } }, T`Reuniones viejas sin proyecto · ${list.length}`);
-  };
-
   P.vMinutes = function (s) {
     this._mtInit(); this._mnInit();
     const project = s.id || "", list = this._mt.minutes.get(project), mn = this._mn;
     if (!list && this._mtAsked !== project) this._mnAskList(project);
-    const head = { title: T("Reuniones anteriores"), sub: project ? this.projectName(project) : T("Sin proyecto") };
+    const head = { title: T("Reuniones anteriores"), sub: this.projectName(project) };
     if (!list) return { ...head, body: [skeleton("items", 5)] };
     if (!list.length) return { ...head, body: [this.empty(T("Todavía no hubo reuniones sobre esto."))] };
     const kinds = [["all", T("Todas"), () => true], ["auto", T("Automáticas"), (m) => m.auto], ["pending", T("Con algo sin decidir"), (m) => m.tally.pending]];
@@ -291,14 +282,6 @@ export function installMinutes(TeamView, k) {
   P._mnProps = function (s, m, tasks) {
     const props = [...(m.proposals || [])].sort((a, b) => (b.status === "pending") - (a.status === "pending") || (b.score || 0) - (a.score || 0));
     if (!props.length) return [this.empty(T("No hubo propuestas nuevas en esta reunión."))];
-    if (m.kind === "ideas") {
-      const decide = (p) => (action, reason) => {
-        this.d.send({ type: "meeting_decide", project: s.project, id: s.id, n: p.n, action, reason });
-        Object.assign(p, action === "approve" ? { status: "approved", made: null } : { status: "discarded", reason });
-        this.render();
-      };
-      return [h("div.tv-list.mn-props", props.map((p) => this.ideaCard(p, { decide: can("meeting_decide") ? decide(p) : null })))];
-    }
     return [h("div.tv-list.mn-props", props.map((p) => {
       const by = this.person(p.by) || { id: p.by || "?" }, who = this.person(p.agent);
       const votes = p.votes || [];

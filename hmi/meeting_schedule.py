@@ -101,6 +101,14 @@ def update(slug: str, **changes) -> dict:
         return cur
 
 
+def forget(slug: str) -> None:
+    """Se borró el proyecto: otro con el mismo nombre no hereda sus reuniones automáticas."""
+    with _locked():
+        data = load_all()
+        if data.pop(slug, None) is not None:
+            _save_all(data)
+
+
 def note(slug: str, text: str, kind: str = "info") -> None:
     """Una línea en el historial corto del proyecto ("08:00 · 3 tareas creadas")."""
     with _locked():
@@ -311,9 +319,11 @@ async def _tick_free(slug: str, cfg: dict, now: datetime) -> None:
 
 
 async def loop(interval: float = 30) -> None:
+    from . import meeting_live
     while True:
         try:
             await tick()
+            await meeting_live.expire_ideas()
         except Exception:  # noqa: BLE001
             log.exception("reloj de reuniones")
         await asyncio.sleep(interval)
