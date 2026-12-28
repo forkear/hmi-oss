@@ -152,7 +152,7 @@ Queda de solo lectura, y solo para la app: los agentes no la ven.
 
 **Para llevarte el trabajo**: en el proyecto → **Ajustes → Código** está el comando exacto si vino de una carpeta, o *Subir ahora* si vino de un repositorio. *Traer lo nuevo* suma lo que hayas cambiado vos.
 
-**Límites**: vista previa automática solo para webs estáticas, Flask, Django y FastAPI. Hasta 3 GB o 200.000 archivos. Sin submódulos ni Git LFS. Los agentes no llegan a las bases de datos de tu red.
+**Límites**: vista previa automática solo para webs estáticas, Flask, Django y FastAPI; los programas de consola se ejecutan en la terminal. Hasta 3 GB o 200.000 archivos. Sin submódulos ni Git LFS. Los agentes no llegan a las bases de datos de tu red.
 
 ---
 

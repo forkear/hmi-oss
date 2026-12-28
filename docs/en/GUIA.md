@@ -218,13 +218,14 @@ The more specific the request, the better the result. Say what you don't want to
 
 ![A project's screen](../img/en/tel-proyecto.webp)
 
-Each project is a folder with its history of changes. To create one, tap **New project** and say what you want, by talking or writing: HMI suggests the name, the type, who works on it and the priorities. You review it and create it. You can also fill it in yourself. If you have many, there's a search box at the top.
+Each project is a folder with its history of changes. To create one, tap **New project** and say what you want, by talking or writing: HMI suggests the name, the type, who works on it and the priorities. You review it and create it. **Create and start** also drafts the first tasks for you to review. You can fill it in yourself, and if you have many projects, there's a search box at the top.
 
 The type sets what it delivers:
 
 | Type | What it delivers |
 |---|---|
 | **Static website, Flask, Django, FastAPI** | a website or an application, with a preview |
+| **Console program** | a program, a command or a script, to run in a terminal inside the app |
 | **Research and documents** | reports with their sources |
 | **3D parts and drawings (CAD)** | parts in STL for printing, measurements, and drawings in SVG and DXF |
 | **House plans** | sheets in PDF, DXF with dimensions and the 3D model |
@@ -232,6 +233,15 @@ The type sets what it delivers:
 From the project you can see files, PDFs and 3D models without leaving the app. You can download everything as a ZIP, call a team meeting, go over past ones, push it to a Git repository or change its type. You can also [import one that already exists](EQUIPO.md#7-importing-an-existing-project).
 
 **Not sure what to make?** In **What shall we do next?**, at the top of the list, the team proposes new projects. If you approve one, it sets it up and carries on by itself until it's finished: [how it works](EQUIPO.md#letting-the-team-propose-projects).
+
+**For a program**, just say what it does and, if it matters to you, in which language: "a bubble sort in C that shows every step", "my own grep in Rust", "a Bash script that tells the weather".
+
+![A program in C, in the app's terminal](../img/en/tel-consola.webp)
+
+- **Run** compiles it and runs it. Add options next to it; if it asks you something, answer below. The examples the team leaves are one tap away.
+- **If it fails**, *Ask the team to fix it* drafts the task with the error. Before delivering it, HMI compiles it and runs those examples.
+- **Languages**: C, C++, Python, JavaScript, Bash, PHP, Ruby, Perl and Lua are included. Go, Rust, Java and C# (.NET) are downloaded the first time a project uses them: you see the progress, and the agents start when it's ready.
+- **It runs isolated**, in a container that only sees that project's folder. It can reach the internet over http and https, but not your network. Programs with windows aren't supported.
 
 **For a house**, just say which rooms you want and whatever else you know: "a two-story beach house, three bedrooms, the main one with its own bathroom, and the living room facing the sea". HMI places the rooms, doors, windows and stairs, and makes sure the measurements add up. It's a preliminary design to discuss with a professional, not a plan to build from.
 

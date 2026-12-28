@@ -19,7 +19,7 @@ Corre en una máquina tuya y usa los modelos que vos elijas: los de tu red, los 
 - **También propone.** El equipo se reúne, vota mejoras y sigue trabajando solo. Si le pedís ideas, propone proyectos nuevos: vos elegís cuál, y lo frenás cuando quieras.
 - **Comprueba lo que entrega.** Corre los tests, abre la app en un navegador y compara el resultado con lo que pediste. Si algo falla, el agente lo corrige.
 - **No se queda parado.** Si un modelo se queda sin cupo o se apaga, la tarea sigue con otro de los tuyos. Si un agente repite lo mismo, lo frena y lo reintenta.
-- **Hace más que programas.** Webs y aplicaciones con vista previa, informes con fuentes, piezas para imprimir en 3D, y planos de casas en PDF y DXF con su maqueta.
+- **Hace más que programas.** Webs y aplicaciones con vista previa, programas de consola en C, Python, Go, Rust, Java o C# con su terminal, informes con fuentes, piezas para imprimir en 3D, y planos de casas en PDF y DXF con su maqueta.
 - **Está aislado.** El código de los proyectos corre en contenedores que no ven tu máquina ni tu red.
 - **Es para varias personas.** Cada una con su cuenta, su rol, su charla y su idioma (español o inglés).
 

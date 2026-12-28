@@ -218,13 +218,14 @@ Cuanto más concreto el pedido, mejor sale. Decí también qué no querés y cu�
 
 ![La pantalla de un proyecto](docs/img/es/tel-proyecto.webp)
 
-Cada proyecto es una carpeta con su historial de cambios. Para crear uno, tocá **Nuevo proyecto** y contá qué querés, hablando o escribiendo: la HMI propone el nombre, el tipo, quiénes trabajan y las prioridades. Lo revisás y lo creás. También podés completarlo a mano. Si tenés muchos, arriba hay un buscador.
+Cada proyecto es una carpeta con su historial de cambios. Para crear uno, tocá **Nuevo proyecto** y contá qué querés, hablando o escribiendo: la HMI propone el nombre, el tipo, quiénes trabajan y las prioridades. Lo revisás y lo creás. Con **Crear y empezar** también se arman las primeras tareas, para que las revises. Podés completarlo a mano, y si tenés muchos, arriba hay un buscador.
 
 El tipo define qué entrega:
 
 | Tipo | Qué entrega |
 |---|---|
 | **Web estática, Flask, Django, FastAPI** | una web o una aplicación, con vista previa |
+| **Programa de consola** | un programa, un comando o un script, para ejecutarlo en una terminal dentro de la app |
 | **Investigación y documentos** | informes con sus fuentes |
 | **Piezas 3D y planos (CAD)** | piezas en STL para imprimir, medidas, y planos en SVG y DXF |
 | **Planos de casas** | láminas en PDF, DXF con cotas y la maqueta en 3D |
@@ -232,6 +233,15 @@ El tipo define qué entrega:
 Desde el proyecto se ven los archivos, los PDF y los modelos 3D sin salir de la app. Se puede bajar todo en un ZIP, pedir una reunión del equipo, repasar las anteriores, subirlo a un repositorio Git o cambiarle el tipo. También se puede [importar uno que ya existe](EQUIPO.md#7-importar-un-proyecto-que-ya-existe).
 
 **¿No sabés qué hacer?** En **¿Qué hacemos ahora?**, arriba de la lista, el equipo te propone proyectos nuevos. Si aprobás uno, lo arma y sigue solo hasta terminarlo: [cómo funciona](EQUIPO.md#que-el-equipo-proponga-proyectos).
+
+**Para un programa** alcanza con decir qué hace y, si te importa, en qué lenguaje: «un ordenamiento por burbuja en C que muestre cada paso», «mi propio grep en Rust», «un script de Bash que diga el clima».
+
+![Un programa en C, en la terminal de la app](docs/img/es/tel-consola.webp)
+
+- **Ejecutar** lo compila y lo corre. Al lado le agregás opciones; si te pregunta algo, contestás abajo. Los ejemplos que deja el equipo se prueban con un toque.
+- **Si falla**, *Pedir que lo arreglen* arma la tarea con el error. Antes de entregarlo, la HMI lo compila y corre esos ejemplos.
+- **Lenguajes**: C, C++, Python, JavaScript, Bash, PHP, Ruby, Perl y Lua ya vienen. Go, Rust, Java y C# (.NET) se descargan la primera vez que un proyecto los usa: ves cuánto falta, y los agentes arrancan cuando está listo.
+- **Corre aislado**, en un contenedor que solo ve la carpeta de ese proyecto. Sale a internet por http y https, y no llega a tu red. No sirve para programas con ventanas.
 
 **Para una casa** alcanza con decir los ambientes y lo que sepas: «una casa de playa de dos plantas, tres dormitorios, el principal con baño en suite, y el living mirando al mar». La HMI ubica los ambientes, las puertas, las ventanas y la escalera, y controla que las medidas cierren. Es un anteproyecto para charlar con un profesional, no un plano para construir.
 

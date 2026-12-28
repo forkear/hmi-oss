@@ -152,7 +152,7 @@ It's read-only, and only for the app: the agents don't see it.
 
 **To take the work with you**: in the project → **Settings → Code** there's the exact command if it came from a folder, or *Push now* if it came from a repository. *Bring in what's new* adds whatever you've changed yourself.
 
-**Limits**: automatic previews only for static websites, Flask, Django and FastAPI. Up to 3 GB or 200,000 files. No submodules or Git LFS. Agents can't reach the databases on your network.
+**Limits**: automatic previews only for static websites, Flask, Django and FastAPI; console programs run in the terminal. Up to 3 GB or 200,000 files. No submodules or Git LFS. Agents can't reach the databases on your network.
 
 ---
 

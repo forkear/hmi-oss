@@ -19,7 +19,7 @@ It runs on a machine of yours and uses the models you choose: the ones on your n
 - **It has ideas too.** The team meets, votes on improvements and carries on by itself. Ask it for ideas and it proposes new projects: you choose which, and you can stop it whenever you like.
 - **It checks what it delivers.** It runs the tests, opens the app in a browser and compares the result with what you asked for. If something fails, the agent fixes it.
 - **It doesn't sit idle.** If a model runs out of quota or goes down, the task carries on with another of yours. If an agent keeps repeating itself, it's stopped and retried.
-- **It does more than programs.** Websites and applications with a live preview, reports with sources, parts for 3D printing, and house plans in PDF and DXF with their model.
+- **It does more than programs.** Websites and applications with a live preview, console programs in C, Python, Go, Rust, Java or C# with their terminal, reports with sources, parts for 3D printing, and house plans in PDF and DXF with their model.
 - **It's isolated.** Project code runs in containers that can't see your machine or your network.
 - **It's for several people.** Each with their own account, role, chat and language (Spanish or English).
 
