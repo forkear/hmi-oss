@@ -37,6 +37,7 @@
 }
 .tv .tv-body > * + * { margin-top: 14px; }
 @media (min-width: 760px) { .tv .tv-body > * { max-width: 680px; margin-left: auto; margin-right: auto; } .tv .tv-body > .tv-filter, .tv .tv-body > .tv-seg { padding-left: 0; padding-right: 0; } }
+.tv .tv-body > .tv-input { display: block; }                  /* un campo suelto es parte del renglón: sin esto no se centra */
 
 .tv .tv-sec > * + * { margin-top: 8px; }
 .tv .tv-sec > .tv-label + * { margin-top: 8px; }
