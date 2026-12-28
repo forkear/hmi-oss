@@ -27,6 +27,13 @@ PRIVATE = re.compile(r"vestidor|closet|placard|guardarropa")      # con los bañ
 TIME, TRIES, KEEP = 9.0, 900, 14
 
 
+def _worked():
+    """Cuánto lleva buscando. Cuenta lo que trabajó y no el reloj: con la computadora ocupada busca lo mismo, solo que tarda más
+    (hasta el triple)."""
+    cpu, wall = time.thread_time(), time.monotonic()
+    return lambda: max(time.thread_time() - cpu, (time.monotonic() - wall) / 3)
+
+
 def arrange(data) -> tuple[dict, list[str]]:
     """De {"plantas": [{"nombre", "ambientes": [{"nombre", "ancho", "largo", "tipo"?, "suite_de"?}]}]} a la casa entera, y
     lo que conviene contar. Problem si no hay manera."""
@@ -58,14 +65,14 @@ def arrange(data) -> tuple[dict, list[str]]:
         f["above"] = up
     for i, f in enumerate(floors):                # y lo que tienen de fondo, con su pasillo
         f["deep"] = max((r["h"] + 1.5 for g in floors[i + 1:] for r in g["rooms"] if r["view"]), default=0)
-    rnd, end = random.Random(7), time.monotonic() + TIME
+    rnd, now = random.Random(7), _worked()
     best: list[tuple[float, list]] = [(0.0, [])]
     why = ""
     for i, want in enumerate(floors):
-        share = end - (len(floors) - 1 - i) * TIME / (len(floors) + 0.5)
+        share = TIME - (len(floors) - 1 - i) * TIME / (len(floors) + 0.5)
         found, seen = [], set()
         for n in range(TRIES * (1 if i == 0 else 12)):
-            if (now := time.monotonic()) > share and (found or now > share + TIME):      # sin nada todavía: un rato más antes de darse por vencido
+            if (spent := now()) > share and (found or spent > share + TIME):      # sin nada todavía: un rato más antes de darse por vencido
                 break
             cost, done = best[n % len(best)]
             plan = _guess(want, base, done, rnd, min(tall, 4.5))
