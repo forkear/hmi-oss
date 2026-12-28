@@ -860,7 +860,7 @@ def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dic
 
 
 def _ready_lang(job: Job, slug: str) -> str:
-    """Go, Rust y Java se instalan la primera vez que un proyecto los usa: el agente no empieza hasta que esté. Devuelve por
+    """Go, Rust, Java y C# se instalan la primera vez que un proyecto los usa: el agente no empieza hasta que esté. Devuelve por
     qué no se puede empezar, o vacío."""
     from . import console, languages, projects, sandbox
     lang = projects.lang_of(slug) or console.language(Path(job.folder or job.workspace))

@@ -30,7 +30,7 @@ Formato:
 Reglas:
 - Usá lo que contó la persona, sin inventarle funciones. Si dio un nombre, usá ese.
 - "console" es para lo que se ejecuta en una terminal: un programa o un comando (como grep o ls), un script, un ejercicio, un algoritmo para aprender, un juego de texto, o si nombra un \
-lenguaje como C, C++, Rust, Go, Java o Bash sin hablar de una página. No lo conviertas en una web. En "lang" va el lenguaje que nombró; si no nombró ninguno, "python".
+lenguaje como C, C++, C# (.NET), Rust, Go, Java o Bash sin hablar de una página. No lo conviertas en una web. En "lang" va el lenguaje que nombró; si no nombró ninguno, "python".
 - Para algo con pantallas, botones o para usar desde el celular, una web. La más simple que alcance: si no hacen falta cuentas ni datos compartidos entre personas, "static".
 - En "team", solo ids de la lista. Si nombra a alguien, va. Si hay que programar, tiene que haber alguien que programe.
 - Escribí la ficha como la escribiría quien lo pide: nunca digas «la persona» ni «el usuario» por quien lo cuenta. En su mismo idioma.

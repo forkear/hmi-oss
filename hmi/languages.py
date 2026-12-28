@@ -1,7 +1,7 @@
 """Los lenguajes con los que pueden trabajar los agentes.
 
-Los de siempre vienen en la imagen de trabajo (sandbox/Dockerfile). Go, Rust y Java son pesados y no los usa todo el mundo: se
-bajan la primera vez que un proyecto los necesita, de su sitio oficial, y se comprueba su huella (sha256) antes de abrirlos. Se
+Los de siempre vienen en la imagen de trabajo (sandbox/Dockerfile). Go, Rust, Java y C# (.NET) son pesados y no los usa todo el
+mundo: se bajan la primera vez que un proyecto los necesita, de su sitio oficial, y se comprueba su huella (sha256) antes de abrirlos. Se
 instalan desde el entorno aislado en sandbox/cache/langs/<id>, y de ahí los ven todos los contenedores, de solo lectura: ningún
 proyecto los puede cambiar.
 """
@@ -27,6 +27,7 @@ BUILT_IN = {"c": "C", "cpp": "C++", "python": "Python", "node": "JavaScript (Nod
 _GO = "https://go.dev/dl/go1.27.5.linux-{}.tar.gz"
 _RUST = "https://static.rust-lang.org/dist/2026-12-24/{}-1.101.0-{}-unknown-linux-gnu.tar.xz"
 _JAVA = "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_{}_linux_hotspot_25.0.5.1_2.tar.gz"
+_NET = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-{}.tar.gz"      # 10: con soporte hasta 11/2028
 # mb: lo que se baja; disk: lo que ocupa después
 EXTRA = {
     "go": {"label": "Go", "mb": 68, "disk": 250, "test": "bin/go version", "files": {
@@ -42,10 +43,13 @@ EXTRA = {
     "java": {"label": "Java", "mb": 135, "disk": 330, "test": "bin/java -version && bin/javac -version", "files": {
         "x86_64": [(_JAVA.format("x64"), "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0")],
         "aarch64": [(_JAVA.format("aarch64"), "c37879e0d08eeb1baa69fcbb7758cd455b7b1c0ceab1e2a136ccb1713c530984")]}},
+    "csharp": {"label": "C# (.NET)", "mb": 232, "disk": 630, "test": "./dotnet --version", "files": {
+        "x86_64": [(_NET.format("x64"), "503f51433c556f1e9c7dacfd2f30d0c77fa4a4d0d9fb0d80859255a15f7fd56f")],
+        "aarch64": [(_NET.format("arm64"), "3b0d8c79e3d1344218bc998a5e6bef2024a6d033826d246911a23d810097af69")]}},
 }
 NAMES = {**BUILT_IN, **{k: v["label"] for k, v in EXTRA.items()}}
 ALIASES = {"c++": "cpp", "cxx": "cpp", "py": "python", "python3": "python", "javascript": "node", "js": "node", "nodejs": "node", "sh": "bash", "shell": "bash",
-           "golang": "go", "rs": "rust", "rb": "ruby"}
+           "golang": "go", "rs": "rust", "rb": "ruby", "c#": "csharp", "cs": "csharp", ".net": "csharp", "dotnet": "csharp", "net": "csharp"}
 MOUNT = "/opt/lang"                   # el PATH de la imagen ya incluye sus bin/
 TIMEOUT = 1800
 

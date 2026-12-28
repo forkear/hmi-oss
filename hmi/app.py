@@ -1155,7 +1155,7 @@ def crew_for_drafts() -> list[dict]:
 
 
 async def install_language(lang: str) -> None:
-    """Go, Rust o Java: se instalan una vez y sirven para todos los proyectos. Todos ven cuánto falta."""
+    """Go, Rust, Java o C#: se instalan una vez y sirven para todos los proyectos. Todos ven cuánto falta."""
     if not languages.missing(lang) or lang in languages.busy:
         return
     try:

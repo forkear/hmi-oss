@@ -52,7 +52,7 @@ const projectKinds = () => [
   ["house", T("Planos de casas"), T("Decís los ambientes y sus medidas: planos en PDF y DXF, y la maqueta en 3D. Es un anteproyecto, para charlar con un profesional.")],
 ];
 const CONSOLE_WORDS = /\b(consola|l[ií]nea de comandos?|command[- ]line|cli|script|algoritmo|algorithm|hola mundo|hello world|(en|por|desde|para|in|from|for) (la |una |the |a )?terminal)\b/i;
-const CONSOLE_LANGS = /\b((en|in) (c|go)(?![\w+#])|c\+\+|(rust|golang|java|bash|perl|lua|ruby|php|python)(?!\w))/i;
+const CONSOLE_LANGS = /\b((en|in) (c|go)(?![\w+#])|c\+\+|c#|(csharp|dotnet|rust|golang|java|bash|perl|lua|ruby|php|python)(?!\w))|(^|\W)\.net\b/i;
 // Tipo de proyecto: el elegido o, si no se tocó, el que nombra el objetivo ("una app en Flask…").
 const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "django"
   : /\bfastapi\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "fastapi"

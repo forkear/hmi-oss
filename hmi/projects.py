@@ -234,7 +234,8 @@ RUN_EXAMPLE = """{
 KINDS["console"] = {"label": "Programa de consola", "preview": None, "requirements": "",
     "rules": "- Es un programa que se ejecuta en una terminal: un comando, un script, un ejercicio, un algoritmo o un juego de texto. No hagas una web.\n"
              "- Hacelo en el lenguaje que pidió la persona. Si no dijo cuál, en Python. Están instalados C y C++ (gcc, g++, make, cmake, ncurses), Python 3, Node, "
-             "Bash, PHP, Ruby, Perl, Lua, y curl, jq y sqlite3. Go, Rust y Java los instala el sistema cuando el proyecto es en uno de ellos.\n"
+             "Bash, PHP, Ruby, Perl, Lua, y curl, jq y sqlite3. Go, Rust, Java y C# (.NET 10) los instala el sistema cuando el proyecto es en uno de ellos.\n"
+             "- En C#: un proyecto en la raíz (`dotnet new console --force`), `build`: `dotnet build -v q --nologo` y `run`: `dotnet run --no-build --`.\n"
              "- La persona lo ejecuta desde la app, en una terminal de verdad: ve lo que imprime y le puede escribir. Si le hace falta un dato, aceptalo como opción "
              "y, si no vino, preguntalo con un texto claro que diga qué escribir (en C, con `fflush(stdout)` después de preguntar). Revisá lo que "
              "escribe: con un dato inválido, explicá qué se esperaba; no te cuelgues ni sigas con basura. Los errores van a stderr y con código de salida distinto de 0.\n"
@@ -248,7 +249,7 @@ KINDS["console"] = {"label": "Programa de consola", "preview": None, "requiremen
              "pantalla, poné `\"screen\": true`.\n"
              "- Si trabaja con archivos (como un grep o un ls propios), dejá algunos de muestra en `ejemplos/` y usalos en los comandos.\n"
              "- Lo compilado no va a git: sumalo a .gitignore. Las dependencias de Python, en `.venv` con requirements.txt, y que `build` las instale.\n"
-             "- A internet se sale solo por http y https, con el proxy que ya está en las variables de entorno (curl, Python, Node, Go y cargo lo usan solos). Si "
+             "- A internet se sale solo por http y https, con el proxy que ya está en las variables de entorno (curl, Python, Node, Go, cargo y .NET lo usan solos). Si "
              "algo de afuera no contesta, el programa lo tiene que decir con claridad. No hay acceso a la red de la casa ni a la computadora."}
 
 
@@ -256,7 +257,7 @@ HOUSE_WORDS = r"\b(planos?|planta|plan[oi]metr[ií]a|maqueta|floor ?plans?)\b.{0
 
 
 CONSOLE_WORDS = re.compile(r"\b(consola|l[ií]nea de comandos?|command[- ]line|cli|script|algoritmo|algorithm|hola mundo|hello world|(en|por|desde|para|in|from|for) (la |una |the |a )?terminal)\b")
-CONSOLE_LANGS = re.compile(r"\b((en|in) (c|go)\b(?![+#])|(en|in) c\+\+|c\+\+|rust|golang|java|bash|perl|lua|ruby|php|python)(?![\w+#])")
+CONSOLE_LANGS = re.compile(r"\b((en|in) (c|go)\b(?![+#])|(en|in) c\+\+|c\+\+|c#|csharp|dotnet|rust|golang|java|bash|perl|lua|ruby|php|python)(?![\w+#])|(?<!\w)\.net\b")
 
 
 def guess_kind(text: str) -> str:
@@ -793,7 +794,7 @@ def create(name: str, description: str = "", kind: str = "", lang: str = "") -> 
             rules = f"- Lenguaje: {languages.NAMES[lang]}.\n{rules}"
         (path / AGENTS).write_text(TEMPLATE.format(name=name, description=description, kind=k["label"], rules=rules))
         (path / NOTES).write_text(NOTES_TEMPLATE.format(name=name))
-        (path / ".gitignore").write_text(GITIGNORE + (GITIGNORE_BACKEND if k["preview"] else ""))
+        (path / ".gitignore").write_text(GITIGNORE + (GITIGNORE_BACKEND if k["preview"] else {"csharp": "bin/\nobj/\n", "rust": "target/\n"}.get(lang, "")))
         if k["preview"]:
             (path / "hmi-preview.json").write_text(json.dumps(k["preview"], indent=2, ensure_ascii=False) + "\n")
             (path / "requirements.txt").write_text(k["requirements"])

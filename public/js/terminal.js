@@ -187,7 +187,7 @@ export function installTerminal(TeamView, { h, svg }) {
         h("b", x.name), h("code", x.command)))) : null);
   };
 
-  /** Go, Rust y Java se instalan la primera vez que hacen falta. */
+  /** Go, Rust, Java y C# se instalan la primera vez que hacen falta. */
   P.languageCard = function (pv) {
     const need = pv.missing, now = this.langs?.get(need.id) || need, going = now.pct != null && !now.error;
     const note = !going ? T`Se baja de su sitio oficial (${need.mb} MB) y ocupa ${need.disk} MB. Es una sola vez: sirve para todos los proyectos.`

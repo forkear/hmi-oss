@@ -34,6 +34,9 @@ def test_detecta_como_se_ejecuta(tmp_path):
     assert run("dos", a__c=MAIN, b__c=MAIN) is None                                              # dos programas: que lo diga el agente
     assert run("py", main__py="print(1)", test_main__py="x")["run"] == "python3 main.py"
     assert run("sh", clima__sh="curl x")["run"] == "bash clima.sh"
+    d = run("cs", Agenda__csproj="<Project/>", Program__cs="Console.WriteLine(1);")
+    assert (d["lang"], d["build"][:12], d["run"]) == ("csharp", "dotnet build", "dotnet run --no-build --")
+    assert run("cs1", Program__cs="Console.WriteLine(1);")["run"] == "dotnet run Program.cs --"
     assert run("rs", Cargo__toml="[package]", src_slash_main__rs="fn main(){}")["lang"] == "rust"
     assert run("go", go__mod="module x", main__go="package main")["run"] == "go run ."
 
@@ -89,7 +92,7 @@ def test_sin_ejemplos_no_pasa(tmp_path, box):
 @pytest.mark.parametrize("text,kind", [("Un programa que muestre Hola Mundo en C", "console"), ("quiero un script en bash que lea el clima", "console"), ("mi propio grep en Rust", "console"),
                                        ("a command line tool to rename files", "console"), ("ordenamiento por burbuja en c", "console"), ("algoritmo de búsqueda", "console"),
                                        ("una página web en PHP para el club", "static"), ("una web en C++ con wasm", "static"), ("lista de compras para la casa", "static"), ("una app en Flask", "flask"),
-                                       ("un juego en canvas", "static"), ("turnos en consultorio", "static")])
+                                       ("un juego en canvas", "static"), ("una agenda en C#", "console"), ("calculadora en .NET", "console"), ("una web en .NET", "static"), ("turnos en consultorio", "static")])
 def test_tipo_por_lo_que_se_cuenta(text, kind):
     assert projects.guess_kind(text) == kind
 
@@ -118,7 +121,7 @@ def test_el_borrador_dice_el_lenguaje():
 
 
 def test_lenguajes():
-    assert languages.clean("Golang") == "go" and languages.clean("cobol") == ""
+    assert languages.clean("Golang") == "go" and languages.clean("cobol") == "" and languages.clean("C#") == languages.clean(".NET") == "csharp"
     assert languages.installed("c") and languages.missing("python") is None
     for spec in languages.EXTRA.values():
         for files in spec["files"].values():

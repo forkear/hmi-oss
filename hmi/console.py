@@ -66,8 +66,8 @@ def config(base: Path) -> dict | None:
 
 
 _EXT = {".c": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".py": "python", ".js": "node", ".mjs": "node", ".sh": "bash", ".php": "php", ".rb": "ruby",
-        ".pl": "perl", ".lua": "lua", ".go": "go", ".rs": "rust", ".java": "java"}
-_RUN = {"python": "python3 {}", "node": "node {}", "bash": "bash {}", "php": "php {}", "ruby": "ruby {}", "perl": "perl {}", "lua": "lua5.4 {}", "java": "java {}"}
+        ".pl": "perl", ".lua": "lua", ".go": "go", ".rs": "rust", ".java": "java", ".cs": "csharp"}
+_RUN = {"python": "python3 {}", "node": "node {}", "bash": "bash {}", "php": "php {}", "ruby": "ruby {}", "perl": "perl {}", "lua": "lua5.4 {}", "java": "java {}", "csharp": "dotnet run {} --"}
 
 
 def _sources(base: Path) -> dict[str, list[Path]]:
@@ -80,13 +80,19 @@ def _sources(base: Path) -> dict[str, list[Path]]:
     return out
 
 
+def _net(base: Path) -> bool:
+    return any(f.suffix in (".csproj", ".fsproj", ".sln", ".slnx") for f in base.iterdir()) if base.is_dir() else False
+
+
 def language(base: Path) -> str:
     if (base / "Cargo.toml").is_file():
         return "rust"
     if (base / "go.mod").is_file():
         return "go"
+    if _net(base):
+        return "csharp"
     found = _sources(base)
-    for lang in ("rust", "go", "java", "cpp", "c"):              # con un compilado, los .sh y .py suelen ser ayudas
+    for lang in ("rust", "go", "java", "csharp", "cpp", "c"):              # con un compilado, los .sh y .py suelen ser ayudas
         if lang in found:
             return lang
     return max(found, key=lambda k: len(found[k]), default="")
@@ -113,6 +119,8 @@ def detect(base: Path) -> dict | None:
         return None
     if (base / "Cargo.toml").is_file():
         return out("rust", "cargo run --quiet", "cargo build --quiet")
+    if any(f.suffix in (".csproj", ".fsproj") for f in base.iterdir()):
+        return out("csharp", "dotnet run --no-build --", "dotnet build -v q --nologo")
     found = _sources(base)
     lang = language(base)
     if not lang:
@@ -125,7 +133,7 @@ def detect(base: Path) -> dict | None:
     if lang in ("c", "cpp") and mk:
         binary = _binary(mk.read_text(errors="replace"))
         return out(lang, binary if "/" in binary else f"./{binary}", "make") if binary else None
-    main = next((n for f, n in zip(files, names) if f.stem.lower() in ("main", "app", "programa", "index")), names[0] if len(names) == 1 else "")
+    main = next((n for f, n in zip(files, names) if f.stem.lower() in ("main", "app", "program", "programa", "index")), names[0] if len(names) == 1 else "")
     if lang in ("c", "cpp"):
         same = [n for f, n in zip(files, names) if f.parent == files[0].parent]
         mains = sum(bool(re.search(r"\bint\s+main\s*\(", f.read_text(errors="replace"))) for f in files)

@@ -10,7 +10,7 @@ import { can } from "./perms.js";
 import { skeleton } from "./skeleton.js";
 
 const STEPS = [["bring", T("Traer el código")], ["prepare", T("Preparar la copia")], ["team", T("Poner al equipo en marcha")]];
-const LANGS = [["", T("El que mejor le quede")], ["python", "Python"], ["c", "C"], ["cpp", "C++"], ["bash", "Bash"], ["node", "JavaScript (Node)"], ["go", "Go", 68], ["rust", "Rust", 122], ["java", "Java", 135],
+const LANGS = [["", T("El que mejor le quede")], ["python", "Python"], ["c", "C"], ["cpp", "C++"], ["bash", "Bash"], ["node", "JavaScript (Node)"], ["go", "Go", 68], ["rust", "Rust", 122], ["java", "Java", 135], ["csharp", "C# (.NET)", 232],
   ["php", "PHP"], ["ruby", "Ruby"], ["lua", "Lua"], ["perl", "Perl"]];
 const REPO = '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 7.2v9.6M18 10.2c0 4-6 3.6-10.6 6.8"/></svg>';
 
