@@ -1296,14 +1296,14 @@ html[data-vp-short] { --safe-bottom: 0px; }
 
 :root { --nav-h: calc(58px + env(safe-area-inset-bottom, 0px)); --nav-l: 0px; }
 html[data-vp-short] { --nav-h: 58px; }
-html[data-editing], body.is-locked { --nav-h: 0px; --nav-l: 0px; }
+html[data-editing], html[data-term], body.is-locked { --nav-h: 0px; --nav-l: 0px; }
 @media (min-width: 900px) {
   :root { --nav-h: 0px; --nav-l: 76px; }
-  html[data-immersive], body.is-locked { --nav-l: 0px; }
+  html[data-immersive], html[data-term], body.is-locked { --nav-l: 0px; }
 }
 /* La barra ya deja el margen del indicador de inicio: adentro de las secciones no hace falta. */
 @media (max-width: 899px) {
-  html:not([data-editing]) body:not(.is-locked) :is(.app, .tv, .memview, .pulse, .page, #sys) { --safe-bottom: 0px; }
+  html:not([data-editing], [data-term]) body:not(.is-locked) :is(.app, .tv, .memview, .pulse, .page, #sys) { --safe-bottom: 0px; }
 }
 
 .app { left: var(--nav-l); bottom: var(--nav-h); }
@@ -1319,7 +1319,7 @@ html .tv, html .memview, html .pulse {
   background: linear-gradient(180deg, var(--bg-2), var(--bg)); border-top: 1px solid var(--line);
 }
 html[data-vp-short] .nav { padding-bottom: 0; }
-html[data-editing] .nav, body.is-locked .nav { display: none; }
+html[data-editing] .nav, html[data-term] .nav, body.is-locked .nav { display: none; }
 @media (min-width: 900px) { html[data-immersive] .nav { display: none; } }
 .nav__logo { display: none; }
 .nav__btn {
@@ -1535,7 +1535,7 @@ body.is-locked .ctl { display: none; }
 /* teléfono horizontal: la barra pasa al costado (abajo se comía media pantalla) */
 @media (max-width: 899px) and (orientation: landscape) and (max-height: 500px) {
   :root { --nav-h: 0px; --nav-l: calc(60px + env(safe-area-inset-left, 0px)); }
-  html[data-editing], body.is-locked { --nav-l: 0px; }
+  html[data-editing], html[data-term], body.is-locked { --nav-l: 0px; }
   .nav {
     top: 0; right: auto; width: var(--nav-l); height: auto; padding: 4px 0 4px env(safe-area-inset-left, 0px);
     display: flex; flex-direction: column; justify-content: space-around;
@@ -1544,7 +1544,7 @@ body.is-locked .ctl { display: none; }
   .nav__btn { flex: 1; max-height: 70px; font-size: 9.5px; }
   .nav__btn svg { width: 21px; height: 21px; }
   .nav__btn[aria-current="page"]::before { top: 18%; bottom: 18%; left: 0; right: auto; width: 2px; height: auto; }
-  html[data-editing] .nav { display: none; }
+  html[data-editing] .nav, html[data-term] .nav { display: none; }
 }
 
 /* pantalla completa + cámara: la barra de la cámara abajo y los controles del agente principal encima, sin taparse */

@@ -380,6 +380,7 @@ export class TeamView {
   }
 
   back() {
+    if (this.term?.big && this.screen.kind === "terminal") return this._termBig(false);
     this.delConfirm = null;
     this.reassign = null;
     if (!this.stack.length) return this.d.embedded ? this.d.onRootBack?.() : this.close();
@@ -657,6 +658,7 @@ export class TeamView {
       this.bar.replaceChildren(...[out.bar || []].flat().filter(Boolean));
     }
     this._markWait();
+    this._termBig();
     this.root.dataset.busy = this.busy && s.kind === "form" ? "1" : "";           // mientras se crea, el formulario no se toca
     // llegó lo que se esperaba: entra suave en lugar de las siluetas
     const arrived = waited && !this.body.querySelector(".skl");

@@ -13,6 +13,58 @@ const MOVES = { ArrowUp: "A", ArrowDown: "B", ArrowRight: "C", ArrowLeft: "D", H
 const CUBE = [0, 95, 135, 175, 215, 255];
 const rgb256 = (n) => (n > 231 ? Array(3).fill(8 + (n - 232) * 10) : [CUBE[Math.floor((n - 16) / 36)], CUBE[Math.floor((n - 16) / 6) % 6], CUBE[(n - 16) % 6]]);
 
+const touch = () => matchMedia("(pointer: coarse)").matches;
+const PAD = "\n".repeat(20);                 // para que el teclado del teléfono siempre tenga algo que borrar
+const SIZE = "hmi.term.size";
+
+/** Lo que se escribe con el teclado del teléfono. No avisa tecla por tecla (completa, corrige, junta acentos): se compara cómo quedó
+    el campo con cómo estaba, y se manda la diferencia. */
+class Typist {
+  constructor(screen, entered) {
+    Object.assign(this, { screen, entered, ctrl: false });
+    const el = this.el = document.createElement("textarea");
+    el.className = "tm-type";
+    for (const [k, v] of Object.entries({ "aria-label": T("Escribir en la terminal"), autocomplete: "off", autocorrect: "off", autocapitalize: "none", spellcheck: "false", rows: "1" })) el.setAttribute(k, v);
+    el.addEventListener("keydown", (e) => this.key(e));
+    el.addEventListener("beforeinput", (e) => { if (e.inputType === "insertText" && e.data === ". ") { e.preventDefault(); screen.type(" "); this.reset(); } });      // doble espacio en el iPhone
+    el.addEventListener("input", (e) => this.sync(e.isComposing));
+    el.addEventListener("compositionend", () => this.sync(false));
+    this.reset();
+  }
+
+  reset() {
+    this.el.value = PAD;
+    this.was = [...PAD];
+    this.el.setSelectionRange(PAD.length, PAD.length);
+  }
+
+  sync(composing) {
+    const now = [...this.el.value], was = this.was;
+    let same = 0;
+    while (same < now.length && same < was.length && now[same] === was[same]) same++;
+    let added = now.slice(same).join("").replace(/\r?\n/g, "\r").replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'");
+    const armed = this.ctrl && /^[a-z]$/i.test(added);
+    if (armed) added = String.fromCharCode(added.toUpperCase().charCodeAt(0) & 31);
+    this.was = now;
+    this.screen.type("\x7f".repeat(was.length - same) + added);
+    if (armed) this.arm(false);
+    if (added.includes("\r")) this.entered();
+    if (armed || (!composing && (now.length < PAD.length || added.includes("\r") || now.length > 300))) this.reset();
+  }
+
+  key(e) {
+    if (e.isComposing || e.keyCode === 229 || e.metaKey) return;
+    const plain = !e.ctrlKey && !e.altKey;
+    if (plain && (e.key === "Backspace" || e.key.length === 1)) return e.stopPropagation();        // llega por `input`
+    this.screen.key(e);
+    if (!e.defaultPrevented) return;
+    if (e.key === "Enter") this.entered();
+    this.reset();
+  }
+
+  arm(on) { this.ctrl = on; this.armed?.(on); }
+}
+
 /** Una pantalla de terminal: recibe texto y lo dibuja. `send` es lo que hay que mandarle al programa. */
 class Screen {
   constructor(Terminal, send, resized) {
@@ -36,7 +88,33 @@ class Screen {
     this.el.addEventListener("paste", (e) => { e.preventDefault(); this.type(e.clipboardData.getData("text").replace(/\r?\n/g, "\r")); });
     this.el.addEventListener("scroll", () => { this.stick = this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight < 24; }, { passive: true });
     this.stick = true;
+    this.swipes();
     new ResizeObserver(() => this.fit()).observe(this.el);
+  }
+
+  /** Un programa que usa toda la pantalla (less, un juego) no tiene para dónde desplazarse: deslizar el dedo o la rueda son flechas. */
+  swipes() {
+    const STEP = 26;
+    let from = null;
+    const go = (dx, dy) => {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < STEP) return false;
+      this.move(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "C" : "D") : dy > 0 ? "B" : "A");
+      return true;
+    };
+    this.el.addEventListener("touchstart", (e) => { from = this.alternate && e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+    this.el.addEventListener("touchmove", (e) => {
+      if (!from) return;
+      e.preventDefault();
+      const { clientX: x, clientY: y } = e.touches[0];
+      if (go(x - from[0], y - from[1])) from = [x, y];
+    }, { passive: false });
+    let rolled = 0;
+    this.el.addEventListener("wheel", (e) => {
+      if (!this.alternate) return;
+      e.preventDefault();
+      rolled += e.deltaMode ? e.deltaY * 16 : e.deltaY;
+      if (go(0, rolled)) rolled = 0;
+    }, { passive: false });
   }
 
   get alternate() { return this.term.buffer.active.type === "alternate"; }
@@ -84,6 +162,7 @@ class Screen {
     for (let y = this.from; y <= last; y++) out.append(this.line(b.getLine(y), y === cursor ? b.cursorX : -1));
     this.rows.append(out);
     this.kind = b.type;
+    this.el.classList.toggle("is-alt", b.type === "alternate");
     this.base = b.baseY;
     this.all = false;
     this.mark?.dispose();
@@ -235,9 +314,33 @@ export function installTerminal(TeamView, { h, svg }) {
 
   P._closeTerm = function () {
     if (!this.term) return;
+    this.term.big = false;
+    this._termBig();
     clearTimeout(this.term.late);
     this.term.send("term_leave");
     this.term = null;
+  };
+
+  /** Pantalla completa: solo la terminal y sus teclas. `on` la cambia; sin nada, deja la página como corresponde. */
+  P._termBig = function (on, keyboard) {
+    const t = this.term;
+    if (t && on != null) t.big = on;
+    const big = !!(t?.big && this.isOpen && this.screen.kind === "terminal");
+    document.documentElement.toggleAttribute("data-term", big);
+    if (on == null || !t?.node) return;
+    t.screen.stick = true;
+    if (big && (keyboard || !touch())) t.typist.el.focus({ preventScroll: true });
+    if (!big) document.activeElement?.blur();
+    this._termPaint();
+  };
+
+  P._termSize = function (by = 0) {
+    let n = 13;
+    try { n = Number(localStorage.getItem(SIZE)) || n; } catch { /* sin permiso para guardar: la de siempre */ }
+    n = Math.max(7, Math.min(24, n + by));
+    if (by) try { localStorage.setItem(SIZE, String(n)); } catch { /* idem */ }
+    this.term.screen.el.style.fontSize = `${n}px`;
+    this.term.screen.fit();
   };
 
   P._termRun = function (command, answers = "") {
@@ -274,7 +377,7 @@ export function installTerminal(TeamView, { h, svg }) {
     if (!t?.node) return;
     const { running, code, open, secs } = t.state, bad = !running && !!code && ![130, 131, 137].includes(code), stopped = !running && [130, 131, 137].includes(code);
     const time = (secs || 0).toLocaleString(LOCALE, { maximumFractionDigits: 1 });
-    const text = t.error || (!t.ready ? (open === false ? T("La terminal se cerró.") : T("Preparando…")) : running ? T("Andando. Si te pregunta algo, contestá abajo.")
+    const text = t.error || (!t.ready ? (open === false ? T("La terminal se cerró.") : T("Preparando…")) : running ? (t.big ? T("Andando.") : T("Andando. Si te pregunta algo, contestá abajo."))
       : stopped ? T("Lo detuviste.") : code === 0 ? T`Terminó bien, en ${time} s.` : bad ? T`Terminó con un error (código ${code}).` : T("Lista."));
     t.status.className = `tm-status${t.error || bad ? " is-bad" : code === 0 && !running ? " is-ok" : running ? " is-on" : ""}`;
     t.status.replaceChildren(h("span", { role: "status" }, text),
@@ -285,6 +388,9 @@ export function installTerminal(TeamView, { h, svg }) {
     t.stop.hidden = !running;
     t.go.disabled = !t.ready;
     t.input.disabled = t.sendBtn.disabled = !t.ready;
+    const hint = running && t.input.value;
+    t.hint.hidden = !hint;
+    t.hint.textContent = hint ? T`Contestar «${t.input.value}»` : "";
     t.input.placeholder = running ? T("Escribile al programa…") : T("Escribí un comando…");
   };
 
@@ -313,9 +419,12 @@ export function installTerminal(TeamView, { h, svg }) {
       if (!t.state.running) t.last = v;
       t.screen.stick = true;
       t.send("term_in", { data: `${v}\r` });
-      t.input.value = t.state.running && t.answers.length ? t.answers.shift() : "";
-      t.input.focus();
+      next();
+      if (!t.big) t.input.focus();
     };
+    const next = () => { t.input.value = t.state.running && t.answers.length ? t.answers.shift() : ""; this._termPaint(); };
+    t.typist = new Typist(t.screen, next);
+    t.hint = h("button.tm-hint", { type: "button", on: { pointerdown: (e) => e.preventDefault(), click: enter } });
     t.input = h("input.tv-input.tm-line", { type: "text", "aria-label": T("Escribir en la terminal"), autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "send", disabled: true,
       on: { keydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); enter(); } },
         input: () => { if (t.screen.alternate) { t.screen.type(t.input.value); t.input.value = ""; } } } });             // un juego: cada tecla va sola, sin Enviar
@@ -324,17 +433,56 @@ export function installTerminal(TeamView, { h, svg }) {
     t.stop = this.btn(h("span", { html: svg("stop") }, T("Detener")), "tv-btn--sm tv-btn--danger", () => t.send("term_stop"));
     t.stop.hidden = true;
     t.status = h("div.tm-status");
-    const key = (label, name, fn) => h("button.tm-key", { type: "button", "aria-label": name, title: name, on: { pointerdown: (e) => e.preventDefault(), click: () => { if (t.ready) fn(); } } }, label);
+    // Responden al apoyar el dedo y se repiten si se dejan apretadas. Cortar el `touchstart` evita que dos toques seguidos agranden la página.
+    const key = (label, name, fn, { repeat = false, cls = "" } = {}) => {
+      let timer = 0, at = 0;
+      const fire = () => { if (t.ready) fn(); };
+      const down = (e) => {
+        e.preventDefault();
+        if (e.button) return;
+        clearTimeout(timer);
+        fire();
+        const again = () => { if (!b.isConnected || this.term !== t) return; fire(); timer = setTimeout(again, 70); };
+        if (repeat) timer = setTimeout(again, 380);
+      };
+      const up = () => { clearTimeout(timer); at = performance.now(); };
+      const b = h(`button.tm-key${cls}`, { type: "button", "aria-label": name, title: name, on: { touchstart: (e) => e.preventDefault(), contextmenu: (e) => e.preventDefault(), pointerdown: down, pointerup: up, pointercancel: up, pointerleave: up,
+        click: () => { if (performance.now() - at > 500) fire(); } } }, label);               // con teclado o lector de pantalla solo llega el click
+      return b;
+    };
     const sc = t.screen, args = pv.run ? h("input.tv-input.tm-args", { type: "text", value: "", placeholder: pv.args || T("opciones"), "aria-label": T("Opciones para el programa"), autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "go",
       on: { input: (e) => { t.args = e.target.value.trim(); }, keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); if (t.ready && !t.state.running) t.go.click(); } } } }) : null;
+    const say = (x) => () => sc.type(x), arrow = (k) => () => sc.move(k), rep = { repeat: true };
+    const ctrl = key("Ctrl", T("Ctrl: se combina con la letra que sigue"), () => { t.typist.arm(!t.typist.ctrl); if (t.typist.ctrl) t.typist.el.focus({ preventScroll: true }); });
+    t.typist.armed = (on) => ctrl.setAttribute("aria-pressed", String(on));
+    t.typist.arm(false);
+    const kb = h("button.tm-key", { type: "button", "aria-label": T("Mostrar u ocultar el teclado"), title: T("Mostrar u ocultar el teclado"),
+      html: '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>',
+      on: { pointerdown: (e) => e.preventDefault(), click: () => { const el = t.typist.el; if (document.activeElement === el) el.blur(); else el.focus({ preventScroll: true }); } } });
+    const pad = h("div.tm-pad", key("Esc", T("Escape"), say("\x1b")), key("Tab", T("Tabulador"), say("\t")), ctrl, key("|", T("Barra vertical"), say("|")), key("/", T("Barra"), say("/")), key("-", T("Guion"), say("-"), rep),
+      key("↑", T("Flecha arriba"), arrow("A"), rep), key("⏎", T("Enter"), () => { sc.type("\r"); t.typist.reset(); next(); }),
+      kb, key("Ctrl+C", T("Cortar el programa (Ctrl+C)"), say("\x03")), key("Ctrl+D", T("Fin de los datos (Ctrl+D)"), say("\x04")), key("~", T("Virgulilla"), say("~")), key("⌫", T("Borrar"), say("\x7f"), rep),
+      key("←", T("Flecha izquierda"), arrow("D"), rep), key("↓", T("Flecha abajo"), arrow("B"), rep), key("→", T("Flecha derecha"), arrow("C"), rep));
+    const small = (label, name, fn, cls = "") => h(`button.tm-tool${cls}`, { type: "button", "aria-label": name, title: name, on: { pointerdown: (e) => e.preventDefault(), click: fn } }, label);
+    const icon = (d) => h("span", { html: `<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>` });
+    sc.el.addEventListener("click", () => {                     // tocar la terminal es para escribirle
+      if (String(getSelection()) || !(t.big || touch())) return;
+      if (t.big) t.typist.el.focus({ preventScroll: true }); else this._termBig(true, !sc.alternate);
+    });
     t.node = h("div.tm",
-      h("div.tm-top", pv.run ? [h("code.tm-run", { title: join(pv.build, pv.run) }, pv.run), args, t.go] : h("span.tv-hint", T("Escribí un comando abajo.")), t.stop),
+      h("div.tm-bar", small(icon("M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"), T("Salir de pantalla completa"), () => this._termBig(false)), h("b", p.name),
+        small("A−", T("Letra más chica"), () => this._termSize(-1)), small("A+", T("Letra más grande"), () => this._termSize(1))),
+      h("div.tm-top", pv.run ? [h("code.tm-run", { title: join(pv.build, pv.run) }, pv.run), args, t.go] : h("span.tv-hint", T("Escribí un comando abajo.")), t.stop,
+        small(icon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"), T("Pantalla completa"), () => this._termBig(true, !sc.alternate), ".tm-max")),
       pv.examples.length ? h("div.tm-chips", { role: "group", "aria-label": T("Para probar:") }, pv.examples.map((x) => h("button.tm-chip", { type: "button", title: x.command, on: { click: () => { if (t.ready) this._termRun(join(pv.build, x.command), x.input); } } }, x.name))) : null,
-      sc.el, t.status,
+      sc.el, h("div.tm-foot", t.status, t.hint),
       h("div.tm-in", t.input, t.sendBtn),
-      h("div.tm-keys", key("↑", T("Flecha arriba"), () => sc.move("A")), key("↓", T("Flecha abajo"), () => sc.move("B")), key("←", T("Flecha izquierda"), () => sc.move("D")), key("→", T("Flecha derecha"), () => sc.move("C")),
-        key("Tab", T("Tabulador"), () => sc.type("\t")), key("Esc", T("Escape"), () => sc.type("\x1b")), key("Ctrl+C", T("Cortar el programa (Ctrl+C)"), () => sc.type("\x03")), key("Ctrl+D", T("Fin de los datos (Ctrl+D)"), () => sc.type("\x04"))));
+      h("div.tm-keys", key("↑", T("Flecha arriba"), arrow("A"), rep), key("↓", T("Flecha abajo"), arrow("B"), rep), key("←", T("Flecha izquierda"), arrow("D"), rep), key("→", T("Flecha derecha"), arrow("C"), rep),
+        key("Tab", T("Tabulador"), say("\t")), key("Esc", T("Escape"), say("\x1b")), key("Ctrl+C", T("Cortar el programa (Ctrl+C)"), say("\x03"), { cls: ".is-wide" }), key("Ctrl+D", T("Fin de los datos (Ctrl+D)"), say("\x04"), { cls: ".is-wide" })),
+      pad, t.typist.el);
     if (!pv.run) t.go = h("button");
+    this._termSize();
+    if (pv.screen && touch()) { t.big = true; }                // un juego o un editor: de entrada con toda la pantalla
     this._termPaint();
     return { ...head, body: t.node };
   };
