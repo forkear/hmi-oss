@@ -26,6 +26,8 @@ passwords = PasswordStore(settings.data_dir / "auth.json")
 sessions = SessionStore(settings.data_dir / "sessions.json", settings.session_days)
 limiter = LoginLimiter()
 users = UserStore(settings.data_dir / "users.json")
+sessions.cut = users.cut
+codes = LoginLimiter()                   # los códigos del doble factor, por cuenta: cambiar de dirección no da más intentos
 
 # Quién está usando la app en esta tarea (lo pone el WebSocket de cada persona; las tareas que se crean desde ahí lo
 # heredan). Sin persona (tareas de fondo): los avisos van a todos.

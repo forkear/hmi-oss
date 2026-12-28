@@ -33,6 +33,13 @@ export function can(kind, action = "") {
   return (table.rank[role] ?? -1) >= table.rank[required(kind, action)];
 }
 
+/** Quién escribe comandos en la terminal, según eligió el Dueño ("off": nadie). Los demás solo ejecutan el programa. */
+export function terminalWho() { return table?.terminal || "dev"; }
+export function canType() {
+  const who = terminalWho();
+  return who !== "off" && (!table || (table.rank[role] ?? -1) >= table.rank[who]);
+}
+
 /** Oculta lo marcado con data-needs="tipo" o "tipo:acción" que el rol no puede usar (y lo vuelve a mostrar si sí). */
 export function applyNeeds(root = document) {
   for (const el of root.querySelectorAll("[data-needs]")) {

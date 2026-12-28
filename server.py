@@ -3,6 +3,7 @@
 
   python server.py                 arrancar el servidor (HTTPS)
   python server.py set-password    cambiar la contraseña de una cuenta (./hmictl contrasena)
+  python server.py two-factor [remove|require USUARIO]    el doble factor de cada cuenta (./hmictl doble-factor)
 """
 
 import argparse
@@ -41,6 +42,29 @@ def set_password() -> int:
         passwords.set(pw)
         sessions.revoke_all()
     print(T("Contraseña guardada: se cerraron sus sesiones abiertas."))
+    return 0
+
+
+def two_factor(action: str, who: str) -> int:
+    """Con la app andando: ella ve el cambio en el archivo y cierra las sesiones de antes (users.cut)."""
+    from hmi.config import settings
+    from hmi.i18n import T
+    from hmi.users import UserError, UserStore
+
+    users = UserStore(settings.data_dir / "users.json")
+    who = who.strip().lower()
+    if action:
+        try:
+            users.tfa_off(who, ask=action == "require", close=True)
+        except UserError as e:
+            print(f"{e}: {who}")
+            return 1
+        print(T("Listo: {0} entra solo con su contraseña. Se cerraron sus sesiones abiertas.", who) if action == "remove"
+              else T("Listo: la próxima vez que {0} entre, va a tener que asociar su teléfono. Se cerraron sus sesiones abiertas.", who))
+        return 0
+    says = {"on": T("activado"), "ask": T("lo asocia la próxima vez que entre"), "": T("sin activar")}
+    for u in users.listing():
+        print(f"   {u['username']:<20} {says[u['two_factor']]}")
     return 0
 
 
@@ -97,6 +121,10 @@ if __name__ == "__main__":
         lambda r: not any(x in r.getMessage() for x in ("/health ", "/audio/transcriptions \"HTTP/1.1 405"))
         and not re.search(r'GET .*"HTTP/\S+ 2', r.getMessage()))             # preguntar cómo está todo no es noticia
     parser = argparse.ArgumentParser(description="HMI")
-    parser.add_argument("command", nargs="?", default="serve", choices=["serve", "set-password"])
+    parser.add_argument("command", nargs="?", default="serve", choices=["serve", "set-password", "two-factor"])
+    parser.add_argument("action", nargs="?", default="", choices=["", "remove", "require"])
+    parser.add_argument("user", nargs="?", default="")
     args = parser.parse_args()
+    if args.command == "two-factor":
+        sys.exit(two_factor(args.action, args.user))
     sys.exit(set_password() if args.command == "set-password" else serve())

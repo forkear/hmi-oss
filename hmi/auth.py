@@ -58,6 +58,7 @@ class SessionStore:
     def __init__(self, path: Path, ttl_days: int):
         self.path = path
         self.ttl = ttl_days * 86400
+        self.cut = lambda user: 0.0               # desde cuándo valen las de esa cuenta (users.cut): se puede cerrar desde otro proceso
         try:
             self.sessions: dict[str, dict] = json.loads(path.read_text())
         except (OSError, ValueError):
@@ -105,7 +106,7 @@ class SessionStore:
         if not s:
             return False
         now = time.time()
-        if now - s["seen"] > self.ttl:
+        if now - s["seen"] > self.ttl or s["created"] < self.cut(str(s.get("user") or "")):
             del self.sessions[self._key(token)]
             self._save()
             return False

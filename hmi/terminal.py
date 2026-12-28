@@ -6,7 +6,11 @@ Es una terminal de verdad (pty), así que andan igual un `scanf`, los colores o 
 
 El bash avisa cuándo empieza y termina cada comando con una secuencia que la pantalla no muestra (OSC 777).
 
-Queda abierta si se corta la conexión (el teléfono se bloquea) y se retoma con lo último que mostró. Se cierra sola sin uso.
+Queda abierta si se corta la conexión (el teléfono se bloquea) y se retoma con lo último que mostró. Al salir de la pantalla se
+cierra, salvo que haya un programa andando; y sola, sin uso.
+
+El Dueño elige quién escribe comandos (`set_who`). Los demás igual ejecutan el programa y le contestan, pero sin un bash detrás:
+cada ejecución es un contenedor que corre solo ese comando, y solo los que el proyecto declara (console.py).
 """
 
 from __future__ import annotations
@@ -15,10 +19,12 @@ import asyncio
 import codecs
 import contextlib
 import fcntl
+import json
 import logging
 import os
 import pty
 import re
+import shlex
 import signal
 import struct
 import termios
@@ -26,7 +32,10 @@ import time
 from pathlib import Path
 
 from .i18n import T
-from . import projects, sandbox
+from .auth import _write_private
+from .config import settings
+from .users import RANK
+from . import disk_guard, projects, sandbox
 
 log = logging.getLogger("hmi.terminal")
 
@@ -34,12 +43,12 @@ KEEP = 200_000                        # lo que se vuelve a mostrar al entrar de 
 CHUNK, PAUSE = 32_768, 0.03           # tope de lo que se manda: un programa que imprime sin parar no ahoga al teléfono
 ALONE, QUIET, LONGEST = 600, 1800, 4 * 3600
 MOST = 8
-MARK = re.compile(r"\x1b\]777;hmi;(run|idle;(\d+))\x07")
+MARK = re.compile(r"\x1b\]777;hmi;(run|idle;(\d+)(?:;(\d))?)\x07")
 
 RC = r"""unset HMI_RC; unset HISTFILE; HISTCONTROL=ignoreboth
 PS1='\[\e[1;36m\]\W\[\e[0m\] $ '
 PS0=$'\e]777;hmi;run\a'
-PROMPT_COMMAND='printf "\e]777;hmi;idle;%s\a" "$?"'
+PROMPT_COMMAND='__hmi=$?; [[ $PWD == "$HMI_BASE" ]]; printf "\e]777;hmi;idle;%s;%s\a" "$__hmi" "$?"'
 bind 'set bell-style none'; bind 'set enable-bracketed-paste off'
 alias ls='ls --color=auto' grep='grep --color=auto' ll='ls -la'
 """
@@ -49,9 +58,60 @@ class TerminalError(RuntimeError):
     pass
 
 
+# ---------------------------------------------------------------- quién escribe comandos
+
+def _file() -> Path:
+    return settings.data_dir / "terminal.json"
+
+
+def who() -> str:
+    """El rol mínimo para escribir comandos, o "off": nadie."""
+    try:
+        v = json.loads(_file().read_text()).get("who")
+    except FileNotFoundError:
+        return "dev"
+    except (OSError, ValueError, AttributeError):
+        return "dueno"                            # no se puede leer: lo más cerrado que no deja afuera al Dueño
+    return v if v in ("dev", "lider", "dueno", "off") else "dueno"
+
+
+def free(role: str) -> bool:
+    w = who()
+    return w != "off" and RANK.get(role, -1) >= RANK[w]
+
+
+async def set_who(value: str, roles: dict[str, str]) -> None:
+    """`roles`: el de cada cuenta. A quien ya no puede se le cierra la que tenga abierta."""
+    if value not in ("dev", "lider", "dueno", "off"):
+        raise TerminalError(T("opción desconocida"))
+    await asyncio.to_thread(_write_private, _file(), {"who": value})
+    await recheck(roles)
+
+
+async def recheck(roles: dict[str, str]) -> None:
+    await asyncio.gather(*(s.close() for s in list(sessions.values()) if s.free != free(roles.get(s.user, ""))), return_exceptions=True)
+
+
+def declared(base: Path, command: str) -> str:
+    """El comando, si es uno de los del proyecto. Las opciones que agregue la persona van como datos: no abren otro comando."""
+    from . import console
+    c = console.config(base) or {}
+    join = lambda run: f"{c['build']} && {run}" if c.get("build") else run             # noqa: E731
+    if c and command in [join(c["run"]), *(join(x["command"]) for x in c["examples"])]:
+        return command
+    if c and command.startswith(join(c["run"]) + " "):
+        try:
+            return join(c["run"]) + " " + shlex.join(shlex.split(command[len(join(c["run"])):]))
+        except ValueError:
+            raise TerminalError(T("hay una comilla sin cerrar en las opciones")) from None
+    raise TerminalError(T("tu cuenta puede ejecutar el programa y sus ejemplos, pero no otros comandos"))
+
+
 class Session:
-    def __init__(self, slug: str, user: str):
-        self.slug, self.user = slug, user
+    def __init__(self, slug: str, user: str, free: bool = True):
+        self.slug, self.user, self.free = slug, user, free
+        self.closed = False
+        self.away = self.moving = False           # no está en la carpeta del proyecto / volviendo a ella
         self.name = f"hmi-term-{sandbox.safe_name(slug)}-{sandbox.safe_name(user)}"[:120]
         self.viewers: set = set()
         self.proc: asyncio.subprocess.Process | None = None
@@ -70,10 +130,10 @@ class Session:
 
     @property
     def alive(self) -> bool:
-        return bool(self.proc and self.proc.returncode is None)
+        return not self.closed and (not self.free or bool(self.proc and self.proc.returncode is None))
 
     def state(self) -> dict:
-        return {"type": "term_state", "slug": self.slug, "open": self.alive, "running": self.running, "code": self.code, "secs": round(self.secs, 1)}
+        return {"type": "term_state", "slug": self.slug, "open": self.alive, "free": self.free, "running": self.running, "code": self.code, "secs": round(self.secs, 1)}
 
     async def tell(self, msg: dict) -> None:
         for v in list(self.viewers):
@@ -83,23 +143,10 @@ class Session:
         if not sandbox.enabled():
             raise TerminalError(T("la terminal necesita el entorno aislado, y está apagado"))
         await asyncio.to_thread(sandbox.check)
-        base = projects.path_of(self.slug)
-        await asyncio.to_thread(sandbox.kill, self.name)
-        safe = [p for p in (base / ".git", base / projects.META) if p.is_dir() and not p.is_symlink()]
-        env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "HMI_RC": RC, "PYTHONUNBUFFERED": "1", **sandbox.env_file_vars(base)}
-        args = sandbox.run_args(base, name=self.name, env=env, tty=True, keep=safe) + \
-            ["bash", "-c", 'exec 3<<<"$HMI_RC"; exec bash --noprofile --rcfile /dev/fd/3 -i']
-        self.fd, inner = pty.openpty()
-        self.resize(cols, rows)
-        try:
-            self.proc = await asyncio.create_subprocess_exec(*args, stdin=inner, stdout=inner, stderr=inner, start_new_session=True)
-        except OSError as e:
-            os.close(self.fd)
-            raise TerminalError(T("no pude abrir la terminal: {0}", e)) from None
-        finally:
-            os.close(inner)
-        os.set_blocking(self.fd, False)
-        self.task = asyncio.create_task(self._pump())
+        self.size = (max(20, min(300, cols)), max(5, min(120, rows)))
+        if not self.free:
+            return
+        await self._launch(["bash", "-c", 'exec 3<<<"$HMI_RC"; exec bash --noprofile --rcfile /dev/fd/3 -i'], {"HMI_RC": RC})
         try:
             await asyncio.wait_for(self.ready.wait(), 30)
         except asyncio.TimeoutError:
@@ -108,6 +155,25 @@ class Session:
         if not self.alive:
             raise TerminalError(T("no pude abrir la terminal: {0}", _plain(self.buffer)[-200:] or "?"))
         log.info("terminal: %s abrió la de %s", self.user, self.slug)
+
+    async def _launch(self, cmd: list[str], extra: dict) -> None:
+        base = projects.path_of(self.slug)
+        await asyncio.to_thread(sandbox.kill, self.name)
+        safe = [p for p in (base / ".git", base / projects.META) if p.is_dir() and not p.is_symlink()]
+        env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "PYTHONUNBUFFERED": "1", "HMI_BASE": str(base.resolve()), **extra, **sandbox.env_file_vars(base)}
+        args = sandbox.run_args(base, name=self.name, env=env, tty=True, keep=safe) + cmd
+        self.fd, inner = pty.openpty()
+        self.resize(*self.size)
+        try:
+            self.proc = await asyncio.create_subprocess_exec(*args, stdin=inner, stdout=inner, stderr=inner, start_new_session=True)
+        except OSError as e:
+            os.close(self.fd)
+            self.fd = -1
+            raise TerminalError(T("no pude abrir la terminal: {0}", e)) from None
+        finally:
+            os.close(inner)
+        os.set_blocking(self.fd, False)
+        self.task = asyncio.create_task(self._pump())
 
     async def _pump(self) -> None:
         loop = asyncio.get_running_loop()
@@ -139,24 +205,34 @@ class Session:
             await asyncio.sleep(PAUSE)
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(self.proc.wait(), 10)
-        self.running = False
-        self.ready.set()
-        if sessions.get((self.slug, self.user)) is self:
-            del sessions[(self.slug, self.user)]
         os.close(self.fd)
         self.fd = -1
+        if not self.free:
+            self.code, self.secs = self.proc.returncode, time.time() - self.began
+            if self.pending:
+                await self._out(self.pending)
+        self.pending, self.skipping, self.running, self.last = "", False, False, time.time()
+        self.ready.set()
+        if (self.free or self.closed) and sessions.get((self.slug, self.user)) is self:
+            del sessions[(self.slug, self.user)]
         await self.tell(self.state())
+        if why := disk_guard.stopped.pop(self.name, ""):
+            await self.tell({"type": "term_error", "slug": self.slug, "message": f"{why[0].upper()}{why[1:]}."})
 
     async def _show(self, text: str) -> None:
         # un aviso cortado al medio espera a la próxima lectura
         cut = text.rfind("\x1b")
-        self.pending = text[cut:] if cut >= 0 and len(text) - cut < 24 and "\x1b]777;hmi;idle;".startswith(text[cut:][:15]) and "\x07" not in text[cut:] else ""
+        self.pending = text[cut:] if cut >= 0 and len(text) - cut < 26 and "\x1b]777;hmi;idle;".startswith(text[cut:][:15]) and "\x07" not in text[cut:] else ""
         if self.pending:
             text = text[:cut]
         at = 0
         for m in MARK.finditer(text):
             await self._out(text[at:m.start()])
             at = m.end()
+            if m[1] != "run":
+                self.away = m[3] == "1"
+            if self.moving:                       # volver a la carpeta no cuenta como ejecutar algo
+                continue
             if m[1] == "run":
                 self.running, self.ran, self.began, self.code = True, True, time.time(), None
             else:
@@ -175,6 +251,10 @@ class Session:
 
     async def write(self, data: str) -> None:
         self.last = time.time()
+        if not self.free:
+            if not self.running:
+                return
+            data = data.replace("\x1a", "")       # sin un bash detrás, Ctrl+Z lo dejaría congelado
         raw = data.encode()
         end = time.monotonic() + 5
         while raw and self.fd >= 0 and time.monotonic() < end:
@@ -190,7 +270,7 @@ class Session:
         if self.fd >= 0:
             with contextlib.suppress(OSError):
                 fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", self.size[1], self.size[0], 0, 0))
-            if self.alive:
+            if self.proc and self.proc.returncode is None:
                 with contextlib.suppress(ProcessLookupError):
                     self.proc.send_signal(signal.SIGWINCH)        # Docker pregunta el tamaño de nuevo
 
@@ -203,6 +283,28 @@ class Session:
             await self.interrupt()
         if self.running:
             raise TerminalError(T("el programa anterior no se quiso cerrar: tocá Reiniciar"))
+        if not self.free:
+            command = await asyncio.to_thread(declared, projects.path_of(self.slug), command)
+            self.running, self.code, self.began = True, None, time.time()
+            await self._out(("\r\n" if self.buffer and not self.buffer.endswith("\n") else "") + f"\x1b[1;36m$\x1b[0m {command}\r\n")
+            await self.tell(self.state())
+            try:
+                await self._launch(["bash", "-c", command], {})
+            except BaseException:
+                self.running = False
+                await self.tell(self.state())
+                raise
+            return
+        if self.away:                             # quedó en otra carpeta: los comandos del proyecto son desde la suya
+            self.moving = True
+            try:
+                await self.write('\x05\x15cd "$HMI_BASE"\r')
+                for _ in range(30):
+                    await asyncio.sleep(0.1)
+                    if not self.away:
+                        break
+            finally:
+                self.moving = False
         await self.write("\x05\x15" + command + "\r")            # fin del renglón, borrar lo que haya, y el comando
 
     async def interrupt(self) -> None:
@@ -215,16 +317,30 @@ class Session:
                     if not self.running:
                         return
                     if i == 3:                      # imprime más rápido de lo que se puede mostrar
-                        self.skipping = True
+                        self.skipping = self.free
+            if not self.free:
+                await asyncio.to_thread(sandbox.kill, self.name)
+                for _ in range(50):
+                    if not self.running:
+                        return
+                    await asyncio.sleep(0.1)
         finally:
             self.skipping = False
 
     async def close(self) -> None:
+        self.closed = True
+        if self.fd < 0:                           # nada andando
+            if sessions.get((self.slug, self.user)) is self:
+                del sessions[(self.slug, self.user)]
+            await self.tell(self.state())
+            return
         await asyncio.to_thread(sandbox.kill, self.name)
-        if self.alive:
+        if self.proc and self.proc.returncode is None:
             with contextlib.suppress(asyncio.TimeoutError, ProcessLookupError):
                 self.proc.terminate()
                 await asyncio.wait_for(self.proc.wait(), 5)
+        if self.task and self.task is not asyncio.current_task():
+            await asyncio.wait({self.task}, timeout=5)
 
 
 sessions: dict[tuple[str, str], Session] = {}
@@ -241,13 +357,16 @@ async def open_(client, slug: str, cols: int, rows: int) -> None:
     key = (slug, client.user)
     async with _locks.setdefault(key, asyncio.Lock()):
         s = sessions.get(key)
+        may = free(client.role)
+        if s and s.alive and s.free != may:
+            await s.close()
         if not s or not s.alive:
             if len(sessions) >= MOST:
                 old = min((x for x in sessions.values() if not x.viewers), key=lambda x: x.last, default=None)
                 if not old:
                     raise TerminalError(T("hay demasiadas terminales abiertas: cerrá alguna"))
                 await old.close()
-            s = sessions[key] = Session(slug, client.user)
+            s = sessions[key] = Session(slug, client.user, may)
             try:
                 await s.start(cols, rows)
             except BaseException:
@@ -269,6 +388,16 @@ def leave(client, slug: str = "") -> None:
             if client in s.viewers:
                 s.viewers.discard(client)
                 s.last = time.time()
+
+
+async def leave_screen(client, slug: str) -> None:
+    """Salió de la pantalla a propósito: si no hay nada andando, la próxima empieza limpia."""
+    leave(client, slug)
+    key = (slug, client.user)
+    async with _locks.setdefault(key, asyncio.Lock()):
+        s = sessions.get(key)
+        if s and not s.viewers and not s.running:
+            await s.close()
 
 
 async def close_project(slug: str) -> None:
@@ -319,7 +448,7 @@ async def handle(client, kind: str, msg: dict) -> None:
             return
         s = sessions.get((slug, client.user))
         if kind == "term_leave":
-            leave(client, slug)
+            asyncio.create_task(leave_screen(client, slug))
         elif not s or not s.alive:
             await client.send({"type": "term_state", "slug": slug, "open": False, "running": False, "code": None, "secs": 0})
         elif kind == "term_in":

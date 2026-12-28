@@ -5,7 +5,7 @@
    ============================================================ */
 
 import { T, LOCALE } from "./i18n.js";
-import { can } from "./perms.js";
+import { can, canType } from "./perms.js";
 
 const KEEP_LINES = 1500;
 const KEYS = { Enter: "\r", Backspace: "\x7f", Tab: "\t", Escape: "\x1b", Delete: "\x1b[3~", PageUp: "\x1b[5~", PageDown: "\x1b[6~" };
@@ -257,11 +257,11 @@ export function installTerminal(TeamView, { h, svg }) {
     const may = can("term_open"), go = (x) => this.openTerminal(slug, x);
     if (pv.missing) return this.languageCard(pv);
     if (!pv.run) return h("div.tv-card.tv-card--quiet.tv-pv", h("p.tv-hint", T("Todavía no hay nada para ejecutar: aparece acá cuando el equipo haga la primera versión.")),
-      may ? h("button.tv-link", { type: "button", on: { click: () => go() } }, T("Abrir la terminal")) : null);
+      may && canType() ? h("button.tv-link", { type: "button", on: { click: () => go() } }, T("Abrir la terminal")) : null);
     if (!may) return h("div.tv-card.tv-pv", h("div.tv-pv__head", h("b", pv.label || T("Programa de consola"))), h("p.tv-pv__cmd", h("code", pv.run)));
     return h("div.tv-card.tv-pv.tm-card",
       h("div.tm-card__top", this.btn(h("span", { html: svg("play") }, T("Ejecutar")), "tv-btn--primary", () => go({ command: join(pv.build, pv.run) })),
-        h("button.tv-link", { type: "button", on: { click: () => go() } }, T("Abrir la terminal"))),
+        canType() ? h("button.tv-link", { type: "button", on: { click: () => go() } }, T("Abrir la terminal")) : null),
       pv.examples.length ? h("div.tm-tries", h("span.tv-hint", T("Para probar:")), pv.examples.map((x) => h("button.tm-try", { type: "button", on: { click: () => go({ ...x, command: join(pv.build, x.command) }) } },
         h("b", x.name), h("code", x.command)))) : null);
   };
@@ -348,6 +348,7 @@ export function installTerminal(TeamView, { h, svg }) {
     t.answers = String(answers || "").replace(/\n$/, "").split("\n");
     if (!answers) t.answers = [];
     t.last = command;
+    t.error = "";
     t.state = { ...t.state, code: null };
     t.screen.stick = true;
     t.send("term_run", { command });
@@ -387,11 +388,11 @@ export function installTerminal(TeamView, { h, svg }) {
     t.go.hidden = !!running;
     t.stop.hidden = !running;
     t.go.disabled = !t.ready;
-    t.input.disabled = t.sendBtn.disabled = !t.ready;
+    t.input.disabled = t.sendBtn.disabled = !t.ready || (!running && t.state.free === false);
     const hint = running && t.input.value;
     t.hint.hidden = !hint;
     t.hint.textContent = hint ? T`Contestar «${t.input.value}»` : "";
-    t.input.placeholder = running ? T("Escribile al programa…") : T("Escribí un comando…");
+    t.input.placeholder = running ? T("Escribile al programa…") : t.state.free === false ? T("Tocá Ejecutar para empezar") : T("Escribí un comando…");
   };
 
   /** Una tarea nueva con lo que se ejecutó y lo que mostró: se revisa antes de pedirla. */

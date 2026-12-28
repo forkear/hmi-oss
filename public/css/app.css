@@ -717,6 +717,23 @@ body.is-locked .app { --stage-h: 58dvh; }
 .login__btn:disabled { opacity: 0.6; }
 .login__error { min-height: 22px; margin: 12px 0 0; color: var(--mag-2); font: 13px var(--mono); }
 .login__card.is-shaking { animation: shake 0.4s; }
+.login__card:has(.login__step:not([hidden])) { max-height: 100dvh; overflow-y: auto; padding: 16px 2px; }
+.login:has(.login__step:not([hidden])) { background: rgba(5, 6, 11, 0.9); }
+.login__h { margin: 0 0 12px; font: 700 17px var(--mono); color: var(--cyan); }
+.login__back { margin-top: 14px; padding: 10px; border: 0; background: none; color: var(--muted); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.login__step .login__field { display: block; margin-top: 14px; }
+
+/* Doble factor: en el ingreso y en la cuenta (js/twofactor.js) */
+.tfa { display: flex; flex-direction: column; gap: 12px; }
+.tfa-note { display: block; margin: 0 0 8px; color: var(--muted); font-size: 14px; line-height: 1.5; text-align: left; }
+.tfa-qr { width: min(100%, 230px); margin: 0 auto; background: #fff; }
+.tfa-qr path { fill: #000 !important; stroke: none !important; }      /* los íconos de la app llevan otro trazo: así no lo lee ningún teléfono */
+.tfa-btn { display: block; width: 100%; min-height: 46px; padding: 12px 14px; border: 1px solid var(--line-2); background: rgba(0, 240, 255, 0.06); color: var(--cyan); font: 600 14px var(--mono); text-align: center; text-decoration: none; }
+.tfa-btn--main { border-color: var(--cyan); background: var(--cyan); color: #000; }
+.tfa-more { text-align: left; }
+.tfa-more summary { padding: 8px 0; color: var(--muted); font-size: 14px; cursor: pointer; }
+.tfa-key { margin: 0 0 10px; color: var(--cyan); font: 15px/1.5 var(--mono); word-break: break-word; user-select: all; -webkit-user-select: all; }
+.tfa-codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px 14px; margin: 0; padding: 12px; list-style: none; border: 1px solid var(--line-2); font: 14px var(--mono); color: var(--cyan); user-select: text; -webkit-user-select: text; }
 .login__help { margin-top: 16px; color: var(--muted); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 
 /* ============================================================ menú (hoja) */

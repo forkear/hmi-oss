@@ -22,7 +22,8 @@ import { installProjects } from "./projects.js";
 import { installModelTrack } from "./modeltrack.js";
 import { installTerminal } from "./terminal.js";
 import { installSettings } from "./settings.js";
-import { can, applyNeeds } from "./perms.js";
+import { can, applyNeeds, terminalWho } from "./perms.js";
+import { backupsView, codeAttrs, setupView } from "./twofactor.js";
 import { voiceStatus } from "./voicefx.js";
 import { skeleton } from "./skeleton.js";
 import { AGENT_ROLE, PICK_ICONS, iconOf, roleIcon, roleOf, roleSvg } from "./roles.js";
@@ -432,7 +433,8 @@ export class TeamView {
     this.accounts = m;
     if (m.message) this.d.toast?.(m.message);
     if (here && did) {
-      if (["user_add", "user_remove", "user_password", "me_password"].includes(did)) { this.acct = null; this.stack.pop(); }
+      if (did === "tfa_begin") Object.assign(st, { setup: m.tfa_setup, cur: "", code: "", error: "" });
+      else if (["user_add", "user_remove", "user_password", "me_password", "tfa_off"].includes(did)) { this.acct = null; this.stack.pop(); }
       else Object.assign(st, { label: "", revoke: null, error: "" });
       this.render();
       return;
@@ -2002,7 +2004,7 @@ export class TeamView {
       const av = h("span.tv-av.tv-av--sm", { "aria-hidden": "true" }, (u.name || u.username)[0].toUpperCase());
       av.style.setProperty("--h", hue(u.username));
       return h("button.tv-row.tv-acct", { type: "button", on: { click: self ? go("password") : go("user", u.username) } }, av,
-        h("span.tv-row__main", h("span.tv-row__title", u.name, self ? h("small.tv-acct__me", T("vos")) : null), h("span.tv-row__meta", u.username)),
+        h("span.tv-row__main", h("span.tv-row__title", u.name, self ? h("small.tv-acct__me", T("vos")) : null), h("span.tv-row__meta", u.username, u.two_factor === "on" ? ` · ${T("doble factor")}` : "")),
         h("span.tv-user__role", u.role_label), h("span.tv-chev", { html: svg("chev") }));
     };
     const users = a.users || [];
@@ -2012,10 +2014,16 @@ export class TeamView {
         h("div.tv-list", users.map(person)),
         this.btn(h("span", { html: T`${svg("plus")} Sumar a alguien` }), "tv-btn--add tv-btn--wide", go("add")),
         h("p.tv-hint", T`Cada persona entra con su usuario y tiene su propia charla con ${mainName()}, que comparte lo del equipo y los proyectos.`)) : null,
+      me.role === "dueno" ? this.section(T("Terminal de los proyectos"),
+        h("label.tv-field", h("span.tv-field__label", T("Quién puede escribir comandos")),
+          h("select.tv-input", { on: { change: (e) => this.d.send({ type: "term_who", who: e.target.value }) } },
+            [["dev", T("Desarrolladores, Líderes y Dueños")], ["lider", T("Líderes y Dueños")], ["dueno", T("Solo Dueños")], ["off", T("Nadie")]].map(([k, v]) => h("option", { value: k, selected: k === terminalWho() }, v)))),
+        h("p.tv-hint", T("Los demás igual ejecutan los programas y les contestan. Al cambiarlo se cierran las terminales de quien ya no puede."))) : null,
       this.section(T("Mi cuenta"),
         me.role === "dueno" ? null : h("p.tv-hint", h("b", me.name || me.username || ""), ` · ${me.role_label || ""}: ${ROLE_HINT[me.role] || ""}.`),
         h("div.tv-list",
           item("lock", T("Cambiar mi contraseña"), me.username || "", go("password")),
+          item("lock", T("Doble factor"), a.tfa?.on ? T`Activado · ${a.tfa.left} códigos de respaldo` : T("Sin activar: pedí también un código de tu teléfono"), go("tfa")),
           item("people", T`Lo que ${mainName()} sabe de vos`, notes ? `${notes} ${notes === 1 ? T("cosa") : T("cosas")}` : T("todavía nada"), go("notes")),
           item("link", T("Conectar un asistente (MCP)"), keys ? `${keys} ${keys === 1 ? T("clave") : T("claves")}` : T("Hermes, Claude, OpenCode…"), go("mcp"))),
         me.username ? h("label.tv-field", h("span.tv-field__label", T("Idioma de la app")),
@@ -2025,7 +2033,7 @@ export class TeamView {
   }
 
   openAccount(id, user = "") {
-    if (this.accounts) this.accounts.new_key = "";              // una clave nueva se ve una sola vez
+    if (this.accounts) this.accounts.new_key = this.accounts.backups = "";              // una clave nueva se ve una sola vez
     this.acct = { id, user, busy: false, error: "", role: id === "add" ? "dev" : (this.accounts?.users || []).find((u) => u.username === user)?.role, show: false };
     this.push({ kind: "account", id: user ? `${id}:${user}` : id });
   }
@@ -2102,6 +2110,24 @@ export class TeamView {
       if (st.error) return this.render();
       send({ type: "me_password", current: st.cur, password: st.pw });
     }, { disabled: !!st.busy }) };
+    if (st.id === "tfa") {
+      const t = a.tfa || {}, title = T("Doble factor"), sub = me.username;
+      const code = () => text("code", codeAttrs()), pass = () => h("div.tv-field", h("span.tv-field__label", T("Tu contraseña")), secret("cur", { autocomplete: "current-password", "aria-label": T("Tu contraseña") }));
+      if (a.backups?.length) return { title: T("Tus códigos de respaldo"), sub, body: [backupsView(a.backups)],
+        bar: this.btn(T("Ya los guardé"), "tv-btn--primary tv-btn--wide", () => { a.backups = null; this.acct = null; this.stack.pop(); this.render(); }) };
+      if (t.on) return { title, sub, body: [err,
+        h("p.tv-hint", T`Está activado: para entrar hacen falta tu contraseña y el código de tu teléfono. Te quedan ${t.left} códigos de respaldo.`),
+        h("p.tv-hint", T("Para cambiar de teléfono o tener códigos de respaldo nuevos, desactivalo y volvé a activarlo.")),
+        pass(), field(T("Código de tu app, o uno de respaldo"), code())],
+      bar: this.btn(st.busy ? T("Desactivando…") : T("Desactivar"), "tv-btn--danger tv-btn--wide", () => send({ type: "tfa_off", current: st.cur || "", code: st.code || "" }), { disabled: !!st.busy }) };
+      if (st.setup) return { title: T("Asociá tu teléfono"), sub, body: [err, setupView(st.setup),
+        field(T("Después, escribí el código de 6 números que muestra:"), code())],
+      bar: this.btn(st.busy ? T("Comprobando…") : T("Activar"), "tv-btn--primary tv-btn--wide", () => send({ type: "tfa_on", code: st.code || "" }), { disabled: !!st.busy }) };
+      return { title, sub, body: [err,
+        h("p.tv-hint", T("Además de tu contraseña, HMI te va a pedir un código de 6 números que cambia cada 30 segundos y solo está en tu teléfono. Si alguien descubre tu contraseña, no le alcanza para entrar.")),
+        me.username && (a.users?.length || me.role !== "dueno") ? pass() : h("p.tv-hint", T("Primero creá tu cuenta de Dueño."))],
+      bar: this.btn(st.busy ? T("Preparando…") : T("Empezar"), "tv-btn--primary tv-btn--wide", () => send({ type: "tfa_begin", current: st.cur || "" }), { disabled: !!st.busy }) };
+    }
     if (st.id === "notes") return { title: T`Lo que ${mainName()} sabe de vos`, body: [err,
       h("p.tv-hint", T`Lo que aprende charlando con vos: cómo querés que te hable, tus gustos, tu rol. Es solo tuyo: no lo usa con las demás personas.`),
       (a.my_notes || []).length ? h("div.tv-list", a.my_notes.map((n, k) => h("div.tv-card.tv-acct__note", h("p", n.text),

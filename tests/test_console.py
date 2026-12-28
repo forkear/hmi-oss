@@ -204,3 +204,49 @@ async def test_avisos_de_la_terminal():
 def test_permisos():
     from hmi.users import allowed
     assert not allowed("observador", "term_open") and allowed("dev", "term_run") and not allowed("dev", "lang_install") and allowed("lider", "lang_install")
+
+
+def test_quien_escribe_comandos(monkeypatch, tmp_path):
+    import asyncio
+    import dataclasses
+    monkeypatch.setattr(terminal, "settings", dataclasses.replace(terminal.settings, data_dir=tmp_path))
+    assert terminal.who() == "dev" and terminal.free("dev") and not terminal.free("observador")
+    asyncio.run(terminal.set_who("lider", {}))
+    assert not terminal.free("dev") and terminal.free("lider")
+    asyncio.run(terminal.set_who("off", {}))
+    assert not terminal.free("dueno")
+    with pytest.raises(terminal.TerminalError):
+        asyncio.run(terminal.set_who("todos", {}))
+    (tmp_path / "terminal.json").write_text("{roto")
+    assert terminal.who() == "dueno"
+    from hmi.users import allowed
+    assert not allowed("lider", "term_who")
+
+
+def test_sin_terminal_solo_los_comandos_del_proyecto(tmp_path):
+    put(tmp_path, main__c=MAIN)
+    (tmp_path / console.FILE).write_text(json.dumps({"build": "make", "run": "./s", "examples": [{"command": "./s 1 2"}]}))
+    assert terminal.declared(tmp_path, "make && ./s") == "make && ./s" and terminal.declared(tmp_path, "make && ./s 1 2")
+    assert terminal.declared(tmp_path, "make && ./s 3 'a b'") == "make && ./s 3 'a b'"
+    assert terminal.declared(tmp_path, "make && ./s 1; bash") == "make && ./s '1;' bash"            # va como dato, no abre otro comando
+    assert "'$(id)'" in terminal.declared(tmp_path, "make && ./s $(id)")
+    for bad in ("bash", "./s", "make && ./sh", "make && ./s '"):
+        with pytest.raises(terminal.TerminalError):
+            terminal.declared(tmp_path, bad)
+
+
+@pytest.mark.asyncio
+async def test_volver_a_la_carpeta_no_cuenta_como_ejecutar():
+    s = terminal.Session("p", "ana")
+    got = []
+
+    class V:
+        async def send(self, m):
+            got.append(m)
+    s.viewers.add(V())
+    await s._show("\x1b]777;hmi;idle;0;1\x07")
+    assert s.away
+    got.clear()
+    s.moving = True
+    await s._show("cd x\x1b]777;hmi;run\x07\x1b]777;hmi;idle;0;0\x07$ ")
+    assert not s.away and [m["type"] for m in got] == ["term_out", "term_out"]

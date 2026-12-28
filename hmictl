@@ -16,7 +16,7 @@ en_castellano() {
     help|-h|--help) echo ayuda ;;   status) echo estado ;;        start) echo arrancar ;;     stop) echo parar ;;
     restart) echo reiniciar ;;      update|upgrade) echo actualizar ;; rollback) echo volver ;; versions) echo versiones ;;
     backup) echo respaldar ;;       backups) echo respaldos ;;    restore) echo restaurar ;;  clean) echo limpiar ;;
-    password|contraseña) echo contrasena ;;  import-from) echo importar-desde ;;  *) echo "$1" ;;
+    password|contraseña) echo contrasena ;;  import-from) echo importar-desde ;;  two-factor|2fa) echo doble-factor ;;  *) echo "$1" ;;
   esac
 }
 
@@ -61,6 +61,7 @@ ayuda() {
   grupo "$(L "Mantenimiento" "Maintenance")"
   cmd "$(L "limpiar [--cache]" "clean [--cache]")" "$(L "borra imágenes viejas" "delete old images")"
   cmd "$(L "contrasena" "password")" "$(L "pone otra, si alguien la olvidó" "set a new password, if someone forgot theirs")"
+  cmd "$(L "doble-factor" "two-factor")" "$(L "quién lo tiene; se quita si alguien perdió el teléfono" "who has it; remove it if someone lost their phone")"
   cmd "$(L "importar-desde DIR" "import-from DIR")" "$(L "carpeta con tus proyectos" "folder with your projects to import")"
   printf '\n   %s%s: ./hmictl doctor%s\n\n' "$D" "$(L Ejemplo Example)" "$O"
 }
@@ -87,6 +88,21 @@ case "$(en_castellano "${1:-ayuda}")" in
     BIEN=0; "${DC[@]}" run --rm --no-deps hmi python server.py set-password || BIEN=$?
     "${DC[@]}" up -d --no-deps hmi >/dev/null 2>&1 || true
     exit "$BIEN" ;;
+  doble-factor)
+    USO="$(L "Uso: ./hmictl doble-factor                  quién lo tiene
+     ./hmictl doble-factor quitar USUARIO   entra solo con su contraseña (perdió el teléfono)
+     ./hmictl doble-factor pedir USUARIO    la próxima vez que entre, asocia su teléfono" "Usage: ./hmictl two-factor                  who has it
+       ./hmictl two-factor remove USER      they log in with just their password (lost phone)
+       ./hmictl two-factor require USER     they link their phone the next time they log in")"
+    case "${2:-}" in
+      "") set -- ;;
+      quitar|remove|off) set -- remove "${3:-}" ;;
+      pedir|require|on)  set -- require "${3:-}" ;;
+      *) echo "$USO" >&2; exit 2 ;;
+    esac
+    [ $# = 0 ] || [ -n "$2" ] || { echo "$USO" >&2; exit 2; }
+    if docker exec hmi-app true 2>/dev/null; then docker exec hmi-app /opt/hmi/deploy/entry.sh python server.py two-factor "$@"
+    else "${DC[@]}" run --rm --no-deps hmi python server.py two-factor "$@"; fi ;;
   importar-desde)
     [ -n "${2:-}" ] && [ -d "$2" ] || { echo "$(L "Uso: ./hmictl importar-desde CARPETA (la que contiene tus proyectos)" "Usage: ./hmictl import-from FOLDER (the one with your projects)")" >&2; exit 1; }
     DIR="$(cd "$2" && pwd -P)"

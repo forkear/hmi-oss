@@ -4,7 +4,7 @@ La HMI se distribuye con licencia MIT (ver LICENSE). Usa software de terceros, c
 
 The HMI is distributed under the MIT license (see LICENSE). It uses third-party software, each with its own license. Almost all of it has permissive licenses (MIT, BSD, Apache, MPL, PSF). The exception is **Piper** (the voice), GPL-3.0-or-later: it's installed as a dependency and its source code is in its repository. HMI's own code stays MIT, but if you hand out a ready-made copy with Piper inside (a Docker image, for example), that copy is under the GPL. This list is generated with `scripts/licencias.py` from what is installed.
 
-Generado el · Generated on 2026-12-26.
+Generado el · Generated on 2026-12-28.
 
 ## Componentes · Components
 
@@ -83,6 +83,7 @@ Generado el · Generated on 2026-12-26.
 | [pywebpush](https://github.com/web-push-libs/pywebpush) | 2.5.0 | MPL-2.0 | pywebpush |
 | [PyYAML](https://pyyaml.org/) | 6.0.5 | MIT License | pyyaml |
 | [requests](https://github.com/psf/requests) | 2.34.2 | Apache Software License | pywebpush |
+| [segno](https://github.com/heuer/segno/) | 1.6.6 | BSD License | segno |
 | [starlette](https://github.com/Kludex/starlette) | 1.11.2 | BSD-3-Clause | fastapi |
 | [tokenizers](https://github.com/huggingface/tokenizers) | 0.23.3 | Apache Software License | faster-whisper |
 | [tqdm](https://tqdm.github.io) | 4.70.2 | MPL-2.0 AND MIT | faster-whisper |
@@ -10560,6 +10561,38 @@ Apache License
 ```
 Requests
 Copyright 2019 Kenneth Reitz
+```
+
+### segno 1.6.6 — LICENSE
+
+```
+Copyright (c) 2016 - 2025, Lars Heuer
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without modification,
+are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
 ### starlette 1.11.2 — LICENSE.md

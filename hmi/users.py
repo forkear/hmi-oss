@@ -7,11 +7,13 @@ hacer nada), no el agente: a un modelo se lo puede convencer, a esta tabla no.
     Observador   solo mirar
 
 Todos le hablan al mismo agente principal (una sola memoria: el "CEO" del equipo), cada uno en su propia charla.
-Usuarios en `data/users.json` (contraseñas con scrypt, como auth.py).
+Usuarios en `data/users.json` (contraseñas con scrypt, como auth.py; el doble factor, en twofactor.py).
 """
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 import json
 import re
@@ -22,6 +24,7 @@ from pathlib import Path
 
 from .i18n import T
 from .auth import _SCRYPT, _write_private
+from . import twofactor
 
 ROLES = {"dueno": "Dueño", "lider": "Líder", "dev": "Desarrollador", "observador": "Observador"}
 RANK = {"observador": 0, "dev": 1, "lider": 2, "dueno": 3}
@@ -33,7 +36,7 @@ VIEW = {
     "team_project_detail", "team_task_detail", "team_context", "nodes", "opencode", "services", "usage", "team_stats", "model_log", "agent_effort",
     "voices", "skills", "skill_view", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
-    "meeting_get", "meeting_listen", "meeting_quiet", "meeting_minutes", "meeting_view", "meeting_say", "users", "ui_lang", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
+    "tfa_begin", "tfa_on", "tfa_off", "meeting_get", "meeting_listen", "meeting_quiet", "meeting_minutes", "meeting_view", "meeting_say", "users", "ui_lang", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
 }
 DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
@@ -73,7 +76,8 @@ def allowed(role: str, kind: str, action: str = "") -> bool:
 
 def table() -> dict:
     """Lo que la app necesita para ocultar lo que el rol no puede (el servidor igual lo frena)."""
-    return {"rank": RANK, "view": sorted(VIEW), "dev": sorted(DEV), "lead": sorted(LEAD),
+    from . import terminal
+    return {"terminal": terminal.who(), "rank": RANK, "view": sorted(VIEW), "dev": sorted(DEV), "lead": sorted(LEAD),
             "actions": {k: {"light": sorted(v[0]), "low": v[1], "high": v[2]} for k, v in ACTIONS.items()}}
 
 
@@ -86,7 +90,17 @@ class UserStore:
         self.path = path
 
     _cache: tuple[tuple, dict] = ((), {})
-    _lock = threading.RLock()            # altas y cambios de a uno (cada uno lee, cambia y guarda el archivo)
+    _threads = threading.RLock()
+
+    @property
+    @contextlib.contextmanager
+    def _lock(self):
+        """Altas y cambios de a uno (cada uno lee, cambia y guarda el archivo), también con los de `./hmictl doble-factor`."""
+        with self._threads:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path.with_suffix(".lock"), "w") as f:
+                fcntl.flock(f, fcntl.LOCK_EX)
+                yield
 
     def _load(self) -> dict:
         try:
@@ -127,7 +141,7 @@ class UserStore:
 
     def listing(self) -> list[dict]:
         return [{"username": k, "name": v.get("name") or k, "role": v.get("role"), "role_label": ROLES.get(v.get("role"), "?"),
-                 "created": v.get("created")} for k, v in sorted(self._load().items())]
+                 "two_factor": "on" if v.get("tfa") else "ask" if v.get("tfa_ask") else "", "created": v.get("created")} for k, v in sorted(self._load().items())]
 
     @staticmethod
     def _hash(password: str) -> dict:
@@ -200,6 +214,71 @@ class UserStore:
             raise UserError(T("tiene que quedar al menos un Dueño"))
         del data[username]
         self._save(data)
+
+    # ------------------------------------------------------------ doble factor
+
+    def two_factor(self, username: str) -> dict:
+        """{"on", "ask" (la próxima vez que entre tiene que asociar su teléfono), "since", "left" (códigos de respaldo)}"""
+        u = self._load().get(username) or {}
+        t = u.get("tfa") or {}
+        return {"on": bool(t), "ask": bool(u.get("tfa_ask")) and not t, "since": t.get("since") or 0, "left": len(t.get("backups") or [])}
+
+    def tfa_on(self, username: str, secret: str, code: str) -> list[str]:
+        """Lo activa si el código es bueno. Devuelve los códigos de respaldo: se ven esta única vez."""
+        step = twofactor.matches(secret, twofactor.clean(code)) if secret else 0
+        if not secret:
+            raise UserError(T("esa clave venció: empezá de nuevo"))
+        if not step:
+            raise UserError(T("ese código no es: fijate que sea el de ahora y que el teléfono tenga bien la hora"))
+        backups = twofactor.new_backups()
+        with self._lock:
+            data = self._load()
+            if username not in data:
+                raise UserError(T("no existe ese usuario"))
+            if data[username].get("tfa"):
+                raise UserError(T("tu cuenta ya tiene doble factor"))
+            data[username]["tfa"] = {"secret": secret, "last": step, "since": int(time.time()), "backups": [twofactor.digest(b) for b in backups]}
+            data[username].pop("tfa_ask", None)
+            self._save(data)
+        return backups
+
+    def tfa_check(self, username: str, code: str) -> bool:
+        """El código de la app, o uno de respaldo. Cada uno sirve una sola vez."""
+        code = twofactor.clean(code)
+        with self._lock:
+            data = self._load()
+            t = (data.get(username) or {}).get("tfa")
+            if not t or not code:
+                return False
+            if step := twofactor.matches(t["secret"], code, int(t.get("last") or 0)):
+                t["last"] = step
+            elif (d := twofactor.digest(code)) in (t.get("backups") or []):
+                t["backups"].remove(d)
+            else:
+                return False
+            self._save(data)
+        return True
+
+    def tfa_off(self, username: str, ask: bool = False, close: bool = False) -> None:
+        """`ask`: se lo pide de nuevo la próxima vez que entre. `close`: cierra lo que tenga abierto (perdió el teléfono)."""
+        with self._lock:
+            data = self._load()
+            if username not in data:
+                raise UserError(T("no existe ese usuario"))
+            data[username].pop("tfa", None)
+            data[username].pop("tfa_ask", None)
+            if ask:
+                data[username]["tfa_ask"] = True
+            if close:
+                data[username]["cut"] = time.time()
+            self._save(data)
+
+    def cut(self, username: str) -> float:
+        """Las sesiones abiertas antes de esto ya no valen."""
+        try:
+            return float((self._load().get(username) or {}).get("cut") or 0)
+        except UserError:
+            return 0.0
 
     @staticmethod
     def _owners(data: dict) -> int:

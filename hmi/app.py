@@ -38,13 +38,13 @@ from .forget import ForgetError
 from .llm import LLMError
 from .memory import MemoryUnavailable, start_context
 from .media import serve_headers
-from .runtime import (Client, context_info, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name,
+from .runtime import (Client, codes, context_info, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name,
                       pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, bench, cleanup, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
+from . import agents, app_update, bench, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
-from . import languages, project_draft, task_draft, terminal
+from . import languages, project_draft, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
 from .vision import VisionError
 from .turn import parse_image, shot_id, start_turn
@@ -114,6 +114,7 @@ async def lifespan(_app: FastAPI):
     versions_check = asyncio.create_task(versions.report())      # qué OpenCode trae la imagen y si hay versiones nuevas
     skills_loop = asyncio.create_task(skills.loop())          # que nadie haya tocado las aprobadas
     disk_loop = asyncio.create_task(cleanup.loop())          # avisa si el disco se llena
+    cap_loop = asyncio.create_task(disk_guard.loop())        # nadie ocupa el disco entero
     tidy_loop = asyncio.create_task(tidy.loop())              # historial de OpenCode y memoria de las voces
     usage_loop = asyncio.create_task(usage.loop())            # el libro de tokens al día (usage.py)
     # MCP: el agente principal usa las herramientas de la HMI (puerto interno, sin TLS, solo redes de Docker)
@@ -123,6 +124,7 @@ async def lifespan(_app: FastAPI):
     if settings.stack and await asyncio.to_thread(mcp_server.connect_main_agent, "hmi"):
         log.info("agente principal conectado al servidor MCP de la HMI")
     asyncio.create_task(asyncio.to_thread(terminal.sweep))
+    asyncio.create_task(asyncio.to_thread(sandbox.drop_shared_libs))
     yield
     await terminal.close_all()
     if meeting_clock:
@@ -133,6 +135,7 @@ async def lifespan(_app: FastAPI):
         starters.cancel()
     usage_loop.cancel()
     disk_loop.cancel()
+    cap_loop.cancel()
     tidy_loop.cancel()
     skills_loop.cancel()
     if mcp_internal:
@@ -392,6 +395,11 @@ async def me(request: Request):
     return out
 
 
+def _place(conn) -> str:
+    """El nombre con el que se ve en la app de códigos: la dirección por la que entra, por si tiene más de una HMI."""
+    return conn.headers.get("host", "").rsplit(":", 1)[0][:60]
+
+
 @app.post("/api/login")
 async def login(request: Request):
     ip = _client_ip(request)
@@ -407,6 +415,7 @@ async def login(request: Request):
         body = json.loads(raw)
         password = str(body.get("password", ""))[:256]
         username = str(body.get("username", ""))[:40].strip().lower()
+        code = str(body.get("code") or "")[:40]
     except (ValueError, AttributeError):
         return JSONResponse({"error": "bad_request"}, status_code=400)
     if wait := limiter.retry_after(ip):
@@ -426,9 +435,34 @@ async def login(request: Request):
         if wait:
             return JSONResponse({"error": "locked", "retry_after": wait}, status_code=429)
         return JSONResponse({"error": "invalid"}, status_code=401)
+    backups: list[str] = []
+    if username:                           # la contraseña está bien: falta el doble factor, si lo tiene o se lo pidieron
+        tfa = await asyncio.to_thread(users.two_factor, username)
+        if tfa["on"] or tfa["ask"]:
+            i18n.use(ui_lang(username))
+            if not code:
+                more = {} if tfa["on"] else {"setup": twofactor.setup(username, _place(request))}
+                return JSONResponse({"error": "code" if tfa["on"] else "enroll", **more}, status_code=401)
+            if wait := codes.retry_after(username):
+                return JSONResponse({"error": "locked", "retry_after": wait}, status_code=429)
+            codes.failure(username)
+            if tfa["on"]:
+                good, why = await asyncio.to_thread(users.tfa_check, username, code), ""
+            else:
+                try:
+                    backups = await asyncio.to_thread(users.tfa_on, username, twofactor.waiting(username), code)
+                    good, why = True, ""
+                    twofactor.forget(username)
+                except UserError as e:
+                    good, why = False, str(e)
+            if not good:
+                log.warning("login: código equivocado de %s desde %s", username, ip)
+                await asyncio.sleep(0.6)
+                return JSONResponse({"error": "bad_code", "message": why}, status_code=401)
+            codes.success(username)
     limiter.success(ip)
     token = sessions.create(request.headers.get("user-agent", ""), username)
-    resp = JSONResponse({"ok": True, "lang": ui_lang(username)})
+    resp = JSONResponse({"ok": True, "lang": ui_lang(username), "backups": backups})
     resp.set_cookie(COOKIE_NAME, token, max_age=settings.session_days * 86400, httponly=True,
                     secure=True, samesite="strict", path="/")
     log.info("login correcto desde %s", ip)
@@ -512,7 +546,7 @@ async def ws_endpoint(ws: WebSocket):
             if kind in ("push_key", "push_subscribe", "push_unsubscribe"):
                 asyncio.create_task(push_action(client, kind, msg))
                 continue
-            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password", "me_note_forget",
+            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password", "me_note_forget", "tfa_begin", "tfa_on", "tfa_off",
                         "mcp_key_new", "mcp_key_revoke"):
                 asyncio.create_task(users_action(client, kind, msg))
                 continue
@@ -737,6 +771,8 @@ async def ws_endpoint(ws: WebSocket):
             elif kind in ("preview_open", "preview_start", "preview_stop", "preview_logs",
                           "project_tree", "project_file", "project_diff", "project_photo"):
                 asyncio.create_task(project_view(client, kind, msg))
+            elif kind == "term_who":
+                asyncio.create_task(terminal_who(client, str(msg.get("who") or "")[:10]))
             elif kind in ("term_in", "term_leave", "term_size"):       # en orden: son teclas
                 await terminal.handle(client, kind, msg)
             elif kind.startswith("term_"):
@@ -1208,6 +1244,21 @@ async def apply_role(username: str) -> None:
             await c.send({"type": "role", "user": {**u, "role_label": ROLES.get(u["role"], "")}, "perms": perm_table()})
 
 
+async def terminal_who(client: Client, who: str) -> None:
+    """El Dueño elige quién escribe comandos en la terminal: vale ya en las pantallas abiertas."""
+    names = [u["username"] for u in users.listing()]
+    try:
+        await terminal.set_who(who, {n: (users.get(n) or {}).get("role", "") for n in names} or {client.user: client.role})
+    except (terminal.TerminalError, OSError) as e:
+        await client.send({"type": "error", "message": str(e)})
+        return
+    for n in names:
+        await apply_role(n)
+    if not names:
+        await client.send({"type": "role", "user": None, "perms": perm_table()})
+    log.info("terminal: %s eligió quién escribe comandos: %s", client.user, who)
+
+
 async def push_action(client: Client, kind: str, msg: dict) -> None:
     """Avisos en el teléfono: la clave pública, y suscribir o dar de baja este dispositivo."""
     from . import push
@@ -1246,7 +1297,7 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
     note = ""
     from . import mcp_server
     try:
-        new_key = ""
+        new_key, tfa_setup, backups = "", None, []
         if kind == "mcp_key_new":
             new_key = await asyncio.to_thread(mcp_server.new_key, "cuenta", client.user, s("label", 60) or "asistente")
             note = T("Clave nueva: copiala ahora, no se vuelve a mostrar.")
@@ -1269,6 +1320,29 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
             await asyncio.to_thread(users.set_password, client.user, s("password", 256))
             sessions.revoke_user(client.user, keep=client.ws.cookies.get(COOKIE_NAME))
             note = T("Contraseña cambiada: se cerraron tus otras sesiones.")
+        elif kind in ("tfa_begin", "tfa_on", "tfa_off"):
+            if not users.any():
+                raise UserError(T("primero creá tu cuenta de Dueño"))
+            if wait := codes.retry_after(client.user):
+                raise UserError(T("demasiados intentos: probá en {0} min", wait // 60 + 1))
+            codes.failure(client.user)
+            if kind != "tfa_on" and not await asyncio.to_thread(users.verify, client.user, s("current", 256)):
+                raise UserError(T("la contraseña no es esa"))
+            if kind == "tfa_begin":
+                if (await asyncio.to_thread(users.two_factor, client.user))["on"]:
+                    raise UserError(T("tu cuenta ya tiene doble factor"))
+                tfa_setup = twofactor.setup(client.user, _place(client.ws), fresh=True)
+            elif kind == "tfa_on":
+                backups = await asyncio.to_thread(users.tfa_on, client.user, twofactor.waiting(client.user), s("code", 40))
+                twofactor.forget(client.user)
+                sessions.revoke_user(client.user, keep=client.ws.cookies.get(COOKIE_NAME))
+                note = T("Doble factor activado: se cerraron tus otras sesiones.")
+            else:
+                if not await asyncio.to_thread(users.tfa_check, client.user, s("code", 40)):
+                    raise UserError(T("ese código no es, o ya se usó: esperá el siguiente"))
+                await asyncio.to_thread(users.tfa_off, client.user)
+                note = T("Doble factor desactivado.")
+            codes.success(client.user)
         elif kind == "user_add":
             u = await asyncio.to_thread(users.add, s("username"), s("password", 256), s("role", 12), s("name"))
             note = T("Listo: {0} ({1}). Pasale su usuario y la contraseña para que entre.", u['name'], T(ROLES[u['role']]))
@@ -1276,6 +1350,7 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
             await asyncio.to_thread(users.set_role, s("username"), s("role", 12))
             note = T("Rol cambiado: ya vale en sus pantallas abiertas.")
             await apply_role(s("username"))
+            await terminal.recheck({u["username"]: u["role"] for u in users.listing()})
         elif kind == "user_password":
             await asyncio.to_thread(users.set_password, s("username"), s("password", 256))
             sessions.revoke_user(s("username"))
@@ -1295,7 +1370,8 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
         await client.send({"type": "users", "me": {**me, "role_label": ROLES.get(me["role"], "")},
                            "my_notes": await asyncio.to_thread(people.notes, client.user),
                            "mcp_keys": await asyncio.to_thread(mcp_keys_of, client.user),
-                           "new_key": new_key,
+                           "new_key": new_key, "tfa_setup": tfa_setup, "backups": backups,
+                           "tfa": await asyncio.to_thread(users.two_factor, client.user),
                            "mcp_url": f"https://{client.ws.headers.get('host', '')}/mcp",
                            "users": users.listing() if client.role == "dueno" else [],
                            "default_lang": settings.lang, "roles": ROLES, "message": note})
