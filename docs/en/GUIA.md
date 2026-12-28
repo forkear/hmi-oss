@@ -131,6 +131,23 @@ Permissions are enforced by the app on every request, not by the agent: talking 
 - **The language** is each person's choice, in Accounts and permissions → *My account*. The main agent answers them in it. Tasks, meetings and reports, which belong to everyone, come out in the installation's language.
 - **What the agent remembers about you** (how you like to be spoken to, what you do) can be seen and deleted in the same place. When it notes something down it tells you, and you can make it forget right then. It never uses it with anyone else.
 - **Changing your password** closes your other sessions. **Removing** someone deletes their keys and their notes.
+- **Who can type commands** in the projects' terminal is up to the Owner, in the same place: from Developers to nobody. Everyone else can still run the programs and answer them.
+
+**Two-factor** is optional and worth turning on, especially for the Owner's account: as well as your password, logging in asks for a 6-digit code that only exists on your phone. Turn it on in Accounts and permissions → *Two-factor*.
+
+1. Install an authenticator app on your phone, such as Google Authenticator.
+2. **On a computer**, scan the QR code with that app. **On the phone itself** you don't need to: tap *Add to my authenticator app*. If nothing opens, copy the key and paste it into the app.
+3. Type the code it shows and keep the 8 backup codes **somewhere other than that phone**: if you lose it, you log in with one of those. Each one works once.
+
+If someone lost their phone and doesn't have the codes, it's sorted out on the machine, without stopping the agents:
+
+```bash
+./hmictl two-factor                  # who has it
+./hmictl two-factor remove USER      # they log in with just their password
+./hmictl two-factor require USER     # they link their phone the next time they log in
+```
+
+The last two close any sessions they have open.
 
 ---
 
@@ -240,6 +257,7 @@ From the project you can see files, PDFs and 3D models without leaving the app. 
 
 - **Run** compiles it and runs it. Add options next to it; if it asks you something, answer below. The examples the team leaves are one tap away.
 - **If it fails**, *Ask the team to fix it* drafts the task with the error. Before delivering it, HMI compiles it and runs those examples.
+- **Open the terminal** lets you type commands in the project's folder. On a phone, tap it to use it full screen. It closes when you leave and starts clean the next time, unless a program is running. Whatever you save in the project's folder stays.
 - **Languages**: C, C++, Python, JavaScript, Bash, PHP, Ruby, Perl and Lua are included. Go, Rust, Java and C# (.NET) are downloaded the first time a project uses them: you see the progress, and the agents start when it's ready.
 - **It runs isolated**, in a container that only sees that project's folder. It can reach the internet over http and https, but not your network. Programs with windows aren't supported.
 
@@ -280,7 +298,7 @@ The whole system, live. Choose how you see it in **More → How Status looks**: 
 | **Skills** | what the agents know how to do; view them, turn them on and add your own |
 | **Voice** | each agent's voice and how you're heard |
 | **Notifications** | when to hear about tasks |
-| **Accounts and permissions** | who gets in, your language, your password and the keys for other assistants |
+| **Accounts and permissions** | who gets in, your language, your password, two-factor, who uses the terminal and the keys for other assistants |
 | **System** | whether everything works, temperature, disk space, versions and scheduled tasks |
 | **Statistics** | how much each agent uses and which model does better |
 | **Help and guides** | these guides, with search |
@@ -298,6 +316,7 @@ On the HMI machine, inside the folder you cloned. Every command also has a Spani
 ./hmictl logs hmi          # the messages (hmi, hermes, guard, proxy, postgres)
 ./hmictl restart           # restart everything, or one service: ./hmictl restart hermes
 ./hmictl stop              # stop; and ./hmictl start to start
+./hmictl two-factor        # who has it, and remove it if someone lost their phone
 ./hmictl clean             # delete old images (with --cache, also what Docker kept for building)
 ```
 
@@ -354,12 +373,14 @@ HMI doesn't send usage statistics, and there's no account to create anywhere.
 
 - Project code runs in containers without special permissions, which can't see your machine or your network. Details in [The isolated environment](EQUIPO.md#12-the-isolated-environment).
 - Passwords are stored in a form they can't be recovered from, and failed attempts are slowed down.
+- Each person can add [two-factor](#6-accounts-and-roles): their password alone won't get anyone into their account.
 - Risky commands from the main agent ask for permission.
 - Images from the internet that show up in the chat only open if you tap them.
 
 **What you should take care of:**
 
 - Don't publish HMI on the internet: use a VPN.
+- Turn on two-factor, at least for Owner accounts.
 - Set a spending limit on your online model accounts. The agents use that key to work.
 - Before turning on a skill written by someone else, read it. The app flags signs of danger, but finding none doesn't guarantee it's safe.
 
@@ -382,4 +403,7 @@ Always start with `./hmictl doctor`: it checks everything and says how to fix wh
 | Agents repeat themselves or lose their way | The model is too small for the task, or has too little context. Ask for smaller things or try another model. |
 | The disk is almost full | More → System → Free up space, or `./hmictl clean --cache`. |
 | I forgot my password | Another Owner account can change it in Accounts and permissions. If there isn't one: `./hmictl password`, on the machine. |
+| I lost the phone I use for two-factor | Log in with a backup code. If you don't have them: `./hmictl two-factor remove USER`, on the machine. |
+| It won't accept the two-factor code | It has to be the one showing right now, and each one works only once. Check that your phone sets its clock automatically. |
+| A program was stopped because of the disk | It went over the 5 GB limit. What it wrote in the project's folder is still there: delete what you don't need. The limit is set with `HMI_DISK_CAP`: see the [technical guide](TECNICO.md#7-settings). |
 | Docker: "permission denied" | Log out and back in: your user has only just been added to the `docker` group. |

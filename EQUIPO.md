@@ -239,7 +239,8 @@ Los modelos miden el texto en **tokens**, pedacitos de palabra. En **Más → Es
 
 Un agente puede instalar un paquete con código malicioso, o correr un comando que leyó en una página. Por eso nada de lo que hace corre directo en tu máquina:
 
-- **Un contenedor por tarea**, sin permisos especiales, con límites de memoria y procesador. Ve la carpeta del proyecto y nada más.
+- **Un contenedor por tarea**, sin permisos especiales, con límites de memoria, procesador y disco. Ve la carpeta del proyecto y nada más. La terminal de los proyectos corre igual.
+- **Lo que baja con pip y npm** queda guardado por proyecto: uno malicioso no puede cambiar lo que instala otro.
 - **Una sola salida a internet**, por un proxy que no deja llegar a tu red. La excepción son tus servidores de modelos.
 - **Un guardián** es el único que maneja Docker. Solo permite crear contenedores de trabajo con esas reglas y rechaza todo lo demás.
 - **Un firewall** (en Linux) impide que los contenedores se conecten a tu máquina. El instalador lo ofrece, y `./hmictl doctor` comprueba que esté.

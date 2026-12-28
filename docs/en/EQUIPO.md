@@ -239,7 +239,8 @@ Models measure text in **tokens**, little pieces of words. **More → Statistics
 
 An agent may install a package with malicious code, or run a command it read on a web page. That's why nothing it does runs directly on your machine:
 
-- **One container per task**, without special permissions, with memory and processor limits. It sees the project's folder and nothing else.
+- **One container per task**, without special permissions, with memory, processor and disk limits. It sees the project's folder and nothing else. The projects' terminal runs the same way.
+- **What it downloads with pip and npm** is kept per project: a malicious one can't change what another installs.
 - **A single way out to the internet**, through a proxy that doesn't let it reach your network. Your model servers are the exception.
 - **A guard** is the only one that handles Docker. It only allows work containers with those rules to be created and refuses everything else.
 - **A firewall** (on Linux) stops the containers from connecting to your machine. The installer offers it, and `./hmictl doctor` checks that it's there.

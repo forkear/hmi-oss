@@ -56,7 +56,7 @@ La red de trabajo es interna: no tiene salida propia.
 ## 2. El código
 
 ```
-server.py            arranque, y cambio de contraseña
+server.py            arranque, cambio de contraseña y doble factor
 hmi/                 el servidor (Python, FastAPI)
 public/              la app (HTML, CSS y JavaScript, sin compilar)
 sandbox/             la imagen de trabajo, el proxy y la regla de firewall
@@ -79,7 +79,7 @@ Los módulos de `hmi/`, por tema:
 | **Proyectos** | `projects.py`, `project_import.py`, `preview.py`, `capture.py`, `deliverables.py`, `house*.py` (planos), `rumbo.py`, `gitsafe.py` |
 | **Reuniones** | `meeting.py`, `meeting_live.py`, `meeting_schedule.py`, `proposals.py`, `minutes.py`, `ideas.py` (propone proyectos y pone en marcha el aprobado) |
 | **Modelos** | `nodes.py` (tipos de servidor), `bench.py`, `model_down.py`, `model_log.py`, `main_model.py`, `effort.py`, `context_limits.py`, `services.py`, `usage.py`, `sharing.py` (reparto entre servidores) |
-| **Aislamiento** | `docker_guard.py`, `sandbox.py`, `skill_check.py` |
+| **Aislamiento** | `docker_guard.py`, `sandbox.py`, `terminal.py`, `disk_guard.py`, `skill_check.py` |
 | **Otros asistentes** | `mcp_server.py` |
 | **Sistema** | `system.py`, `pulse.py` (Estado), `doctor.py`, `versions.py`, `app_update.py`, `cleanup.py`, `tidy.py`, `stack_init.py`, `installer.py` |
 
@@ -143,10 +143,11 @@ Todo está en `HMI_HOME` (`~/hmi`, por defecto):
 | Barrera | Dónde |
 |---|---|
 | **El guardián de Docker** acepta una lista corta de pedidos: contenedores con la imagen de trabajo, en la red aislada, sin privilegios, y con carpetas permitidas. Resuelve los enlaces simbólicos antes de decidir. | `docker_guard.py` |
-| **Los contenedores** corren sin privilegios, con límites de memoria, procesador y procesos. | `sandbox.py` |
+| **Los contenedores** corren sin privilegios, con límites de memoria, procesador y procesos. El disco no lo puede limitar Docker en todos los sistemas: se vigila y se detiene al que se pasa. No cuenta lo que se guarda en Postgres. | `sandbox.py`, `disk_guard.py` |
 | **El proxy** corta las direcciones locales; el firewall corta el camino a la máquina. | `sandbox/proxy/`, `sandbox/install-firewall.sh` |
 | **Los permisos** se revisan en el servidor. Lo que no está en la tabla es solo del Dueño. | `users.py` |
 | **Contraseñas** con scrypt; de la sesión se guarda solo la huella; los intentos fallidos se frenan. | `auth.py` |
+| **Doble factor** (TOTP), opcional por cuenta. Cada código sirve una vez y los intentos se frenan por cuenta. Las claves de MCP entran sin él. | `twofactor.py`, `users.py` |
 | **CSP estricta**: sin scripts ni estilos en línea. Los pedidos y el WebSocket comprueban el origen. | `app.py` |
 | **Git en la máquina** sin ejecutar nada que traiga el proyecto: ni hooks ni configuración. | `gitsafe.py` |
 | **Vistas previas** en otra dirección, así un proyecto no ve tu sesión. | `preview.py` |
@@ -170,6 +171,7 @@ Casi todo se cambia desde la app. Lo que sigue va en `deploy/.env`, y se aplica 
 | `HMI_TLS` · `HMI_BEHIND_PROXY` | `0` y `1` detrás de nginx | `1` · `0` |
 | `HMI_IMPORT_DIR` | de dónde se importan proyectos | `HMI_HOME/importar` |
 | `HMI_SANDBOX_SUBNET` | la red de los contenedores de trabajo | `172.31.250.0/24` |
+| `HMI_DISK_CAP` | GB que puede ocupar un contenedor de trabajo; `0`: sin tope | `5` |
 | `HMI_RESPALDOS` | dónde van los respaldos | `HMI_HOME-respaldos` |
 
 Las demás variables `HMI_*` están en `hmi/config.py`.

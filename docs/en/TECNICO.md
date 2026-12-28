@@ -56,7 +56,7 @@ The work network is internal: it has no way out of its own.
 ## 2. The code
 
 ```
-server.py            startup, and changing a password
+server.py            startup, changing a password and two-factor
 hmi/                 the server (Python, FastAPI)
 public/              the app (HTML, CSS and JavaScript, no build step)
 sandbox/             the work image, the proxy and the firewall rule
@@ -79,7 +79,7 @@ The modules in `hmi/`, by topic:
 | **Projects** | `projects.py`, `project_import.py`, `preview.py`, `capture.py`, `deliverables.py`, `house*.py` (plans), `rumbo.py`, `gitsafe.py` |
 | **Meetings** | `meeting.py`, `meeting_live.py`, `meeting_schedule.py`, `proposals.py`, `minutes.py`, `ideas.py` (proposes projects and starts the approved ones) |
 | **Models** | `nodes.py` (kinds of server), `bench.py`, `model_down.py`, `model_log.py`, `main_model.py`, `effort.py`, `context_limits.py`, `services.py`, `usage.py`, `sharing.py` (sharing out the servers) |
-| **Isolation** | `docker_guard.py`, `sandbox.py`, `skill_check.py` |
+| **Isolation** | `docker_guard.py`, `sandbox.py`, `terminal.py`, `disk_guard.py`, `skill_check.py` |
 | **Other assistants** | `mcp_server.py` |
 | **System** | `system.py`, `pulse.py` (Status), `doctor.py`, `versions.py`, `app_update.py`, `cleanup.py`, `tidy.py`, `stack_init.py`, `installer.py` |
 
@@ -143,10 +143,11 @@ Everything is in `HMI_HOME` (`~/hmi` by default):
 | Barrier | Where |
 |---|---|
 | **The Docker guard** accepts a short list of requests: containers with the work image, on the isolated network, without privileges and with allowed folders. It resolves symbolic links before deciding. | `docker_guard.py` |
-| **Containers** run without privileges, with memory, processor and process limits. | `sandbox.py` |
+| **Containers** run without privileges, with memory, processor and process limits. Docker can't limit the disk on every system: it's watched, and whatever goes over is stopped. Data kept in Postgres isn't counted. | `sandbox.py`, `disk_guard.py` |
 | **The proxy** blocks local addresses; the firewall blocks the way to the machine. | `sandbox/proxy/`, `sandbox/install-firewall.sh` |
 | **Permissions** are checked on the server. Anything not in the table is for the Owner only. | `users.py` |
 | **Passwords** with scrypt; only a fingerprint of each session is stored; failed attempts are slowed down. | `auth.py` |
+| **Two-factor** (TOTP), optional per account. Each code works once, and attempts are slowed down per account. MCP keys get in without it. | `twofactor.py`, `users.py` |
 | **Strict CSP**: no inline scripts or styles. Requests and the WebSocket check their origin. | `app.py` |
 | **Git on the machine** without running anything the project brings: no hooks, no configuration. | `gitsafe.py` |
 | **Previews** at another address, so a project can't see your session. | `preview.py` |
@@ -170,6 +171,7 @@ Almost everything is changed from the app. The following goes in `deploy/.env` a
 | `HMI_TLS` · `HMI_BEHIND_PROXY` | `0` and `1` behind nginx | `1` · `0` |
 | `HMI_IMPORT_DIR` | where projects are imported from | `HMI_HOME/importar` |
 | `HMI_SANDBOX_SUBNET` | the work containers' network | `172.31.250.0/24` |
+| `HMI_DISK_CAP` | GB a work container can take up; `0`: no limit | `5` |
 | `HMI_RESPALDOS` | where backups go | `HMI_HOME-respaldos` |
 
 The other `HMI_*` variables are in `hmi/config.py`.

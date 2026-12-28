@@ -131,6 +131,23 @@ Los permisos los controla la app en cada pedido, no el agente: convencer al agen
 - **El idioma** lo elige cada persona en Cuentas y permisos → *Mi cuenta*. El agente principal le contesta en ese idioma. Las tareas, las reuniones y los informes, que son de todos, salen en el idioma de la instalación.
 - **Lo que el agente recuerda de vos** (cómo te gusta que te hable, a qué te dedicás) lo ves y lo borrás en el mismo lugar. Cuando anota algo, te avisa y lo podés olvidar en ese momento. Nunca lo usa con otra persona.
 - **Cambiar tu contraseña** cierra tus otras sesiones. **Dar de baja** a alguien borra sus claves y sus notas.
+- **Quién escribe comandos** en la terminal de los proyectos lo elige el Dueño ahí mismo: desde los Desarrolladores hasta nadie. Los demás igual ejecutan los programas y les contestan.
+
+**El doble factor** es opcional y conviene activarlo, sobre todo en la cuenta del Dueño: además de la contraseña, para entrar pide un código de 6 números que solo está en tu teléfono. Se activa en Cuentas y permisos → *Doble factor*.
+
+1. Instalá en el teléfono una app de códigos, como Google Authenticator.
+2. **En la computadora**, leé el QR con esa app. **En el propio teléfono** no hace falta: tocá *Agregar a mi app de códigos*. Si no se abre nada, copiá la clave y pegala en la app.
+3. Escribí el código que muestra y guardá los 8 códigos de respaldo **fuera de ese teléfono**: si lo perdés, entrás con uno de esos. Cada uno sirve una vez.
+
+Si alguien perdió el teléfono y no tiene los códigos, se resuelve en la máquina, sin frenar a los agentes:
+
+```bash
+./hmictl doble-factor                  # quién lo tiene
+./hmictl doble-factor quitar USUARIO   # entra solo con su contraseña
+./hmictl doble-factor pedir USUARIO    # la próxima vez que entre, asocia su teléfono
+```
+
+Los dos últimos cierran las sesiones que tenga abiertas.
 
 ---
 
@@ -240,6 +257,7 @@ Desde el proyecto se ven los archivos, los PDF y los modelos 3D sin salir de la 
 
 - **Ejecutar** lo compila y lo corre. Al lado le agregás opciones; si te pregunta algo, contestás abajo. Los ejemplos que deja el equipo se prueban con un toque.
 - **Si falla**, *Pedir que lo arreglen* arma la tarea con el error. Antes de entregarlo, la HMI lo compila y corre esos ejemplos.
+- **Abrir la terminal** te deja escribir comandos en la carpeta del proyecto. En el teléfono, tocala para usarla a pantalla completa. Al salir se cierra y la próxima empieza limpia, salvo que haya un programa andando. Lo que guardes en la carpeta del proyecto queda.
 - **Lenguajes**: C, C++, Python, JavaScript, Bash, PHP, Ruby, Perl y Lua ya vienen. Go, Rust, Java y C# (.NET) se descargan la primera vez que un proyecto los usa: ves cuánto falta, y los agentes arrancan cuando está listo.
 - **Corre aislado**, en un contenedor que solo ve la carpeta de ese proyecto. Sale a internet por http y https, y no llega a tu red. No sirve para programas con ventanas.
 
@@ -280,7 +298,7 @@ Todo el sistema, en vivo. Se elige cómo verlo en **Más → Cómo se ve Estado*
 | **Skills** | lo que saben hacer los agentes; verlas, prenderlas y sumar las tuyas |
 | **Voz** | la voz de cada agente y cómo te escuchan |
 | **Avisos** | cuándo enterarte de las tareas |
-| **Cuentas y permisos** | quién entra, tu idioma, tu contraseña y las claves para otros asistentes |
+| **Cuentas y permisos** | quién entra, tu idioma, tu contraseña, el doble factor, quién usa la terminal y las claves para otros asistentes |
 | **Sistema** | si todo funciona, temperatura, espacio en disco, versiones y tareas programadas |
 | **Estadísticas** | cuánto gasta cada agente y qué modelo resuelve mejor |
 | **Ayuda y guías** | estas guías, con buscador |
@@ -300,6 +318,7 @@ Los comandos también tienen su nombre en inglés (`./hmictl update` es lo mismo
 ./hmictl logs hmi          # los mensajes (hmi, hermes, guard, proxy, postgres)
 ./hmictl reiniciar         # todo, o un servicio: ./hmictl reiniciar hermes
 ./hmictl parar             # y ./hmictl arrancar
+./hmictl doble-factor      # quién lo tiene, y quitarlo si alguien perdió el teléfono
 ./hmictl limpiar           # borra las imágenes viejas (con --cache, también lo que Docker guardó para armar)
 ```
 
@@ -356,12 +375,14 @@ La HMI no manda estadísticas de uso ni tiene cuentas en ningún lado.
 
 - El código de los proyectos corre en contenedores sin permisos especiales, que no ven tu máquina ni tu red. Detalles en [El entorno aislado](EQUIPO.md#12-el-entorno-aislado).
 - Las contraseñas se guardan cifradas de forma que no se pueden recuperar, y los intentos fallidos se frenan.
+- Cada persona puede sumar [el doble factor](#6-cuentas-y-roles): con su contraseña sola, nadie entra a su cuenta.
 - Los comandos riesgosos del agente principal piden permiso.
 - Las imágenes de internet que aparezcan en la charla se abren solo si las tocás.
 
 **Qué tenés que cuidar vos:**
 
 - No publiques la HMI en internet: usá una VPN.
+- Activá el doble factor, al menos en las cuentas de Dueño.
 - En las cuentas de modelos de internet, poné un límite de gasto. Los agentes usan esa clave para trabajar.
 - Antes de prender una skill de otra persona, leela. La app marca señales de peligro, pero no encontrar ninguna no garantiza que sea segura.
 
@@ -384,4 +405,7 @@ Empezá siempre por `./hmictl doctor`: revisa todo y dice cómo arreglar lo que 
 | Los agentes repiten lo mismo o se pierden | El modelo es chico para la tarea, o tiene poco contexto. Pedí cosas más chicas o probá otro modelo. |
 | Queda poco disco | Más → Sistema → Liberar espacio, o `./hmictl limpiar --cache`. |
 | Olvidé la contraseña | Otra cuenta de Dueño la cambia en Cuentas y permisos. Si no hay otra: `./hmictl contrasena`, en la máquina. |
+| Perdí el teléfono del doble factor | Entrá con un código de respaldo. Si no los tenés: `./hmictl doble-factor quitar USUARIO`, en la máquina. |
+| No acepta el código del doble factor | Tiene que ser el que se ve en ese momento, y cada uno sirve una sola vez. Mirá que el teléfono tenga la hora automática. |
+| Un programa se detuvo por el disco | Pasó el tope de 5 GB. Lo que escribió en la carpeta del proyecto sigue ahí: borrá lo que sobre. El tope se cambia con `HMI_DISK_CAP`: está en la [guía técnica](TECNICO.md#7-configuración). |
 | Docker: «permission denied» | Cerrá la sesión y volvé a entrar: tu usuario recién se sumó al grupo `docker`. |
