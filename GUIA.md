@@ -87,7 +87,7 @@ El instalador muestra cada comando que necesita permisos y te pregunta antes de 
 
 Todo lo tuyo queda en una carpeta, `~/hmi`: las charlas, los proyectos, las cuentas y los certificados. Correr `./instalar` de nuevo no la borra.
 
-Otras formas de instalarla: `./instalar --idioma en` (en inglés), `./instalar --carpeta DIR --puerto N`, o sin preguntas con un archivo de respuestas ([INSTALAR-CON-IA.md](INSTALAR-CON-IA.md)).
+Otras formas de instalarla: `./install` (en inglés), `./instalar --carpeta DIR --puerto N`, o sin preguntas con un archivo de respuestas ([INSTALAR-CON-IA.md](INSTALAR-CON-IA.md)).
 
 ---
 
@@ -227,7 +227,9 @@ Cada proyecto es una carpeta con su historial de cambios. Al crearlo se elige el
 | **Piezas 3D y planos (CAD)** | piezas en STL para imprimir, medidas, y planos en SVG y DXF |
 | **Planos de casas** | láminas en PDF, DXF con cotas y la maqueta en 3D |
 
-Desde el proyecto se ven los archivos, los PDF y los modelos 3D sin salir de la app. Se puede bajar todo en un ZIP, pedir una reunión del equipo, subirlo a un repositorio Git o cambiarle el tipo. También se puede [importar uno que ya existe](EQUIPO.md#7-importar-un-proyecto-que-ya-existe).
+Desde el proyecto se ven los archivos, los PDF y los modelos 3D sin salir de la app. Se puede bajar todo en un ZIP, pedir una reunión del equipo, repasar las anteriores, subirlo a un repositorio Git o cambiarle el tipo. También se puede [importar uno que ya existe](EQUIPO.md#7-importar-un-proyecto-que-ya-existe).
+
+**¿No sabés qué hacer?** En **¿Qué hacemos ahora?**, arriba de la lista, el equipo te propone proyectos nuevos. Si aprobás uno, lo arma y sigue solo hasta terminarlo: [cómo funciona](EQUIPO.md#que-el-equipo-proponga-proyectos).
 
 **Para una casa** alcanza con decir los ambientes y lo que sepas: «una casa de playa de dos plantas, tres dormitorios, el principal con baño en suite, y el living mirando al mar». La HMI ubica los ambientes, las puertas, las ventanas y la escalera, y controla que las medidas cierren. Es un anteproyecto para charlar con un profesional, no un plano para construir.
 
@@ -235,11 +237,17 @@ Desde el proyecto se ven los archivos, los PDF y los modelos 3D sin salir de la 
 
 ### Tareas
 
-La cola de trabajo: qué se está haciendo, qué espera y qué necesita que decidas. En cada tarea ves el pedido, los pasos, el resultado y cómo se comprobó. Podés comentar, pedir cambios, pausarla, pasársela a otro agente o frenarla.
+La cola de trabajo: qué se está haciendo, qué espera, cuánto le falta más o menos y qué necesita que decidas. Las que están en curso se agrupan por proyecto. En cada tarea ves el pedido, los pasos, el resultado y cómo se comprobó. Podés comentar, pedir cambios, pausarla, pasársela a otro agente o frenarla.
 
 ### Equipo
 
-Quién es cada agente, con qué modelo trabaja y si ese modelo tiene cupo. Al tocar uno ves en qué anda, sus ajustes y su **Seguimiento**: cuándo cambió de modelo y por qué. Cómo trabajan está en [El equipo de agentes](EQUIPO.md).
+Tiene tres pestañas:
+
+- **Organigrama**: el agente principal arriba y los demás agrupados por rol, por modelo o por proyecto. Cada uno con el ícono de su rol, su modelo y en qué anda.
+- **Rendimiento**: tareas terminadas por día y la comparación entre agentes: cuántas hicieron, cuántas salieron bien a la primera, cuánto tardan y cuánto se traban.
+- **Consejos**: lo que conviene mirar, como un agente que no trabaja hace mucho o un modelo que no responde. No cambia nada solo.
+
+Al tocar un agente ves en qué anda, sus ajustes y su **Seguimiento**: cuándo cambió de modelo y por qué. Cómo trabajan está en [El equipo de agentes](EQUIPO.md).
 
 ### Estado
 
@@ -266,6 +274,8 @@ Todo el sistema, en vivo. Se elige cómo verlo en **Más → Cómo se ve Estado*
 ## 11. El día a día
 
 En la máquina de la HMI, dentro de la carpeta que clonaste:
+
+Los comandos también tienen su nombre en inglés (`./hmictl update` es lo mismo que `./hmictl actualizar`):
 
 ```bash
 ./hmictl                   # los comandos y cómo está

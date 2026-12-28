@@ -65,7 +65,7 @@ They're added from **Team**, or by asking the main agent: it proposes, you confi
 | **Vision** | looking at screenshots and images and saying what looks wrong |
 | **Architect** | laying out a house and delivering its plans and model |
 | **3D designer** | modeling parts for printing, and scale models |
-| **Custom** | whatever you write |
+| **Custom** | whatever you write; you name the role and choose an icon for it |
 
 The role gives it the instructions of its specialty. You change it in the agent's page → **Settings**, along with its personality, its voice, its skills and how much it thinks before answering. Removing an agent keeps a copy for 30 days.
 
@@ -104,10 +104,13 @@ It may run out of quota or credit, be turned off, or be loaded with too little c
 
 HMI works it out from what you have:
 
-- On **each server of yours**, as many agents as requests it can handle at once, minus one on the main agent's server, so the chat doesn't wait.
+- On **each server of yours**, as many agents as requests it can handle at once, minus one on the main agent's server, so the chat doesn't wait. If nobody talks to it for ten minutes, another agent uses that place.
+- If a server is full and **another of yours has the same model**, the task goes to the free one.
 - Agents using **online models** don't take up room on your servers: they work in parallel.
 
 For example, with a single graphics card handling two requests, one agent works while you keep chatting. Add another server, or an agent with an online model, and two work at once.
+
+Both are controlled in **More → Models**: you can stop lending the chat's place, or let a task use another of your models instead of waiting. An online model is never used to offload work.
 
 If your server doesn't report how many requests it handles, write it down in **More → Models**, in the server's page. If two agents work on the same project at once, each does so on a copy and HMI merges the changes at the end.
 
@@ -119,10 +122,11 @@ HMI watches every step:
 
 - **It repeats itself**: if it does the same thing five times in a row, it's stopped and told what not to repeat.
 - **No sign of life** for ten minutes: it's stopped and resumed.
-- **It failed**: it's retried automatically twice before asking for help.
+- **It takes too long**: after 25 minutes it's stopped if it's getting nowhere. If it's making progress, it can go on for up to 60.
+- **It failed**: it's retried automatically twice before asking for help. If it fails the same way, it tries something different instead of insisting.
 - **The machine restarted**: tasks go back to the queue.
 
-When it really needs you, the task is **blocked**, says why, and you get a notification. Open it, answer in a comment and tap **Unblock**. If the same problem comes back, it often helps to split the request into smaller parts, give an example or try another model.
+When it really needs you, the task is **blocked**, says what happened and what you can do, and you get a notification. Open it, answer in a comment and tap **Unblock**. If the same problem comes back, it often helps to split the request into smaller parts, give an example or try another model.
 
 ---
 
@@ -137,7 +141,7 @@ In **Projects → Import**, from a folder on the machine (Owner only) or from a 
 For the app to see a folder of yours, once, on the machine:
 
 ```bash
-./hmictl importar-desde ~/code
+./hmictl import-from ~/code
 ```
 
 It's read-only, and only for the app: the agents don't see it.
@@ -152,7 +156,9 @@ It's read-only, and only for the app: the agents don't see it.
 
 **The direction** is what the team should always know about a project: the goal, the priorities, what not to do and when it's finished. You write it in its Settings or tell the main agent. It guides every task and every meeting, and the agents can't change it.
 
-**In a meeting** each agent tells what it did, proposes ideas and rates the others' from 1 to 5. You hear them, each with its own voice. At the end you decide which proposals become tasks, by tapping them or by talking ("approve one and three"). Minutes are kept, and you can listen to the meeting again.
+**In a meeting** each agent tells what it did, proposes ideas and rates the others' from 1 to 5. You hear them, each with its own voice. At the end you decide which proposals become tasks, by tapping them or by talking ("approve one and three").
+
+**Past meetings** are kept, up to 200 per project. In the project → **Previous** you can open any of them: the minutes, each proposal with its votes and the task that came out of it, and the conversation, to read or listen to. Looking at it changes nothing.
 
 **Automatic ones** are set up in the project and have no sound:
 
@@ -160,6 +166,22 @@ It's read-only, and only for the app: the agents don't see it.
 - **When there's no work left**: the team meets, proposes, works and meets again, until there's nothing left to do.
 
 The best proposals are approved automatically: by default, up to three per meeting, scoring 3.5 or more. You can change both values. The ones that fall short are left for you to decide. To avoid endless reviews, there's at most one audit per meeting, and none if there's no new code.
+
+You can stop them whenever you like, in the project → **Automatic**. Work already assigned is stopped separately, in Tasks.
+
+### Letting the team propose projects
+
+In **Projects → What shall we do next?** you ask the team for ideas. It's a short meeting: each agent proposes a new project, they vote, and up to three remain. If nothing is worthwhile, they say so.
+
+![The team's ideas, ready to decide on](../img/en/tel-ideas.webp)
+
+1. **Tell them what's useful to you.** In the *general guidelines* you say, by talking or writing, what you do, what interests you and what doesn't. It's saved for next time.
+2. **Listen to the ideas.** Each one says what it is, who it's for, why now and what it's based on, and comes with its full plan.
+3. **Decide.** A new project is **never approved on its own**. If you discard an idea you can say why, and they take it into account next time. The ones you don't decide on come back in the next meeting.
+
+**When you tap "Create the project" the team starts and carries on by itself.** The goal, the priorities, what not to do, when it's finished, who works on it, the first tasks and the automatic meetings are all set. When they run out of work they meet, vote, approve the best improvements and carry on, until a meeting has nothing more to propose.
+
+For ideas they use the existing projects, what was decided before and, unless you untick it, what the main agent remembers about whoever called the meeting. They're asked not to mention it, but that's no guarantee: other accounts can see the meeting.
 
 **The automatic flow** (project Settings) has another agent review each finished task and gets whatever it objects to fixed.
 

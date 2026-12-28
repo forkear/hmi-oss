@@ -9,6 +9,7 @@ These are ideas in a rough order, not promises. What exists today is in [How to 
 
 ## After that
 
+- **Automatic ideas meetings**: once a month, for example, with a notification when there are proposals.
 - **More technologies**: Node (Express, Next.js) and .NET, with previews and checks like the Python ones.
 - **Working on your own folder**, without copying the project, with a snapshot before each task.
 - **Comparing tests one by one** in imported projects that already had failures.

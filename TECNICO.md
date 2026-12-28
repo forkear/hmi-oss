@@ -75,10 +75,10 @@ Los módulos de `hmi/`, por tema:
 | **Entrada** | `app.py` (rutas, WebSocket y sus mensajes), `auth.py`, `users.py` (cuentas y permisos), `runtime.py` (estado compartido), `config.py` |
 | **Charla** | `turn.py`, `hermes.py`, `conversations.py`, `mood.py`, `monitor.py`, `summarize.py`, `context_meter.py`, `media.py` |
 | **Voz e imágenes** | `voice.py`, `voices.py`, `voice_services.py`, `hearing.py`, `speech.py`, `vision.py`, `eyes.py`, `photo.py` |
-| **Tareas** | `worker.py` (las corre), `opencode_bridge.py` (las comprueba), `crew.py`, `team.py`, `team_actions.py`, `planning.py`, `asked.py` (pedido contra resultado), `live.py`, `flows.py` |
+| **Tareas** | `worker.py` (las corre), `opencode_bridge.py` (las comprueba), `crew.py`, `team.py`, `team_actions.py`, `planning.py`, `asked.py` (pedido contra resultado), `live.py`, `flows.py`, `eta.py` (cuánto falta), `plain.py` (errores en palabras simples), `team_stats.py` |
 | **Proyectos** | `projects.py`, `project_import.py`, `preview.py`, `capture.py`, `deliverables.py`, `house*.py` (planos), `rumbo.py`, `gitsafe.py` |
-| **Reuniones** | `meeting.py`, `meeting_live.py`, `meeting_schedule.py`, `proposals.py`, `minutes.py` |
-| **Modelos** | `nodes.py` (tipos de servidor), `bench.py`, `model_down.py`, `model_log.py`, `main_model.py`, `effort.py`, `context_limits.py`, `services.py`, `usage.py` |
+| **Reuniones** | `meeting.py`, `meeting_live.py`, `meeting_schedule.py`, `proposals.py`, `minutes.py`, `ideas.py` (propone proyectos y pone en marcha el aprobado) |
+| **Modelos** | `nodes.py` (tipos de servidor), `bench.py`, `model_down.py`, `model_log.py`, `main_model.py`, `effort.py`, `context_limits.py`, `services.py`, `usage.py`, `sharing.py` (reparto entre servidores) |
 | **Aislamiento** | `docker_guard.py`, `sandbox.py`, `skill_check.py` |
 | **Otros asistentes** | `mcp_server.py` |
 | **Sistema** | `system.py`, `pulse.py` (Estado), `doctor.py`, `versions.py`, `app_update.py`, `cleanup.py`, `tidy.py`, `stack_init.py`, `installer.py` |

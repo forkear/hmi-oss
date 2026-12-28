@@ -75,10 +75,10 @@ The modules in `hmi/`, by topic:
 | **Entry** | `app.py` (routes, WebSocket and its messages), `auth.py`, `users.py` (accounts and permissions), `runtime.py` (shared state), `config.py` |
 | **Chat** | `turn.py`, `hermes.py`, `conversations.py`, `mood.py`, `monitor.py`, `summarize.py`, `context_meter.py`, `media.py` |
 | **Voice and images** | `voice.py`, `voices.py`, `voice_services.py`, `hearing.py`, `speech.py`, `vision.py`, `eyes.py`, `photo.py` |
-| **Tasks** | `worker.py` (runs them), `opencode_bridge.py` (checks them), `crew.py`, `team.py`, `team_actions.py`, `planning.py`, `asked.py` (request against result), `live.py`, `flows.py` |
+| **Tasks** | `worker.py` (runs them), `opencode_bridge.py` (checks them), `crew.py`, `team.py`, `team_actions.py`, `planning.py`, `asked.py` (request against result), `live.py`, `flows.py`, `eta.py` (how long is left), `plain.py` (errors in plain words), `team_stats.py` |
 | **Projects** | `projects.py`, `project_import.py`, `preview.py`, `capture.py`, `deliverables.py`, `house*.py` (plans), `rumbo.py`, `gitsafe.py` |
-| **Meetings** | `meeting.py`, `meeting_live.py`, `meeting_schedule.py`, `proposals.py`, `minutes.py` |
-| **Models** | `nodes.py` (kinds of server), `bench.py`, `model_down.py`, `model_log.py`, `main_model.py`, `effort.py`, `context_limits.py`, `services.py`, `usage.py` |
+| **Meetings** | `meeting.py`, `meeting_live.py`, `meeting_schedule.py`, `proposals.py`, `minutes.py`, `ideas.py` (proposes projects and starts the approved ones) |
+| **Models** | `nodes.py` (kinds of server), `bench.py`, `model_down.py`, `model_log.py`, `main_model.py`, `effort.py`, `context_limits.py`, `services.py`, `usage.py`, `sharing.py` (sharing out the servers) |
 | **Isolation** | `docker_guard.py`, `sandbox.py`, `skill_check.py` |
 | **Other assistants** | `mcp_server.py` |
 | **System** | `system.py`, `pulse.py` (Status), `doctor.py`, `versions.py`, `app_update.py`, `cleanup.py`, `tidy.py`, `stack_init.py`, `installer.py` |
@@ -158,7 +158,7 @@ If you find a security flaw, tell whoever maintains the repository privately bef
 
 ## 7. Settings
 
-Almost everything is changed from the app. The following goes in `deploy/.env` and is applied with `./hmictl arrancar`:
+Almost everything is changed from the app. The following goes in `deploy/.env` and is applied with `./hmictl start`:
 
 | Variable | What for | Default |
 |---|---|---|

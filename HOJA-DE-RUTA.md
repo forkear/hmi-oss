@@ -9,6 +9,7 @@ Son ideas con un orden, no promesas. Lo que hay hoy está en [Cómo se usa](GUIA
 
 ## Después
 
+- **Reuniones de ideas automáticas**: por ejemplo una por mes, con un aviso cuando haya propuestas.
 - **Más tecnologías**: Node (Express, Next.js) y .NET, con vista previa y comprobación como las de Python.
 - **Trabajar sobre tu carpeta**, sin copiar el proyecto, con una foto antes de cada tarea.
 - **Comparar los tests de a uno** en proyectos importados que ya tenían fallas.

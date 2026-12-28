@@ -65,7 +65,7 @@ Se suman desde **Equipo**, o pidiéndoselo al agente principal: él lo propone y
 | **Visión** | mirar capturas e imágenes y decir qué se ve mal |
 | **Arquitecto** | distribuir una casa y entregar sus planos y su maqueta |
 | **Diseñador 3D** | modelar piezas para imprimir y maquetas |
-| **Personalizado** | lo que le escribas |
+| **Personalizado** | lo que le escribas; le ponés nombre al rol y le elegís un ícono |
 
 El rol le da instrucciones de su especialidad. Se cambia en la ficha del agente → **Ajustes**, igual que su personalidad, su voz, sus skills y cuánto piensa antes de contestar. Dar de baja a un agente guarda una copia durante 30 días.
 
@@ -104,10 +104,13 @@ Puede quedarse sin cupo o sin saldo, apagarse o estar cargado con poco contexto.
 
 Lo calcula la HMI con lo que tengas:
 
-- En **cada servidor tuyo**, tantos agentes como pedidos a la vez pueda atender, menos uno en el del agente principal, para que la charla no espere.
+- En **cada servidor tuyo**, tantos agentes como pedidos a la vez pueda atender, menos uno en el del agente principal, para que la charla no espere. Si nadie habla con él durante diez minutos, ese lugar lo usa otro agente.
+- Si un servidor está lleno y **otro tuyo tiene el mismo modelo**, la tarea va al que está libre.
 - Los que usan **modelos de internet** no ocupan lugar en tus servidores: trabajan en paralelo.
 
 Por ejemplo, con una sola placa que atiende dos pedidos trabaja un agente y vos podés seguir charlando. Si sumás otro servidor, o un agente con un modelo de internet, trabajan dos a la vez.
+
+Las dos cosas se manejan en **Más → Modelos**: podés dejar de prestar el lugar de la charla, o permitir que una tarea use otro modelo de los tuyos en vez de esperar. Para descargar trabajo nunca se usa uno de internet.
 
 Si tu servidor no informa cuántos pedidos atiende, anotalo en **Más → Modelos**, en la ficha del servidor. Si dos agentes trabajan a la vez en el mismo proyecto, cada uno lo hace en una copia y la HMI une los cambios al terminar.
 
@@ -119,10 +122,11 @@ La HMI mira cada paso:
 
 - **Repite lo mismo**: si hace la misma acción cinco veces seguidas, la corta y le explica qué no repetir.
 - **No da señales** por diez minutos: la corta y la retoma.
-- **Falló**: la reintenta sola dos veces antes de pedir ayuda.
+- **Tarda mucho**: a los 25 minutos la corta si no avanza. Si avanza, puede seguir hasta 60.
+- **Falló**: la reintenta sola dos veces antes de pedir ayuda. Si falla igual, prueba de otra forma en vez de insistir.
 - **Se reinició la máquina**: las tareas vuelven a la cola.
 
-Cuando de verdad te necesita, la tarea queda **bloqueada**, dice el motivo y te llega un aviso. Abrila, contestá en un comentario y tocá **Desbloquear**. Si el mismo problema vuelve, suele servir partir el pedido en partes más chicas, dar un ejemplo o probar con otro modelo.
+Cuando de verdad te necesita, la tarea queda **bloqueada**, dice qué pasó y qué podés hacer, y te llega un aviso. Abrila, contestá en un comentario y tocá **Desbloquear**. Si el mismo problema vuelve, suele servir partir el pedido en partes más chicas, dar un ejemplo o probar con otro modelo.
 
 ---
 
@@ -152,7 +156,9 @@ Queda de solo lectura, y solo para la app: los agentes no la ven.
 
 **El rumbo** es lo que el equipo tiene que saber siempre de un proyecto: el objetivo, las prioridades, qué no hacer y cuándo está terminado. Se escribe en sus Ajustes o se lo decís al agente principal. Orienta cada tarea y cada reunión, y los agentes no lo pueden cambiar.
 
-**En una reunión** cada agente cuenta qué hizo, propone ideas y puntúa de 1 a 5 las de los demás. Se escucha, cada uno con su voz. Al final decidís qué propuestas se convierten en tareas, tocándolas o hablando («aprobá la uno y la tres»). Queda una minuta, y la reunión se puede volver a escuchar.
+**En una reunión** cada agente cuenta qué hizo, propone ideas y puntúa de 1 a 5 las de los demás. Se escucha, cada uno con su voz. Al final decidís qué propuestas se convierten en tareas, tocándolas o hablando («aprobá la uno y la tres»).
+
+**Las anteriores** quedan guardadas, hasta 200 por proyecto. En el proyecto → **Anteriores** abrís cualquiera: la minuta, cada propuesta con sus votos y la tarea que salió de ahí, y la charla, para leerla o escucharla. Mirarla no cambia nada.
 
 **Las automáticas** se configuran en el proyecto y son sin voz:
 
@@ -160,6 +166,22 @@ Queda de solo lectura, y solo para la app: los agentes no la ven.
 - **Cuando no haya trabajo**: el equipo se reúne, propone, trabaja y se vuelve a reunir, hasta que no queda nada por hacer.
 
 Se aprueban solas las mejores propuestas: por defecto, hasta tres por reunión y con 3,5 puntos o más. Los dos valores se cambian. Las que no llegan quedan para que las decidas vos. Para que no se vayan en revisiones sin fin, hay como mucho una auditoría por reunión, y ninguna si no hubo código nuevo.
+
+Se frenan cuando quieras, en el proyecto → **Automáticas**. Lo que ya estaba encargado se detiene aparte, en Tareas.
+
+### Que el equipo proponga proyectos
+
+En **Proyectos → ¿Qué hacemos ahora?** le pedís ideas al equipo. Es una reunión corta: cada agente propone un proyecto nuevo, votan y quedan hasta tres. Si nada vale la pena, lo dicen.
+
+![Las ideas del equipo, para decidir](docs/img/es/tel-ideas.webp)
+
+1. **Contales qué te sirve.** En el *lineamiento general* decís, hablando o escribiendo, a qué te dedicás, qué te interesa y qué no. Se guarda para las próximas.
+2. **Escuchá las ideas.** Cada una dice qué es, para quién, por qué ahora y en qué se apoya, y trae su plan completo.
+3. **Decidí.** Un proyecto nuevo **nunca se aprueba solo**. Si descartás una idea, podés decir por qué, y lo tienen en cuenta la próxima vez. Las que no decidas vuelven en la reunión siguiente.
+
+**Al tocar «Crear el proyecto» el equipo arranca y sigue solo.** Quedan puestos el objetivo, las prioridades, qué no hacer, cuándo está terminado, quiénes trabajan, las primeras tareas y las reuniones automáticas. Cuando se quedan sin trabajo se reúnen, votan, aprueban las mejores mejoras y siguen, hasta que una reunión no propone nada más.
+
+Para las ideas usan los proyectos que hay, lo que se decidió antes y, si no lo destildás, lo que el agente principal recuerda de quien pidió la reunión. Se les pide que no lo nombren, pero no es una garantía: la reunión la pueden ver las demás cuentas.
 
 **El flujo automático** (Ajustes del proyecto) hace que otro agente revise cada tarea terminada y que se corrija lo que objete.
 
@@ -203,7 +225,7 @@ Los modelos miden el texto en **tokens**, pedacitos de palabra. En **Más → Es
 - **Releyó**: lo que se vuelve a enviar en cada paso, que cuesta mucho menos.
 - **Costo**: en dólares, solo en modelos pagos con precio conocido. Es lo que gastó la HMI, no tu cuenta entera.
 
-**Para comparar modelos**, mirá primero cuántas tareas salieron bien a la primera. El que menos gasta no siempre es el que mejor trabaja. Con menos de ocho tareas, la app avisa que todavía no alcanza para comparar.
+**Para comparar modelos**, mirá primero cuántas tareas salieron bien a la primera. El que menos gasta no siempre es el que mejor trabaja. Con menos de ocho tareas, la app avisa que todavía no alcanza para comparar. La comparación entre agentes está en **Equipo → Rendimiento**.
 
 ---
 

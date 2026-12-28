@@ -1,7 +1,7 @@
 # Installation guided by an AI agent
 
 > **For the agent reading this** (Hermes, Claude Code, OpenCode or another): this is your guide to install HMI on a Linux or
-> macOS machine. Follow it in order, verify each step and report to the human what you did. If you are a human, `./instalar`
+> macOS machine. Follow it in order, verify each step and report to the human what you did. If you are a human, `./install`
 > is enough (see [How to use it](GUIA.md#4-installation)).
 
 ---
@@ -10,7 +10,7 @@
 
 1. **Verify, don't assume.** Each step ends with a check (`✔`). If it fails, stop, show the human the error and don't
    continue with anything that depends on it.
-2. **Everything can be repeated.** `./instalar` deletes nothing: if something already exists and works, it stays as it is.
+2. **Everything can be repeated.** `./install` deletes nothing: if something already exists and works, it stays as it is.
 3. **Secrets don't go through you.** The account password and the model server's key are written by the human in the answers
    file (or given to you to write **only there**). Never show them in the chat, in logs or in commits, and delete the file
    when you finish.
@@ -66,13 +66,13 @@ contrasena: "…"             # the password; the human writes it
 
 ```bash
 git clone https://github.com/forkear/hmi-oss.git hmi && cd hmi
-./instalar --idioma en --respuestas ~/hmi-respuestas.yaml
+./install --answers ~/hmi-respuestas.yaml
 ```
 
 What it does, in order (if something fails, the message says what):
 
 1. Detects the system and gets Docker with Compose. On Linux it uses Docker's official script (apt/dnf) or `pacman`, and adds
-   the user to the `docker` group: **you have to log out, log back in** and run `./instalar` again. On a Mac it uses the
+   the user to the `docker` group: **you have to log out, log back in** and run `./install` again. On a Mac it uses the
    engine that's there or installs Colima with Homebrew.
 2. Builds the images: `hmi:<version>` (the app + its own Hermes; a few minutes the first time) and `hmi-sandbox:1` (the
    agents' work, with OpenCode).
@@ -81,7 +81,7 @@ What it does, in order (if something fails, the message says what):
 5. Runs `./hmictl doctor`.
 
 ✔ `./hmictl doctor` ends by saying that everything is fine.
-✔ `./hmictl estado` shows `hmi-app`, `hmi-hermes`, `hmi-guard`, `hmi-proxy` and `hmi-postgres` running.
+✔ `./hmictl status` shows `hmi-app`, `hmi-hermes`, `hmi-guard`, `hmi-proxy` and `hmi-postgres` running.
 
 Delete the answers file: `rm ~/hmi-respuestas.yaml`.
 
@@ -95,7 +95,7 @@ Tell them:
 - to install the certificate once on each device (`https://<…>:8443/ca.html` explains it, for iPhone too);
 - to log in with their username and password, and that under **More → Accounts and permissions** they can add other people
   with their role;
-- that day to day it's `./hmictl` (estado, logs, doctor, reiniciar, actualizar).
+- that day to day it's `./hmictl` (status, logs, doctor, restart, update).
 
 ---
 

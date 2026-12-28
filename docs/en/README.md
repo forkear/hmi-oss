@@ -16,6 +16,7 @@ It runs on a machine of yours and uses the models you choose: the ones on your n
 
 - **You talk to it.** Text, voice notes or hands-free. It answers out loud, with a little robot that reacts.
 - **It works as a team.** The main agent makes a plan, shows it to you and hands out the tasks. The ones that don't depend on each other run at the same time, as far as your models allow.
+- **It has ideas too.** The team meets, votes on improvements and carries on by itself. Ask it for ideas and it proposes new projects: you choose which, and you can stop it whenever you like.
 - **It checks what it delivers.** It runs the tests, opens the app in a browser and compares the result with what you asked for. If something fails, the agent fixes it.
 - **It doesn't sit idle.** If a model runs out of quota or goes down, the task carries on with another of yours. If an agent keeps repeating itself, it's stopped and retried.
 - **It does more than programs.** Websites and applications with a live preview, reports with sources, parts for 3D printing, and house plans in PDF and DXF with their model.
@@ -36,7 +37,7 @@ HMI doesn't include or install models: it connects to the one you point it at. F
 
 ```bash
 git clone https://github.com/forkear/hmi-oss.git hmi && cd hmi
-./instalar --idioma en
+./install
 ```
 
 The installer asks for your model's address and your account, and at the end tells you which address to open. The first time takes a few minutes. You can run it again without losing anything.
@@ -48,7 +49,7 @@ After that, for everyday use:
 ```bash
 ./hmictl              # all the commands
 ./hmictl doctor       # checks everything and says how to fix what fails
-./hmictl actualizar   # get the new version; your data stays
+./hmictl update       # get the new version; your data stays
 ```
 
 ## Documentation

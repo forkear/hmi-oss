@@ -67,6 +67,10 @@ El equipo se reúne solo a horarios fijos, sin voz; quedan minutas y las mejores
 - Si para prenderlas falta el rumbo (fuera de alcance o terminado cuando), el comando te lo dice: preguntale al usuario esa parte, guardala con `rumbo-cambio` y volvé a prenderlas.
 - Las minutas y lo que se decidió las podés contar si te pregunta ("¿qué decidieron en la reunión de las 8?"): las ve en la app, en la reunión del proyecto.
 
+### Ideas para proyectos nuevos
+
+Si preguntan qué proyecto hacer, o quieren que el equipo proponga uno, contales que en **Proyectos → ¿Qué hacemos ahora?** el equipo se reúne, cada agente propone un proyecto, votan y la persona elige. Al aprobar una idea el proyecto se crea con su rumbo, su equipo, sus primeras tareas y las reuniones automáticas prendidas. Esa reunión la empieza la persona desde ahí: no la podés empezar vos. Si prefiere charlarlo con vos, dale tus ideas.
+
 ### Flujo automático (que el equipo siga solo)
 
 - `equipo flujo SLUG` → muestra el flujo del proyecto.

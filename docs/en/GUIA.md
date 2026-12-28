@@ -74,20 +74,20 @@ Two things that often go wrong:
 
 ```bash
 git clone https://github.com/forkear/hmi-oss.git hmi && cd hmi
-./instalar --idioma en
+./install
 ```
 
 The installer shows every command that needs permissions and asks before running it. It does this:
 
-1. **Docker.** If it's missing, it installs it. On Linux it may ask you to log out, log back in and run `./instalar` again. On a Mac it uses the engine you have or installs Colima.
+1. **Docker.** If it's missing, it installs it. On Linux it may ask you to log out, log back in and run `./install` again. On a Mac it uses the engine you have or installs Colima.
 2. **The images.** The first time it downloads and builds everything: it takes a few minutes.
 3. **Your details.** The main agent's name, the model's address (tested right there), the names or IPs you'll use to get in, and your Owner username and password.
 4. **Startup.** On Linux it offers two things with `sudo`: a firewall rule so that agents can't see the programs on your machine, and a small service for updating from the app. Accepting both is recommended.
 5. **The check.** It runs `./hmictl doctor` and tells you which address to open.
 
-Everything of yours stays in one folder, `~/hmi`: chats, projects, accounts and certificates. Running `./instalar` again doesn't delete it.
+Everything of yours stays in one folder, `~/hmi`: chats, projects, accounts and certificates. Running `./install` again doesn't delete it.
 
-Other ways to install it: `./instalar --idioma es` (in Spanish), `./instalar --carpeta DIR --puerto N` (folder and port), or without questions, using an answers file ([INSTALAR-CON-IA.md](INSTALAR-CON-IA.md)).
+Other ways to install it: `./instalar` (in Spanish), `./install --folder DIR --port N` (folder and port), or without questions, using an answers file ([INSTALAR-CON-IA.md](INSTALAR-CON-IA.md)).
 
 ---
 
@@ -103,7 +103,7 @@ It's a good way to try it: it doesn't touch your system, and you can delete it w
    ```bash
    sudo apt update && sudo apt install -y git curl
    git clone https://github.com/forkear/hmi-oss.git hmi && cd hmi
-   ./instalar --idioma en
+   ./install
    ```
 
 5. **The model goes outside the virtual machine**, because the graphics card can hardly ever be used from inside. If it runs on the host computer, give HMI that computer's IP on your network (`http://192.168.1.20:8080/v1`), and make the server listen on the network.
@@ -151,7 +151,7 @@ If the machine has a firewall, open those ports to your network.
 
 ```bash
 docker exec hmi-app python -c 'import os, pathlib; from hmi.stack_init import certs; certs(pathlib.Path(os.environ["HMI_HOME"]), ["192.168.1.60"])'
-./hmictl reiniciar hmi
+./hmictl restart hmi
 ```
 
 **From outside your home**, connect with a VPN to your network (WireGuard, Tailscale or another). Don't open the ports on your router.
@@ -163,7 +163,7 @@ If you already have nginx and a certificate that covers the domain, for example 
 ```bash
 sudo deploy/instalar-nginx.sh --dominio hmi.home.lan \
      --cert /path/certificate.crt --key /path/key.key --vistas home.lan
-./hmictl arrancar
+./hmictl start
 ```
 
 The script tests the configuration before applying it: if it fails, nothing is touched. Your DNS must point `*.home.lan` to the machine (in dnsmasq, `address=/home.lan/192.168.1.50`). Many home routers don't allow wildcards: in that case keep using the IP, everything works the same.
@@ -227,7 +227,9 @@ Each project is a folder with its history of changes. You choose its type when c
 | **3D parts and drawings (CAD)** | parts in STL for printing, measurements, and drawings in SVG and DXF |
 | **House plans** | sheets in PDF, DXF with dimensions and the 3D model |
 
-From the project you can see files, PDFs and 3D models without leaving the app. You can download everything as a ZIP, call a team meeting, push it to a Git repository or change its type. You can also [import one that already exists](EQUIPO.md#7-importing-an-existing-project).
+From the project you can see files, PDFs and 3D models without leaving the app. You can download everything as a ZIP, call a team meeting, go over past ones, push it to a Git repository or change its type. You can also [import one that already exists](EQUIPO.md#7-importing-an-existing-project).
+
+**Not sure what to make?** In **What shall we do next?**, at the top of the list, the team proposes new projects. If you approve one, it sets it up and carries on by itself until it's finished: [how it works](EQUIPO.md#letting-the-team-propose-projects).
 
 **For a house**, just say which rooms you want and whatever else you know: "a two-story beach house, three bedrooms, the main one with its own bathroom, and the living room facing the sea". HMI places the rooms, doors, windows and stairs, and makes sure the measurements add up. It's a preliminary design to discuss with a professional, not a plan to build from.
 
@@ -235,11 +237,17 @@ From the project you can see files, PDFs and 3D models without leaving the app. 
 
 ### Tasks
 
-The work queue: what's being done, what's waiting and what needs your decision. In each task you see the request, the steps, the result and how it was checked. You can comment, request changes, pause it, give it to another agent or stop it.
+The work queue: what's being done, what's waiting, roughly how long it has left, and what needs your decision. The ones in progress are grouped by project. In each task you see the request, the steps, the result and how it was checked. You can comment, request changes, pause it, give it to another agent or stop it.
 
 ### Team
 
-Who each agent is, which model it works with and whether that model has quota left. Tap one to see what it's doing, its settings and its **History**: when it changed models and why. How they work is in [The team of agents](EQUIPO.md).
+It has three tabs:
+
+- **Org chart**: the main agent at the top and the others grouped by role, by model or by project. Each with its role's icon, its model and what it's doing.
+- **Performance**: tasks finished per day and how the agents compare: how many they did, how many came out right the first time, how long they take and how often they get stuck.
+- **Tips**: what's worth a look, such as an agent that hasn't worked in a long time or a model that isn't answering. It changes nothing by itself.
+
+Tap an agent to see what it's doing, its settings and its **History**: when it changed models and why. How they work is in [The team of agents](EQUIPO.md).
 
 ### Status
 
@@ -265,16 +273,16 @@ The whole system, live. Choose how you see it in **More → How Status looks**: 
 
 ## 11. Everyday use
 
-On the HMI machine, inside the folder you cloned. The commands are in Spanish, their messages in your language:
+On the HMI machine, inside the folder you cloned. Every command also has a Spanish name, and both always work:
 
 ```bash
 ./hmictl                   # the commands, and how it's doing
-./hmictl estado            # what's running
+./hmictl status            # what's running
 ./hmictl doctor            # checks everything and says how to fix it
 ./hmictl logs hmi          # the messages (hmi, hermes, guard, proxy, postgres)
-./hmictl reiniciar         # restart everything, or one service: ./hmictl reiniciar hermes
-./hmictl parar             # stop; and ./hmictl arrancar to start
-./hmictl limpiar           # delete old images (with --cache, also what Docker kept for building)
+./hmictl restart           # restart everything, or one service: ./hmictl restart hermes
+./hmictl stop              # stop; and ./hmictl start to start
+./hmictl clean             # delete old images (with --cache, also what Docker kept for building)
 ```
 
 - **Restarting cuts off whatever is being done.** Check first that no tasks are running.
@@ -287,7 +295,7 @@ On the HMI machine, inside the folder you cloned. The commands are in Spanish, t
 **HMI.** Nothing updates by itself. From the app, in **More → System → Versions**, or with:
 
 ```bash
-./hmictl actualizar
+./hmictl update
 ```
 
 First it makes a quick backup of what a new version could break: chats, accounts and settings. The last three are kept.
@@ -295,9 +303,9 @@ First it makes a quick backup of what a new version could break: chats, accounts
 **Full backups**, with your projects:
 
 ```bash
-./hmictl respaldar         # make one
-./hmictl respaldos         # list them
-./hmictl restaurar NAME    # go back to one
+./hmictl backup            # make one
+./hmictl backups           # list them
+./hmictl restore NAME      # go back to one
 ```
 
 They're stored in `~/hmi-respaldos`, and the ones you make are never deleted automatically. Copy them to **another disk** now and then: they contain keys, so keep them somewhere safe.
@@ -307,8 +315,8 @@ They're stored in `~/hmi-respaldos`, and the ones you make are never deleted aut
 **Hermes**, the main agent's program, is changed from the machine:
 
 ```bash
-./hmictl actualizar hermes
-./hmictl volver hermes     # the previous version, with the data from that moment
+./hmictl update hermes
+./hmictl rollback hermes   # the previous version, with the data from that moment
 ```
 
 The new version is tested with a copy of your data before anything changes. Going back loses the chats and tasks made after the change; your projects aren't touched.
@@ -347,7 +355,7 @@ Always start with `./hmictl doctor`: it checks everything and says how to fix wh
 
 | What happens | What to do |
 |---|---|
-| The page doesn't open | `./hmictl estado`. If it's running, check the IP, the firewall and, in a virtual machine, that the network is in bridged mode. |
+| The page doesn't open | `./hmictl status`. If it's running, check the IP, the firewall and, in a virtual machine, that the network is in bridged mode. |
 | "Your connection is not private" | The certificate isn't installed on that device ([section 7](#7-addresses-and-certificate)). |
 | The microphone or camera don't ask for permission | Same thing: the certificate is missing. On iPhone, it still has to be turned on in the trust settings. |
 | The agent doesn't answer | Test the model in More → Models. Most often the server is off or only listens on its own machine ([section 3](#3-the-model)). |
@@ -356,6 +364,6 @@ Always start with `./hmictl doctor`: it checks everything and says how to fix wh
 | A task is blocked | Open it: it says why. If it asked something, answer and tap **Unblock**. |
 | An agent is working with another model | Its own stopped answering and it carried on with another. The reason is in Team → the agent → History. |
 | Agents repeat themselves or lose their way | The model is too small for the task, or has too little context. Ask for smaller things or try another model. |
-| The disk is almost full | More → System → Free up space, or `./hmictl limpiar --cache`. |
-| I forgot my password | Another Owner account can change it in Accounts and permissions. If there isn't one: `./hmictl contrasena`, on the machine. |
+| The disk is almost full | More → System → Free up space, or `./hmictl clean --cache`. |
+| I forgot my password | Another Owner account can change it in Accounts and permissions. If there isn't one: `./hmictl password`, on the machine. |
 | Docker: "permission denied" | Log out and back in: your user has only just been added to the `docker` group. |

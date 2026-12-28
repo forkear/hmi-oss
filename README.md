@@ -16,6 +16,7 @@ Corre en una máquina tuya y usa los modelos que vos elijas: los de tu red, los 
 
 - **Se le habla.** Texto, notas de voz o manos libres. Te contesta con voz y con un robotito que reacciona.
 - **Trabaja en equipo.** El agente principal arma un plan, te lo muestra y reparte las tareas. Las que no dependen entre sí van a la vez, hasta donde den tus modelos.
+- **También propone.** El equipo se reúne, vota mejoras y sigue trabajando solo. Si le pedís ideas, propone proyectos nuevos: vos elegís cuál, y lo frenás cuando quieras.
 - **Comprueba lo que entrega.** Corre los tests, abre la app en un navegador y compara el resultado con lo que pediste. Si algo falla, el agente lo corrige.
 - **No se queda parado.** Si un modelo se queda sin cupo o se apaga, la tarea sigue con otro de los tuyos. Si un agente repite lo mismo, lo frena y lo reintenta.
 - **Hace más que programas.** Webs y aplicaciones con vista previa, informes con fuentes, piezas para imprimir en 3D, y planos de casas en PDF y DXF con su maqueta.
