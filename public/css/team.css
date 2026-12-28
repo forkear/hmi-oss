@@ -1425,3 +1425,48 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 .id-acts { margin: 0 0 8px; }
 .id-acts .tv-btn--add { flex: 2; white-space: nowrap; }
 .mn-fate .tv-hint { margin: 0; }
+
+/* un botón que espera al servidor: ruedita, y no se toca de nuevo */
+@keyframes tv-spin { to { transform: rotate(360deg); } }
+.tv-btn[aria-busy="true"] { cursor: progress; opacity: 0.9; }
+.tv-btn[aria-busy="true"]::before { content: ""; flex: none; width: 16px; height: 16px; margin-right: 9px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: tv-spin 0.8s linear infinite; }
+.tv-btn[aria-busy="true"] .tv-i { display: none; }
+.tv[data-busy="1"] .tv-body { opacity: 0.5; pointer-events: none; transition: opacity 0.15s; }
+@media (prefers-reduced-motion: reduce) { .tv-btn[aria-busy="true"]::before { animation-duration: 3s; } }
+
+/* nueva tarea: primero contarla */
+.tv-say--big { align-items: center; padding: 22px 16px 16px; text-align: center; }
+.tv-say--big > * { max-width: 100%; }
+.tv-say--big > :not(.tv-say__mic, b, small) { width: 100%; }
+.tv-say__ask { font: 600 19px/1.3 var(--font); color: #fff; }
+.tv-say--big small { font-size: 14px; color: #a9b8d2; }
+.tv-say--big .tv-say__mic { width: 84px; height: 84px; border-radius: 50%; }
+.tv-say--big .tv-say__mic .tv-i { width: 34px; height: 34px; }
+.tv-say--big .tv-say__text { flex: none; min-height: 104px; text-align: left; }
+.tv-say__manual { display: flex; width: fit-content; margin-inline: auto; align-self: center; min-height: 44px; }
+.tv-share { display: flex; align-items: center; gap: 12px; }
+.tv-share p { margin: 0; }
+.tv-share__faces, .pj__faces { display: inline-flex; align-items: center; flex: none; }
+.tv-share__faces .tv-av + .tv-av, .pj__faces .tv-av + .tv-av { margin-left: -8px; }
+.tv-said .tv-say { margin-top: 4px; }
+.tv-note { margin: 0; padding: 10px 12px; border-left: 3px solid var(--yel); background: rgba(252, 238, 10, 0.06); font-size: 14px; line-height: 1.45; }
+
+/* y después, quién hace cada parte */
+.tv-who { display: flex; align-items: center; gap: 10px; }
+.tv-who__txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tv-who__txt b { font: 600 15px/1.3 var(--font); color: #fff; }
+.tv-who__txt small { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.tv-who .tv-link { flex: none; min-height: 40px; }
+
+/* ficha del proyecto: lo justo */
+.pj__faces { min-height: 40px; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.pj__faces small { margin-left: 6px; font-size: 13px; }
+.pj__faces .tv-chev { margin-left: 4px; transition: transform 0.15s; }
+.pj__faces[aria-expanded="true"] .tv-chev { transform: rotate(90deg); }
+.pj__faces:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.pj__desc.is-cut { -webkit-line-clamp: 2; }
+.pj__act { min-height: 60px; position: relative; }
+.pj__act.is-on::after { content: ""; position: absolute; top: 8px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+@media (max-width: 400px) { .pj__acts:has(> :nth-child(4)) { grid-auto-flow: column; grid-template-columns: none; gap: 6px; } .pj__act { padding: 8px 2px; } .pj__act b { font-size: 12.5px; } }
+.tv-pvrow { flex-wrap: nowrap; }
+.tv-pvrow > .tv-pvrow__out { flex: none; width: 52px; padding: 0; justify-content: center; }

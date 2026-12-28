@@ -1164,5 +1164,8 @@
  "un proyecto que ya hay": "an existing project",
  "Armá una primera versión simple de «{0}»: {1} Tiene que poder abrirse y probarse.": "Build a simple first version of “{0}”: {1} It must be possible to open it and try it.",
  "Ideas para proyectos nuevos": "Ideas for new projects",
- "Que la primera versión funcione de punta a punta.": "That the first version works end to end."
+ "Que la primera versión funcione de punta a punta.": "That the first version works end to end.",
+ "Hermes no dijo qué tarea creó": "Hermes didn't say which task it created",
+ "no se crearon todas. Quedó lo que sigue, miralo en Tareas antes de repetir: {0}": "not all of them were created. These remain, check them in Tasks before trying again: {0}",
+ "este proyecto no tiene a nadie en su equipo: sumá a alguien desde su ficha": "this project has nobody on its team: add someone from its page"
 }

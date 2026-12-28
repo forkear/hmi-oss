@@ -39,15 +39,43 @@ Formato:
 
 Reglas:
 - El primer paso es lo principal del pedido. Si la persona dice que cuando termine otro agente haga algo (revisar, probar, documentar…), agregá un paso por cada uno, en orden.
-- "agent" tiene que ser uno de los ids de la lista. Si la persona nombra a un agente, usá ese. Si no, elegí el que mejor encaje por lo que hace.
+- "agent" tiene que ser uno de los ids de la lista. Si la persona nombra a uno de la lista, usá ese. Si no, elegí en cada paso al que mejor encaje por lo que hace: programar o cambiar algo es para quien programa; mirar cómo se ve o jugarlo, para quien revisa lo visual; buscar fallas de seguridad, para quien hace seguridad. Quien solo revisa no programa, salvo que no haya nadie más.
 - En "body" poné todo lo que la persona pidió para ese paso (datos, criterios, cómo se verifica), sin inventar requisitos. En los pasos que siguen, aclarar que trabajan sobre lo que entregó el paso anterior.
 - Escribí en el mismo idioma que la persona. Máximo {max_steps} pasos.
 {project_rule}
 Pedido: «{text}»"""
 
 
+# lo que sabe hacer cada rol, dicho corto: la descripción la escribe cada uno y puede no decirlo
+KNOWS = {"dev": "programa", "security": "revisa seguridad, no programa", "research": "investiga en la web", "writer": "escribe textos",
+         "vision": "revisa lo visual, no programa", "architect": "planos de casas", "designer": "piezas 3D"}
+
+
 def _agents_text(agents: list[dict]) -> str:
-    return "\n".join(f"- {a['id']}: {(a.get('description') or 'sin descripción').strip()[:220]}" for a in agents) or "- (ninguno)"
+    return "\n".join(f"- {a['id']}: " + (f"[{KNOWS[a['role']]}] " if a.get("role") in KNOWS else "")
+                     + (a.get('description') or 'sin descripción').strip()[:220] for a in agents) or "- (ninguno)"
+
+
+def best_for(wanted: str, agents: list[dict], everyone: list[dict]) -> str:
+    """Quién toma un paso que era para alguien que no está: uno con el mismo rol; si no, quien programa; si no, el primero."""
+    role = next((a.get("role") for a in everyone if a["id"] == wanted), None)
+    for want in (role, "dev"):
+        for a in agents:
+            if want and want != "custom" and a.get("role") == want:
+                return a["id"]
+    return agents[0]["id"] if agents else ""
+
+
+def crew_of(slug: str, agents: list[dict], projects: list[dict]) -> list[dict]:
+    """Los agentes que trabajan en el proyecto (sin proyecto, todos): a los demás no se les puede asignar."""
+    team = next((p.get("members") for p in projects if p["slug"] == slug), None) if slug else None
+    return agents if team is None else [a for a in agents if a["id"] in team]
+
+
+def outsiders(text: str, crew: list[dict], everyone: list[dict]) -> list[str]:
+    """Agentes que la persona nombró y no están en el proyecto: se le avisa en lugar de cambiarlos callado."""
+    inside = {a["id"] for a in crew}
+    return [a["id"] for a in everyone if a["id"] not in inside and re.search(rf"(?<!\w){re.escape(a['id'])}(?!\w)", text, re.I)]
 
 
 def build_prompt(text: str, agents: list[dict], projects: list[dict], project: str = "") -> str:
@@ -81,7 +109,7 @@ def parse(raw: str, agents: list[dict], projects: list[dict], project: str = "")
             continue
         agent = str(s.get("agent") or "").strip().lower()
         if agent not in ids:
-            agent = ids[0] if ids else ""
+            agent = best_for(agent, agents, agents)
         title = re.sub(r"\s+", " ", str(s.get("title") or "")).strip().rstrip(".")[:140]
         body = str(s.get("body") or "").strip()[:6000]
         if title and body:
@@ -90,7 +118,12 @@ def parse(raw: str, agents: list[dict], projects: list[dict], project: str = "")
         raise DraftError(T("no entendí qué tarea armar: probá contarlo de nuevo"))
     slugs = {p["slug"] for p in projects}
     chosen = project if project else str(data.get("project") or "").strip()
-    return {"steps": steps[:MAX_STEPS], "project": chosen if chosen in slugs else ""}
+    chosen = chosen if chosen in slugs else ""
+    crew = crew_of(chosen, agents, projects)
+    for s in steps:
+        if crew and s["agent"] not in {a["id"] for a in crew}:
+            s["agent"] = best_for(s["agent"], crew, agents)
+    return {"steps": steps[:MAX_STEPS], "project": chosen}
 
 
 async def _complete(prompt: str) -> str:
@@ -126,7 +159,11 @@ async def draft(text: str, agents: list[dict], projects: list[dict], project: st
         raise DraftError(T("contá qué querés que haga el equipo"))
     if not agents:
         raise DraftError(T("todavía no hay subagentes: creá uno primero"))
+    everyone, agents = agents, crew_of(project, agents, projects)
+    if not agents:
+        raise DraftError(T("este proyecto no tiene a nadie en su equipo: sumá a alguien desde su ficha"))
     raw = await _complete(build_prompt(text, agents, projects, project))
-    out = parse(raw, agents, projects, project)
+    out = parse(raw, everyone, projects, project)          # si igual eligió a alguien de afuera, lo toma uno con su mismo rol
+    out["outside"] = outsiders(text, crew_of(out["project"], everyone, projects), everyone)
     log.info("borrador de tarea: %d paso(s) para %s", len(out["steps"]), ", ".join(s["agent"] for s in out["steps"]))
     return out

@@ -215,11 +215,14 @@ function hue(id) {
 const creator = (c) => ({ hmi: T("vos"), user: T("vos"), usuario: T("vos"), default: mainName(), principal: mainName(), reunion: T("una reunión (aprobada por vos)"), "reunion-auto": T("una reunión automática") })[c] || c;
 const display = (p) => p.main ? (p.name || mainName()) : p.id[0].toUpperCase() + p.id.slice(1);
 
+/** Lo que el servidor contesta con team_done: puede tardar unos segundos. */
+const SLOW = new Set(["team_assign", "team_role", "team_queue", "team_request", "team_create", "team_delete", "team_restore", "team_purge", "team_project", "team_project_action"]);
+
 export class TeamView {
   /** deps: { send, toast, onClose() } */
   constructor(root, deps) {
     this.root = root;
-    this.d = deps;
+    this.d = Object.assign(Object.create(deps), { send: (msg) => this._send(deps, msg) });
     this.data = null;
     this.oc = null;
     this.ctx = null;                 // contexto por modelo y cómo le fue con cada uno
@@ -251,6 +254,44 @@ export class TeamView {
 
   get isOpen() { return !this.root.hidden; }
 
+  /** Manda al servidor. Lo que tarda deja su botón «esperando» hasta que llegue la respuesta; sin conexión, nada queda trabado. */
+  _send(deps, msg) {
+    const sent = deps.send(msg);
+    if (!SLOW.has(msg.type) || msg.action === "members") return sent;
+    if (sent === false) {
+      this.busy = false; this.prjBusy = null; this.assigning = this.sentTask = null;
+      queueMicrotask(() => this.render());
+    } else if (this._tap && performance.now() - this._tap.at < 800) {
+      this._wait = this._tap;
+      clearTimeout(this._waitTimer);
+      this._waitTimer = setTimeout(() => { this._wait = null; this._soft(); }, 60000);
+      queueMicrotask(() => this._markWait());
+    }
+    return sent;
+  }
+
+  _markWait() {
+    const w = this._wait;
+    if (!w || w.key !== this._key()) return;
+    const b = [...this.root.querySelectorAll(".tv-btn")].find((x) => x.textContent === w.text && !x.disabled);
+    if (b) { b.setAttribute("aria-busy", "true"); b.disabled = true; }
+  }
+
+  /** Volvió la conexión: lo que había quedado a mitad de camino se retoma o se suelta. */
+  online() {
+    if (this.assigning) return this.d.send(this.assigning);           // misma clave: si ya se había creado, solo lo confirma
+    if (this.drafting === "thinking") { this.drafting = null; this.d.toast(T("Se cortó la conexión mientras se armaba la tarea: probá de nuevo."), 5000); }
+    this._wait = null; this.busy = false; this.prjBusy = null;
+    this._soft();
+  }
+
+  /** Va creando las tareas: se cuenta en el botón. */
+  onProgress(m) {
+    if (m.action !== "team_assign" || !this.busy) return;
+    this.assignAt = m;
+    if (this.screen.form === "task") this.render();
+  }
+
   // ------------------------------------------------------------ armazón
   _build() {
     this.head = h("header.tv-head");
@@ -263,6 +304,12 @@ export class TeamView {
     this.root.append(this.head, this.body, this.bar, this.tabs);
     // Dentro de la app: la barra de navegación general reemplaza a las pestañas propias.
     if (this.d.embedded) this.root.classList.add("tv--embedded");
+    // qué botón se tocó: si manda algo al servidor, queda esperando a la vista y no se puede tocar de nuevo
+    this.root.addEventListener("click", (e) => {
+      const b = e.target.closest?.("button");
+      if (b?.getAttribute("aria-busy") === "true") { e.stopPropagation(); e.preventDefault(); return; }
+      this._tap = b ? { key: this._key(), text: b.textContent, at: performance.now() } : null;
+    }, true);
     this.root.addEventListener("focusout", () => setTimeout(() => { if (this.pendingRender && !this._typing()) this.render(); }, 60));
     this.root.addEventListener("keydown", (e) => { if (e.key === "Escape") this.back(); });
     this.body.addEventListener("input", () => { if (this.screen.form === "task") this._keepTasks(); });
@@ -464,6 +511,8 @@ export class TeamView {
       return false;
     }
     this.busy = false;
+    this._wait = this.assignAt = null;
+    if (m.action === "team_assign") this.assigning = null;
     if (!m.ok && m.action === "team_assign") this.sentTask = null;      // no salió: sigue sin asignar
     this.roleBusy = false;
     this.roleAsk = null;
@@ -475,7 +524,10 @@ export class TeamView {
         this.sentTask = null;
         if (sent) this.drafts.delete(sent);
         this._keepTasks();
-        if (s.form === "task" && s.key === sent) this.stack.pop();
+        if (s.form === "task" && s.key === sent) {
+          this.stack.pop();
+          if (this.screen.kind === "project") this.projectTab.set(this.screen.id, "tasks");       // ahí se ven las nuevas
+        }
       } else if (s.kind === "form" && s.form !== "task") {
         this.drafts.delete(`form:${s.form}`);
         this.stack.pop();
@@ -583,6 +635,8 @@ export class TeamView {
       if (opened?.size) this.body.querySelectorAll("details").forEach((d) => { if (opened.has(foldKey(d))) d.open = true; });
       this.bar.replaceChildren(...[out.bar || []].flat().filter(Boolean));
     }
+    this._markWait();
+    this.root.dataset.busy = this.busy && s.kind === "form" ? "1" : "";           // mientras se crea, el formulario no se toca
     // llegó lo que se esperaba: entra suave en lugar de las siluetas
     const arrived = waited && !this.body.querySelector(".skl");
     if (arrived) { this.body.classList.add("is-arriving"); setTimeout(() => this.body.classList.remove("is-arriving"), 300); }
@@ -696,6 +750,11 @@ export class TeamView {
   }
 
   /** Botón de agregar de la cabecera (arriba a la derecha). */
+  /** «Nueva tarea», escrito y siempre a mano, abajo. */
+  newTaskBtn(preset) {
+    return this.btn(h("span", { html: svg("plus") }, T("Nueva tarea")), "tv-btn--add tv-btn--wide", () => this.form("task", preset), { needs: "team_assign" });
+  }
+
   addBtn(label, on, needs = "") {
     if (needs && !can(...needs.split(":"))) return null;
     return h("button.tv-hbtn", { type: "button", "aria-label": label, title: label, on: { click: on } },
@@ -718,7 +777,8 @@ export class TeamView {
   /** `attrs.needs`: "tipo" o "tipo:acción" del mensaje que manda; si el rol no lo puede mandar, no hay botón. */
   btn(label, cls, on, { needs, ...attrs } = {}) {
     if (needs && !can(...needs.split(":"))) return null;
-    return h(`button.tv-btn${cls ? `.${cls.split(" ").join(".")}` : ""}`, { type: "button", ...attrs, on: { click: on } }, label);
+    const waiting = attrs.disabled && /…$/.test(label?.textContent ?? label);          // «Creando…»: con la ruedita
+    return h(`button.tv-btn${cls ? `.${cls.split(" ").join(".")}` : ""}`, { type: "button", ...attrs, ...(waiting ? { "aria-busy": "true" } : {}), on: { click: on } }, label);
   }
 
   taskRow(t, { showAgent = true, showProject = true, nested = false } = {}) {
@@ -1311,11 +1371,7 @@ export class TeamView {
     let content;
     if (tab === "tasks") {
       const act = mine.filter((t) => ACTIVE.has(t.status)), rest = mine.filter((t) => !ACTIVE.has(t.status));
-      const stats = h("div.tv-stats",
-        h("div", h("b", String(st.active)), h("small", T("activas"))),
-        h("div", h("b", String(st.done)), h("small", T("hechas"))),
-        h("div", h("b", String(base?.commits ?? "–")), h("small", T("cambios"))));
-      content = mine.length ? [stats, act.length ? h("div.tv-list", taskChains(act).map((g) => this.chainBlock(g, { showProject: false }))) : null,
+      content = mine.length ? [act.length ? h("div.tv-list", taskChains(act).map((g) => this.chainBlock(g, { showProject: false }))) : null,
         rest.length ? this.section(T`Terminadas · ${rest.length}`, this.paged(rest, `proj:${s.id}`, 10, (t) => this.taskRow(t, { showProject: false }))) : null]
         : this.empty(T("Este proyecto todavía no tiene tareas."));
     } else if (tab === "notes") {
@@ -1324,7 +1380,7 @@ export class TeamView {
     } else if (tab === "usage") {
       content = this.usageBoard({ slug: s.id });
     } else if (tab === "code") {
-      content = this.codeBrowser(s.id);
+      content = [this.codeBrowser(s.id), h("p.tv-hint", T("Carpeta:"), " ", h("code", `~/equipo/proyectos/${s.id}`))];
     } else if (tab === "settings") {
       content = this.projectSettings(s.id, p);
     } else {
@@ -1339,7 +1395,7 @@ export class TeamView {
       }));
     }
     return {
-      title: p.name, sub: `~/equipo/proyectos/${s.id}${p.archived ? T(" · archivado") : ""}`,
+      title: p.name, sub: `${p.imported ? T("Importado") : projectKinds().find(([id]) => id === p.kind)?.[1] || T("Proyecto")}${p.archived ? T(" · archivado") : ""}`,
       body: [
         this.projectHead(s.id, p, st),
         p.finished && !st.active ? h("div.tv-card.tv-finished",
@@ -1350,14 +1406,12 @@ export class TeamView {
         this.previewCard(s.id, p),
         seg, h("div.tv-tabpanel", content),
       ],
-      action: this.addBtn(T("Nueva tarea"), () => this.form("task", { project: s.id, lockProject: true }), "team_assign"),
+      bar: tab === "settings" || p.archived ? null : this.newTaskBtn({ project: s.id, lockProject: true }),
     };
   }
 
   /** La ficha del proyecto: qué es, cómo está, quiénes trabajan y lo que se puede hacer con él. */
   projectHead(slug, p, st) {
-    const kind = p.imported ? T("Importado") : projectKinds().find(([id]) => id === p.kind)?.[1];
-    const icon = p.imported ? "folder" : { docs: "file", cad: "box", house: "home", static: "ext" }[p.kind] || "server";
     const at = this.projectTasks(slug).filter((t) => WORKING.has(t.status));
     const wait = this.projectTasks(slug).filter(needsYou).length;
     const names = [...new Set(at.map((t) => display(this.person(t.assignee) || { id: t.assignee })))];
@@ -1366,22 +1420,27 @@ export class TeamView {
       : wait ? ["is-wait", wait === 1 ? T("1 tarea te espera") : T`${wait} tareas te esperan`]
       : p.finished && !st.active ? ["is-done", T("Terminado")] : ["", st.active ? T("Con tareas en cola") : T("Sin tareas en curso")];
     const full = p.rumbo?.objetivo || p.description || "";
-    const more = (this._pjMore ??= new Set()).has(slug), long = full.length > 150;
+    const more = (this._pjMore ??= new Set()).has(slug), long = full.length > 95;
     const flip = (set) => () => { set.has(slug) ? set.delete(slug) : set.add(slug); this.render(); };
-    const tile = (tag, ico, label, sub, props) => h(`${tag}.pj__act`, props, h("span.pj__i", { "aria-hidden": "true", html: svg(ico) }), h("b", label), h("small", sub));
+    const tile = (tag, ico, label, on, props) => h(`${tag}.pj__act${on ? ".is-on" : ""}`, props, h("span.pj__i", { "aria-hidden": "true", html: svg(ico) }), h("b", label));
+    const auto = this.meetSummary(slug, true);
     const acts = [
-      this.subagents.length && !p.archived && can("meeting_start") ? tile("button", "people", T("Reunión"), T("hablar ahora"),
+      this.subagents.length && !p.archived && can("meeting_start") ? tile("button", "people", T("Reunión"), false,
         { type: "button", on: { click: () => { this._mtForm = null; this.push({ kind: "meeting", project: slug, fresh: true }); } } }) : null,
-      tile("button", "chat", T("Anteriores"), T("qué se habló"), { type: "button", "aria-label": T("Reuniones anteriores"), on: { click: () => this.push({ kind: "minutes", id: slug }) } }),
-      this.subagents.length && !p.archived && can("team_project_action") ? tile("button", "clock", T("Automáticas"), this.meetSummary(slug, true),
-        { type: "button", "aria-label": T`Reuniones automáticas: ${this.meetSummary(slug, true)}`, on: { click: () => this.openMeetSettings(slug) } }) : null,
-      can("project_file") ? tile("a", "download", T("Descargar"), T("todo en un ZIP"), { href: `/api/project/${encodeURIComponent(slug)}/zip`, download: `${slug}.zip`, on: { click: () => this.d.toast(T("Armando el ZIP: la descarga empieza sola.")) } }) : null,
+      tile("button", "chat", T("Anteriores"), false, { type: "button", "aria-label": T("Reuniones anteriores"), on: { click: () => this.push({ kind: "minutes", id: slug }) } }),
+      this.subagents.length && !p.archived && can("team_project_action") ? tile("button", "clock", T("Automáticas"), !!this._sched?.get(slug)?.enabled,
+        { type: "button", "aria-label": T`Reuniones automáticas: ${auto}`, title: T`Reuniones automáticas: ${auto}`, on: { click: () => this.openMeetSettings(slug) } }) : null,
+      can("project_file") ? tile("a", "download", T("Descargar"), false, { href: `/api/project/${encodeURIComponent(slug)}/zip`, download: `${slug}.zip`, on: { click: () => this.d.toast(T("Armando el ZIP: la descarga empieza sola.")) } }) : null,
     ].filter(Boolean);
+    const crew = this.subagents.filter((a) => this.crew(slug).includes(a.id)), open = this._pjCrew?.has(slug);
+    const flipCrew = flip(this._pjCrew ??= new Set());
     return h("section.tv-card.pj",
-      h("div.pj__top", kind ? h("span.pj__kind", h("span.pj__i", { "aria-hidden": "true", html: svg(icon) }), kind) : null, h(`span.pj__state${tone ? `.${tone}` : ""}`, state)),
+      h("div.pj__top", h(`span.pj__state${tone ? `.${tone}` : ""}`, state),
+        crew.length ? h("button.pj__faces", { type: "button", "aria-expanded": String(!!open), "aria-label": T`Equipo: ${crew.map(display).join(", ")}`, title: crew.map(display).join(", "), on: { click: flipCrew } },
+          crew.slice(0, 4).map((a) => this.avatar(a, "sm")), crew.length > 4 ? h("small", `+${crew.length - 4}`) : null, h("span.tv-chev", { html: svg("chev") })) : null),
+      open || (!crew.length && this.subagents.length) ? this.crewSection(slug, flipCrew) : null,
       full ? h(`p.pj__desc${long && !more ? ".is-cut" : ""}`, full) : null,
       long ? h("button.tv-link.pj__more", { type: "button", "aria-expanded": String(more), on: { click: flip(this._pjMore) } }, more ? T("Ver menos") : T("Ver más")) : null,
-      this.subagents.length ? this.crewSection(slug, flip(this._pjCrew ??= new Set())) : null,
       acts.length ? h("div.pj__acts", acts) : null);
   }
 
@@ -1408,11 +1467,9 @@ export class TeamView {
     if (!pv.kind && ["docs", "cad", "house"].includes(p.kind)) return this.outputsCard(slug, p);
     const open = (version = "") => this.push({ kind: "preview", id: slug, version });
     if (pv.kind === "static") {
-      return h("div.tv-card.tv-pv",
-        h("div.tv-pv__head", h("span.tv-pv__dot.is-on"), h("b", T("Vista previa")), h("small", T("web estática"))),
-        h("div.tv-actions.tv-actions--wide",
-          this.btn(h("span", { html: T`${svg("eye")} Abrir` }), "tv-btn--primary", () => open()),
-          this.btn(h("span", { html: T`${svg("ext")} Navegador` }), "", () => this.external(slug))));
+      return h("div.tv-actions.tv-pvrow",
+        this.btn(h("span", { html: svg("eye") }, T("Abrir la app")), "", () => open()),
+        this.btn(h("span", { html: svg("ext") }), "tv-pvrow__out", () => this.external(slug), { "aria-label": T("Abrir en el navegador"), title: T("Abrir en el navegador") }));
     }
     if (pv.kind === "server") {
       const on = pv.running;
@@ -1428,8 +1485,8 @@ export class TeamView {
           this.btn("Logs", "", () => this.push({ kind: "logs", id: slug }))),
         h("p.tv-hint", T("Se apaga sola después de 30 minutos sin uso.")));
     }
-    return h("div.tv-card.tv-card--quiet.tv-pv", h("p", T("Sin vista previa todavía.")),
-      h("small", T("Si es una web estática, alcanza con un index.html en la raíz. Si tiene servidor (Flask, Node…), un hmi-preview.json con el comando.")));
+    return h("div.tv-card.tv-card--quiet.tv-pv", h("p.tv-hint", { title: T("Si es una web estática, alcanza con un index.html en la raíz. Si tiene servidor (Flask, Node…), un hmi-preview.json con el comando.") },
+      T("Todavía no hay nada para abrir: aparece acá cuando el equipo haga la primera versión.")));
   }
 
   external(slug, version = "") {
@@ -1808,7 +1865,7 @@ export class TeamView {
               : wait.length ? null : this.empty(f.status === "active" ? T("No hay tareas activas.") : T("No hay tareas acá.")),
           ];
         })()],
-      action: this.addBtn(T("Nueva tarea"), () => this.form("task", { agent: f.agent }), "team_assign"),
+      bar: this.newTaskBtn(f.agent ? { agent: f.agent, manual: true } : {}),
     };
   }
 
@@ -2628,81 +2685,121 @@ export class TeamView {
         }, { disabled: this.busy }),
       };
     }
-    // nueva tarea: en un proyecto, solo su equipo
+    return this.vTaskForm(s, st, bind);
+  }
+
+  /** Quién toma un paso que era para alguien de afuera: uno con su mismo rol; si no, quien programa; si no, el primero. */
+  bestFor(id, subs) {
+    const cls = this.person(id)?.class;
+    return (subs.find((p) => cls && cls !== "custom" && p.class === cls) || subs.find((p) => p.class === "dev") || subs[0])?.id || "";
+  }
+
+  /** Nueva tarea, en dos momentos: contarla (hablando o escribiendo) y revisar quién hace cada parte antes de asignar. */
+  vTaskForm(s, st, bind) {
     this._keepTasks();
     const all = this.subagents;
-    const crew = st.project ? new Set(this.crew(st.project)) : null;
+    if (!all.length) return { title: T("Nueva tarea"), body: this.empty(T("Todavía no hay subagentes. Creá uno primero."), this.btn(h("span", { html: T`${svg("plus")} Nuevo subagente` }), "tv-btn--add", () => { this.stack.pop(); this.form("agent"); })) };
+    st.then ??= [];
+    const crew = st.project ? new Set(this.crew(st.project)) : null;             // en un proyecto, solo su equipo
     const subs = crew ? all.filter((p) => crew.has(p.id)) : all;
-    if ((!st.agent || !subs.some((p) => p.id === st.agent)) && subs.length) st.agent = subs[0].id;
-    const agentName = st.agent ? display(this.person(st.agent) || { id: st.agent }) : "";
+    const steps = [st, ...st.then];
+    if (subs.length) for (const x of steps) if (!subs.some((p) => p.id === x.agent)) x.agent = this.bestFor(x.agent, subs);
     const projects = this.data?.projects || [];
     const parent = st.parent ? this.allTasks.find((t) => t.id === st.parent) : null;
-    const models = this.oc?.models || [];
-    st.then ??= [];
     const fixedProject = st.lockProject && st.project ? projects.find((p) => p.slug === st.project) : null;
-    const agentPick = (value, set, small = false) => h(`div.tv-pick${small ? ".tv-pick--sm" : ""}`, subs.map((p) => h("button.tv-option.tv-option--agent",
-      { type: "button", "aria-pressed": String(p.id === value), on: { click: () => { set(p.id); this.render(); } } },
-      this.avatar(p, small ? "xs" : "sm"), h("span", h("b", display(p)), h("small", [small ? null : p.current ? T("trabajando") : T("libre"), p.runs?.model || p.runs?.note].filter(Boolean).join(" · "))))));
-    // Contarlo con tus palabras (o con la voz): el modelo principal arma el borrador y completa el formulario
     const d = this.draftFor === st ? this.drafting : null;
-    const say = h("textarea.tv-input.tv-say__text", { rows: 3, maxLength: 3000, value: st.say || "",
-      placeholder: T("ej. «Que Atlas agregue modo oscuro a la app y cuando termine que Cipher revise la seguridad»"),
-      on: { input: (e) => { st.say = e.target.value; grow(e.target); } } });
-    const mic = h(`button.tv-say__mic${d === "listening" ? ".is-on" : ""}`, { type: "button", "aria-label": d === "listening" ? T("Terminar de hablar") : T("Dictar"),
-      title: d === "listening" ? T("Terminar de hablar") : T("Dictar"), disabled: this.drafting === "thinking",
-      html: d === "listening" ? svg("stop") : '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
-      on: { click: () => this.dictate(st) } });
-    const sayBox = h("section.tv-say",
-      h("div.tv-say__head", h("b", T("Contalo con tus palabras")), h("small", T("o tocá el micrófono y hablá"))),
-      h("div.tv-say__row", say, mic),
-      voiceStatus(d, { level: this.d.dictation?.level, since: this.dictSince, heard: this.dictHeard,
-        thinking: this.dictVoice ? T("Procesando lo que dijiste…") : T`${mainName()} está armando la tarea…` }),
-      h("div.tv-say__foot",
-        h("span.tv-hint", d ? "" : T("Completa abajo a quién, el título y el pedido, y los pasos que siguen. Revisalo antes de asignar.")),
-        this.btn(d === "thinking" ? T("Armando…") : T("Armar la tarea"), "tv-btn--sm tv-btn--primary", () => this.draftFrom(st), { disabled: !!this.drafting })));
-    const thenRows = st.then.map((x, i) => h("div.tv-then",
-      h("div.tv-then__head", h("b", T`${i + 2}. Cuando termine lo anterior`),
-        h("button.tv-icon", { type: "button", "aria-label": T("Quitar este paso"), title: T("Quitar"), html: svg("close"),
-          on: { click: () => { st.then.splice(i, 1); this.render(); } } })),
-      agentPick(x.agent, (id) => { x.agent = id; }, true),
-      h("input.tv-input", { value: x.title || "", maxLength: 140, placeholder: T("Título"), autocomplete: "off", on: { input: (e) => { x.title = e.target.value; } } }),
-      h("textarea.tv-input", { rows: 3, value: x.body || "", maxLength: 6000, placeholder: T("¿Qué tiene que hacer con lo que entregó el paso anterior?"),
-        on: { input: (e) => { x.body = e.target.value; grow(e.target); } } })));
-    const addThen = st.then.length < 3 && !st.parent ? h("button.tv-link.tv-then__add", { type: "button",
+    const ready = !d && !!(st.manual || st.parent || (st.body || "").trim() || (st.title || "").trim());
+    const nobody = subs.length ? null : h("p.tv-hint.tv-hint--err", T("Este proyecto no tiene a nadie en su equipo: sumalos desde su ficha."));
+    const top = [
+      parent ? h("p.tv-hint", T`Sigue a la tarea «${parent.title}»: el agente ve lo que entregó.`) : null,
+      s.resumed ? h("div.tv-resumed", h("span.tv-hint", T("Seguís con la tarea que habías dejado sin asignar.")),
+        h("button.tv-link", { type: "button", on: { click: () => { this._dropTask(s.key); this._newTask(s.key, s.preset); s.resumed = false; this.render(true); } } }, T("Empezar de cero"))) : null,
+    ];
+    const title = st.parent ? T("Pedir cambios") : T("Nueva tarea"), sub = fixedProject ? T`en ${fixedProject.name}` : null;
+
+    if (!ready) {                                    // 1. contarla
+      return { title, sub, body: [...top, this.sayBox(st, d, true), nobody,
+        subs.length ? h("div.tv-share", h("span.tv-share__faces", subs.slice(0, 5).map((p) => this.avatar(p, "sm"))),
+          h("p.tv-hint", !crew ? T("Se elige sola a quién le toca cada parte, según lo que sabe hacer cada uno. Lo revisás antes de asignar.")
+            : subs.length === 1 ? T`La hace ${display(subs[0])}, que es quien trabaja en este proyecto. La revisás antes de asignar.`
+            : T("Se reparte sola entre el equipo del proyecto, según lo que sabe hacer cada uno. Lo revisás antes de asignar."))) : null,
+        d ? null : h("button.tv-link.tv-say__manual", { type: "button", on: { click: () => { st.manual = true; this.render(true); } } }, T("Prefiero completarla a mano"))],
+      bar: !subs.length ? null : d === "listening" ? this.btn(T("Terminé de hablar"), "tv-btn--add tv-btn--wide", () => this.dictate(st))
+        : this.btn(d ? T("Armando…") : T("Armar la tarea"), "tv-btn--add tv-btn--wide", () => this.draftFrom(st), { disabled: !!this.drafting }) };
+    }
+
+    // 2. revisar y asignar
+    const many = steps.length > 1;
+    const step = (x, i) => {
+      const p = this.person(x.agent) || { id: x.agent }, picking = this._picking?.st === st && this._picking.i === i;
+      const set = (id) => { x.agent = id; this._picking = null; this.render(); };
+      return h("section.tv-then",
+        many ? h("div.tv-then__head", h("b", i ? T`${i + 1}. Cuando termine lo anterior` : T("1. Primero")),
+          i ? h("button.tv-icon", { type: "button", "aria-label": T("Quitar este paso"), title: T("Quitar"), html: svg("close"),
+            on: { click: () => { st.then.splice(i - 1, 1); this._picking = null; this.render(); } } }) : null) : null,
+        subs.length ? h("div.tv-who", this.avatar(p, "sm"),
+          h("span.tv-who__txt", h("b", T`La hace ${display(p)}`), h("small", [p.class ? roleOf(p) : null, p.current ? T("trabajando") : T("libre"), p.runs?.model || p.runs?.note].filter(Boolean).join(" · "))),
+          subs.length > 1 ? h("button.tv-link", { type: "button", "aria-expanded": String(picking), "aria-label": T`Cambiar quién hace el paso ${i + 1}`,
+            on: { click: () => { this._picking = picking ? null : { st, i }; this.render(); } } }, picking ? T("Listo") : T("Cambiar")) : null) : null,
+        picking ? h("div.tv-pick.tv-pick--sm", subs.map((q) => h("button.tv-option.tv-option--agent", { type: "button", "aria-pressed": String(q.id === x.agent), on: { click: () => set(q.id) } },
+          this.avatar(q, "xs"), h("span", h("b", display(q)), h("small", [q.class ? roleOf(q) : null, q.runs?.model].filter(Boolean).join(" · ")))))) : null,
+        h("input.tv-input", { value: x.title || "", maxLength: 140, "aria-label": T("Título"), placeholder: i ? T("Título") : T("Título (si lo dejás vacío, sale del pedido)"), autocomplete: "off", on: { input: (e) => { x.title = e.target.value; } } }),
+        h(`textarea.tv-input${many ? "" : ".tv-input--long"}`, { rows: many ? 3 : 6, value: x.body || "", maxLength: 6000, "aria-label": T("¿Qué tiene que hacer?"),
+          placeholder: i ? T("¿Qué tiene que hacer con lo que entregó el paso anterior?") : T("Explicalo como a una persona: qué querés, con qué datos y cómo se verifica."),
+          on: { input: (e) => { x.body = e.target.value; grow(e.target); } } }));
+    };
+    const addThen = st.then.length < 3 && !st.parent && subs.length ? h("button.tv-link.tv-then__add", { type: "button",
       on: { click: () => { st.then.push({ agent: subs.find((p) => p.id !== st.agent)?.id || st.agent, title: "", body: "" }); this.render(); } } },
       h("span", { html: svg("plus") }), T("Agregar un paso para cuando termine")) : null;
+    const models = this.oc?.models || [];
+    const at = this.assignAt;
     return {
-      title: st.parent ? T("Pedir cambios") : T("Nueva tarea"), sub: fixedProject ? T`en ${fixedProject.name}` : null,
-      body: all.length ? [
-        parent ? h("p.tv-hint", T`Sigue a la tarea «${parent.title}»: el agente ve lo que entregó.`) : null,
-        s.resumed ? h("div.tv-resumed", h("span.tv-hint", T("Seguís con la tarea que habías dejado sin asignar.")),
-          h("button.tv-link", { type: "button", on: { click: () => { this._dropTask(s.key); this._newTask(s.key, s.preset); s.resumed = false; this.render(true); } } }, T("Empezar de cero"))) : null,
-        st.parent ? null : sayBox,
-        field(T("¿Para quién?"), subs.length ? agentPick(st.agent, (id) => { st.agent = id; })
-          : h("p.tv-hint.tv-hint--err", T("Este proyecto no tiene a nadie en su equipo: sumalos desde su ficha."))),
-        fixedProject ? null : field(T("Proyecto"), h("div.tv-pick", h("button.tv-option", { type: "button", "aria-pressed": String(!st.project), on: { click: () => { st.project = ""; this.render(); } } }, h("b", T("Suelta")), h("small", "carpeta propia")),
+      title, sub,
+      body: [...top,
+        st.parent ? null : h("details.tv-more.tv-said", { "data-fold": "said" }, h("summary", (st.say || "").trim() ? T("Lo que pediste") : T("Contarla con tus palabras")), this.sayBox(st, d)),
+        st.outside?.length ? h("p.tv-note", T`${st.outside.map((id) => display(this.person(id) || { id })).join(", ")} no trabaja en este proyecto: esa parte quedó para alguien del equipo. Si querés que participe, sumalo desde la ficha del proyecto.`) : null,
+        nobody,
+        fixedProject || st.parent ? null : field(T("Proyecto"), h("div.tv-pick", h("button.tv-option", { type: "button", "aria-pressed": String(!st.project), on: { click: () => { st.project = ""; this.render(); } } }, h("b", T("Suelta")), h("small", T("carpeta propia"))),
           projects.map((p) => h("button.tv-option", { type: "button", "aria-pressed": String(p.slug === st.project), on: { click: () => { st.project = p.slug; this.render(); } } }, h("b", p.name), h("small", T`${p.commits} cambios`))))),
-        field(T("Título"), h("input.tv-input", { value: st.title, maxLength: 140, placeholder: T("Si lo dejás vacío, se usa el principio del pedido"), autocomplete: "off", on: { input: bind("title") } })),
-        field(T("¿Qué tiene que hacer?"), h("textarea.tv-input.tv-input--long", { rows: 6, value: st.body, maxLength: 6000,
-          placeholder: T("Explicalo como a una persona: qué querés, con qué datos y cómo se verifica."), on: { input: bind("body") } })),
-        st.then.length ? h("div.tv-thens", thenRows) : null,
+        h("div.tv-thens", steps.map(step)),
         addThen,
         models.length ? h("details.tv-more", h("summary", T("Modelo para programar (avanzado)")),
           h("select.tv-input", { on: { change: bind("model") } }, h("option", { value: "" }, T`El predeterminado${this.oc?.model ? ` (${this.oc.model})` : ""}`),
             models.filter((x) => x !== this.oc?.model).map((x) => h("option", { value: x, selected: x === st.model }, x)))) : null,
-      ] : this.empty(T("Todavía no hay subagentes. Creá uno primero."), this.btn(h("span", { html: T`${svg("plus")} Nuevo subagente` }), "tv-btn--add", () => { this.stack.pop(); this.form("agent"); })),
-      bar: all.length && subs.length ? this.btn(this.busy ? T("Asignando…") : h("span", { html: svg("plus") }, T` Asignar a ${agentName}${st.then.length ? T` (+${st.then.length} después)` : ""}`), "tv-btn--add tv-btn--wide", () => {
+      ],
+      bar: !subs.length ? null : this.btn(this.busy ? (at?.total > 1 ? T`Creando la tarea ${at.n} de ${at.total}…` : T("Asignando…"))
+        : h("span", { html: svg("plus") }, many ? T`Asignar las ${steps.length} tareas` : T`Asignar a ${display(this.person(st.agent) || { id: st.agent })}`), "tv-btn--add tv-btn--wide", () => {
+        if (this.busy) return;
         const body = (st.body || "").trim();
         if (!body) return this.d.toast(T("Contá qué tiene que hacer (escribiendo arriba o con el micrófono)."));
-        const title = (st.title || "").trim() || titleFrom(body);
         const then = st.then.map((x) => ({ agent: x.agent, title: (x.title || "").trim() || titleFrom(x.body || ""), body: (x.body || "").trim() }));
         if (then.some((x) => !x.body || !x.agent)) return this.d.toast(T("Completá a quién y qué tiene que hacer en cada paso que sigue (o quitalo)."));
         this.sentTask = s.key;
-        this.busy = true; this.render();
+        this.busy = true; this.assignAt = null; this._picking = null;
         this.lastProject = st.project || "";
-        this.d.send({ type: "team_assign", agent: st.agent, title, body, model: st.model || "", parent: st.parent || "", project: st.project || "", then });
-      }, { disabled: this.busy }) : null,
+        // la clave identifica el pedido: si se corta la conexión y se manda otra vez, el servidor no lo repite
+        this.assigning = { type: "team_assign", key: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, agent: st.agent, title: (st.title || "").trim() || titleFrom(body), body,
+          model: st.model || "", parent: st.parent || "", project: st.project || "", then };
+        this.render();
+        this.d.send(this.assigning);
+      }, { disabled: this.busy }),
     };
+  }
+
+  /** El cuadro para contar la tarea: micrófono y texto. Grande cuando es lo único que hay en pantalla. */
+  sayBox(st, d, big = false) {
+    const say = h("textarea.tv-input.tv-say__text", { rows: big ? 4 : 3, maxLength: 3000, value: st.say || "", "aria-label": T("Contá la tarea"),
+      placeholder: st.lockProject ? T("ej. «Agregar modo oscuro y que después alguien revise cómo se ve en el celular»") : T("ej. «Que Atlas agregue modo oscuro a la app y cuando termine que Cipher revise la seguridad»"),
+      on: { input: (e) => { st.say = e.target.value; grow(e.target); } } });
+    const on = d === "listening", label = on ? T("Terminar de hablar") : T("Dictar");
+    const mic = h(`button.tv-say__mic${on ? ".is-on" : ""}`, { type: "button", "aria-label": label, title: label, disabled: this.drafting === "thinking",
+      html: on ? svg("stop") : '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+      on: { click: () => this.dictate(st) } });
+    const status = voiceStatus(d, { level: this.d.dictation?.level, since: this.dictSince, heard: this.dictHeard,
+      thinking: this.dictVoice ? T("Procesando lo que dijiste…") : T`${mainName()} está armando la tarea…` });
+    if (big) return h("section.tv-say.tv-say--big", h("b.tv-say__ask", T("¿Qué querés que hagan?")), mic, d ? null : h("small", T("Tocá y contalo hablando, o escribilo acá")), status, say);
+    return h("section.tv-say", h("div.tv-say__row", say, mic), status,
+      this.btn(d === "thinking" ? T("Armando…") : T("Volver a armarla"), "tv-btn--sm", () => this.draftFrom(st), { disabled: !!this.drafting }));
   }
 
   // ------------------------------------------------------------ tarea dictada
@@ -2749,10 +2846,11 @@ export class TeamView {
     if (m.error) { this.d.toast(m.error, 6000); return show(); }
     const [first, ...rest] = m.draft?.steps || [];
     if (first) {
-      Object.assign(st, { agent: first.agent || st.agent, title: first.title, body: first.body });
+      Object.assign(st, { agent: first.agent || st.agent, title: first.title, body: first.body, outside: m.draft.outside || [] });
       st.then = rest.map((x) => ({ ...x }));
       if (!st.lockProject && m.draft.project) st.project = m.draft.project;
       this.d.toast(rest.length ? T`Listo: ${rest.length + 1} pasos. Revisalos y asigná.` : T("Listo: revisalo y asigná."));
+      if (this.screen.form === "task") return this.render(true);          // cambia de momento: desde arriba
     }
     show();
   }

@@ -598,10 +598,8 @@ def agent_role(agent: str, folder: Path | None = None) -> str:
     return role_of({"id": agent, "soul": soul, "description": desc})
 
 
-async def assign_task(agent: str, title: str, body: str, opencode_model: str = "", parent: "str | list[str]" = "",
-                      created_by: str = "hmi", project: str = "") -> dict:
-    """Crea la tarea en el kanban. Con proyecto, trabaja en la carpeta (git) del proyecto; sin proyecto,
-    en una carpeta propia de la tarea (~/equipo/<agente>/<título>-<fecha>)."""
+def check_task(agent: str, title: str, body: str, project: str = "", created_by: str = "hmi") -> tuple[str, str, str]:
+    """Si esa tarea se puede crear (el agente existe y está en el proyecto, y dice qué hacer). No crea nada."""
     team_names = sorted(existing_profiles())
     try:
         agent = check_name(agent)
@@ -617,6 +615,53 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
         raise TeamError(T("poné un título para la tarea"))
     if not body:
         raise TeamError(T("describí qué tiene que hacer"))
+    if project:
+        from . import members, projects
+        if not projects.exists(project):
+            raise TeamError(T("no existe el proyecto «{0}» (proyectos: ", project)
+                            + (", ".join(p["slug"] for p in projects.listing()) or "ninguno") + ")")
+        # las tareas de un proyecto son para su equipo (el flujo automático sigue lo que ya está en marcha)
+        if created_by != "flujo" and not members.is_member(project, agent):
+            team = members.of(project)
+            raise TeamError(T("{0} no está en el equipo de «{1}» (", agent, project)
+                            + (T("están: {0}", ', '.join(team)) if team else T("no tiene a nadie")) + T("). El usuario lo suma desde la ficha del proyecto, o pedile permiso y usá `equipo "
+                                                                                                 "proyecto-equipo ") + project + " --sumar " + agent + "`")
+    return agent, title, body
+
+
+async def assign_chain(steps: list[dict], project: str = "", opencode_model: str = "", parent: str = "", progress=None) -> list[dict]:
+    """Tareas en cadena (cada una espera a la anterior): se crean todas o ninguna. Se revisan antes de empezar y,
+    si igual falla una, se borran las que ya se habían creado: volver a intentarlo no deja repetidas."""
+    for x in steps:
+        await asyncio.to_thread(check_task, x["agent"], x["title"], x["body"], project)
+    made: list[dict] = []
+    try:
+        for n, x in enumerate(steps, 1):
+            if progress:
+                await progress(n)
+            r = await assign_task(x["agent"], x["title"], x["body"], opencode_model if n == 1 else "", made[-1]["id"] if made else parent, project=project)
+            made.append(r)
+            if not r["id"] and n < len(steps):
+                raise TeamError(T("Hermes no dijo qué tarea creó"))
+    except Exception:
+        left = [r for r in made if r["id"]]
+        for r in reversed(left):
+            try:
+                await delete_tasks([r["id"]])
+                left.remove(r)
+            except Exception as e:  # noqa: BLE001 — ya arrancó, o Hermes no responde: se dice abajo
+                log.warning("equipo: no pude deshacer la tarea %s: %s", r["id"], e)
+        if left:
+            raise TeamError(T("no se crearon todas. Quedó lo que sigue, miralo en Tareas antes de repetir: {0}", ", ".join(f"«{r['title']}»" for r in left))) from None
+        raise
+    return made
+
+
+async def assign_task(agent: str, title: str, body: str, opencode_model: str = "", parent: "str | list[str]" = "",
+                      created_by: str = "hmi", project: str = "") -> dict:
+    """Crea la tarea en el kanban. Con proyecto, trabaja en la carpeta (git) del proyecto; sin proyecto,
+    en una carpeta propia de la tarea (~/equipo/<agente>/<título>-<fecha>)."""
+    agent, title, body = check_task(agent, title, body, project, created_by)
     if opencode_model:
         from .team import opencode_models
         if opencode_model not in await opencode_models():
@@ -626,18 +671,8 @@ async def assign_task(agent: str, title: str, body: str, opencode_model: str = "
         raise TeamError(T("tarea de origen inválida"))
     if project:
         from . import projects
-        if not projects.exists(project):
-            raise TeamError(T("no existe el proyecto «{0}» (proyectos: ", project)
-                            + (", ".join(p["slug"] for p in projects.listing()) or "ninguno") + ")")
-        # las tareas de un proyecto son para su equipo (el flujo automático sigue lo que ya está en marcha)
         if projects.finished(project):        # algo nuevo para hacer: deja de estar terminado
             projects.set_finished(project, None)
-        from . import members
-        if created_by != "flujo" and not members.is_member(project, agent):
-            team = members.of(project)
-            raise TeamError(T("{0} no está en el equipo de «{1}» (", agent, project)
-                            + (T("están: {0}", ', '.join(team)) if team else T("no tiene a nadie")) + T("). El usuario lo suma desde la ficha del proyecto, o pedile permiso y usá `equipo "
-                                                                                                 "proyecto-equipo ") + project + " --sumar " + agent + "`")
         work = projects.path_of(project)
         body = projects.task_preamble(project) + body
     else:

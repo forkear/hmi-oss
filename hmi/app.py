@@ -1135,7 +1135,7 @@ async def draft_task(client: Client, msg: dict) -> None:
         await client.send({"type": "task_draft", "heard": text.strip()})
     try:
         people = await asyncio.to_thread(team.profiles)
-        agents = [{"id": p["id"], "description": p.get("description") or ""} for p in people if not p.get("main")]
+        agents = [{"id": p["id"], "role": team.role_of(p), "description": p.get("description") or ""} for p in people if not p.get("main")]
         listing = await asyncio.to_thread(projects.listing)
         project = str(msg.get("project") or "")[:60]
         if project and not any(p["slug"] == project for p in listing):
@@ -1425,6 +1425,9 @@ async def project_imported(r: dict, who: list[str], learn: bool) -> str:
     return message
 
 
+_assigned: dict[str, str] = {}        # pedido de asignar ya cumplido → lo que se contestó
+
+
 async def team_do(client: Client, kind: str, msg: dict) -> None:
     """Acciones del panel Equipo (una a la vez). Responde team_done y manda el equipo actualizado."""
     s = lambda k, n=200: str(msg.get(k) or "")[:n]           # noqa: E731
@@ -1462,21 +1465,26 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                 r = await team_requests.resolve(s("id", 40), bool(msg.get("approve")), busy)
                 message = r["message"]
             elif kind == "team_assign":
-                r = await team_actions.assign_task(s("agent", 40), s("title", 200), s("body", 6000),
-                                                   s("model", 200), s("parent", 60), project=s("project", 60))
-                message = T("Tarea asignada a {0}. Empieza en menos de un minuto.", r['agent'])
-                # pasos que siguen cuando termina ("y después que lo revise…"): cada uno espera al anterior
-                then = [x for x in (msg.get("then") or []) if isinstance(x, dict)][:3]
-                prev, chain = r["id"], []
-                for step in then:
-                    if not prev:
-                        break
-                    n = await team_actions.assign_task(str(step.get("agent") or "")[:40], str(step.get("title") or "")[:200],
-                                                       str(step.get("body") or "")[:6000], parent=prev, project=s("project", 60))
-                    prev = n["id"]
-                    chain.append(n["agent"])
-                if chain:
-                    message = T("Tarea asignada a {0}; cuando termine sigue {1}.", r['agent'], T(" y después ").join(chain))
+                key = s("key", 60)                 # el mismo pedido repetido (se cortó la conexión, dos toques) no crea otra vez
+                message = _assigned.get(key, "") if key else ""
+                if not message:
+                    then = [x for x in (msg.get("then") or []) if isinstance(x, dict)][:3]
+                    steps = [{"agent": s("agent", 40), "title": s("title", 200), "body": s("body", 6000)}] + [
+                        {"agent": str(x.get("agent") or "")[:40], "title": str(x.get("title") or "")[:200], "body": str(x.get("body") or "")[:6000]} for x in then]
+
+                    async def progress(n: int) -> None:
+                        try:
+                            await client.send({"type": "team_progress", "action": kind, "n": n, "total": len(steps)})
+                        except Exception:  # noqa: BLE001 — se fue: las tareas se crean igual
+                            log.debug("tareas: nadie mira el avance")
+                    made = await team_actions.assign_chain(steps, s("project", 60), s("model", 200), s("parent", 60), progress)
+                    first, *chain = [agents.label(r["agent"]) for r in made]
+                    message = (T("Tarea asignada a {0}; cuando termine sigue {1}.", first, T(" y después ").join(chain)) if chain
+                               else T("Tarea asignada a {0}. Empieza en menos de un minuto.", first))
+                    if key:
+                        _assigned[key] = message
+                        while len(_assigned) > 100:
+                            _assigned.pop(next(iter(_assigned)))
             elif kind == "team_queue":            # pausar / reanudar toda la cola, o eliminar las pausadas
                 act = s("action", 10)
                 if act not in ("pause", "resume", "delete"):

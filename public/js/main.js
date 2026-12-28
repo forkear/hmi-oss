@@ -895,6 +895,7 @@ function connect() {
     state.lastPong = performance.now();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => ws.readyState === 1 && ws.send('{"type":"ping"}'), 25000);
+    teamView.online();
   };
 
   ws.onclose = (e) => {
@@ -2245,6 +2246,7 @@ function teamNotice(m) {
   return { kind, title, body: body.length > 220 ? `${body.slice(0, 218)}…` : body, meta,
     action: m.task ? { label: T("Ver tarea"), run: () => openTask(m.task) } : null, ms: stuck ? 12000 : 8000 };
 }
+handlers.team_progress = (m) => teamView.onProgress(m);
 handlers.team_done = (m) => {
   if (!teamView.done(m)) toast(m.ok ? m.message : T`No se pudo: ${m.message}`, m.ok ? 3500 : 6000);
 };
