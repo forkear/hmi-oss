@@ -192,7 +192,7 @@ def test_only_inside_the_chosen_folder(host, path):
 def test_browse_shows_the_paths_the_person_knows(tienda):
     r = I.browse("~/codigos")
     assert r["path"] == "/home/ana/codigos" and r["parent"] is None
-    assert r["dirs"] == [{"name": "tienda", "path": "/home/ana/codigos/tienda", "git": True, "tech": ["Django"]}]
+    assert r["dirs"] == [{"name": "tienda", "path": "/home/ana/codigos/tienda", "git": True, "tech": ["Django"], "hmi": False, "slug": ""}]
     (tienda / ".env").write_text("A=1\n")
     (tienda / "nuevo.txt").write_text("1")
     i = I.inspect("/home/ana/codigos/tienda")
@@ -393,3 +393,74 @@ def test_task_copy_cannot_point_git_elsewhere(tienda):
     (wt / ".git").write_text(f"gitdir: {evil / '.git'}\n")            # lo que podría hacer un contenedor
     with pytest.raises(P.ProjectError, match="no es una carpeta normal"):
         P._git(wt, "status")
+
+
+def test_marks_what_is_already_here_and_hmi_itself(tienda):
+    d = tienda.parent / "hmi-oss"
+    (d / "hmi").mkdir(parents=True)
+    (d / "hmi" / "app.py").write_text("")
+    (d / "server.py").write_text("")
+    I.import_folder("tienda")
+    got = {x["name"]: x for x in I.browse("")["dirs"]}
+    assert got["hmi-oss"]["hmi"] and not got["tienda"]["hmi"] and got["tienda"]["slug"] == "tienda"
+    assert I.browse("hmi-oss")["hmi"] and any("HMI" in w for w in I.inspect("hmi-oss")["warnings"])
+    assert I.inspect("tienda")["slug"] == "tienda" and I.inspect("tienda")["size"]["files"] >= 6
+
+
+def test_measuring_a_huge_folder_stops_in_time(tienda):
+    r = I.measure(tienda, limit=-1)
+    assert r["more"] and r["bytes"] > 0
+
+
+@pytest.mark.parametrize("raw,clean", [
+    ("github.com/ana/tienda", "https://github.com/ana/tienda"), (" https://github.com/ana/tienda/tree/main/src ", "https://github.com/ana/tienda"),
+    ("https://www.github.com/ana/tienda.git?tab=readme", "https://github.com/ana/tienda.git"), ("git@github.com:ana/tienda.git", "git@github.com:ana/tienda.git"),
+    ("https://git.example.com/a/b/c", "https://git.example.com/a/b/c")])
+def test_takes_the_address_as_people_copy_it(raw, clean):
+    assert I.clean_url(raw) == clean
+
+
+def _answers(monkeypatch, code, out="", err=""):
+    seen = []
+
+    def fake(path, *args, timeout=90):
+        seen.append((path.name, (P.keys_dir(path.name) / "token").is_file()))
+        return subprocess.CompletedProcess(args, code, out, err)
+    monkeypatch.setattr(P, "_remote_git", fake)
+    return seen
+
+
+def test_check_asks_only_for_what_is_missing(host, monkeypatch):
+    _answers(monkeypatch, 128, err="fatal: could not read Username for 'https://github.com': terminal prompts disabled")
+    assert I.check("github.com/ana/tienda")["need"] == "token"
+    _answers(monkeypatch, 128, err="git@github.com: Permission denied (publickey).")
+    assert I.check("git@github.com:ana/tienda.git")["need"] == "key"
+    _answers(monkeypatch, 128, err="fatal: Could not resolve host: git.example.com")
+    with pytest.raises(P.ProjectError, match="conexión"):
+        I.check("https://git.example.com/a/b")
+    seen = _answers(monkeypatch, 0, "ref: refs/heads/develop\tHEAD\nabc\tHEAD\nabc\trefs/heads/develop\nabc\trefs/heads/otra\n")
+    r = I.check("github.com/ana/tienda", "tok-1")
+    assert r["ok"] and (r["name"], r["branch"], r["branches"]) == ("tienda", "develop", 2) and "tok-1" not in json.dumps(r)
+    slug, had = seen[0]
+    assert had and not (P.keys_dir(slug) / "token").exists() and not (P.root() / I.STAGING / slug).exists()      # no deja nada
+
+
+def test_the_key_follows_the_name_chosen_later(tienda, monkeypatch):
+    url = "git@git.example.com:ana/tienda.git"
+    key = I.clone_key(url)["key"]
+    assert I.clone_key(url)["key"] == key                                            # la misma si se vuelve a pedir
+    real = P._remote_git
+
+    def fake(path, *args, timeout=90):
+        git(path, "remote", "set-url", "origin", str(tienda))
+        return real(path, *args, timeout=timeout)
+    monkeypatch.setattr(P, "_remote_git", fake)
+    steps = []
+    r = I.import_clone(url, name="Otro nombre", step=steps.append)
+    assert P.public_key(r["slug"]) == key and steps == ["bring", "prepare"]
+    assert not P.keys_dir(I._waiting(url)).exists()
+
+
+def test_checking_a_repository_is_for_who_can_import():
+    for k in ("import_check", "project_draft"):
+        assert users.required(k) == users.required("import_clone")

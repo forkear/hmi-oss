@@ -170,9 +170,9 @@ export function installIdeas(TeamView, k) {
     if (!this.subagents.length || !can("meeting_start")) return null;
     const m = this._mt?.data?.kind === "ideas" ? this._mt.data : null, live = !!m && this.meetingActive();
     const wait = !m || live ? 0 : m.proposals.filter((p) => p.status === "pending").length, going = live || wait > 0;
-    return h(`button.tv-card.mt-card${going ? ".is-live" : ""}`, { type: "button", on: { click: () => { if (!going) this._mtForm = null; this.push({ kind: "meeting", project: IDEAS, fresh: !going }); } } },
+    return h(`button.tv-card.mt-card${going ? ".is-live" : ".is-slim"}`, { type: "button", on: { click: () => { if (!going) this._mtForm = null; this.push({ kind: "meeting", project: IDEAS, fresh: !going }); } } },
       h("span.mt-card__ic", { html: svg("people") }),
-      h("span.mt-card__main", h("span.mt-card__title", T("¿Qué hacemos ahora?")), h("span.mt-card__sub", live ? T("El equipo está pensando ideas") : wait ? wait === 1 ? T`1 idea espera tu decisión, hasta el ${until(m.started)}` : T`${wait} ideas esperan tu decisión, hasta el ${until(m.started)}` : T("El equipo te propone proyectos nuevos y vos decidís"))),
+      h("span.mt-card__main", h("span.mt-card__title", T("¿Qué hacemos ahora?")), h("span.mt-card__sub", live ? T("El equipo está pensando ideas") : wait ? wait === 1 ? T`1 idea espera tu decisión, hasta el ${until(m.started)}` : T`${wait} ideas esperan tu decisión, hasta el ${until(m.started)}` : T("Ideas del equipo"))),
       h("span.tv-chev", { html: svg("chev") }));
   };
 }

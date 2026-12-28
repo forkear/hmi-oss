@@ -1168,5 +1168,13 @@
  "Hermes no dijo qué tarea creó": "Hermes didn't say which task it created",
  "no se crearon todas. Quedó lo que sigue, miralo en Tareas antes de repetir: {0}": "not all of them were created. These remain, check them in Tasks before trying again: {0}",
  "este proyecto no tiene a nadie en su equipo: sumá a alguien desde su ficha": "this project has nobody on its team: add someone from its page",
- "las reuniones son de un proyecto: elegí cuál": "meetings belong to a project: choose which one"
+ "las reuniones son de un proyecto: elegí cuál": "meetings belong to a project: choose which one",
+ "Es demasiado grande para importarla (más de {0} GB o {1} archivos).": "It’s too big to import (over {0} GB or {1} files).",
+ "No se puede entrar: o es privado, o la dirección no es esa. Si es privado, hace falta un token.": "Can’t get in: either it’s private or the address is wrong. If it’s private, it needs a token.",
+ "no pude consultarlo ({0})": "I couldn’t reach it ({0})",
+ "no entendí qué proyecto armar: probá contarlo de nuevo": "I didn’t understand what project to set up: try describing it again",
+ "Con ese token no se puede entrar: puede haber vencido o no tener permiso sobre este repositorio.": "That token doesn’t work: it may have expired or lack permission on this repository.",
+ "contá qué proyecto querés hacer": "say what project you want to make",
+ "El servidor todavía no acepta la clave de este proyecto.": "The server doesn’t accept this project’s key yet.",
+ "Es el código de la HMI. Podés importarlo, pero los cambios del equipo no se aplican a la que estás usando.": "This is HMI’s own code. You can import it, but the team’s changes won’t apply to the one you’re using."
 }

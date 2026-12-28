@@ -17,6 +17,7 @@ y no en el proyecto: los agentes pueden escribir en su .git/config y podrían ap
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -27,6 +28,7 @@ import stat
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from .i18n import T
@@ -36,6 +38,7 @@ from .projects import ProjectError
 
 log = logging.getLogger("hmi.import")
 
+Step = Callable[[str], None]         # avisa en qué va: "bring" (traer el código) · "prepare" (preparar la copia)
 WORK = "hmi"                         # la rama del equipo
 STAGING = ".importando"              # se arma acá y recién completo pasa a ser un proyecto
 REGENERATED = {"venv", ".venv", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox",
@@ -142,6 +145,17 @@ def _roots() -> tuple[Path, Path] | None:
     return host, Path(settings.import_mount) if settings.import_mount else host
 
 
+def is_hmi(d: Path) -> bool:
+    """¿Es el código de la propia HMI? No se ofrece como proyecto: el equipo terminaría cambiando el sistema en el que vive."""
+    return (d / "hmi" / "app.py").is_file() and (d / "server.py").is_file()
+
+
+def _already() -> dict[str, str]:
+    """Carpetas que ya se importaron → su proyecto."""
+    return {r["source"]: slug for slug, r in _load().items()
+            if isinstance(r, dict) and r.get("from") == "carpeta" and r.get("source") and projects.exists(slug)}
+
+
 def import_root() -> str:
     r = _roots()
     return str(r[0]) if r and r[1].is_dir() else ""
@@ -186,7 +200,7 @@ def browse(text: str = "") -> dict:
     """Las carpetas que hay adentro, para elegir. Marca las que parecen un proyecto."""
     here = resolve(text)
     top = _roots()[1].resolve()
-    dirs = []
+    dirs, already = [], _already()
     try:
         entries = sorted(os.scandir(here), key=lambda e: e.name.lower())
     except OSError:
@@ -197,11 +211,29 @@ def browse(text: str = "") -> dict:
                 continue
             d = Path(e.path)
             git = (d / ".git").exists()
-            dirs.append({"name": e.name, "path": _host_path(d), "git": git, "tech": technologies(d) if git or _looks(d) else []})
+            dirs.append({"name": e.name, "path": _host_path(d), "git": git, "tech": technologies(d) if git or _looks(d) else [],
+                         "hmi": is_hmi(d), "slug": already.get(_host_path(d), "")})
         except OSError:
             continue
     return {"path": _host_path(here), "parent": _host_path(here.parent) if here != top else None,
-            "git": (here / ".git").exists(), "tech": technologies(here), "dirs": dirs[:300]}
+            "git": (here / ".git").exists(), "tech": technologies(here), "hmi": is_hmi(here), "dirs": dirs[:300]}
+
+
+def measure(src: Path, limit: float = 2.5) -> dict:
+    """Cuánto se va a copiar. En una carpeta enorme corta a tiempo y dice que es más."""
+    files = size = 0
+    end = time.monotonic() + limit
+    for base, dirs, names in os.walk(src):
+        dirs[:] = [d for d in dirs if d not in REGENERATED and d != ".git"]
+        for n in names:
+            try:
+                size += os.lstat(os.path.join(base, n)).st_size
+            except OSError:
+                continue
+            files += 1
+        if time.monotonic() > end:
+            return {"files": files, "bytes": size, "more": True}
+    return {"files": files, "bytes": size, "more": False}
 
 
 def _looks(d: Path) -> bool:
@@ -351,7 +383,12 @@ def inspect(text: str) -> dict:
         raise ProjectError(T("elegí la carpeta de un proyecto, no la que los contiene a todos"))
     git = _src_is_git(src)
     out = {"path": _host_path(src), "name": src.name, "git": git, "tech": technologies(src), "env": env_names(src),
-           "preview": bool(detect(src)[0]), "branch": "", "commits": 0, "pending": 0, "warnings": []}
+           "preview": bool(detect(src)[0]), "branch": "", "commits": 0, "pending": 0, "warnings": [],
+           "size": measure(src), "slug": _already().get(_host_path(src), "")}
+    if is_hmi(src):
+        out["warnings"].append(T("Es el código de la HMI. Podés importarlo, pero los cambios del equipo no se aplican a la que estás usando."))
+    if out["size"]["files"] > MAX_FILES or out["size"]["bytes"] > MAX_BYTES:
+        out["warnings"].append(T("Es demasiado grande para importarla (más de {0} GB o {1} archivos).", MAX_BYTES // 1024**3, MAX_FILES))
     if git:
         out["branch"] = _src_git(src, "symbolic-ref", "--short", "-q", "HEAD").stdout.strip()
         n = _src_git(src, "rev-list", "--count", "HEAD").stdout.strip()
@@ -587,7 +624,7 @@ def _name(text: str, default: str) -> str:
     return (re.sub(r"[\s#]+", " ", text or "").strip() or default)[:80]
 
 
-def import_folder(text: str, name: str = "", objective: str = "", with_env: bool = True) -> dict:
+def import_folder(text: str, name: str = "", objective: str = "", with_env: bool = True, step: Step = lambda s: None) -> dict:
     """Copia una carpeta de esta máquina (con su historial y también lo que no se guardó en git)."""
     src = resolve(text)
     if src == _roots()[1].resolve():
@@ -597,6 +634,7 @@ def import_folder(text: str, name: str = "", objective: str = "", with_env: bool
     if not _lock.acquire(blocking=False):
         raise ProjectError(T("ya se está importando otro proyecto: esperá a que termine"))
     try:
+        step("bring")
         git = _src_is_git(src)
         if _uses_lfs(src):
             raise ProjectError(T("el proyecto usa Git LFS: todavía no se puede importar desde la carpeta"))
@@ -624,6 +662,7 @@ def import_folder(text: str, name: str = "", objective: str = "", with_env: bool
             _g(dest, "symbolic-ref", "HEAD", f"refs/heads/{base}")
             _g(dest, "add", "-A")
             _g(dest, "commit", "-q", "--allow-empty", "-m", "Estado al importar")
+        step("prepare")
         r = _finish(dest, slug, name, base, objective, {"from": "carpeta", "source": _host_path(src), "git": bool(head)})
         return {**r, "report": rep}
     except (OSError, subprocess.SubprocessError, gitsafe.UnsafeRepo) as e:
@@ -638,21 +677,81 @@ def repo_name(url: str) -> str:
     return re.sub(r"\.git$", "", re.split(r"[/:]", (url or "").strip().rstrip("/"))[-1])
 
 
-def clone_key(url: str, name: str = "") -> dict:
-    """La clave SSH del proyecto que se va a clonar: se carga en el repositorio antes de importarlo."""
-    slug = _free(_name(name, repo_name(url)))
-    return {"slug": slug, "key": projects.public_key(slug) or projects.generate_key(slug, pending=True),
-            "service": projects.service_of(url)}
-
-
-def import_clone(url: str, name: str = "", objective: str = "", token: str = "", env: str = "") -> dict:
-    """Clona un repositorio (https con token si es privado, o ssh con la clave del proyecto)."""
+def clean_url(url: str) -> str:
+    """La dirección como la copia la gente (del navegador, sin https, con /tree/main…) → la que entiende git."""
     url = (url or "").strip()
+    if re.match(r"^(www\.)?(github|gitlab|bitbucket|codeberg)\.(com|org)/", url, re.I):
+        url = "https://" + url
+    m = re.match(r"^https?://(?:www\.)?(github\.com|codeberg\.org)/([\w.-]+)/([\w.-]+)(?:[/?#].*)?$", url, re.I)
+    url = f"https://{m[1].lower()}/{m[2]}/{m[3]}" if m else url
     if re.match(r"^https://[^/]*@", url):
         raise ProjectError(T("la dirección trae una clave adentro: ponela sin clave y cargá el token en su campo"))
     if not projects.REMOTE_URL.match(url):
         raise ProjectError(T("no reconozco esa dirección: usá https://github.com/usuario/repo.git o "
                              "git@github.com:usuario/repo.git"))
+    return url
+
+
+def _waiting(url: str) -> str:
+    """Dónde se guarda la clave de una dirección mientras no hay proyecto: no depende del nombre, que se elige después."""
+    return "importar-" + hashlib.sha256(url.encode()).hexdigest()[:12]
+
+
+def _adopt_key(url: str, slug: str) -> None:
+    """La clave que se generó para esa dirección pasa a ser la del proyecto."""
+    src, dest = projects.keys_dir(_waiting(url)), projects.keys_dir(slug)
+    if (src / "id_ed25519").is_file():
+        dest.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for f in ("id_ed25519", "id_ed25519.pub"):
+            shutil.copy2(src / f, dest / f)
+
+
+def check(url: str, token: str = "") -> dict:
+    """¿Se puede entrar a ese repositorio? No trae nada: solo pregunta. `need`: lo que falta para entrar (token o key)."""
+    url = clean_url(url)
+    slug = _waiting(url)
+    https = url.startswith("https://")
+    try:
+        if token and https:
+            projects.set_token(slug, token, pending=True)
+        dest = _stage(slug)
+        _g(dest, "remote", "add", "origin", url)
+        r = projects._remote_git(dest, "ls-remote", "--symref", "origin", "HEAD", "refs/heads/*", timeout=40)
+    except subprocess.TimeoutExpired:
+        raise ProjectError(T("el servidor tardó demasiado en responder")) from None
+    except (OSError, subprocess.SubprocessError) as e:
+        raise ProjectError(T("no pude consultarlo ({0})", type(e).__name__)) from None
+    finally:
+        (projects.keys_dir(slug) / "token").unlink(missing_ok=True)
+        shutil.rmtree(projects.root() / STAGING / slug, ignore_errors=True)
+    if r.returncode != 0:
+        text = r.stderr or ""
+        if https and re.search(r"Authentication failed|could not read Username|error: 40[13]|not found", text, re.I):
+            return {"ok": False, "url": url, "need": "token", "message":
+                    T("Con ese token no se puede entrar: puede haber vencido o no tener permiso sobre este repositorio.") if token else
+                    T("No se puede entrar: o es privado, o la dirección no es esa. Si es privado, hace falta un token.")}
+        if not https and "Permission denied" in text:
+            return {"ok": False, "url": url, "need": "key", "message": T("El servidor todavía no acepta la clave de este proyecto.")}
+        raise ProjectError(projects._remote_error(r))
+    heads = re.findall(r"\srefs/heads/(\S+)$", r.stdout, re.M)
+    if not heads:
+        raise ProjectError(T("ese repositorio está vacío: creá un proyecto nuevo y poné ahí su dirección"))
+    m = re.search(r"^ref: refs/heads/(\S+)\s+HEAD", r.stdout, re.M)
+    return {"ok": True, "url": url, "name": repo_name(url), "branches": len(heads),
+            "branch": m[1] if m and m[1] in heads else next((b for b in ("main", "master") if b in heads), heads[0])}
+
+
+def clone_key(url: str) -> dict:
+    """La clave SSH del proyecto que se va a clonar: se carga en el repositorio antes de importarlo."""
+    url = clean_url(url)
+    slug = _waiting(url)
+    return {"key": projects.public_key(slug) or projects.generate_key(slug, pending=True),
+            "service": projects.service_of(url)}
+
+
+def import_clone(url: str, name: str = "", objective: str = "", token: str = "", env: str = "", step: Step = lambda s: None) -> dict:
+    """Clona un repositorio (https con token si es privado, o ssh con la clave del proyecto)."""
+    url = clean_url(url)
     if len(env) > MAX_ENV:
         raise ProjectError(T("ese .env es demasiado grande"))
     name = _name(name, repo_name(url))
@@ -661,8 +760,10 @@ def import_clone(url: str, name: str = "", objective: str = "", token: str = "",
         raise ProjectError(T("ya se está importando otro proyecto: esperá a que termine"))
     done = False
     try:
+        step("bring")
         if token:
             projects.set_token(slug, token, pending=True)
+        _adopt_key(url, slug)
         dest = _stage(slug)
         _g(dest, "remote", "add", "origin", url)
         r = projects._remote_git(dest, "ls-remote", "--symref", "origin", "HEAD", timeout=60)
@@ -679,8 +780,10 @@ def import_clone(url: str, name: str = "", objective: str = "", token: str = "",
         _g(dest, "switch", "-q", "-c", base, "--track", f"origin/{base}")
         if env.strip():
             _write_env(dest, env)
+        step("prepare")
         out = _finish(dest, slug, name, base, objective, {"from": "git", "source": url, "git": True})
         done = True
+        shutil.rmtree(projects.keys_dir(_waiting(url)), ignore_errors=True)
         warn = [T("Usa Git LFS: los archivos grandes quedan como punteros.")] if _uses_lfs(projects.path_of(slug)) else []
         return {**out, "report": {"warnings": warn}}
     except subprocess.TimeoutExpired:
@@ -690,8 +793,8 @@ def import_clone(url: str, name: str = "", objective: str = "", token: str = "",
         raise ProjectError(T("no pude clonarlo ({0})", type(e).__name__)) from None
     finally:
         shutil.rmtree(projects.root() / STAGING / slug, ignore_errors=True)
-        if token and not done:                             # la clave SSH se conserva para reintentar; el token no
-            (projects.keys_dir(slug) / "token").unlink(missing_ok=True)
+        if not done:                                       # la clave SSH de la dirección se conserva para reintentar; lo demás no
+            shutil.rmtree(projects.keys_dir(slug), ignore_errors=True)
         _lock.release()
 
 

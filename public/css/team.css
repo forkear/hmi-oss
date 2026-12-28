@@ -1464,3 +1464,53 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 /* lista de proyectos: compacta, y con buscador */
 .tv-seg[hidden] { display: none; }
 .tv-find { width: 100%; min-height: 44px; }
+
+/* proyectos (projects.js): lista, nuevo e importar */
+.mt-card.is-slim { padding-block: 8px; }
+.mt-card.is-slim .mt-card__ic { width: 30px; height: 30px; }
+.mt-card.is-slim .mt-card__main { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex-direction: row; }
+.mt-card.is-slim .mt-card__title { flex: none; }
+.mt-card.is-slim .mt-card__sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.tv-chip--wait { color: var(--yel); border-color: rgba(252, 238, 10, 0.45); background: rgba(252, 238, 10, 0.1); }
+.tv-prj__top .tv-chip { flex: none; }
+.tv-ways { display: grid; justify-items: center; gap: 2px; }
+.tv-ways .tv-link { min-height: 44px; }
+.tv-kind { display: grid; gap: 10px; }
+.tv-kind__on { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--stroke); border-radius: var(--r); background: var(--surface); }
+.tv-kind__on > span { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.tv-kind__on b { color: #fff; font: 600 15px var(--font); }
+.tv-kind__on small { color: #8a9bb9; font-size: 13px; line-height: 1.4; }
+.tv-kind__on .tv-link { flex: none; min-height: 44px; }
+.im-lead h3 { margin: 0 0 4px; font: 600 19px/1.3 var(--font); color: #fff; }
+.im-lead p { margin: 0; }
+.im-src { display: flex; align-items: center; gap: 14px; width: 100%; padding: 18px 16px; text-align: left; color: var(--text); }
+.im-src__i { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid rgba(0, 240, 255, 0.35); border-radius: 12px; color: var(--cyan); background: rgba(0, 240, 255, 0.07); }
+.im-src__i svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; }
+.im-src__txt, .im-dir__txt { flex: 1; min-width: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.im-src b { color: #fff; font: 600 16px/1.3 var(--font); }
+.im-src small { color: #8a9bb9; font-size: 13.5px; line-height: 1.4; }
+.im-lists { display: grid; gap: 16px; }
+.im-row { display: flex; gap: 8px; align-items: stretch; }
+.im-row .tv-icon { flex: none; width: 46px; height: auto; }
+.im-dir { flex: 1; min-width: 0; width: 100%; display: flex; align-items: center; gap: 12px; padding: 11px 14px; min-height: 48px; text-align: left; color: var(--text); }
+.im-dir b { color: #fff; font: 600 15px var(--font); }
+.im-dir small { color: #8a9bb9; font-size: 12.5px; }
+.im-dir .tv-chip { flex: none; }
+.im-dir__i { display: inline-flex; color: var(--cyan); }
+.im-dir[aria-busy="true"] .tv-chev { visibility: hidden; }
+.im-dir[aria-busy="true"]::after { content: ""; flex: none; width: 16px; height: 16px; border: 2px solid var(--cyan); border-right-color: transparent; border-radius: 50%; animation: tv-spin 0.8s linear infinite; }
+.im-card { display: grid; gap: 6px; padding: 14px; }
+.im-card p { margin: 0; }
+.im-card > b { color: #fff; font: 600 17px var(--font); overflow-wrap: anywhere; }
+.im-safe { display: flex; gap: 8px; color: #b8f5cf; font-size: 14px; line-height: 1.4; }
+.im-safe i { font-style: normal; color: var(--ok, #39ff88); }
+.im-go { display: grid; gap: 14px; padding: 18px 16px; }
+.im-go > b { color: #fff; font: 600 17px var(--font); overflow-wrap: anywhere; }
+.im-go p { margin: 0; }
+.im-go ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.im-go li { display: flex; align-items: center; gap: 12px; color: #7f8fad; }
+.im-go li i { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid currentColor; border-radius: 50%; font: 700 11px var(--font); }
+.im-go li.is-done { color: #b8f5cf; }
+.im-go li.is-now { color: #fff; }
+.im-go li.is-now i { border-color: var(--cyan); border-right-color: transparent; animation: tv-spin 0.8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .im-go li.is-now i, .im-dir[aria-busy="true"]::after { animation-duration: 3s; } }

@@ -44,7 +44,7 @@ from .runtime import (Client, context_info, current_user, forgetter, health, hea
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
 from . import agents, app_update, bench, cleanup, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
-from . import task_draft
+from . import project_draft, task_draft
 from .nodes import NodeError, short_model as nodes_short
 from .vision import VisionError
 from .turn import parse_image, shot_id, start_turn
@@ -556,6 +556,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(handle_voice(client, msg))
             elif kind == "task_draft":
                 asyncio.create_task(draft_task(client, msg))
+            elif kind == "project_draft":
+                asyncio.create_task(draft_project(client, msg))
             elif kind == "stop":
                 if hub.turn and hub.turn.task:
                     hub.turn.task.cancel()
@@ -1112,8 +1114,8 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
     raise team_actions.TeamError(T("acción desconocida"))
 
 
-async def draft_task(client: Client, msg: dict) -> None:
-    """Tarea dictada (voz o texto) → borrador para revisar en el formulario. No crea nada."""
+async def told(client: Client, kind: str, msg: dict) -> str | None:
+    """Lo que la persona contó, escrito o hablado (se transcribe y se le muestra). None = no se pudo, y ya se le avisó."""
     text = str(msg.get("text") or "")[:3000]
     if msg.get("data"):
         try:
@@ -1121,21 +1123,46 @@ async def draft_task(client: Client, msg: dict) -> None:
         except ValueError:
             audio = b""
         if not audio or len(audio) > settings.max_audio_bytes:
-            await client.send({"type": "task_draft", "error": T("Audio inválido o demasiado largo.")})
-            return
+            await client.send({"type": kind, "error": T("Audio inválido o demasiado largo.")})
+            return None
         try:
             text = await stt.transcribe(audio, str(msg.get("mime") or "audio/webm"))
         except Exception as e:  # noqa: BLE001 — remoto y local fallaron
-            log.error("Whisper (tarea dictada): %s", type(e).__name__)
-            await client.send({"type": "task_draft", "error": T("No pude transcribir el audio.")})
-            return
+            log.error("Whisper (%s): %s", kind, type(e).__name__)
+            await client.send({"type": kind, "error": T("No pude transcribir el audio.")})
+            return None
         if is_noise_transcript(text):
-            await client.send({"type": "task_draft", "error": T("No se escuchó nada: probá de nuevo más cerca del micrófono.")})
-            return
-        await client.send({"type": "task_draft", "heard": text.strip()})
+            await client.send({"type": kind, "error": T("No se escuchó nada: probá de nuevo más cerca del micrófono.")})
+            return None
+        await client.send({"type": kind, "heard": text.strip()})
+    return text
+
+
+def crew_for_drafts() -> list[dict]:
+    return [{"id": p["id"], "role": team.role_of(p), "description": p.get("description") or ""} for p in team.profiles() if not p.get("main")]
+
+
+async def draft_project(client: Client, msg: dict) -> None:
+    """Un proyecto contado con palabras → nombre, tipo, rumbo y equipo para revisar. No crea nada."""
+    text = await told(client, "project_draft", msg)
+    if text is None:
+        return
     try:
-        people = await asyncio.to_thread(team.profiles)
-        agents = [{"id": p["id"], "role": team.role_of(p), "description": p.get("description") or ""} for p in people if not p.get("main")]
+        names = [p["name"] for p in await asyncio.to_thread(projects.listing)]
+        draft = await project_draft.draft(text, await asyncio.to_thread(crew_for_drafts), names)
+    except task_draft.DraftError as e:
+        await client.send({"type": "project_draft", "text": text, "error": str(e)})
+        return
+    await client.send({"type": "project_draft", "text": text, "draft": draft})
+
+
+async def draft_task(client: Client, msg: dict) -> None:
+    """Tarea dictada (voz o texto) → borrador para revisar en el formulario. No crea nada."""
+    text = await told(client, "task_draft", msg)
+    if text is None:
+        return
+    try:
+        agents = await asyncio.to_thread(crew_for_drafts)
         listing = await asyncio.to_thread(projects.listing)
         project = str(msg.get("project") or "")[:60]
         if project and not any(p["slug"] == project for p in listing):
@@ -1385,15 +1412,22 @@ async def project_importing(client: Client, kind: str, msg: dict) -> None:
         elif kind == "import_inspect":
             await client.send({"type": "import_inspect", **await asyncio.to_thread(project_import.inspect, s("path", 1000))})
         elif kind == "import_key":
-            await client.send({"type": "import_key", **await asyncio.to_thread(project_import.clone_key, s("url", 400), s("name", 80))})
+            await client.send({"type": "import_key", **await asyncio.to_thread(project_import.clone_key, s("url", 400))})
+        elif kind == "import_check":
+            await client.send({"type": "import_check", **await asyncio.to_thread(project_import.check, s("url", 400), s("token", 400))})
         elif kind in ("import_folder", "import_clone"):
             who = [str(x)[:40] for x in (msg.get("members") or []) if isinstance(x, str)][:20]
+            loop = asyncio.get_running_loop()
+
+            def step(name: str) -> None:              # se llama desde el hilo que copia
+                asyncio.run_coroutine_threadsafe(client.send({"type": "import_step", "step": name}), loop)
             if kind == "import_folder":
                 r = await asyncio.to_thread(project_import.import_folder, s("path", 1000), s("name", 80), s("objective", 1000),
-                                            msg.get("env") is not False)
+                                            msg.get("env") is not False, step)
             else:
                 r = await asyncio.to_thread(project_import.import_clone, s("url", 400), s("name", 80), s("objective", 1000),
-                                            s("token", 400), s("env", project_import.MAX_ENV + 1))
+                                            s("token", 400), s("env", project_import.MAX_ENV + 1), step)
+            step("team")
             message = await project_imported(r, who, msg.get("learn") is not False)
             await client.send({"type": "import_done", "ok": True, "slug": r["slug"], "message": message, "report": r["report"]})
             await hub.broadcast(await asyncio.to_thread(team.message))
@@ -1517,6 +1551,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                     except rumbo.RumboError as e:
                         log.warning("rumbo del proyecto nuevo: %s", e)
                 asyncio.create_task(asyncio.to_thread(project_memory.project_created, r["name"], r["slug"], s("description", 1000)))
+                done_id = r["slug"]
                 message = T("Proyecto «{0}» creado.", r['name'])
             else:
                 message = await team_actions.task_action(s("id", 60), s("action", 20), s("text", 2000))

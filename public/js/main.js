@@ -2109,7 +2109,7 @@ handlers.team_summary = (m) => {
   document.querySelector('.nav__btn[data-section="team"]').setAttribute("aria-label", label);
 };
 handlers.team = (m) => teamView.update(m);
-handlers.task_draft = (m) => teamView.onDraft(m);
+handlers.task_draft = handlers.project_draft = (m) => teamView.onDraft(m);
 
 // ---------------------------------------------------------------- Estado del sistema
 const pulseViews = {};       // "map" (las dos animaciones, con Three.js) y "dash" (el tablero): cada una se carga al usarla
@@ -2263,7 +2263,7 @@ handlers.opencode_saved = (m) => { toast(T`OpenCode ahora usa ${m.model}.`); sen
 handlers.opencode_test = (m) => teamView.ocTested(m);
 
 handlers.help = (m) => teamView.setHelp(m);
-for (const k of ["import_options", "import_browse", "import_inspect", "import_key", "import_done"]) handlers[k] = (m) => teamView.onImport(m);
+for (const k of ["import_options", "import_browse", "import_inspect", "import_key", "import_check", "import_step", "import_done"]) handlers[k] = (m) => teamView.onImport(m);
 handlers.skills = (m) => teamView.setSkills(m);
 handlers.skill_view = (m) => teamView.setSkill(m);
 handlers.skill_found = (m) => teamView.skillsFound(m);

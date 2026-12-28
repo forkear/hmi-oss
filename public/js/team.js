@@ -18,6 +18,7 @@ import { installSkills } from "./skills.js";
 import { installVoices } from "./voices.js";
 import { installUsage } from "./usage.js";
 import { installCrew } from "./crew.js";
+import { installProjects } from "./projects.js";
 import { installModelTrack } from "./modeltrack.js";
 import { installSettings } from "./settings.js";
 import { can, applyNeeds } from "./perms.js";
@@ -280,7 +281,7 @@ export class TeamView {
   /** Volvió la conexión: lo que había quedado a mitad de camino se retoma o se suelta. */
   online() {
     if (this.assigning) return this.d.send(this.assigning);           // misma clave: si ya se había creado, solo lo confirma
-    if (this.drafting === "thinking") { this.drafting = null; this.d.toast(T("Se cortó la conexión mientras se armaba la tarea: probá de nuevo."), 5000); }
+    if (this.drafting === "thinking") { this.drafting = null; this.d.toast(T("Se cortó la conexión mientras se armaba: probá de nuevo."), 5000); }
     this._wait = null; this.busy = false; this.prjBusy = null;
     this._soft();
   }
@@ -531,6 +532,7 @@ export class TeamView {
       } else if (s.kind === "form" && s.form !== "task") {
         this.drafts.delete(`form:${s.form}`);
         this.stack.pop();
+        if (m.action === "team_project" && m.id) { this.projTab = "active"; this.push({ kind: "project", id: m.id }); }
       }
       if (s.kind === "task" && m.action === "team_task") this.drafts.delete(`task:${s.id}`);
       if (s.kind === "task" && m.action === "team_task" && this.reassign === s.id) this.d.send({ type: "team_task_detail", id: s.id });
@@ -919,197 +921,6 @@ export class TeamView {
     const mine = this.projectTasks(slug);
     return { active: mine.filter((t) => ACTIVE.has(t.status)).length, done: mine.filter((t) => t.status === "done").length,
       working: mine.some((t) => WORKING.has(t.status)) };
-  }
-
-  vProjects() {
-    if (!this.data) return { title: T("Proyectos"), body: skeleton("tabs", 1, "cards", 5) };
-    const all = this.data?.projects || [];
-    const archived = all.filter((p) => p.archived);
-    const show = this.projArchived ? archived : all.filter((p) => !p.archived);
-    const seg = h("div.tv-seg", { role: "tablist" }, [[false, T`Activos ${all.length - archived.length}`], [true, T`Archivados${archived.length ? ` ${archived.length}` : ""}`]]
-      .map(([val, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(!!this.projArchived === val),
-        on: { click: () => { this.projArchived = val; this.renderTab(); } } }, label)));
-    const row = (p) => {
-      const st = this.projectStats(p.slug);
-      const meta = [st.active ? `${st.active} ${st.active === 1 ? T("activa") : T("activas")}` : null, `${st.done} ${st.done === 1 ? T("hecha") : T("hechas")}`, ago(p.updated)]
-        .filter(Boolean).join(" · ");
-      return h(`div.tv-prj${st.working ? ".is-working" : ""}`,
-        h("button.tv-prj__tap", { type: "button", on: { click: () => this.push({ kind: "project", id: p.slug }) } },
-          h("span.tv-prj__top", h("span.tv-prj__name", p.name), st.working ? h("span.tv-chip.tv-chip--run", T("trabajando"))
-            : p.finished ? h("span.tv-chip.tv-chip--done", T("terminado")) : null,
-            p.archived && this.projFind ? h("span.tv-chip", T("archivado")) : null,
-            p.remote ? h("span.tv-prj__git", { title: T("Tiene repositorio remoto"), html: svg("upload") }) : null),
-          p.description ? h("span.tv-prj__desc", p.description) : null,
-          h("span.tv-prj__meta", meta)));
-    };
-    // el buscador filtra mientras se escribe, sin redibujar la pantalla; busca también en los archivados
-    const list = h("div");
-    const fill = () => {
-      const words = this._fold(this.projFind || "").split(/\s+/).filter(Boolean);
-      const found = words.length ? all.filter((p) => { const t = this._fold(`${p.name} ${p.slug} ${p.description || ""}`); return words.every((w) => t.includes(w)); }) : show;
-      const named = (p) => this._fold(p.name).includes(words[0] || "");
-      if (words.length) found.sort((x, y) => named(y) - named(x));                 // primero los que lo tienen en el nombre
-      seg.hidden = !!words.length;
-      list.replaceChildren(found.length ? h("div.tv-list.tv-prjs", found.map(row))
-        : this.empty(words.length ? T`Ningún proyecto coincide con «${this.projFind.trim()}».` : this.projArchived ? T("No hay proyectos archivados. Se archivan desde Ajustes de cada proyecto.") : T("Todos los proyectos están archivados.")));
-    };
-    const find = h("input.tv-input.tv-find", { type: "search", "data-keep": "projects", value: this.projFind || "", placeholder: T("Buscar un proyecto…"), "aria-label": T("Buscar un proyecto…"), autocomplete: "off", enterkeyhint: "search",
-      on: { input: (e) => { this.projFind = e.target.value; fill(); }, keydown: (e) => { if (e.key === "Enter") e.target.blur(); } } });
-    if (all.length) fill();
-    return {
-      title: T("Proyectos"), sub: all.length ? T`${all.length} en ~/equipo/proyectos` : null,
-      body: [
-        this.projArchived ? null : this.ideasLink(),
-        this.meetingCard(),
-        all.length ? find : null,
-        all.length ? seg : null,
-        all.length ? list
-          : this.empty(T("Todavía no hay proyectos. Un proyecto es una carpeta con git donde trabajan todas sus tareas."),
-            h("div.tv-actions",
-              this.btn(h("span", { html: T`${svg("plus")} Crear el primero` }), "tv-btn--add", () => this.form("project"), { needs: "team_project" }),
-              this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "", () => this.openImport(), { needs: "import_clone" }))),
-        all.length && !this.projArchived ? this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "tv-btn--wide", () => this.openImport(), { needs: "import_clone" }) : null,
-      ],
-      action: all.length ? this.addBtn(T("Nuevo proyecto"), () => this.form("project"), "team_project") : null,
-    };
-  }
-
-  // ------------------------------------------------------------ Importar un proyecto que ya existe
-  openImport() {
-    this.imp = { mode: can("import_folder") ? "folder" : "clone" };
-    this.d.send({ type: "import_options" });
-    if (can("import_folder")) this.d.send({ type: "import_browse", path: "" });
-    this.drafts.set("form:import", { name: "", objective: "", members: [], url: "", token: "", env: "", withEnv: true, learn: true });
-    this.push({ kind: "form", form: "import" });
-  }
-
-  onImport(m) {
-    const imp = (this.imp ??= { mode: "clone" });
-    if (m.type === "import_options") { imp.root = m.root; imp.cloud = m.cloud || []; if (!m.root && imp.mode === "folder" && !imp.dirs) imp.noRoot = true; }
-    if (m.type === "import_browse") { imp.dirs = m; imp.found = null; imp.loading = false; }
-    if (m.type === "import_inspect") {
-      imp.found = m;
-      imp.loading = false;
-      const st = this.drafts.get("form:import");
-      if (st) st.name = m.name;
-    }
-    if (m.type === "import_key") { imp.key = m; imp.loading = false; }
-    if (m.type === "import_done") {
-      imp.loading = false;
-      if (!m.ok) {
-        if (m.step === "import_browse" && !imp.dirs) imp.noRoot = m.message;      // sin carpeta configurada: lo dice la pantalla
-        else this.d.toast(m.message, 7000);
-        imp.busy = false;
-      } else {
-        const r = m.report || {};
-        const left = [r.keys?.length ? T`no copié ${r.keys.length === 1 ? T("una clave privada") : T`${r.keys.length} claves privadas`} (${r.keys.slice(0, 3).join(", ")})` : "",
-          r.skipped?.length ? T`${r.skipped.length} ${r.skipped.length === 1 ? T("elemento quedó") : T("elementos quedaron")} afuera (${r.skipped.slice(0, 3).join(", ")})` : "",
-          r.big?.length ? T`${r.big.length} ${r.big.length === 1 ? T("archivo pesado está") : T("archivos pesados están")} en la copia pero no en git` : "", ...(r.warnings || [])].filter(Boolean);
-        this.d.toast(m.message + (left.length ? T` Ojo: ${left.join("; ")}.` : ""), left.length ? 12000 : 7000);
-        this.drafts.delete("form:import");
-        this.imp = null;
-        if (this.screen.kind === "form" && this.screen.form === "import") { this.stack.pop(); this.push({ kind: "project", id: m.slug }); return; }
-      }
-    }
-    if (this.screen.kind === "form" && this.screen.form === "import") this.render();
-  }
-
-  /** El camino desde la carpeta permitida hasta donde se está: [nombre, ruta, ¿es la actual?]. */
-  importCrumbs(root, path) {
-    const top = root && (path === root || path.startsWith(`${root}/`)) ? root : path;
-    const parts = path.slice(top.length).split("/").filter(Boolean);
-    return [top, ...parts.map((_, i) => `${top}/${parts.slice(0, i + 1).join("/")}`)].map((p, i, all) => [p.split("/").pop() || "/", p, i === all.length - 1]);
-  }
-
-  vImport(st) {
-    const imp = (this.imp ??= { mode: "clone" });
-    const redraw = () => { this.drafts.set("form:import", st); this.render(); };
-    const field = (label, ctl, hint) => h("label.tv-field", h("span.tv-field__label", label), ctl, hint ? h("p.tv-hint", hint) : null);
-    const ask = (msg) => { imp.loading = true; this.d.send(msg); this.render(); };
-    const folder = imp.mode === "folder";
-    const seg = can("import_folder") ? h("div.tv-seg", { role: "tablist" }, [["folder", T("Carpeta de esta máquina")], ["clone", T("Repositorio Git")]].map(([id, label]) =>
-      h("button", { type: "button", role: "tab", "aria-selected": String(imp.mode === id), disabled: !!imp.busy, on: { click: () => { imp.mode = id; this.drafts.set("form:import", st); this.renderTab(); } } }, label))) : null;
-    const out = [seg];
-    let ready = false;
-    if (folder) {
-      const d = imp.dirs, f = imp.found;
-      if (imp.noRoot || (!d && imp.root === "")) {
-        out.push(this.section(T("Falta elegir de dónde"),
-          h("p.tv-hint", T("La app corre aislada y no ve tus carpetas. Elegí cuál puede leer (solo leer; los agentes no la ven) corriendo esto una vez en la máquina de la HMI, en su carpeta:")),
-          h("pre.tv-code", h("code", T("./hmictl importar-desde ~/codigos"))),
-          h("p.tv-hint", T("Después volvé a esta pantalla. Si el proyecto está en GitHub o similar, también podés usar «Repositorio Git»."))));
-      } else if (f) {
-        ready = true;
-        const facts = [f.tech.join(", ") || T("Tecnología por reconocer"),
-          f.git ? T`${f.commits} ${f.commits === 1 ? "commit" : "commits"} · rama ${f.branch || T("suelta")}` : T("Sin git: se le crea a la copia")];
-        out.push(this.section(T("Proyecto"), h("div.tv-card.tv-imp",
-          h("b", f.name), h("p.tv-mono.tv-imp__path", f.path), h("p.tv-hint", facts.join(" · ")),
-          f.pending ? h("p.tv-hint", T`Tenés ${f.pending} ${f.pending === 1 ? T("cambio") : T("cambios")} sin guardar en git: también se ${f.pending === 1 ? T("copia") : T("copian")}, en un commit aparte.`) : null,
-          f.preview ? null : h("p.tv-hint", T("La vista previa automática no reconoce este tipo de proyecto. Las tareas funcionan igual.")),
-          f.warnings.map((w) => h("p.tv-hint.tv-hint--err", w)),
-          h("div.tv-actions", this.btn(T("Elegir otra carpeta"), "", () => { imp.found = null; redraw(); }, { disabled: !!imp.busy })))));
-        if (f.env.length) out.push(h("label.tv-check", h("input", { type: "checkbox", checked: st.withEnv, on: { change: (e) => { st.withEnv = e.target.checked; redraw(); } } }),
-          T` Copiar ${f.env.join(", ")}`), h("p.tv-hint", T("Los agentes lo necesitan para arrancar la app, y lo pueden leer. Nunca va a git. Que sea el de desarrollo, sin claves de producción.")));
-      } else if (d) {
-        out.push(this.section(T("Elegí la carpeta"),
-          h("p.tv-hint", T`Solo se ve lo que hay en ${imp.root || d.path}, y solo lo ve un Dueño. Tocá una carpeta para entrar.`),
-          h("nav.tv-crumbs", { "aria-label": T("Dónde estás") }, this.importCrumbs(imp.root, d.path).map(([name, path, last], n) => [n ? h("span", " / ") : null,
-            last ? h("b", name) : h("button.tv-link", { type: "button", disabled: !!imp.loading, on: { click: () => ask({ type: "import_browse", path }) } }, name)])),
-          h("div.tv-list", d.dirs.map((x) => h("div.tv-imp__row",
-            h("button.tv-card.tv-imp__dir", { type: "button", disabled: !!imp.loading, on: { click: () => ask({ type: "import_browse", path: x.path }) } },
-              h("span.tv-imp__i", { "aria-hidden": "true", html: svg("dir") }), h("b", x.name), h("small", [x.tech.join(", "), x.git ? "git" : ""].filter(Boolean).join(" · ")), h("span.tv-chev", { html: svg("chev") })),
-            x.git || x.tech.length ? this.btn(T("Elegir"), "tv-btn--sm", () => ask({ type: "import_inspect", path: x.path }), { disabled: !!imp.loading, "aria-label": T`Importar ${x.name}` }) : null))),
-          d.dirs.length ? null : h("p.tv-hint", T("No hay más carpetas acá adentro.")),
-          d.parent ? this.btn(T`Importar «${d.path.split("/").pop()}»`, "tv-btn--primary tv-btn--wide", () => ask({ type: "import_inspect", path: d.path }), { disabled: !!imp.loading }) : null));
-      } else out.push(skeleton("items", 4));
-    } else {
-      const u = (st.url || "").trim(), ssh = !!u && !/^https:/i.test(u);
-      ready = !!u;
-      const url = h("input.tv-input", { type: "text", value: st.url, placeholder: "https://github.com/usuario/repo.git · git@…", autocapitalize: "off", autocomplete: "off", spellcheck: "false",
-        on: { input: (e) => { st.url = e.target.value; imp.key = null; }, change: redraw } });
-      out.push(field(T("Dirección del repositorio"), url));
-      if (ssh) {
-        const k = imp.key;
-        out.push(this.section(T("Acceso"),
-          h("p.tv-hint", T("Con una dirección ssh hace falta una clave solo para este proyecto. Se carga en el repositorio (Deploy keys) antes de importar; con permiso de escritura si querés que el equipo suba su rama.")),
-          k ? [(() => { const t = h("textarea.tv-input.tv-key", { readonly: true, rows: 3, spellcheck: "false" }); t.value = k.key; return t; })(),
-            this.btn(T("Copiar clave"), "", async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(k.key); b.textContent = T("¡Copiada!"); } catch { this.d.toast(T("Seleccionala y copiala a mano.")); } })]
-            : this.btn(imp.loading ? T("Generando…") : T("Generar la clave"), "tv-btn--wide", () => ask({ type: "import_key", url: u, name: st.name }), { disabled: !!imp.loading })));
-      } else if (u) {
-        const tok = h("input.tv-input", { type: "password", value: st.token, placeholder: T("solo si es privado"), autocomplete: "off", spellcheck: "false", on: { input: (e) => { st.token = e.target.value; } } });
-        out.push(field(T("Token de acceso (opcional)"), tok, T("Con permiso sobre este repositorio nada más. Queda guardado en el servidor y no se vuelve a mostrar.")));
-      }
-      const env = h("textarea.tv-input.tv-mono", { rows: 3, value: st.env, spellcheck: "false", placeholder: "SECRET_KEY=…\nDEBUG=1", on: { input: (e) => { st.env = e.target.value; grow(e.target); } } });
-      out.push(h("details.tv-more", { open: !!st.env }, h("summary", T("Variables de entorno (.env)")),
-        h("p.tv-hint", T("El .env no viene al clonar. Si la app lo necesita, pegá el de desarrollo, sin claves de producción: los agentes lo pueden leer. Nunca va a git.")), env));
-    }
-    if (ready) {
-      const cloud = (st.members || []).filter((a) => (imp.cloud || []).includes(a));
-      out.push(
-        field(T("Nombre"), h("input.tv-input", { value: st.name, maxLength: 80, placeholder: folder ? "" : T("el del repositorio"), autocomplete: "off", on: { input: (e) => { st.name = e.target.value; imp.key = null; } } })),
-        field(T("¿Qué querés lograr con él? (opcional)"), h("textarea.tv-input", { rows: 3, maxLength: 1000, value: st.objective, placeholder: T("Ej.: terminar los pagos en cuotas y ordenar los tests."), on: { input: (e) => { st.objective = e.target.value; grow(e.target); } } }),
-          T`Es el rumbo que leen los agentes. Si lo dejás vacío, ${mainName()} te lo pregunta.`),
-        h("div.tv-field", h("span.tv-field__label", T("¿Quiénes trabajan en él?")), h("div.tv-crew", this.subagents.map((a) => {
-          const on = st.members.includes(a.id);
-          return h("button.tv-fchip", { type: "button", "aria-pressed": String(on), on: { click: () => { st.members = on ? st.members.filter((x) => x !== a.id) : [...st.members, a.id]; redraw(); } } }, this.avatar(a, "sm"), display(a));
-        })), cloud.length ? h("p.tv-hint.tv-hint--err", T`${cloud.map((a) => display(this.person(a) || { id: a })).join(", ")} ${cloud.length === 1 ? T("programa") : T("programan")} con un modelo de internet: el código que lean sale de tu red.`) : null,
-          st.members.length && st.members.every((a) => ["security", "research", "review", "vision"].includes(this.person(a)?.class))
-            ? h("p.tv-hint.tv-hint--err", T("Ninguno de los elegidos programa: sumá a alguien que lo haga para el reconocimiento y los cambios.")) : null),
-        h("label.tv-check", h("input", { type: "checkbox", checked: st.learn, on: { change: (e) => { st.learn = e.target.checked; } } }), T(" Que un agente lo conozca primero")),
-        h("p.tv-hint", T("Recorre el proyecto sin cambiar el código y anota cómo está armado, cómo se prueba y qué convenciones usa, para todo el equipo.")),
-        this.section(T("Cómo se trabaja"),
-          h("ul.tv-imp__how", h("li", folder ? T("Tu carpeta no se toca: el equipo trabaja en una copia.") : T("Tu repositorio no cambia hasta que vos subas algo.")),
-            h("li", T("Trabajan en la rama "), h("b", "hmi"), T(", con un commit por tarea. Tu rama principal queda como está.")),
-            h("li", T("Lo de la HMI (notas, guía) no entra a tu git.")))));
-    }
-    return { title: T("Importar proyecto"), body: out.flat(), action: this.helpBtn("equipo", "7-importar-un-proyecto-que-ya-existe"),
-      bar: ready ? this.btn(imp.busy ? T("Importando… (puede tardar unos minutos)") : h("span", { html: T`${svg("folder")} Importar proyecto` }), "tv-btn--add tv-btn--wide", () => {
-        if (this.subagents.length && !st.members.length) return this.d.toast(T("Elegí quiénes trabajan en el proyecto."));
-        imp.busy = true;
-        this.d.send({ type: folder ? "import_folder" : "import_clone", path: imp.found?.path, url: st.url.trim(), name: st.name, objective: st.objective,
-          members: st.members, learn: st.learn, ...(folder ? { env: st.withEnv } : { token: /^https:/i.test(st.url.trim()) ? st.token.trim() : "", env: st.env }) });
-        this.render();
-      }, { disabled: !!imp.busy }) : null };
   }
 
   /** Ajustes → Código de un importado: de dónde salió, cómo vuelve el trabajo y su .env. */
@@ -2640,39 +2451,8 @@ export class TeamView {
   vForm(s) {
     const st = this.drafts.get(s.key || `form:${s.form}`) || {};
     const bind = (field) => (e) => { st[field] = e.target.value; if (e.target.tagName === "TEXTAREA") grow(e.target); };
-    if (s.form === "import") return this.vImport(st);
-    if (s.form === "project") {
-      return {
-        title: T("Nuevo proyecto"),
-        body: [
-          field(T("Nombre"), h("input.tv-input", { value: st.name, maxLength: 80, placeholder: T("ej. Inventario del taller"), autocomplete: "off", on: { input: bind("name") } })),
-          field(T("Objetivo: ¿de qué se trata?"), h("textarea.tv-input", { rows: 4, value: st.description, maxLength: 1000, placeholder: T("Qué es y para quién, en una o dos frases. Es el rumbo del proyecto: lo leen los agentes en cada tarea."), on: { input: bind("description") } })),
-          field(T("Fuera de alcance (opcional)"), h("textarea.tv-input", { rows: 2, value: st.fuera, maxLength: 1200, placeholder: T("Qué NO hacer. Ej.: nada de funciones nuevas sin pedirlas."), on: { input: bind("fuera") } })),
-          field(T("Terminado cuando (opcional)"), h("textarea.tv-input", { rows: 2, value: st.terminado, maxLength: 800, placeholder: T("Cómo sería «listo». Ej.: funciona sin internet y tiene 5 ciudades."), on: { input: bind("terminado") } })),
-          this.subagents.length ? field(T("¿Quiénes trabajan en él?"), h("div.tv-crew", this.subagents.map((a) => {
-            const on = (st.members || []).includes(a.id);
-            return h("button.tv-fchip", { type: "button", "aria-pressed": String(on), on: { click: () => {
-              st.members = on ? st.members.filter((x) => x !== a.id) : [...(st.members || []), a.id];
-              this.drafts.set(`form:${s.form}`, st); this.render();
-            } } }, this.avatar(a, "sm"), display(a));
-          })), T("Solo ellos reciben sus tareas y van a sus reuniones. Lo cambiás cuando quieras desde la ficha del proyecto.")) : null,
-          field(T("Tipo"), h("div.tv-pick.tv-pick--col", projectKinds().map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(kindOf(st) === id),
-            on: { click: () => { st.kind = id; this.drafts.set(`form:${s.form}`, st); this.render(); } } }, h("b", label), h("small", desc))))),
-          this.newProjectSkills(st),
-          !st.kind && kindOf(st) !== "static" ? h("p.tv-hint", T("Elegido por lo que dice el objetivo. Si no es así, tocá otro tipo.")) : null,
-          h("p.tv-hint", ["static", "docs", "cad", "house"].includes(kindOf(st))
-            ? T("Se crea una carpeta con git en ~/equipo/proyectos. Todas las tareas del proyecto trabajan ahí y cada una queda como un cambio en el historial.")
-            : T("Se crea la carpeta con git, las reglas del proyecto para los agentes (estructura, entorno virtual, base SQLite fuera de git) y la vista previa lista: al abrirla prepara sola el entorno, instala lo que falta y corre las migraciones.")),
-        ],
-        bar: this.btn(this.busy ? T("Creando…") : h("span", { html: T`${svg("plus")} Crear proyecto` }), "tv-btn--add tv-btn--wide", () => {
-          if ((st.name || "").trim().length < 2) return this.d.toast(T("Poné un nombre de proyecto."));
-          if (this.subagents.length && !(st.members || []).length) return this.d.toast(T("Elegí quiénes trabajan en el proyecto."));
-          this.busy = true; this.render();
-          this.d.send({ type: "team_project", name: st.name, description: st.description, kind: kindOf(st),
-            fuera: st.fuera || "", terminado: st.terminado || "", members: st.members || [], skills: st.skills || {} });
-        }, { disabled: this.busy }),
-      };
-    }
+    if (s.form === "import") return this.vImport(s);
+    if (s.form === "project") return this.vProjectForm(s, st);
     if (s.form === "agent") {
       const roles = this.data?.roles || [];
       const role = roles.find((r) => r.id === st.role) || roles[0] || {};
@@ -2800,20 +2580,21 @@ export class TeamView {
     };
   }
 
-  /** El cuadro para contar la tarea: micrófono y texto. Grande cuando es lo único que hay en pantalla. */
+  /** El cuadro para contar la tarea (o el proyecto: `st.what`): micrófono y texto. Grande cuando es lo único que hay en pantalla. */
   sayBox(st, d, big = false) {
-    const say = h("textarea.tv-input.tv-say__text", { rows: big ? 4 : 3, maxLength: 3000, value: st.say || "", "aria-label": T("Contá la tarea"),
-      placeholder: st.lockProject ? T("ej. «Agregar modo oscuro y que después alguien revise cómo se ve en el celular»") : T("ej. «Que Atlas agregue modo oscuro a la app y cuando termine que Cipher revise la seguridad»"),
+    const prj = st.what === "project";
+    const say = h("textarea.tv-input.tv-say__text", { rows: big ? 4 : 3, maxLength: 3000, value: st.say || "", "aria-label": prj ? T("Contá el proyecto") : T("Contá la tarea"),
+      placeholder: prj ? T("ej. «Una app para anotar los gastos de casa entre los cuatro, que se use desde el celular»") : st.lockProject ? T("ej. «Agregar modo oscuro y que después alguien revise cómo se ve en el celular»") : T("ej. «Que Atlas agregue modo oscuro a la app y cuando termine que Cipher revise la seguridad»"),
       on: { input: (e) => { st.say = e.target.value; grow(e.target); } } });
     const on = d === "listening", label = on ? T("Terminar de hablar") : T("Dictar");
     const mic = h(`button.tv-say__mic${on ? ".is-on" : ""}`, { type: "button", "aria-label": label, title: label, disabled: this.drafting === "thinking",
       html: on ? svg("stop") : '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
       on: { click: () => this.dictate(st) } });
     const status = voiceStatus(d, { level: this.d.dictation?.level, since: this.dictSince, heard: this.dictHeard,
-      thinking: this.dictVoice ? T("Procesando lo que dijiste…") : T`${mainName()} está armando la tarea…` });
-    if (big) return h("section.tv-say.tv-say--big", h("b.tv-say__ask", T("¿Qué querés que hagan?")), mic, d ? null : h("small", T("Tocá y contalo hablando, o escribilo acá")), status, say);
+      thinking: this.dictVoice ? T("Procesando lo que dijiste…") : prj ? T`${mainName()} está armando el proyecto…` : T`${mainName()} está armando la tarea…` });
+    if (big) return h("section.tv-say.tv-say--big", h("b.tv-say__ask", prj ? T("¿Qué proyecto querés hacer?") : T("¿Qué querés que hagan?")), mic, d ? null : h("small", T("Tocá y contalo hablando, o escribilo acá")), status, say);
     return h("section.tv-say", h("div.tv-say__row", say, mic), status,
-      this.btn(d === "thinking" ? T("Armando…") : T("Volver a armarla"), "tv-btn--sm", () => this.draftFrom(st), { disabled: !!this.drafting }));
+      this.btn(d === "thinking" ? T("Armando…") : prj ? T("Volver a armarlo") : T("Volver a armarla"), "tv-btn--sm", () => this.draftFrom(st), { disabled: !!this.drafting }));
   }
 
   // ------------------------------------------------------------ tarea dictada
@@ -2827,7 +2608,7 @@ export class TeamView {
       if (this.draftFor !== st) return;    // la descartó mientras tanto
       this.dictVoice = true; this.dictHeard = "";
       this.render();
-      this.d.send({ type: "task_draft", data: rec.data, mime: rec.mime, project: st.lockProject ? st.project : "" });
+      this.d.send({ type: st.what === "project" ? "project_draft" : "task_draft", data: rec.data, mime: rec.mime, project: st.lockProject ? st.project : "" });
       return;
     }
     if (this.drafting) return;
@@ -2842,11 +2623,11 @@ export class TeamView {
   draftFrom(st) {
     const text = (st.say || "").trim();
     if (this.drafting) return;
-    if (!text) return this.d.toast(T("Escribí arriba qué querés que haga el equipo, o tocá el micrófono."));
+    if (!text) return this.d.toast(st.what === "project" ? T("Contá de qué se trata, escribiendo o con el micrófono.") : T("Escribí arriba qué querés que haga el equipo, o tocá el micrófono."));
     this.drafting = "thinking"; this.dictVoice = false; this.dictHeard = "";
     this.draftFor = st;
     this.render();
-    this.d.send({ type: "task_draft", text, project: st.lockProject ? st.project : "" });
+    this.d.send({ type: st.what === "project" ? "project_draft" : "task_draft", text, project: st.lockProject ? st.project : "" });
   }
 
   /** Respuesta del servidor: lo que entendió (heard), y después el borrador o el error. */
@@ -2855,9 +2636,10 @@ export class TeamView {
     if (!st) return;
     if (m.heard != null) { st.say = m.heard; this.dictHeard = m.heard; this._keepTasks(); return this._soft(); }
     this.drafting = null;
-    const show = () => (this.screen.form === "task" ? this.render() : this._soft());      // en otra pantalla, sin interrumpir lo que se escribe
+    const show = () => (this.screen.form === (st.what || "task") ? this.render() : this._soft());      // en otra pantalla, sin interrumpir lo que se escribe
     this._keepTasks();
     if (m.error) { this.d.toast(m.error, 6000); return show(); }
+    if (st.what === "project") { this.onProjectDraft(st, m); return this.screen.form === "project" ? this.render(true) : this._soft(); }
     const [first, ...rest] = m.draft?.steps || [];
     if (first) {
       Object.assign(st, { agent: first.agent || st.agent, title: first.title, body: first.body, outside: m.draft.outside || [] });
@@ -2899,6 +2681,7 @@ installIdeas(TeamView, { h, svg, display, mainName, grow });
 installVoices(TeamView, { h, svg, display, mainName, field });
 installUsage(TeamView, { h, svg, display });
 installCrew(TeamView, { h, svg, display, ago });
+installProjects(TeamView, { h, svg, display, ago, mainName, field, grow, projectKinds, kindOf, needsYou });
 installModelTrack(TeamView, { h, svg });
 installSettings(TeamView, { h, svg, display, mainName, field, kib });
 installSkills(TeamView, { h, svg, mainName, field, size, grow });
