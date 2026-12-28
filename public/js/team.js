@@ -937,25 +937,38 @@ export class TeamView {
         h("button.tv-prj__tap", { type: "button", on: { click: () => this.push({ kind: "project", id: p.slug }) } },
           h("span.tv-prj__top", h("span.tv-prj__name", p.name), st.working ? h("span.tv-chip.tv-chip--run", T("trabajando"))
             : p.finished ? h("span.tv-chip.tv-chip--done", T("terminado")) : null,
+            p.archived && this.projFind ? h("span.tv-chip", T("archivado")) : null,
             p.remote ? h("span.tv-prj__git", { title: T("Tiene repositorio remoto"), html: svg("upload") }) : null),
           p.description ? h("span.tv-prj__desc", p.description) : null,
-          h("span.tv-prj__meta", meta)),
-        p.preview ? h("button.tv-prj__open", { type: "button", title: p.preview === "server" ? T("Abrir la app") : T("Vista previa"), "aria-label": T`Abrir ${p.name}`,
-          html: svg(p.preview === "server" ? "power" : "eye"), on: { click: () => this.openPreview(p) } }) : null);
+          h("span.tv-prj__meta", meta)));
     };
+    // el buscador filtra mientras se escribe, sin redibujar la pantalla; busca también en los archivados
+    const list = h("div");
+    const fill = () => {
+      const words = this._fold(this.projFind || "").split(/\s+/).filter(Boolean);
+      const found = words.length ? all.filter((p) => { const t = this._fold(`${p.name} ${p.slug} ${p.description || ""}`); return words.every((w) => t.includes(w)); }) : show;
+      const named = (p) => this._fold(p.name).includes(words[0] || "");
+      if (words.length) found.sort((x, y) => named(y) - named(x));                 // primero los que lo tienen en el nombre
+      seg.hidden = !!words.length;
+      list.replaceChildren(found.length ? h("div.tv-list.tv-prjs", found.map(row))
+        : this.empty(words.length ? T`Ningún proyecto coincide con «${this.projFind.trim()}».` : this.projArchived ? T("No hay proyectos archivados. Se archivan desde Ajustes de cada proyecto.") : T("Todos los proyectos están archivados.")));
+    };
+    const find = h("input.tv-input.tv-find", { type: "search", "data-keep": "projects", value: this.projFind || "", placeholder: T("Buscar un proyecto…"), "aria-label": T("Buscar un proyecto…"), autocomplete: "off", enterkeyhint: "search",
+      on: { input: (e) => { this.projFind = e.target.value; fill(); }, keydown: (e) => { if (e.key === "Enter") e.target.blur(); } } });
+    if (all.length) fill();
     return {
       title: T("Proyectos"), sub: all.length ? T`${all.length} en ~/equipo/proyectos` : null,
       body: [
         this.projArchived ? null : this.ideasLink(),
         this.meetingCard(),
+        all.length ? find : null,
         all.length ? seg : null,
-        all.length && !this.projArchived ? this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "tv-btn--wide", () => this.openImport(), { needs: "import_clone" }) : null,
-        show.length ? h("div.tv-list.tv-prjs", show.map(row))
-          : all.length ? this.empty(this.projArchived ? T("No hay proyectos archivados. Se archivan desde Ajustes de cada proyecto.") : T("Todos los proyectos están archivados."))
+        all.length ? list
           : this.empty(T("Todavía no hay proyectos. Un proyecto es una carpeta con git donde trabajan todas sus tareas."),
             h("div.tv-actions",
               this.btn(h("span", { html: T`${svg("plus")} Crear el primero` }), "tv-btn--add", () => this.form("project"), { needs: "team_project" }),
               this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "", () => this.openImport(), { needs: "import_clone" }))),
+        all.length && !this.projArchived ? this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "tv-btn--wide", () => this.openImport(), { needs: "import_clone" }) : null,
         this.looseMinutes(),
       ],
       action: all.length ? this.addBtn(T("Nuevo proyecto"), () => this.form("project"), "team_project") : null,

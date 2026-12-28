@@ -2497,5 +2497,8 @@ export default {
  "En curso · {0}": "In progress · {0}",
  "Las reuniones se hacen desde cada proyecto.": "Meetings are held from each project.",
  "Reuniones viejas sin proyecto · {0}": "Old meetings without a project · {0}",
- "Ver los proyectos": "See the projects"
+ "Ver los proyectos": "See the projects",
+ "Buscar un proyecto…": "Search for a project…",
+ "Ningún proyecto coincide con «{0}».": "No project matches “{0}”.",
+ "archivado": "archived"
 };
