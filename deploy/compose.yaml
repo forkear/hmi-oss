@@ -35,6 +35,7 @@ x-common: &common
     HMI_VOICES: ${HMI_HOME}/voices
     HMI_PIPER_VOICE: ${HMI_HOME}/voices/es_MX-claude-high.onnx
     HMI_SANDBOX_STATE: ${HMI_HOME}/sandbox
+    HMI_DISK_CAP: ${HMI_DISK_CAP:-5}
     HMI_SANDBOX_IMAGE: hmi-sandbox:${HMI_SANDBOX_TAG:-1}
     HMI_OPENCODE_CONFIG: ${HMI_HOME}/.config/opencode/opencode.json
     HERMES_URL: http://hermes:8642

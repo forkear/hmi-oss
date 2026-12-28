@@ -17,6 +17,7 @@ previa) y la terminal de los subagentes (Hermes con `terminal.backend: docker`, 
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -108,12 +109,36 @@ def safe_name(text: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_.-]+", "-", text).strip("-")[:60] or "x"
 
 
-def common_mounts() -> list[str]:
-    """Cachés compartidos (npm y pip descargan una vez). Ojo: un caché lo puede tocar cualquier proyecto."""
-    home = Path.home()
+def libs_dir(work: str | Path) -> Path:
+    """Lo que un proyecto bajó con npm y pip. Cada uno el suyo: uno malicioso podría cambiar un paquete que después instala otro."""
+    p, base = Path(work).resolve(), (allowed_roots()[0] / "proyectos").resolve()
+    key = p.relative_to(base).parts[0] if base in p.parents else "otro-" + hashlib.sha256(str(p).encode()).hexdigest()[:16]
+    return settings.sandbox_state / "cache" / "libs" / key
+
+
+def forget_libs(work: str | Path) -> None:
+    shutil.rmtree(libs_dir(work), ignore_errors=True)
+
+
+def drop_shared_libs() -> None:
+    """Las descargas de cuando eran de todos los proyectos: ya no las usa nadie."""
+    for k in ("npm", "pip"):
+        shutil.rmtree(settings.sandbox_state / "cache" / k, ignore_errors=True)
+
+
+def common_mounts(work: Path) -> list[str]:
+    home, libs = Path.home(), libs_dir(work)
     from . import languages
-    return ["-v", f"{_state('cache', 'npm')}:{home}/.npm",
-            "-v", f"{_state('cache', 'pip')}:{home}/.cache/pip", *languages.mounts()]
+    out = []
+    for name, inside in (("npm", ".npm"), ("pip", ".cache/pip")):
+        (libs / name).mkdir(parents=True, exist_ok=True)
+        out += ["-v", f"{libs / name}:{home}/{inside}"]
+    return out + languages.mounts()
+
+
+def limits() -> list[str]:
+    """Un archivo solo no puede pasar el tope de disco; lo que ocupa todo junto lo mira disk_guard.py."""
+    return ["--ulimit", "core=0", *(["--ulimit", f"fsize={int(settings.disk_cap * 10**9)}"] if settings.disk_cap > 0 else [])]
 
 
 def opencode_mounts(trial: tuple[Path, Path] | None = None) -> list[str]:
@@ -145,8 +170,9 @@ def run_args(workdir: str | Path, *, name: str = "", env: dict | None = None, op
     work = _check_workdir(workdir)
     args = [_docker(), "run", "--rm", "--init", "--network", settings.sandbox_network,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-            "--memory", memory, "--cpus", CPUS, "--pids-limit", PIDS, "--label", LABEL,
-            "-v", f"{work}:{work}", "-w", str(work), *common_mounts()]
+            "--memory", memory, "--cpus", CPUS, "--pids-limit", PIDS, *limits(), "--label", LABEL,
+            "--label", f"hmi.since={time.time():.0f}", "--label", f"hmi.work={work}",
+            "-v", f"{work}:{work}", "-w", str(work), *common_mounts(work)]
     if opencode:
         args += opencode_mounts()
     if read:
@@ -196,13 +222,21 @@ def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict 
     name = name or f"hmi-run-{os.getpid()}-{int(time.time() * 1000) % 10**9}"
     full = run_args(workdir, name=name, env=env, opencode=opencode, read=read) + list(cmd)
     if give_up:
-        return _watched(full, name, timeout, give_up)
+        return _why(name, _watched(full, name, timeout, give_up))
     try:
         r = subprocess.run(full, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
-        return Result(r.returncode, r.stdout, r.stderr)
+        return _why(name, Result(r.returncode, r.stdout, r.stderr))
     except subprocess.TimeoutExpired as e:
         kill(name)
         return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
+
+
+def _why(name: str, r: Result) -> Result:
+    """Si lo detuvo el tope de disco, que quien lo corrió lo sepa."""
+    from . import disk_guard
+    if why := disk_guard.stopped.pop(name, ""):
+        r.stderr = f"{r.stderr.rstrip()}\n{why}\n".lstrip()
+    return r
 
 
 _image_ok = (0.0, False)
@@ -232,7 +266,7 @@ def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path
     name = f"hmi-tool-{d.name}"
     args = [_docker(), "run", "--rm", "--init", "--network", settings.sandbox_network,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-            "--memory", MEMORY, "--cpus", CPUS, "--pids-limit", PIDS, "--label", LABEL,
+            "--memory", MEMORY, "--cpus", CPUS, "--pids-limit", PIDS, *limits(), "--label", LABEL,
             "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(opencode), "--name", name, settings.sandbox_image,
             *[str(c).replace("{dir}", str(d)) for c in cmd]]
     try:

@@ -364,7 +364,8 @@ class Runner:
         if not a:
             return {"running": False}
         if a["proc"].returncode is not None:
-            return {"running": False, "error": T("la app se cerró (código {0})", a['proc'].returncode)}
+            from . import disk_guard
+            return {"running": False, "error": disk_guard.stopped.get(a.get("container") or "") or T("la app se cerró (código {0})", a['proc'].returncode)}
         return {"running": True, "port": a["port"], "since": a["started"], "last": a["last"]}
 
     def touch(self, slug: str) -> None:

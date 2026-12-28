@@ -965,6 +965,8 @@ def delete(slug: str) -> None:
     path = path_of(slug)
     if path.resolve().parent != root().resolve():
         raise ProjectError(T("ruta de proyecto inesperada: no se borró nada"))
+    from . import sandbox
+    sandbox.forget_libs(path)
     shutil.rmtree(path)
     shutil.rmtree(keys_dir(slug), ignore_errors=True)        # sus claves y token también
     from .members import forget_project

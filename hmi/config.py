@@ -145,6 +145,7 @@ class Settings:
     screenshots_dir: Path = Path(_env("HMI_SCREENSHOTS", str(HERMES_HOME / "cache" / "screenshots")))
 
     # Seguridad
+    disk_cap: float = float(_env("HMI_DISK_CAP", "5"))          # GB que puede ocupar un contenedor de trabajo; 0: sin tope
     session_days: int = int(_env("HMI_SESSION_DAYS", "30"))
     max_audio_bytes: int = 8 * 1024 * 1024
     max_image_bytes: int = 6 * 1024 * 1024
