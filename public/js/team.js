@@ -161,6 +161,7 @@ const ICON = {
   power: '<path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
   box: '<path d="M3 7h18v4H3z"/><path d="M5 11v9h14v-9M10 15h4"/>',
+  pencil: '<path d="M4 20l1-4.5L16.5 4 20 7.5 8.5 19zM14 6.5l3.5 3.5"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
   note: '<path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5M8.5 9h7M8.5 12.5h4"/>',
@@ -562,7 +563,8 @@ export class TeamView {
       if (s.kind === "agent" && m.action === "team_delete") this.stack.pop();
       if (m.action === "team_project_action" && s.kind === "project") {
         this.prjConfirm = null;
-        if (m.message.startsWith("Proyecto eliminado")) { this.projects.delete(s.id); this.stack.pop(); }
+        if (this.prjBusy === "rename") this.drafts.delete(`name:${s.id}`);
+        if (this.prjBusy === "delete") { this.projects.delete(s.id); this.stack.pop(); }
         else this.d.send({ type: "team_project_detail", slug: s.id });
       }
     }
@@ -1243,7 +1245,10 @@ export class TeamView {
     }
     return {
       title: p.name, sub: `${p.imported ? T("Importado") : projectKinds().find(([id]) => id === p.kind)?.[1] || T("Proyecto")}${p.archived ? T(" · archivado") : ""}`,
+      action: can("team_project_action") && !this.drafts.has(`name:${s.id}`) ? h("button.tv-icon", { type: "button", "aria-label": T("Cambiar el nombre"), title: T("Cambiar el nombre"), html: svg("pencil"),
+        on: { click: () => { this.drafts.set(`name:${s.id}`, p.name); this.render(); this.body.scrollTo({ top: 0 }); const i = this.body.querySelector(".pj-name input"); i?.focus(); i?.select(); } } }) : null,
       body: [
+        this.renameBox(s.id, p),
         this.meetingCard(s.id),
         this.projectHead(s.id, p, st),
         p.finished && !st.active ? h("div.tv-card.tv-finished",
@@ -1256,6 +1261,28 @@ export class TeamView {
       ],
       bar: tab === "settings" || p.archived ? null : this.newTaskBtn({ project: s.id, lockProject: true }),
     };
+  }
+
+  /** Cambiar el nombre: se abre con el lápiz de arriba. */
+  renameBox(slug, p) {
+    const key = `name:${slug}`;
+    if (!this.drafts.has(key) || !can("team_project_action")) return null;
+    const saving = this.prjBusy === "rename";
+    const close = () => { this.drafts.delete(key); this.render(); };
+    const save = () => {
+      const name = (this.drafts.get(key) || "").replace(/\s+/g, " ").trim();
+      if (this.prjBusy) return;
+      if (name.length < 2) return this.d.toast(T("Poné un nombre de proyecto."));
+      if (name === p.name) return close();
+      this.prjBusy = "rename";
+      this.d.send({ type: "team_project_action", slug, action: "rename", name });
+      this.render();
+    };
+    return h("form.tv-card.pj-name", { on: { submit: (e) => { e.preventDefault(); save(); } } },
+      h("label.tv-field", h("span.tv-field__label", T("Nombre del proyecto")),
+        h("input.tv-input", { type: "text", value: this.drafts.get(key), maxLength: 80, autocomplete: "off", enterkeyhint: "done", disabled: saving,
+          on: { input: (e) => this.drafts.set(key, e.target.value), keydown: (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } } } })),
+      h("div.tv-actions", this.btn(saving ? T("Guardando…") : T("Guardar"), "tv-btn--primary", save, { disabled: saving }), this.btn(T("Cancelar"), "", close, { disabled: saving })));
   }
 
   /** La ficha del proyecto: qué es, cómo está, quiénes trabajan y lo que se puede hacer con él. */

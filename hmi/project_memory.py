@@ -140,6 +140,10 @@ def project_status(name: str, slug: str, what: str) -> bool:
     return remember(f"El proyecto del equipo «{name}» ({slug}) fue {what} el {_today()}.", tags=[slug, "proyecto"])
 
 
+def project_renamed(old: str, name: str, slug: str) -> bool:
+    return remember(f"El proyecto del equipo «{old}» ({slug}) ahora se llama «{name}», desde el {_today()}.", tags=[slug, "proyecto"])
+
+
 def _sql(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 

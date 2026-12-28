@@ -1093,6 +1093,11 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
             extra = [T("{0} tareas archivadas", len(mine)) if mine else "", T("{0} recuerdos borrados de la memoria de {1}", forgot, identity.main_label()) if forgot else ""]
             extra = ", ".join(x for x in extra if x)
             return T("Proyecto eliminado{0}.", f" ({extra})" if extra else "")
+        if action == "rename":
+            old, name = await asyncio.to_thread(projects.rename, slug, str(msg.get("name") or "")[:200])
+            if old != name:
+                asyncio.create_task(asyncio.to_thread(project_memory.project_renamed, old, name, slug))
+            return T("Ahora se llama «{0}».", name)
         if action == "kind":
             if any(t.get("project") == slug and t["status"] in ("running", "claimed") for t in await asyncio.to_thread(team.tasks)):
                 raise team_actions.TeamError(T("hay tareas trabajando en este proyecto: esperá a que terminen"))

@@ -565,7 +565,7 @@ async def decide_saved(client: Client, project: str, minute_id: str, n: int, act
             if not p:
                 await client.send({"type": "meeting_error", "message": T("Esa propuesta ya no está.")})
                 return
-            mt = Meeting(id=minute_id, project=project, project_name=m.get("project_name") or project, people=[], saved=True, kind=m.get("kind") or "")
+            mt = Meeting(id=minute_id, project=project, project_name=projects.name_of(project) if projects.exists(project) else m.get("project_name") or project, people=[], saved=True, kind=m.get("kind") or "")
             mt.proposals = [{"score": 0, **x} for x in m["proposals"]]
             await _decide(client, mt, next(x for x in mt.proposals if x.get("n") == n), action, edit)
     finally:

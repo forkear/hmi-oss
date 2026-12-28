@@ -2663,5 +2663,7 @@ export default {
  "Tus códigos de respaldo": "Your backup codes",
  "Usar otro teléfono": "Use another phone",
  "Ya los guardé": "I've saved them",
- "doble factor": "two-factor"
+ "doble factor": "two-factor",
+ "Cambiar el nombre": "Rename",
+ "Nombre del proyecto": "Project name"
 };

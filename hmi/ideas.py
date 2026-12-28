@@ -414,9 +414,11 @@ async def launch(p: dict) -> dict:
     def build() -> dict:
         name = p["title"]
         for i in range(2, 30):                          # ya hay uno que se llama igual
-            if not projects.exists(projects.slugify(name)) and not projects.path_of(projects.slugify(name) or "x").exists():
+            try:
+                projects.free_slug(projects.clean_name(name))
                 break
-            name = f"{p['title']} {i}"
+            except projects.ProjectError:
+                name = f"{p['title']} {i}"
         r = projects.create(name, plan["objetivo"], plan["kind"], plan.get("lang") or "")
         try:
             members.set_members(r["slug"], plan["team"])

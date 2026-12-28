@@ -219,6 +219,18 @@ def cmd_proyecto_equipo(a) -> str:
             + (f" Fuera del proyecto: {', '.join(others)}." if others else ""))
 
 
+def cmd_proyecto_nombre(a) -> str:
+    _main_only("el nombre de un proyecto")
+    try:
+        old, name = projects.rename(a.slug, " ".join(a.nombre))
+    except projects.ProjectError as e:
+        raise TeamError(str(e)) from None
+    if old != name:
+        from . import project_memory
+        project_memory.project_renamed(old, name, a.slug)
+    return f"Listo: «{old}» ahora se llama «{name}». Su slug sigue siendo {a.slug}."
+
+
 def _k(n) -> str:
     return f"{round(n / 1024)}K" if n else "—"
 
@@ -700,6 +712,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--sumar", help="subagentes a sumar, separados por coma")
     p.add_argument("--quitar", help="subagentes a sacar, separados por coma (lo que tenían empezado lo terminan)")
     p.set_defaults(fn=cmd_proyecto_equipo)
+    p = sub.add_parser("proyecto-nombre", help="(agente principal) cambiarle el nombre a un proyecto; su slug queda igual")
+    p.add_argument("slug")
+    p.add_argument("nombre", nargs="+")
+    p.set_defaults(fn=cmd_proyecto_nombre)
     p = sub.add_parser("memoria", help="contexto de OpenCode por modelo, con estadísticas")
     p.add_argument("--opencode", help="nuevo valor para OpenCode (p. ej. 64K, o 'modelo')")
     p.add_argument("--modelo", help="a qué modelo se aplica (si hay más de uno)")

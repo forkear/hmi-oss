@@ -456,6 +456,7 @@ def command_needs(a) -> tuple[str, str]:
         "solicitudes": look, "rumbo": look, "consumo": ("usage", ""),
         "tarea": ("team_assign", ""), "proyecto-nuevo": ("team_project", ""),
         "proyecto-equipo": ("team_project_action", "") if g("sumar", "quitar") else look,
+        "proyecto-nombre": ("team_project_action", ""),
         "memoria": ("team_context_set", "") if g("opencode", "servidor") else ("team_context", ""),
         "esfuerzo": ("agent_effort_set", "") if g("nivel") else ("agent_effort", ""),
         "nodos": ("node_eyes", "") if g("ojos") else ("node_declare", "") if g("declarar") else ("nodes", ""),
@@ -707,7 +708,7 @@ TOOLS: list[Tool] = [
          _obj({"usuario": S, "nota": S}, ["usuario", "nota"]), "team", t_persona, who=("principal",)),
     Tool("equipo", "Lo que no tiene herramienta propia. Comandos: flujo SLUG [--revisor X --corregir --reintentar --vueltas N | --apagar]; "
          "reuniones SLUG [--dias lun-vie --horarios 08:00,12:00 | --sin-trabajo | --apagar]; detener ID --motivo \"…\"; pausar ID; reanudar ID; "
-         "nodos; memoria; rumbo-deshacer SLUG; persona USUARIO [--olvidar N]; nombre; roles; tarea-ver ID.",
+         "proyecto-nombre SLUG \"Nombre nuevo\"; nodos; memoria; rumbo-deshacer SLUG; persona USUARIO [--olvidar N]; nombre; roles; tarea-ver ID.",
          _obj({"comando": {**S, "description": "ej. «flujo tienda --revisor iris --corregir»"}}, ["comando"]), "team", t_equipo, who=("principal",)),
     Tool("vista_previa", "La dirección para abrir la app de un proyecto.", _obj({"slug": S}, ["slug"]), "preview_open", t_vista),
 ]

@@ -771,17 +771,81 @@ def has_work(slug: str) -> bool:
     return any(f not in ours for f in _git(path_of(slug), "ls-files", check=False).splitlines())
 
 
-def create(name: str, description: str = "", kind: str = "", lang: str = "") -> dict:
-    name = re.sub(r"\s+", " ", name or "").strip()[:80]
-    kind = kind or guess_kind(f"{name} {description}")
-    if kind not in KINDS:
-        raise ProjectError(T("tipo de proyecto desconocido"))
+def clean_name(name: str) -> str:
+    """El nombre que se ve: una sola línea, sin el # con el que empieza un título."""
+    return re.sub(r"\s+", " ", name or "").strip().lstrip("# ").strip()[:80].strip()
+
+
+def _named(name: str) -> str | None:
+    """La carpeta del proyecto que ya se llama así."""
+    base = root()
+    return next((f.name for f in sorted(base.iterdir()) if exists(f.name) and name_of(f.name).casefold() == name.casefold()), None) if base.is_dir() else None
+
+
+def free_slug(name: str) -> str:
+    """La carpeta para un proyecto nuevo con ese nombre. Si la ocupa uno que hoy se llama de otra manera, le suma un número."""
     slug = slugify(name)
     if len(slug) < 2:
         raise ProjectError(T("poné un nombre de proyecto (letras o números)"))
+    if _named(name):
+        raise ProjectError(T("ya existe el proyecto «{0}»: elegí otro nombre", name))
+    if not path_of(slug).exists():
+        return slug
+    if exists(slug) and slugify(name_of(slug)) != slug:
+        for i in range(2, 100):
+            other = f"{slug[:37].strip('-')}-{i}"
+            if not path_of(other).exists():
+                return other
+    raise ProjectError(T("ya existe el proyecto «{0}»: elegí otro nombre", slug))
+
+
+def rename(slug: str, name: str) -> tuple[str, str]:
+    """Cambia el nombre que se ve: el título de AGENTS.md y el de NOTAS.md. La carpeta queda igual, así no se corta nada de lo
+    que la usa (tareas, reuniones, repositorio, vista previa). Devuelve el nombre de antes y el nuevo."""
+    if not exists(slug):
+        raise ProjectError(T("ese proyecto ya no existe"))
+    name, old = clean_name(name), name_of(slug)
+    if len(slugify(name)) < 2:
+        raise ProjectError(T("poné un nombre de proyecto (letras o números)"))
+    if name == old:
+        return old, name
+    if _named(name) not in (None, slug):
+        raise ProjectError(T("ya existe el proyecto «{0}»: elegí otro nombre", name))
+    base = meta(path_of(slug))                               # en un importado, .hmi/ (con su propio git)
+    guide, notes = base / AGENTS, base / NOTES
+    for f in (guide, notes):
+        if f.is_symlink():
+            raise ProjectError(T("ese archivo es un enlace: {0}", f.name))
+    lines = guide.read_text(errors="replace").splitlines() if guide.is_file() else []
+    at = next((i for i, ln in enumerate(lines) if ln.startswith("# ")), None)
+    if at is None:
+        lines = [f"# {name}", "", *lines]
+    else:
+        lines[at] = f"# {name}"
+    guide.write_text("\n".join(lines) + "\n")
+    changed = [AGENTS]
+    # las notas las escriben los agentes: si hay algo a medio guardar no se tocan
+    if notes.is_file() and not _git(base, "status", "--porcelain", "--", NOTES, check=False).strip():
+        head, _, rest = notes.read_text(errors="replace").partition("\n")
+        if head.strip() == f"# Notas de {old}":
+            notes.write_text(f"# Notas de {name}\n{rest}")
+            changed.append(NOTES)
+    try:
+        _git(base, "add", "--", *changed)
+        _git(base, "commit", "-q", "-m", f"Nombre del proyecto: {old} → {name}", "--", *changed)
+    except ProjectError as e:
+        log.warning("nombre de %s guardado sin commit: %s", slug, e)
+    log.info("equipo: el proyecto %s ahora se llama de otra manera", slug)
+    return old, name
+
+
+def create(name: str, description: str = "", kind: str = "", lang: str = "") -> dict:
+    name = clean_name(name)
+    kind = kind or guess_kind(f"{name} {description}")
+    if kind not in KINDS:
+        raise ProjectError(T("tipo de proyecto desconocido"))
+    slug = free_slug(name)
     path = path_of(slug)
-    if path.exists():
-        raise ProjectError(T("ya existe el proyecto «{0}»", slug))
     description = (description or "").strip()[:1000] or "(Describir el objetivo del proyecto.)"
     path.mkdir(parents=True)
     try:

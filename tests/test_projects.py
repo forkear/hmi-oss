@@ -216,3 +216,62 @@ def test_sync_pull_and_branches(home, tmp_path):
         P.create_branch("sync", "mal..nombre")
     P.switch_branch("sync", "main")
     assert set(P.git_state("sync")["branches"]) == {"main", "nueva-funcion"}
+
+
+def test_rename_changes_the_name_and_nothing_else(home):
+    P.create("Ola Mundo", "Saluda.", "console", "rust")
+    base = P.path_of("ola-mundo")
+    (base / "main.rs").write_text("fn main() {}")
+    before = (base / "AGENTS.md").read_text()
+    assert P.rename("ola-mundo", "  # Hola\nMundo ") == ("Ola Mundo", "Hola Mundo")
+    assert P.name_of("ola-mundo") == "Hola Mundo" and P.listing()[0]["slug"] == "ola-mundo"
+    assert (base / "AGENTS.md").read_text() == before.replace("# Ola Mundo", "# Hola Mundo", 1)
+    assert (base / "NOTAS.md").read_text().startswith("# Notas de Hola Mundo\n\n## Estado")
+    assert "Ola Mundo → Hola Mundo" in git(base, "log", "-1", "--format=%s")
+    assert git(base, "status", "--porcelain").split() == ["??", "main.rs"]           # lo que estaba sin guardar no se mezcla
+    count = git(base, "rev-list", "--count", "HEAD")
+    P.rename("ola-mundo", "Hola Mundo")                                               # el mismo: no hace nada
+    assert git(base, "rev-list", "--count", "HEAD") == count
+
+
+def test_rename_leaves_notes_an_agent_is_writing(home):
+    P.create("Uno", "x")
+    notes = P.path_of("uno") / "NOTAS.md"
+    notes.write_text(notes.read_text() + "a medio escribir\n")
+    P.rename("uno", "Otro nombre")
+    assert P.name_of("uno") == "Otro nombre" and notes.read_text().startswith("# Notas de Uno") and "a medio escribir" in notes.read_text()
+
+
+def test_names_do_not_repeat_and_a_freed_name_can_be_used_again(home):
+    P.create("Tienda", "x")
+    P.create("Agenda", "x")
+    for bad in ("tienda", "", "#", "¡!"):
+        with pytest.raises(P.ProjectError):
+            P.rename("agenda", bad)
+    with pytest.raises(P.ProjectError):
+        P.rename("no-esta", "Algo")
+    P.rename("agenda", "AGENDA")                                                      # solo mayúsculas: es él mismo
+    P.rename("tienda", "Librería")
+    with pytest.raises(P.ProjectError):
+        P.create("Librería", "x")                                                     # ya hay uno que se llama así
+    assert P.create("Tienda", "otra")["slug"] == "tienda-2"                           # la carpeta «tienda» sigue siendo de Librería
+    with pytest.raises(P.ProjectError):
+        P.create("Tienda", "x")
+
+
+def test_rename_from_the_app_and_from_the_main_agent(home, monkeypatch):
+    from hmi import app, project_memory, team_cli
+    seen = []
+    monkeypatch.setattr(project_memory, "project_renamed", lambda *a: seen.append(a))
+    P.create("Ola", "x")
+
+    async def go():
+        out = await app.project_action("ola", "rename", {"name": "Hola"})
+        await asyncio.sleep(0.05)
+        return out
+    assert "Hola" in asyncio.run(go()) and seen == [("Ola", "Hola", "ola")]
+    monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)
+    a = team_cli.parser().parse_args(["proyecto-nombre", "ola", "Hola", "gente"])
+    assert "Hola gente" in a.fn(a) and P.name_of("ola") == "Hola gente"
+    from hmi import users
+    assert users.allowed("lider", "team_project_action") and not users.allowed("dev", "team_project_action")

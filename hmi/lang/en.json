@@ -1217,5 +1217,6 @@
  "Listo: la próxima vez que {0} entre, va a tener que asociar su teléfono. Se cerraron sus sesiones abiertas.": "Done: the next time {0} logs in, they'll have to link their phone. Their open sessions were closed.",
  "activado": "on",
  "lo asocia la próxima vez que entre": "links it at next login",
- "sin activar": "off"
+ "sin activar": "off",
+ "Ahora se llama «{0}».": "It's now called “{0}”."
 }

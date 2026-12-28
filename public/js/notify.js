@@ -17,7 +17,7 @@ const MAX = 4;
 /** Tipo de un aviso de texto suelto (los de siempre). */
 export function kindOf(text) {
   const t = String(text || "").trim();
-  if (/^(no se pudo|no pude|error|se cortó|falló|fall[oó]|permiso|tu rol|no hay|no existe|✗)/i.test(t)) return "error";
+  if (/^(no se pudo|no pude|error|se cortó|falló|fall[oó]|permiso|tu rol|no hay|no existe|✗|it didn.t work|couldn.t|could not|i couldn.t|failed|permission|your role|there.s no|there (is|are) no|.*doesn.t exist)/i.test(t)) return "error";
   if (/^(listo|✓|guardad|contraseña cambiada|rol cambiado|proyecto (archivado|reabierto|de vuelta)|tarea creada|voz activada|rumbo guardado|la app está prendida)/i.test(t)) return "ok";
   if (/^(esperá|muy corto|todavía|ojo|cuidado|silenciad|escribí|elegí|contá|revisá)/i.test(t) || /trabad/i.test(t)) return "warn";
   return "info";

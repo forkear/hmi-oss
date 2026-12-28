@@ -418,12 +418,7 @@ def _g(path: Path, *args: str, check: bool = True, timeout: int = 600) -> str:
 
 
 def _free(name: str) -> str:
-    slug = projects.slugify(name)
-    if len(slug) < 2:
-        raise ProjectError(T("poné un nombre de proyecto (letras o números)"))
-    if projects.path_of(slug).exists():
-        raise ProjectError(T("ya existe el proyecto «{0}»: elegí otro nombre", slug))
-    return slug
+    return projects.free_slug(projects.clean_name(name))
 
 
 def _stage(slug: str) -> Path:
