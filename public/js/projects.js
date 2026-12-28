@@ -10,6 +10,8 @@ import { can } from "./perms.js";
 import { skeleton } from "./skeleton.js";
 
 const STEPS = [["bring", T("Traer el código")], ["prepare", T("Preparar la copia")], ["team", T("Poner al equipo en marcha")]];
+const LANGS = [["", T("El que mejor le quede")], ["python", "Python"], ["c", "C"], ["cpp", "C++"], ["bash", "Bash"], ["node", "JavaScript (Node)"], ["go", "Go", 68], ["rust", "Rust", 122], ["java", "Java", 135],
+  ["php", "PHP"], ["ruby", "Ruby"], ["lua", "Lua"], ["perl", "Perl"]];
 const REPO = '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2.2"/><circle cx="6" cy="19" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 7.2v9.6M18 10.2c0 4-6 3.6-10.6 6.8"/></svg>';
 
 const weight = (n) => (n < 1048576 ? T`${Math.max(1, Math.round(n / 1024))} KB` : n < 1073741824 ? T`${Math.round(n / 1048576)} MB` : T`${(n / 1073741824).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB`);
@@ -84,7 +86,7 @@ export function installProjects(TeamView, k) {
 
   P.onProjectDraft = function (st, m) {
     const d = m.draft || {};
-    Object.assign(st, { name: d.name, description: d.description, kind: d.kind, prioridades: d.prioridades, fuera: d.fuera, terminado: d.terminado, members: d.members || [], ready: true, picking: false });
+    Object.assign(st, { name: d.name, description: d.description, kind: d.kind, lang: d.lang || "", prioridades: d.prioridades, fuera: d.fuera, terminado: d.terminado, members: d.members || [], ready: true, picking: false });
     this.d.toast(T("Listo: revisalo y crealo."));
   };
 
@@ -108,6 +110,16 @@ export function installProjects(TeamView, k) {
     }
 
     // 2. revisar y crear
+    const create = (begin) => {
+      if (this.busy) return;
+      if ((st.name || "").trim().length < 2) return this.d.toast(T("Poné un nombre de proyecto."));
+      if (this.subagents.length && !st.members.length) return this.d.toast(T("Elegí quiénes trabajan en el proyecto."));
+      st.begin = begin;
+      this.busy = true;
+      this.d.send({ type: "team_project", name: st.name, description: st.description, kind: kindOf(st), lang: kindOf(st) === "console" ? st.lang || "" : "", prioridades: st.prioridades || "",
+        fuera: st.fuera || "", terminado: st.terminado || "", members: st.members, skills: st.skills || {} });
+      this.render();
+    };
     const kinds = projectKinds(), kind = kinds.find(([id]) => id === kindOf(st)) || kinds[0];
     const more = ["prioridades", "fuera", "terminado"].filter((x) => (st[x] || "").trim()).length;
     return { title, body: [top,
@@ -120,20 +132,23 @@ export function installProjects(TeamView, k) {
           h("button.tv-link", { type: "button", "aria-expanded": String(!!st.picking), "aria-label": T("Cambiar el tipo"), on: { click: () => { st.picking = !st.picking; this.render(); } } }, st.picking ? T("Listo") : T("Cambiar"))),
         st.picking ? h("div.tv-pick.tv-pick--col", kinds.map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(kind[0] === id),
           on: { click: () => { st.kind = id; st.picking = false; this.render(); } } }, h("b", label), h("small", desc)))) : null)),
+      kind[0] === "console" ? field(T("Lenguaje"), h("select.tv-input", { on: { change: (e) => { st.lang = e.target.value; this.render(); } } }, LANGS.map(([id, label]) => h("option", { value: id, selected: id === (st.lang || "") }, label))),
+        LANGS.find(([id]) => id === st.lang)?.[2] ? T`Si nadie lo usó todavía, se instala al crear el proyecto (${LANGS.find(([id]) => id === st.lang)[2]} MB, una sola vez).` : "") : null,
       h("details.tv-more", { "data-fold": "limits" }, h("summary", more ? T`Prioridades y límites · ${more} de 3` : T("Prioridades y límites (opcional)")),
         field(T("Lo primero"), h("textarea.tv-input", { rows: 2, value: st.prioridades, maxLength: 1200, placeholder: T("Qué tiene que funcionar antes que nada."), on: { input: set("prioridades") } })),
         field(T("Queda afuera"), h("textarea.tv-input", { rows: 2, value: st.fuera, maxLength: 1200, placeholder: T("Qué NO hacer. Ej.: nada de funciones nuevas sin pedirlas."), on: { input: set("fuera") } })),
         field(T("Está terminado cuando"), h("textarea.tv-input", { rows: 2, value: st.terminado, maxLength: 800, placeholder: T("Cómo sería «listo». Ej.: funciona sin internet y tiene 5 ciudades."), on: { input: set("terminado") } }))),
       this.newProjectSkills(st)],
-    bar: this.btn(this.busy ? T("Creando…") : h("span", { html: svg("plus") }, T("Crear proyecto")), "tv-btn--add tv-btn--wide", () => {
-      if (this.busy) return;
-      if ((st.name || "").trim().length < 2) return this.d.toast(T("Poné un nombre de proyecto."));
-      if (this.subagents.length && !st.members.length) return this.d.toast(T("Elegí quiénes trabajan en el proyecto."));
-      this.busy = true;
-      this.d.send({ type: "team_project", name: st.name, description: st.description, kind: kindOf(st), prioridades: st.prioridades || "",
-        fuera: st.fuera || "", terminado: st.terminado || "", members: st.members, skills: st.skills || {} });
-      this.render();
-    }, { disabled: this.busy }) };
+    bar: [this.busy ? null : h("button.tv-link", { type: "button", on: { click: () => create(false) } }, T("Solo crearlo")),
+      this.btn(this.busy ? T("Creando…") : h("span", { html: svg("play") }, T("Crear y empezar")), "tv-btn--add tv-btn--wide", () => create(true), { disabled: this.busy })] };
+  };
+
+  /** Recién creado: la tarea nueva con lo que ya se contó, armándose sola. Se revisa antes de asignarla. */
+  P.firstTasks = function (slug, made) {
+    this.taskForm({ project: slug, lockProject: true });
+    const st = this.drafts.get(this.screen.key);
+    st.say = [made.description || made.name, (made.prioridades || "").trim() && `${T("Lo primero:")}\n${made.prioridades.trim()}`, (made.terminado || "").trim() && `${T("Está terminado cuando:")}\n${made.terminado.trim()}`].filter(Boolean).join("\n\n");
+    this.draftFrom(st);
   };
 
   /** Quiénes trabajan en él, con sus caras. */

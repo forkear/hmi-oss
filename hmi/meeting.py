@@ -418,7 +418,26 @@ def rank(proposals: list[dict]) -> list[dict]:
     for p in proposals:
         votes = p.get("votes") or []
         p["score"] = round(sum(v["score"] for v in votes) / len(votes), 1) if votes else 0
-    return sorted(proposals, key=lambda p: (-p["score"], p["n"]))
+    return sorted(proposals, key=lambda p: (p.get("step") or 0, -p["score"], p["n"]))
+
+
+def order_prompt(proposals: list[dict]) -> str:
+    return ("El proyecto está vacío. ¿En qué orden conviene hacer estas propuestas? Primero lo que las demás necesitan (el programa antes que su "
+            "Makefile, sus tests o su documentación).\n" + "\n".join(f"{p['n']}. «{p['title']}»: {p['body'][:200]}" for p in proposals)
+            + '\nRespondé SOLO con JSON: {"orden": [<números, el primero primero>]}')
+
+
+def set_order(proposals: list[dict], raw: str) -> None:
+    m = re.search(r"\{.*\}", raw or "", re.S)
+    try:
+        order = json.loads(m.group(0)).get("orden") if m else None
+    except (ValueError, AttributeError):
+        order = None
+    ns = {p["n"] for p in proposals}
+    order = [n for n in dict.fromkeys(x for x in order if isinstance(x, int)) if n in ns] if isinstance(order, list) else []
+    if set(order) == ns:                       # incompleto o inventado: queda el de los votos
+        for p in proposals:
+            p["step"] = order.index(p["n"]) + 1
 
 
 # ------------------------------------------------------------ modelo
@@ -457,6 +476,7 @@ class Meeting:
     recent: list = field(default_factory=list)     # tareas recientes del proyecto {"id","title"} (para las parecidas)
     priorities: bool = True            # el rumbo tiene prioridades (si no, el principal se las pide al usuario)
     dropped: list = field(default_factory=list)    # propuestas que quedaron fuera por el equilibrio
+    fresh: bool = False                # el proyecto está vacío: importa qué se hace primero
     kind: str = ""                     # "ideas": propone proyectos nuevos (ideas.py)
 
     @property
@@ -643,6 +663,13 @@ async def run(mt: Meeting, tasks: list[dict], project: dict | None, emit: Emit, 
                 for n, v in parse_votes(raw, mt.proposals, p["id"]).items():
                     mt.proposals[n]["votes"].append({"by": p["id"], "name": p["name"], **v})
                 proposals_changed()
+
+        if mt.fresh and len(mt.proposals) > 1:
+            try:
+                set_order(mt.proposals, await complete([sys_for(mt.main), {"role": "user", "content": order_prompt(mt.proposals)}], 100, temperature=0.1))
+                proposals_changed()
+            except MeetingError:
+                pass
 
         phase("closing")
         raw = await complete([sys_for(mt.main), {"role": "user", "content": closing_prompt(transcript_text(mt.lines), rank(list(mt.proposals)))}], 180)

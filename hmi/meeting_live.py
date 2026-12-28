@@ -15,7 +15,7 @@ import secrets
 import time
 
 from .i18n import T
-from . import agents, ideas, meeting, minutes, projects, team, team_actions, voices
+from . import agents, ideas, meeting, minutes, projects, proposals, team, team_actions, voices
 from .meeting import Meeting, MeetingError
 from .runtime import Client, hub
 
@@ -109,12 +109,12 @@ async def prepare(project: str, selected: list[str] | None = None, auto: bool = 
         mt.proposals.append({**c, "n": len(mt.proposals), "carried": True, "status": "pending"})
     mt.reported = len(tasks)
     # equilibrio de las propuestas (ver proposals.py): revisiones que caben, si hubo código nuevo, parecidas, prioridades
-    from . import proposals
     last = (past[-1].get("date") or 0) if past else 0
     rumbo_now = (detail or {}).get("rumbo") or {}
     if project:
         mt.review_quota = proposals.review_quota(rumbo_now)
         mt.priorities = proposals.has_priorities(rumbo_now)
+        mt.fresh = bool(mt.project) and not projects.has_work(mt.project)
         mt.new_code = proposals.new_code_since((detail or {}).get("history") or [], last)
         all_tasks = await asyncio.to_thread(team.tasks, None, 200)
         recent_cut = time.time() - 30 * 86400
@@ -281,17 +281,19 @@ async def run_auto(slug: str, slot: str) -> None:
     free = cfg["mode"] == "libre"
     ranked = meeting.rank(list(mt.proposals))
     made = []
-    for p in sched.pick_auto(ranked, cfg["top"], cfg["min_score"]):
+    fresh = not await asyncio.to_thread(projects.has_work, slug)
+    for p in sorted(sched.pick_auto(ranked, cfg["top"], cfg["min_score"]), key=lambda p: p.get("step") or 0):
         if same := await _already(slug, p["title"]):
             log.info("reunión automática %s: no repito «%s»: ya está %s", mt.id, p["title"], same)
             p["status"] = "discarded"
             continue
         try:
-            r = await team_actions.assign_task(p["agent"], p["title"], p["body"], created_by="reunion-auto", project=slug)
+            before, note = proposals.together(mt.proposals, p, fresh)
+            r = await team_actions.assign_task(p["agent"], p["title"], p["body"] + note, parent=before, created_by="reunion-auto", project=slug)
         except team_actions.TeamError as e:
             log.warning("reunión automática %s: no pude crear «%s»: %s", mt.id, p["title"], e)
             continue
-        p.update(status="approved", auto=True, task=r["id"], agent=r["agent"])
+        p.update(status="approved", auto=True, task=r["id"], agent=r["agent"], at=time.time())
         made.append(p)
     await _save(mt)                     # sin propuestas ni tareas abiertas: acá el proyecto queda terminado
     empty = sched.is_empty(mt.reported, ranked, cfg["min_score"])
@@ -426,7 +428,6 @@ async def listen(client: Client, if_free: bool = False) -> None:
 async def _already(project: str, title: str) -> str:
     """Si el proyecto ya tiene una tarea igual, cuál y cómo está ("" = no hay). Las reuniones repiten ideas, y lo que
     quedó sin decidir se acumula: aprobarlas juntas creaba la misma tarea varias veces."""
-    from . import proposals
     if not project:
         return ""
     tasks = [t for t in await asyncio.to_thread(team.tasks, None, 200) if t.get("project") == project]
@@ -482,15 +483,16 @@ async def _decide(client: Client, mt: Meeting, p: dict, action: str, edit: dict 
         p.update(status="approved", task=None, agent=agent)
         await hub.broadcast({"type": "meeting_proposals", "id": mt.id, "proposals": meeting.rank(list(mt.proposals)), "dropped": list(mt.dropped)})
         try:
+            before, note = proposals.together(mt.proposals, p, bool(mt.project) and not await asyncio.to_thread(projects.has_work, mt.project))
             r = await team_actions.assign_task(agent, str(edit.get("title") or p["title"])[:200],
-                                               str(edit.get("body") or p["body"])[:6000],
+                                               str(edit.get("body") or p["body"])[:6000] + note, parent=before,
                                                created_by="reunion", project=mt.project)
         except team_actions.TeamError as e:
             p.update(status="pending", task=None, agent=prev)
             await client.send({"type": "meeting_error", "message": T("No se creó la tarea «{0}»: {1}", p['title'][:60], e)})
             await hub.broadcast({"type": "meeting_proposals", "id": mt.id, "proposals": meeting.rank(list(mt.proposals)), "dropped": list(mt.dropped)})
             return
-        p.update(status="approved", task=r["id"], agent=r["agent"])
+        p.update(status="approved", task=r["id"], agent=r["agent"], at=time.time())
         await hub.broadcast(await asyncio.to_thread(team.message))
     else:
         return

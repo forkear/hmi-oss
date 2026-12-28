@@ -51,6 +51,21 @@ def classify(title: str, body: str = "", hint: str = "") -> str:
     return _LLM_KINDS.get((hint or "").strip().lower(), "feature")
 
 
+def together(proposals: list[dict], p: dict, fresh: bool) -> tuple[str, str]:
+    """(tarea que va antes, aviso para el pedido) de una propuesta que se aprueba junto con otras de su reunión. Sin esto, en un
+    proyecto vacío cada agente empezaba de cero: uno sumaba el Makefile y, como no había programa, también lo escribía."""
+    others = [x for x in proposals if x is not p and x.get("status") != "discarded"]
+    mine = [x for x in others if x.get("task") and x.get("status") == "approved"]
+    before = mine[-1]["task"] if fresh and mine else ""
+    if fresh and mine and all(x.get("at") for x in mine):
+        before = max(mine, key=lambda x: x["at"])["task"]
+    if not others:
+        return before, ""
+    lines = "\n".join(f"- «{x['title']}» ({'la hace ' + str(x.get('agent') or x.get('by')) if x.get('task') else 'todavía sin aprobar'})" for x in others[:8])
+    return before, ("\n\nEn la misma reunión se propuso también:\n" + lines + "\nEso va aparte: no lo hagas en esta tarea, y si ya está hecho, trabajá sobre eso. "
+                    "Si lo tuyo necesita algo de la lista que todavía no existe, hacé solo lo mínimo para que lo tuyo funcione y decilo en tu resumen.")
+
+
 def is_review(title: str) -> bool:
     return bool(_REVIEW.match(title or ""))
 

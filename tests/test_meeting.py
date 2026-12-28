@@ -157,7 +157,9 @@ def test_approve_creates_task_in_the_project(live_meeting, monkeypatch):
     monkeypatch.setattr(L.team_actions, "assign_task", assign)
     c = FakeClient()
     asyncio.run(L.proposal(c, 0, "approve", {"agent": "maria"}))
-    assert made == [("maria", "Tests", "Escribí tests.", "reunion", "clima")]
+    agent, title, body, by, project = made[0]
+    assert (agent, title, by, project) == ("maria", "Tests", "reunion", "clima")
+    assert body.startswith("Escribí tests.\n") and "«CSP» (todavía sin aprobar)" in body          # sabe qué más se propuso: no lo hace también
     assert mt.proposals[0]["status"] == "approved" and mt.proposals[0]["task"] == "t_1"
     asyncio.run(L.proposal(c, 0, "approve"))                         # dos veces no crea otra
     assert len(made) == 1
