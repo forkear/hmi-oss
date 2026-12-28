@@ -28,6 +28,7 @@ COMPONENTS = [
     ("Hermes Agent", "MIT", "el agente: conversaciones, perfiles, memoria, tablero de tareas",
      "https://github.com/NousResearch/hermes-agent", "hermes-agent.txt"),
     ("OpenCode", "MIT", "los subagentes programan y revisan código con él", "https://github.com/sst/opencode", "opencode.txt"),
+    ("xterm.js", "MIT", "la terminal de los programas de consola", "https://xtermjs.org", "xterm.js.txt"),
     ("three.js", "MIT", "el mapa 3D del estado y la constelación de la memoria", "https://threejs.org", "three.js.txt"),
     ("Cinzel (tipografía)", "SIL Open Font License 1.1", "títulos de la app", "https://github.com/NDISCOVER/Cinzel",
      "cinzel-ofl.txt"),
@@ -54,6 +55,7 @@ COMPONENTS = [
 WHAT_EN = {
     "Hermes Agent": "the agent: conversations, profiles, memory, task board",
     "OpenCode": "the subagents program and review code with it",
+    "xterm.js": "the terminal for console programs",
     "three.js": "the 3D status map and the memory constellation",
     "Cinzel (tipografía)": "titles of the app (typeface)",
     "squid": "outgoing proxy of the isolated environment (it runs in its own container, as a separate program; it's installed "

@@ -1,0 +1,336 @@
+/* ============================================================
+   TERMINAL — ejecutar un programa de consola del proyecto, ver lo que imprime y escribirle (hmi/terminal.py)
+   xterm.js (sin pantalla) entiende la salida: colores, borrados, programas que usan toda la pantalla. El dibujo es
+   nuestro: un renglón por línea, con clases, porque la página no admite estilos agregados al vuelo.
+   ============================================================ */
+
+import { T, LOCALE } from "./i18n.js";
+import { can } from "./perms.js";
+
+const KEEP_LINES = 1500;
+const KEYS = { Enter: "\r", Backspace: "\x7f", Tab: "\t", Escape: "\x1b", Delete: "\x1b[3~", PageUp: "\x1b[5~", PageDown: "\x1b[6~" };
+const MOVES = { ArrowUp: "A", ArrowDown: "B", ArrowRight: "C", ArrowLeft: "D", Home: "H", End: "F" };
+const CUBE = [0, 95, 135, 175, 215, 255];
+const rgb256 = (n) => (n > 231 ? Array(3).fill(8 + (n - 232) * 10) : [CUBE[Math.floor((n - 16) / 36)], CUBE[Math.floor((n - 16) / 6) % 6], CUBE[(n - 16) % 6]]);
+
+/** Una pantalla de terminal: recibe texto y lo dibuja. `send` es lo que hay que mandarle al programa. */
+class Screen {
+  constructor(Terminal, send, resized) {
+    this.term = new Terminal({ cols: 80, rows: 24, scrollback: KEEP_LINES, allowProposedApi: true });
+    this.send = send;
+    this.resized = resized;
+    this.rows = document.createElement("div");
+    this.rows.className = "tm-rows";
+    this.probe = document.createElement("span");
+    this.probe.className = "tm-probe";
+    this.probe.textContent = "M".repeat(50);
+    this.el = document.createElement("div");
+    this.el.className = "tm-screen";
+    this.el.tabIndex = 0;
+    this.el.setAttribute("role", "textbox");
+    this.el.setAttribute("aria-multiline", "true");
+    this.el.setAttribute("aria-label", T("Pantalla del programa"));
+    this.el.append(this.rows, this.probe);
+    this.term.onData((d) => { if (!this.replaying) this.send(d); });              // lo que el programa pregunta de la terminal (dónde está el cursor…)
+    this.el.addEventListener("keydown", (e) => this.key(e));
+    this.el.addEventListener("paste", (e) => { e.preventDefault(); this.type(e.clipboardData.getData("text").replace(/\r?\n/g, "\r")); });
+    this.el.addEventListener("scroll", () => { this.stick = this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight < 24; }, { passive: true });
+    this.stick = true;
+    new ResizeObserver(() => this.fit()).observe(this.el);
+  }
+
+  get alternate() { return this.term.buffer.active.type === "alternate"; }
+
+  fit() {
+    const box = this.probe.getBoundingClientRect();
+    if (!box.width || !this.el.clientHeight) return;
+    const css = getComputedStyle(this.el), cols = Math.max(20, Math.min(300, Math.floor((this.el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)) / (box.width / 50)))),
+      rows = Math.max(5, Math.min(120, Math.floor((this.el.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)) / box.height)));
+    if (cols === this.term.cols && rows === this.term.rows) return;
+    this.term.resize(cols, rows);
+    this.all = true;
+    this.later();
+    clearTimeout(this.sizeTimer);
+    this.sizeTimer = setTimeout(() => this.resized(cols, rows), 150);
+  }
+
+  reset(text) {
+    this.replaying = true;
+    this.term.reset();
+    this.all = this.stick = true;
+    this.term.write(text, () => { this.replaying = false; this.later(); });
+  }
+
+  write(text) { this.term.write(text, () => this.later()); }
+
+  later() {
+    if (this.waiting) return;
+    this.waiting = setTimeout(() => { this.waiting = 0; this.draw(); }, 40);
+  }
+
+  /** Redibuja lo que pudo cambiar: los renglones que ya subieron no cambian más. Una marca dice cuántos se descartaron de arriba. */
+  draw() {
+    const b = this.term.buffer.active, gone = this.mark && this.mark.line >= 0 ? this.markAt - this.mark.line : -1;
+    if (this.all || this.kind !== b.type || gone < 0 || b.baseY < this.base - gone) { this.rows.replaceChildren(); this.from = 0; }
+    else {
+      for (let i = 0; i < gone && this.rows.firstChild; i++) this.rows.firstChild.remove();
+      this.from = Math.max(0, Math.min(this.base - gone, this.rows.childElementCount));
+    }
+    while (this.rows.childElementCount > this.from) this.rows.lastChild.remove();
+    let last = b.length - 1;
+    const cursor = b.baseY + b.cursorY;
+    while (last > cursor && b.type === "normal" && !b.getLine(last)?.translateToString(true)) last--;      // los renglones vacíos de abajo no ocupan lugar
+    const out = document.createDocumentFragment();
+    for (let y = this.from; y <= last; y++) out.append(this.line(b.getLine(y), y === cursor ? b.cursorX : -1));
+    this.rows.append(out);
+    this.kind = b.type;
+    this.base = b.baseY;
+    this.all = false;
+    this.mark?.dispose();
+    this.mark = b.type === "normal" ? this.term.registerMarker(0) : null;
+    this.markAt = this.mark?.line ?? 0;
+    if (this.stick) this.el.scrollTop = this.el.scrollHeight;
+  }
+
+  line(line, cursor) {
+    const row = document.createElement("div");
+    if (!line) return row;
+    let run = null, key = "", text = "";
+    const flush = () => { if (run && text) { run.textContent = text; row.append(run); } run = null; text = ""; };
+    let end = line.length;
+    const blank = (x) => { const c = line.getCell(x); return !c || (!c.getChars().trim() && c.isBgDefault() && !c.isInverse()); };
+    while (end > 0 && end - 1 !== cursor && blank(end - 1)) end--;
+    for (let x = 0; x < end; x++) {
+      const c = line.getCell(x);
+      if (!c.getWidth()) continue;
+      const wide = c.getWidth() > 1, at = x === cursor;
+      const k = `${c.getFgColorMode()}.${c.getFgColor()}.${c.getBgColorMode()}.${c.getBgColor()}.${c.isBold()}.${c.isDim()}.${c.isItalic()}.${c.isUnderline()}.${c.isInverse()}.${c.isStrikethrough()}${wide || at ? `.${x}` : ""}`;
+      if (k !== key || !run) { flush(); key = k; run = this.span(c, wide, at); }
+      text += c.isInvisible() ? " " : c.getChars() || " ";
+    }
+    flush();
+    if (!row.firstChild) row.textContent = " ";
+    return row;
+  }
+
+  span(c, wide, cursor) {
+    const el = document.createElement("span"), cls = [];
+    const paint = (dflt, palette, n, what) => {
+      if (dflt) return;
+      if (palette && n < 16) return void cls.push(`${what}${what === "f" && n < 8 && c.isBold() ? n + 8 : n}`);
+      const [r, g, b] = palette ? rgb256(n) : [n >> 16 & 255, n >> 8 & 255, n & 255];
+      el.style[what === "f" ? "color" : "backgroundColor"] = `rgb(${r},${g},${b})`;
+    };
+    const turned = c.isInverse();
+    paint(c.isFgDefault(), c.isFgPalette(), c.getFgColor(), turned ? "b" : "f");
+    paint(c.isBgDefault(), c.isBgPalette(), c.getBgColor(), turned ? "f" : "b");
+    if (turned) { if (c.isFgDefault()) cls.push("bx"); if (c.isBgDefault()) cls.push("fx"); }
+    if (c.isBold()) cls.push("bold");
+    if (c.isDim()) cls.push("dim");
+    if (c.isItalic()) cls.push("ital");
+    if (c.isUnderline()) cls.push("under");
+    if (c.isStrikethrough()) cls.push("strike");
+    if (wide) cls.push("wide");
+    if (cursor) cls.push("tm-cur");
+    if (cls.length) el.className = cls.join(" ");
+    return el;
+  }
+
+  type(text) { if (text) { this.stick = true; this.send(text); } }
+  move(k) { this.type(`\x1b${this.term.modes.applicationCursorKeysMode ? "O" : "["}${k}`); }
+
+  /** Con teclado de verdad se escribe directo sobre la pantalla. */
+  key(e) {
+    if (e.isComposing || e.metaKey || (e.key === "Tab" && e.shiftKey)) return;             // Mayús+Tab: salir con el teclado
+    if (e.ctrlKey && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === "v" || (k === "c" && String(getSelection()))) return;                       // pegar y copiar, como siempre
+      if (!/^[a-z\\[\]]$/.test(k)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      return this.type(String.fromCharCode(k.toUpperCase().charCodeAt(0) & 31));
+    }
+    if (MOVES[e.key]) this.move(MOVES[e.key]);
+    else if (KEYS[e.key]) this.type(KEYS[e.key]);
+    else if (e.key.length === 1 && !e.ctrlKey) this.type(e.altKey ? `\x1b${e.key}` : e.key);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  tail(n) {
+    const b = this.term.buffer.active, out = [];
+    for (let y = Math.max(0, b.length - KEEP_LINES); y < b.length; y++) {
+      const l = b.getLine(y), text = l?.translateToString(true) || "";
+      if (l?.isWrapped && out.length) out[out.length - 1] += text; else out.push(text);
+    }
+    while (out.length && !out.at(-1).trim()) out.pop();
+    return out.slice(-n);
+  }
+}
+
+export function installTerminal(TeamView, { h, svg }) {
+  const P = TeamView.prototype;
+  const join = (build, run) => (build ? `${build} && ${run}` : run);
+
+  /** En la ficha del proyecto: ejecutarlo, y los ejemplos que dejó el equipo. */
+  P.consoleCard = function (slug, pv) {
+    const may = can("term_open"), go = (x) => this.openTerminal(slug, x);
+    if (pv.missing) return this.languageCard(pv);
+    if (!pv.run) return h("div.tv-card.tv-card--quiet.tv-pv", h("p.tv-hint", T("Todavía no hay nada para ejecutar: aparece acá cuando el equipo haga la primera versión.")),
+      may ? h("button.tv-link", { type: "button", on: { click: () => go() } }, T("Abrir la terminal")) : null);
+    if (!may) return h("div.tv-card.tv-pv", h("div.tv-pv__head", h("b", pv.label || T("Programa de consola"))), h("p.tv-pv__cmd", h("code", pv.run)));
+    return h("div.tv-card.tv-pv.tm-card",
+      h("div.tm-card__top", this.btn(h("span", { html: svg("play") }, T("Ejecutar")), "tv-btn--primary", () => go({ command: join(pv.build, pv.run) })),
+        h("button.tv-link", { type: "button", on: { click: () => go() } }, T("Abrir la terminal"))),
+      pv.examples.length ? h("div.tm-tries", h("span.tv-hint", T("Para probar:")), pv.examples.map((x) => h("button.tm-try", { type: "button", on: { click: () => go({ ...x, command: join(pv.build, x.command) }) } },
+        h("b", x.name), h("code", x.command)))) : null);
+  };
+
+  /** Go, Rust y Java se instalan la primera vez que hacen falta. */
+  P.languageCard = function (pv) {
+    const need = pv.missing, now = this.langs?.get(need.id) || need, going = now.pct != null && !now.error;
+    return h("div.tv-card.tv-pv", h("b", going ? T`Instalando ${need.label}…` : T`Falta instalar ${need.label}`),
+      going ? h("div.tm-meter", { role: "progressbar", "aria-label": T`Instalando ${need.label}…`, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(now.pct) }, (() => { const i = h("i"); i.style.width = `${Math.max(3, now.pct)}%`; return i; })()) : null,
+      h("p.tv-hint", now.error || T`Se baja de su sitio oficial (${need.mb} MB) y ocupa ${need.disk} MB. Es una sola vez: sirve para todos los proyectos.`),
+      going || !can("lang_install") ? null : h("div.tv-actions", this.btn(now.error ? T("Probar de nuevo") : T`Instalar ${need.label}`, "tv-btn--primary", () => {
+        (this.langs ??= new Map()).set(need.id, { pct: 0 });
+        this.d.send({ type: "lang_install", lang: need.id });
+        this.render();
+      })));
+  };
+
+  P.onLang = function (m) {
+    (this.langs ??= new Map()).set(m.id, m.error ? { error: m.error } : { pct: m.pct ?? 100 });
+    if (m.done) {
+      this.langs.delete(m.id);
+      this.d.toast(T`${m.label} ya está instalado.`);
+      for (const p of this.projects.values()) if (p.preview?.missing?.id === m.id) delete p.preview.missing;
+      if (this.screen.kind === "project") this.d.send({ type: "team_project_detail", slug: this.screen.id });
+    }
+    this._soft();
+  };
+
+  /** Abre la terminal y, si se pide, ejecuta algo apenas esté lista. */
+  P.openTerminal = async function (slug, start = null) {
+    if (this._termOpening) return;
+    this._termOpening = true;
+    try {
+      const { Terminal } = await import("/vendor/xterm/xterm-headless.js");
+      this._closeTerm();
+      const send = (type, more) => this.d.send({ type, slug, ...more });
+      const t = this.term = { slug, start, answers: [], state: {}, args: "", send };
+      t.screen = new Screen(Terminal, (data) => send("term_in", { data }), (cols, rows) => (t.asked ? send("term_size", { cols, rows }) : t.ask()));
+      t.ask = () => { clearTimeout(t.late); t.asked = true; send("term_open", { cols: t.screen.term.cols, rows: t.screen.term.rows }); };
+      t.late = setTimeout(() => { if (!t.asked) t.ask(); }, 400);
+      this.push({ kind: "terminal", id: slug });
+    } catch { this.d.toast(T("No pude abrir la terminal. Probá de nuevo.")); }
+    finally { this._termOpening = false; }
+  };
+
+  P._closeTerm = function () {
+    if (!this.term) return;
+    clearTimeout(this.term.late);
+    this.term.send("term_leave");
+    this.term = null;
+  };
+
+  P._termRun = function (command, answers = "") {
+    const t = this.term;
+    t.answers = String(answers || "").replace(/\n$/, "").split("\n");
+    if (!answers) t.answers = [];
+    t.last = command;
+    t.state = { ...t.state, code: null };
+    t.screen.stick = true;
+    t.send("term_run", { command });
+  };
+
+  P.onTerm = function (m) {
+    const t = this.term;
+    if (!t || t.slug !== m.slug) return;
+    if (m.type === "term_out") return t.screen.write(m.data);
+    if (m.type === "term_open") { t.error = ""; t.ready = true; t.state = { ...t.state, open: true }; t.screen.reset(m.data); }
+    if (m.type === "term_error") { t.error = m.message; if (!t.ready) t.state = { open: false }; }
+    if (m.type === "term_state") {
+      const began = m.running && !t.state.running;
+      t.state = m;
+      if (!m.open) t.ready = false;
+      if (m.running) t.error = "";
+      if (began && t.answers.length && !t.input.value) t.input.value = t.answers.shift();
+      if (!m.running && m.code != null) { t.answers = []; }
+      if (m.open && t.start) { const s = t.start; t.start = null; this._termRun(s.command, s.input); }
+    }
+    this._termPaint();
+  };
+
+  /** El renglón de estado y los botones; la pantalla se dibuja sola. */
+  P._termPaint = function () {
+    const t = this.term;
+    if (!t?.node) return;
+    const { running, code, open, secs } = t.state, bad = !running && !!code && ![130, 131, 137].includes(code), stopped = !running && [130, 131, 137].includes(code);
+    const time = (secs || 0).toLocaleString(LOCALE, { maximumFractionDigits: 1 });
+    const text = t.error || (!t.ready ? (open === false ? T("La terminal se cerró.") : T("Preparando…")) : running ? T("Andando. Si te pregunta algo, contestá abajo.")
+      : stopped ? T("Lo detuviste.") : code === 0 ? T`Terminó bien, en ${time} s.` : bad ? T`Terminó con un error (código ${code}).` : T("Lista."));
+    t.status.className = `tm-status${t.error || bad ? " is-bad" : code === 0 && !running ? " is-ok" : running ? " is-on" : ""}`;
+    t.status.replaceChildren(h("span", { role: "status" }, text),
+      ...[!t.ready && open === false ? h("button.tv-link", { type: "button", on: { click: () => { t.state = {}; t.error = ""; t.ask(); this._termPaint(); } } }, T("Abrirla de nuevo")) : null,
+        t.error && t.ready ? h("button.tv-link", { type: "button", on: { click: () => { t.error = ""; t.send("term_reset"); } } }, T("Reiniciar")) : null,
+        bad && can("team_assign") ? h("button.tv-link", { type: "button", on: { click: () => this._termFix() } }, T("Pedir que lo arreglen")) : null].filter(Boolean));
+    t.go.hidden = !!running;
+    t.stop.hidden = !running;
+    t.go.disabled = !t.ready;
+    t.input.disabled = t.sendBtn.disabled = !t.ready;
+    t.input.placeholder = running ? T("Escribile al programa…") : T("Escribí un comando…");
+  };
+
+  /** Una tarea nueva con lo que se ejecutó y lo que mostró: se revisa antes de pedirla. */
+  P._termFix = function () {
+    const t = this.term, slug = t.slug;
+    const out = t.screen.tail(25).map((l) => l.slice(0, 200)).join("\n").slice(-1800);
+    this.stack.pop();
+    this._closeTerm();
+    this.taskForm({ project: slug, lockProject: true });
+    const st = this.drafts.get(this.screen.key);
+    st.say = `${(st.say || "").trim()}\n\n${T("Al ejecutar esto, dio un error. Corregilo:")}\n${t.last || ""}\n\n${T("Mostró:")}\n${out}`.trim().slice(0, 3000);
+    st.body = st.title = "";
+    this.render(true);
+  };
+
+  P.vTerminal = function (s) {
+    const p = this.projects.get(s.id) || (this.data?.projects || []).find((x) => x.slug === s.id) || { name: s.id }, t = this.term;
+    const head = { title: p.name, sub: T("terminal"), full: "frame" };
+    if (!t || t.slug !== s.id) return { ...head, full: "", body: this.btn(T("Abrir la terminal"), "tv-btn--primary", () => { this.stack.pop(); this.openTerminal(s.id); }) };
+    if (t.node) return { ...head, body: t.node, keep: true };
+    const pv = p.preview?.kind === "console" ? p.preview : { run: "", examples: [], args: "" };
+    const enter = () => {
+      const v = t.input.value;
+      if (!t.ready) return;
+      if (!t.state.running) t.last = v;
+      t.screen.stick = true;
+      t.send("term_in", { data: `${v}\r` });
+      t.input.value = t.state.running && t.answers.length ? t.answers.shift() : "";
+      t.input.focus();
+    };
+    t.input = h("input.tv-input.tm-line", { type: "text", "aria-label": T("Escribir en la terminal"), autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "send", disabled: true,
+      on: { keydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); enter(); } },
+        input: () => { if (t.screen.alternate) { t.screen.type(t.input.value); t.input.value = ""; } } } });             // un juego: cada tecla va sola, sin Enviar
+    t.sendBtn = this.btn(T("Enviar"), "tv-btn--sm", enter, { disabled: true });
+    t.go = this.btn(h("span", { html: svg("play") }, T("Ejecutar")), "tv-btn--sm tv-btn--primary", () => this._termRun(join(pv.build, `${pv.run} ${t.args}`.trim())), { disabled: true });
+    t.stop = this.btn(h("span", { html: svg("stop") }, T("Detener")), "tv-btn--sm tv-btn--danger", () => t.send("term_stop"));
+    t.stop.hidden = true;
+    t.status = h("div.tm-status");
+    const key = (label, name, fn) => h("button.tm-key", { type: "button", "aria-label": name, title: name, on: { pointerdown: (e) => e.preventDefault(), click: () => { if (t.ready) fn(); } } }, label);
+    const sc = t.screen, args = pv.run ? h("input.tv-input.tm-args", { type: "text", value: "", placeholder: pv.args || T("opciones"), "aria-label": T("Opciones para el programa"), autocomplete: "off", autocapitalize: "off", spellcheck: "false", enterkeyhint: "go",
+      on: { input: (e) => { t.args = e.target.value.trim(); }, keydown: (e) => { if (e.key === "Enter") { e.preventDefault(); if (t.ready && !t.state.running) t.go.click(); } } } }) : null;
+    t.node = h("div.tm",
+      h("div.tm-top", pv.run ? [h("code.tm-run", { title: join(pv.build, pv.run) }, pv.run), args, t.go] : h("span.tv-hint", T("Escribí un comando abajo.")), t.stop),
+      pv.examples.length ? h("div.tm-chips", { role: "group", "aria-label": T("Para probar:") }, pv.examples.map((x) => h("button.tm-chip", { type: "button", title: x.command, on: { click: () => { if (t.ready) this._termRun(join(pv.build, x.command), x.input); } } }, x.name))) : null,
+      sc.el, t.status,
+      h("div.tm-in", t.input, t.sendBtn),
+      h("div.tm-keys", key("↑", T("Flecha arriba"), () => sc.move("A")), key("↓", T("Flecha abajo"), () => sc.move("B")), key("←", T("Flecha izquierda"), () => sc.move("D")), key("→", T("Flecha derecha"), () => sc.move("C")),
+        key("Tab", T("Tabulador"), () => sc.type("\t")), key("Esc", T("Escape"), () => sc.type("\x1b")), key("Ctrl+C", T("Cortar el programa (Ctrl+C)"), () => sc.type("\x03")), key("Ctrl+D", T("Fin de los datos (Ctrl+D)"), () => sc.type("\x04"))));
+    if (!pv.run) t.go = h("button");
+    this._termPaint();
+    return { ...head, body: t.node };
+  };
+}

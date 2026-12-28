@@ -25,11 +25,13 @@ Tipos de proyecto (id: qué es): {kinds}.
 Nombres que ya están usados: {names}.
 
 Formato:
-{{"name": "<nombre corto y claro, 1 a 4 palabras, sin comillas>", "kind": "<id del tipo>", "objetivo": "<qué es y para quién, 1 a 3 frases>", "prioridades": "<lo primero que tiene que funcionar, 1 a 3 viñetas con '- '>", "fuera": "<lo que la persona dijo que NO quiere, viñetas con '- '; vacío si no dijo nada>", "terminado": "<cómo se comprueba que está listo, 1 a 3 viñetas con '- '>", "team": ["<ids de quienes hacen falta, 1 a 4>"]}}
+{{"name": "<nombre corto y claro, 1 a 4 palabras, sin comillas>", "kind": "<id del tipo>", "lang": "<solo si el tipo es console: uno de {langs}>", "objetivo": "<qué es y para quién, 1 a 3 frases>", "prioridades": "<lo primero que tiene que funcionar, 1 a 3 viñetas con '- '>", "fuera": "<lo que la persona dijo que NO quiere, viñetas con '- '; vacío si no dijo nada>", "terminado": "<cómo se comprueba que está listo, 1 a 3 viñetas con '- '>", "team": ["<ids de quienes hacen falta, 1 a 4>"]}}
 
 Reglas:
 - Usá lo que contó la persona, sin inventarle funciones. Si dio un nombre, usá ese.
-- El tipo, el más simple que alcance: si no hacen falta cuentas ni datos compartidos entre personas, "static".
+- "console" es para lo que se ejecuta en una terminal: un programa o un comando (como grep o ls), un script, un ejercicio, un algoritmo para aprender, un juego de texto, o si nombra un \
+lenguaje como C, C++, Rust, Go, Java o Bash sin hablar de una página. No lo conviertas en una web. En "lang" va el lenguaje que nombró; si no nombró ninguno, "python".
+- Para algo con pantallas, botones o para usar desde el celular, una web. La más simple que alcance: si no hacen falta cuentas ni datos compartidos entre personas, "static".
 - En "team", solo ids de la lista. Si nombra a alguien, va. Si hay que programar, tiene que haber alguien que programe.
 - Escribí la ficha como la escribiría quien lo pide: nunca digas «la persona» ni «el usuario» por quien lo cuenta. En su mismo idioma.
 
@@ -43,8 +45,9 @@ def _text(v, n: int) -> str:
 
 
 def build_prompt(text: str, agents: list[dict], names: list[str]) -> str:
+    from .languages import NAMES
     from .projects import KINDS
-    return PROMPT.format(agents=task_draft._agents_text(agents), kinds=", ".join(f"{k}: {v['label']}" for k, v in KINDS.items()),
+    return PROMPT.format(langs=", ".join(NAMES), agents=task_draft._agents_text(agents), kinds=", ".join(f"{k}: {v['label']}" for k, v in KINDS.items()),
                          names=", ".join(names[:60]) or "ninguno", text=text.strip()[:3000])
 
 
@@ -68,9 +71,11 @@ def parse(raw: str, text: str, agents: list[dict]) -> dict:
     devs = [a["id"] for a in agents if a.get("role") == "dev"]
     if kind not in KINDS:
         kind = guess_kind(f"{name} {text}")
-    if kind in ("static", "django", "flask", "fastapi") and devs and not set(team) & set(devs):
+    from . import languages
+    lang = languages.clean(d.get("lang")) or "python" if kind == "console" else ""
+    if kind in ("static", "django", "flask", "fastapi", "console") and devs and not set(team) & set(devs):
         team.insert(0, devs[0])                            # sin nadie que programe no arranca
-    return {"name": name, "kind": kind, "description": objective, "prioridades": _text(d.get("prioridades"), 1200),
+    return {"name": name, "kind": kind, "lang": lang, "description": objective, "prioridades": _text(d.get("prioridades"), 1200),
             "fuera": _text(d.get("fuera"), 1200), "terminado": _text(d.get("terminado"), 800), "members": team[:5] or ids[:1]}
 
 

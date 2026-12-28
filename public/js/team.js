@@ -20,6 +20,7 @@ import { installUsage } from "./usage.js";
 import { installCrew } from "./crew.js";
 import { installProjects } from "./projects.js";
 import { installModelTrack } from "./modeltrack.js";
+import { installTerminal } from "./terminal.js";
 import { installSettings } from "./settings.js";
 import { can, applyNeeds } from "./perms.js";
 import { voiceStatus } from "./voicefx.js";
@@ -45,17 +46,21 @@ const projectKinds = () => [
   ["django", "Django + SQLite", T("App web con servidor, usuarios y base de datos persistente.")],
   ["flask", "Flask + SQLite", T("App web liviana con servidor y base de datos.")],
   ["fastapi", "FastAPI + SQLite", T("API (y web) con servidor y base de datos.")],
+  ["console", T("Programa de consola"), T("Se ejecuta en una terminal: un comando, un script, un ejercicio o un algoritmo. En C, Python, Bash, Rust, Go…")],
   ["docs", T("Investigación y documentos"), T("Informes con sus fuentes, para leer acá o descargar.")],
   ["cad", T("Piezas 3D y planos"), T("Piezas a medida: las ves en 3D y descargás el STL para imprimir. También planos 2D.")],
   ["house", T("Planos de casas"), T("Decís los ambientes y sus medidas: planos en PDF y DXF, y la maqueta en 3D. Es un anteproyecto, para charlar con un profesional.")],
 ];
+const CONSOLE_WORDS = /\b(consola|l[ií]nea de comandos?|command[- ]line|cli|script|algoritmo|algorithm|hola mundo|hello world|(en|por|desde|para|in|from|for) (la |una |the |a )?terminal)\b/i;
+const CONSOLE_LANGS = /\b((en|in) (c|go)(?![\w+#])|c\+\+|(rust|golang|java|bash|perl|lua|ruby|php|python)(?!\w))/i;
 // Tipo de proyecto: el elegido o, si no se tocó, el que nombra el objetivo ("una app en Flask…").
 const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "django"
   : /\bfastapi\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "fastapi"
   : /\bflask\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "flask"
   : /\b(planos?|planta|plan[oi]metr[ií]a|maqueta|floor ?plans?)\b.{0,40}\b(casas?|viviendas?|departamentos?|caba[nñ]as?|d[uú]plex|houses?|apartments?)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "house"
   : /\b(cad|stl|openscad|dxf|impresi[oó]n 3d|impresora 3d|imprimir en 3d|piezas? 3d|3d print\w*)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "cad"
-  : /^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "docs" : "static");
+  : /^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "docs"
+  : CONSOLE_WORDS.test(`${st.name || ""} ${st.description || ""}`) || (CONSOLE_LANGS.test(`${st.name || ""} ${st.description || ""}`) && !/(^|[^\wáéíóú])(web|p[aá]gina|sitio|website|site)(?![\wáéíóú])/i.test(`${st.name || ""} ${st.description || ""}`)) ? "console" : "static");
 const IMAGE = /\.(svg|png|jpe?g|webp|gif)$/i;
 const MIME = { pdf: "application/pdf", stl: "model/stl", svg: "image/svg+xml", dxf: "image/vnd.dxf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
   webp: "image/webp", gif: "image/gif", csv: "text/csv", md: "text/markdown", txt: "text/plain" };
@@ -283,6 +288,7 @@ export class TeamView {
     if (this.assigning) return this.d.send(this.assigning);           // misma clave: si ya se había creado, solo lo confirma
     if (this.drafting === "thinking") { this.drafting = null; this.d.toast(T("Se cortó la conexión mientras se armaba: probá de nuevo."), 5000); }
     this._wait = null; this.busy = false; this.prjBusy = null;
+    if (this.term?.asked) this.term.ask();                            // el programa siguió andando: se retoma donde iba
     this._soft();
   }
 
@@ -336,6 +342,8 @@ export class TeamView {
 
   close() {
     this._leaveTask();
+    this._closeTerm();
+    if (this.screen.kind === "terminal") this.stack.pop();
     if (this._watching) { this.d.send({ type: "team_watch", on: false }); this._watching = null; }
     this._saveScroll();
     this._borrowed(false);
@@ -350,6 +358,7 @@ export class TeamView {
     this._saveScroll();
     if (this.tab === tab && !this.stack.length) { this.body.scrollTo({ top: 0, behavior: "smooth" }); return; }
     this._leaveTask();
+    this._closeTerm();
     this.tab = tab;
     this.stack = [];
     if (tab === "settings") { this.d.send({ type: "opencode" }); this.d.send({ type: "team_context" }); }
@@ -375,6 +384,7 @@ export class TeamView {
     this.reassign = null;
     if (!this.stack.length) return this.d.embedded ? this.d.onRootBack?.() : this.close();
     if (this.screen.kind === "preview") this._frame = null;
+    if (this.screen.kind === "terminal") this._closeTerm();
     this._leaveTask();
     this.stack.pop();
     this.render();
@@ -530,9 +540,14 @@ export class TeamView {
           if (this.screen.kind === "project") this.projectTab.set(this.screen.id, "tasks");       // ahí se ven las nuevas
         }
       } else if (s.kind === "form" && s.form !== "task") {
+        const made = this.drafts.get(`form:${s.form}`);
         this.drafts.delete(`form:${s.form}`);
         this.stack.pop();
-        if (m.action === "team_project" && m.id) { this.projTab = "active"; this.push({ kind: "project", id: m.id }); }
+        if (m.action === "team_project" && m.id) {
+          this.projTab = "active";
+          this.push({ kind: "project", id: m.id });
+          if (made?.begin) this.firstTasks(m.id, made);
+        }
       }
       if (s.kind === "task" && m.action === "team_task") this.drafts.delete(`task:${s.id}`);
       if (s.kind === "task" && m.action === "team_task" && this.reassign === s.id) this.d.send({ type: "team_task_detail", id: s.id });
@@ -610,7 +625,7 @@ export class TeamView {
     if (s.kind !== "file" && this._piece) { this._piece.stop?.(); this._piece = null; }     // el 3D ocupa memoria
     const fn = {
       home: () => this.vHome(), projects: () => this.vProjects(), tasks: () => this.vTasks(), agents: () => this.vHome(),
-      project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s),
+      project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s), terminal: () => this.vTerminal(s),
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
       doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
@@ -1290,6 +1305,7 @@ export class TeamView {
     const pv = p.preview;
     if (!pv) return null;
     if (!pv.kind && ["docs", "cad", "house"].includes(p.kind)) return this.outputsCard(slug, p);
+    if (pv.kind === "console") return this.consoleCard(slug, pv);
     const open = (version = "") => this.push({ kind: "preview", id: slug, version });
     if (pv.kind === "static") {
       return h("div.tv-actions.tv-pvrow",
@@ -2683,6 +2699,7 @@ installUsage(TeamView, { h, svg, display });
 installCrew(TeamView, { h, svg, display, ago });
 installProjects(TeamView, { h, svg, display, ago, mainName, field, grow, projectKinds, kindOf, needsYou });
 installModelTrack(TeamView, { h, svg });
+installTerminal(TeamView, { h, svg });
 installSettings(TeamView, { h, svg, display, mainName, field, kib });
 installSkills(TeamView, { h, svg, mainName, field, size, grow });
 installProjectAuto(TeamView, { h, svg, display, grow, mainName });

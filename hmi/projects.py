@@ -221,7 +221,42 @@ KINDS["house"] = {"label": "Planos de casas", "preview": None, "requirements": "
              "una puerta, una ventana o un nombre, editá `planos/casa.json`. Después de cada cambio, `revisar_casa`."}
 
 
+RUN_EXAMPLE = """{
+  "build": "make",
+  "run": "./suma",
+  "args": "NÚMERO NÚMERO",
+  "examples": [
+    {"name": "Sumar dos números", "command": "./suma 2 3", "expect": "5"},
+    {"name": "Que los pregunte", "command": "./suma", "input": "2\\n3\\n", "expect": "5"},
+    {"name": "Si falta un número", "command": "./suma 2", "exit": 1}
+  ]
+}"""
+KINDS["console"] = {"label": "Programa de consola", "preview": None, "requirements": "",
+    "rules": "- Es un programa que se ejecuta en una terminal: un comando, un script, un ejercicio, un algoritmo o un juego de texto. No hagas una web.\n"
+             "- Hacelo en el lenguaje que pidió la persona. Si no dijo cuál, en Python. Están instalados C y C++ (gcc, g++, make, cmake, ncurses), Python 3, Node, "
+             "Bash, PHP, Ruby, Perl, Lua, y curl, jq y sqlite3. Go, Rust y Java los instala el sistema cuando el proyecto es en uno de ellos.\n"
+             "- La persona lo ejecuta desde la app, en una terminal de verdad: ve lo que imprime y le puede escribir. Si le hace falta un dato, aceptalo como opción "
+             "y, si no vino, preguntalo con un texto claro que diga qué escribir (en C, con `fflush(stdout)` después de preguntar). Revisá lo que "
+             "escribe: con un dato inválido, explicá qué se esperaba; no te cuelgues ni sigas con basura. Los errores van a stderr y con código de salida distinto de 0.\n"
+             "- Mostrá lo que pasa. Si es para aprender un algoritmo, que se vean los pasos (cómo va quedando la lista en cada vuelta) y el resultado.\n"
+             "- `hmi-run.json`, en la raíz, dice cómo se usa. Es obligatorio: de ahí salen el botón Ejecutar y los ejemplos de la app, y con eso el sistema comprueba tu "
+             "trabajo al cerrar cada tarea.\n"
+             "```json\n" + RUN_EXAMPLE + "\n```\n"
+             "- `build`: cómo se compila (dejalo afuera si no hace falta). `run`: solo el programa, sin ninguna opción ni dato (la persona las agrega al lado). `args`: qué opciones lleva, si lleva. `examples`: de 1 a 5, con lo que más "
+             "conviene probar; cada uno con `name`, `command` y, si el programa pregunta, `input` con las respuestas (un renglón por respuesta). `expect` es un texto que "
+             "tiene que aparecer y `exit` el código de salida si no es 0. Tienen que terminar solos en menos de 30 segundos. Si es un juego o un editor que usa toda la "
+             "pantalla, poné `\"screen\": true`.\n"
+             "- Si trabaja con archivos (como un grep o un ls propios), dejá algunos de muestra en `ejemplos/` y usalos en los comandos.\n"
+             "- Lo compilado no va a git: sumalo a .gitignore. Las dependencias de Python, en `.venv` con requirements.txt, y que `build` las instale.\n"
+             "- A internet se sale solo por http y https, con el proxy que ya está en las variables de entorno (curl, Python, Node, Go y cargo lo usan solos). Si "
+             "algo de afuera no contesta, el programa lo tiene que decir con claridad. No hay acceso a la red de la casa ni a la computadora."}
+
+
 HOUSE_WORDS = r"\b(planos?|planta|plan[oi]metr[ií]a|maqueta|floor ?plans?)\b.{0,40}\b(casas?|viviendas?|departamentos?|caba[nñ]as?|d[uú]plex|houses?|apartments?)\b"
+
+
+CONSOLE_WORDS = re.compile(r"\b(consola|l[ií]nea de comandos?|command[- ]line|cli|script|algoritmo|algorithm|hola mundo|hello world|(en|por|desde|para|in|from|for) (la |una |the |a )?terminal)\b")
+CONSOLE_LANGS = re.compile(r"\b((en|in) (c|go)\b(?![+#])|(en|in) c\+\+|c\+\+|rust|golang|java|bash|perl|lua|ruby|php|python)(?![\w+#])")
 
 
 def guess_kind(text: str) -> str:
@@ -236,7 +271,7 @@ def guess_kind(text: str) -> str:
         return "cad"
     if re.search(r"^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b", t):
         return "docs"
-    return "static"
+    return "console" if CONSOLE_WORDS.search(t) or (CONSOLE_LANGS.search(t) and not re.search(r"\b(web|p[aá]gina|sitio|website|site)\b", t)) else "static"
 
 
 # Lo que se les dice a los agentes cuando un proyecto que empezó como web estática pasa a tener servidor
@@ -256,6 +291,10 @@ def update_kind(slug: str) -> str | None:
         return None
     kind, _ = detect_server(path)
     if not kind:
+        from . import console
+        if console.config(path):                 # nació como web, pero lo que hay es un programa
+            set_kind(slug, "console")
+            return "console"
         return None
     old = KINDS["static"]
     try:
@@ -721,7 +760,17 @@ def diff(slug: str, rev: str) -> dict:
             "patch": patch[:MAX_FILE], "truncated": len(patch) > MAX_FILE}
 
 
-def create(name: str, description: str = "", kind: str = "") -> dict:
+def lang_of(slug: str) -> str:
+    return _cfg(path_of(slug), "lang")
+
+
+def has_work(slug: str) -> bool:
+    """¿Ya hay algo hecho, o solo lo que pone la HMI al crearlo?"""
+    ours = CODE_FREE | {"hmi-preview.json", "requirements.txt"}
+    return any(f not in ours for f in _git(path_of(slug), "ls-files", check=False).splitlines())
+
+
+def create(name: str, description: str = "", kind: str = "", lang: str = "") -> dict:
     name = re.sub(r"\s+", " ", name or "").strip()[:80]
     kind = kind or guess_kind(f"{name} {description}")
     if kind not in KINDS:
@@ -738,6 +787,10 @@ def create(name: str, description: str = "", kind: str = "") -> dict:
         from .config import settings
         k = KINDS[kind]
         rules = k["rules"].replace("{domain}", settings.preview_domain)
+        from . import languages
+        lang = languages.clean(lang) if kind == "console" else ""
+        if lang:
+            rules = f"- Lenguaje: {languages.NAMES[lang]}.\n{rules}"
         (path / AGENTS).write_text(TEMPLATE.format(name=name, description=description, kind=k["label"], rules=rules))
         (path / NOTES).write_text(NOTES_TEMPLATE.format(name=name))
         (path / ".gitignore").write_text(GITIGNORE + (GITIGNORE_BACKEND if k["preview"] else ""))
@@ -748,6 +801,8 @@ def create(name: str, description: str = "", kind: str = "") -> dict:
         _git(path, "add", "-A")
         _git(path, "commit", "-q", "-m", "Proyecto creado")
         _set_cfg(path, "kind", kind)
+        if lang:
+            _set_cfg(path, "lang", lang)
     except Exception:
         import shutil
         shutil.rmtree(path, ignore_errors=True)

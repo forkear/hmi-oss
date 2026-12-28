@@ -19,6 +19,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 # Aparte, para no rehacer lo de arriba al actualizar. poppler: las páginas de un PDF como imagen, para verlo en la app
 RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils && rm -rf /var/lib/apt/lists/*
+# Para programas de consola en otros lenguajes. Go, Rust y Java pesan mucho más: se instalan a pedido (hmi/languages.py)
+RUN apt-get update && apt-get install -y --no-install-recommends php-cli ruby lua5.4 cmake libncurses-dev bc xz-utils file && rm -rf /var/lib/apt/lists/*
 
 # Usuario igual al de la máquina (los archivos que crea quedan a su nombre). La imagen base trae "pn" con uid 1000.
 RUN set -e; \
@@ -55,7 +57,9 @@ ENV HOME=$HOST_HOME \
     http_proxy=http://proxy:3128 https_proxy=http://proxy:3128 \
     NO_PROXY=localhost,127.0.0.1,proxy,postgres no_proxy=localhost,127.0.0.1,proxy,postgres \
     PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 \
-    HMI_IN_SANDBOX=1
+    HMI_IN_SANDBOX=1 NODE_USE_ENV_PROXY=1 NODE_OPTIONS=--disable-warning=UNDICI-EHPA \
+    PATH=$PATH:/opt/lang/go/bin:/opt/lang/rust/bin:/opt/lang/java/bin \
+    GOPATH=$HOST_HOME/.cache/go GOCACHE=$HOST_HOME/.cache/go/build GOTOOLCHAIN=local GOTELEMETRY=off CARGO_HOME=$HOST_HOME/.cache/rust
 USER $HOST_UID:$HOST_GID
 WORKDIR $HOST_HOME
 CMD ["sleep", "infinity"]

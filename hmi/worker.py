@@ -771,11 +771,11 @@ def verify(workspace: str, changed: list[str], card: dict, slug: str = "", known
     base = Path(workspace)
     slug = slug or (base.name if base.parent.resolve() == projects.root().resolve() else "")
     kind = project_kind(slug)
-    if changed and kind in ("cad", "docs", "house"):
+    if changed and kind in ("cad", "docs", "house", "console"):
         from . import deliverables
         dok, more = deliverables.check(base, kind, changed)
         ok, lines = ok and dok, lines + more
-    web = changed and slug and kind != "house" and any(
+    web = changed and slug and kind not in ("house", "console") and any(
         f.endswith((".html", ".js", ".css", ".py", ".jsx", ".ts", ".tsx", ".vue", ".json")) for f in changed)
     if web:
         try:
@@ -859,6 +859,19 @@ def run_config(workspace: str, key: str, extra: dict | None = None) -> tuple[dic
     return {"OPENCODE_CONFIG_CONTENT": json.dumps({"mcp": mcp, "permission": rules, **extra})}, None
 
 
+def _ready_lang(job: Job, slug: str) -> None:
+    """Go, Rust y Java se instalan la primera vez que un proyecto los usa."""
+    from . import console, languages, projects
+    lang = projects.lang_of(slug) or console.language(Path(job.folder or job.workspace))
+    if need := languages.missing(lang):
+        job.say(T("Instalando {0}: es la primera vez que se usa.", need["label"]))
+        try:
+            languages.ensure(lang)
+        except languages.LanguageError as e:            # que el agente lo sepa: puede avisar o hacer lo que no lo necesita
+            log.warning("trabajador: %s: %s", job.task, e)
+            job.say(str(e))
+
+
 def run_task(job: Job, task: dict) -> dict:
     """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
     from . import asked, effort, model_down, model_log, nodes, project_import, sandbox, sharing, usage
@@ -877,6 +890,8 @@ def run_task(job: Job, task: dict) -> dict:
         job.think = effort.least(job.agent, job.model)
     job.think = job.think or effort.learned(job.agent, job.model, kind)
     prompt = build_prompt(task, card) + (AGAIN.format(why=task["again"]) if task.get("again") else "")
+    if kind == "console":
+        _ready_lang(job, task["slug"])
     known = None                             # importado: qué fallaba ya, para no cargárselo a esta tarea
     if task.get("slug") and project_import.info(task["slug"]) and not read_only(card):
         known = known_failures(workspace)
@@ -1120,6 +1135,11 @@ async def _work(t: dict) -> None:
             job.think = old.get("think") or ""
         if base.parent == projects.root().resolve():
             task["slug"] = base.name
+            if not any(j is not job and j.folder == str(base) for j in list(jobs.values())):
+                try:                                     # nació como web y es un programa: que ya lea sus reglas
+                    await asyncio.to_thread(projects.update_kind, base.name)
+                except (projects.ProjectError, OSError) as e:
+                    log.warning("trabajador: no pude corregir el tipo de %s: %s", base.name, e)
             left = await asyncio.to_thread(_left_in, base) if old and not old.get("branch") else []
             if left and not any(j is not job and j.folder == str(base) for j in list(jobs.values())):
                 task["had"] = left                       # lo del intento anterior está sin guardar en el proyecto: sigue ahí

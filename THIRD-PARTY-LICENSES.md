@@ -12,6 +12,7 @@ Generado el · Generated on 2026-12-26.
 |---|---|---|---|
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | MIT | el agente: conversaciones, perfiles, memoria, tablero de tareas | the agent: conversations, profiles, memory, task board |
 | [OpenCode](https://github.com/sst/opencode) | MIT | los subagentes programan y revisan código con él | the subagents program and review code with it |
+| [xterm.js](https://xtermjs.org) | MIT | la terminal de los programas de consola | the terminal for console programs |
 | [three.js](https://threejs.org) | MIT | el mapa 3D del estado y la constelación de la memoria | the 3D status map and the memory constellation |
 | [Cinzel (tipografía)](https://github.com/NDISCOVER/Cinzel) | SIL Open Font License 1.1 | títulos de la app | titles of the app (typeface) |
 | [squid](https://www.squid-cache.org) | GPL-2.0-or-later | proxy de salida del entorno aislado (corre en su propio contenedor, como programa aparte; se instala desde los paquetes de la distribución, con su licencia y su código fuente disponibles) | outgoing proxy of the isolated environment (it runs in its own container, as a separate program; it's installed from the distribution's packages, with its license and source code available) |
@@ -156,6 +157,32 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### xterm.js — xterm.js.txt
+
+```
+Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com)
+Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 ### three.js — three.js.txt

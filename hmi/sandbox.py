@@ -111,8 +111,9 @@ def safe_name(text: str) -> str:
 def common_mounts() -> list[str]:
     """Cachés compartidos (npm y pip descargan una vez). Ojo: un caché lo puede tocar cualquier proyecto."""
     home = Path.home()
+    from . import languages
     return ["-v", f"{_state('cache', 'npm')}:{home}/.npm",
-            "-v", f"{_state('cache', 'pip')}:{home}/.cache/pip"]
+            "-v", f"{_state('cache', 'pip')}:{home}/.cache/pip", *languages.mounts()]
 
 
 def opencode_mounts(trial: tuple[Path, Path] | None = None) -> list[str]:
@@ -137,9 +138,10 @@ _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,60}")
 
 
 def run_args(workdir: str | Path, *, name: str = "", env: dict | None = None, opencode: bool = False,
-             detach: bool = False, memory: str = MEMORY, read: Path | None = None) -> list[str]:
+             detach: bool = False, memory: str = MEMORY, read: Path | None = None, tty: bool = False,
+             keep: "list[Path] | tuple" = ()) -> list[str]:
     """Argumentos de `docker run` para correr algo en la carpeta de un proyecto, aislado. `read`: otra carpeta, solo de lectura
-    (las skills de la tarea)."""
+    (las skills de la tarea). `tty`: con terminal. `keep`: lo de adentro de la carpeta que no se puede cambiar."""
     work = _check_workdir(workdir)
     args = [_docker(), "run", "--rm", "--init", "--network", settings.sandbox_network,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -149,6 +151,10 @@ def run_args(workdir: str | Path, *, name: str = "", env: dict | None = None, op
         args += opencode_mounts()
     if read:
         args += ["-v", f"{read}:{read}:ro"]
+    for p in keep:
+        args += ["-v", f"{p.resolve()}:{p}:ro"]
+    if tty:
+        args.append("-it")
     if name:
         args += ["--name", name]
     if detach:

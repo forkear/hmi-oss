@@ -197,7 +197,7 @@ def idea_prompt(transcript: str, proposals: list[dict], me: str, different: bool
     return (f"Lo que se dijo:\n{transcript}\n\n" + (f"Ideas sobre la mesa:\n{table}\n\n" if table else "")
             + ("A vos te toca proponer algo DISTINTO de lo que se viene haciendo: otro tipo de proyecto, otro tema u otro público.\n" if different else "")
             + "Proponé UN proyecto nuevo, el mejor que se te ocurra desde tu especialidad, que le sirva a este usuario y que el equipo "
-            "pueda hacer acá. Tiene que poder verse y probarse. Para el celular se hace una web pensada para el celular (no se publican "
+            "pueda hacer acá. Tiene que poder verse y probarse. Un programa de consola también vale, si a este usuario le sirve. Para el celular se hace una web pensada para el celular (no se publican "
             "apps en las tiendas). Si no tenés nada que valga la pena, decilo y no propongas.\n"
             + ("Si a una idea de otro le ves un problema serio, ponelo en \"reparos\".\n" if others else "")
             + "Respondé SOLO con JSON válido:\n"
@@ -233,7 +233,7 @@ def plan_prompt(p: dict, team: list[dict]) -> str:
             f"dónde llega.\n«{p['title']}»: {p['body']}\nPara: {p['for']}\nPor qué: {p['why']}\nTamaño: {p['size']}{objs}\n\n"
             f"Agentes que hay:\n{crew}\n\nTipos de proyecto: {_kinds()}. Elegí el más simple que alcance.\n"
             "Respondé SOLO con JSON válido, en castellano:\n"
-            '{"kind": "<tipo de proyecto>", "objetivo": "<qué es y para quién, 1 a 3 frases>", '
+            '{"kind": "<tipo de proyecto>", "lang": "<solo si es console: el lenguaje, ej. python, c, go>", "objetivo": "<qué es y para quién, 1 a 3 frases>", '
             '"prioridades": "<lo primero que tiene que funcionar; 2 a 4 viñetas con \'- \'>", '
             '"fuera": "<qué NO se hace, para que no crezca de más; 2 a 4 viñetas con \'- \'>", '
             '"terminado": "<cómo se comprueba que está listo; 2 a 4 viñetas con \'- \', concretas>", '
@@ -281,7 +281,8 @@ def parse_plan(raw: str, p: dict, ids: list[str]) -> dict:
                   "body": T("Armá una primera versión simple de «{0}»: {1} Tiene que poder abrirse y probarse.", p["title"], p["body"])}]
     team = [a for a in dict.fromkeys(str(x).strip().lower() for x in (d.get("team") if isinstance(d.get("team"), list) else [])) if a in ids]
     team = list(dict.fromkeys([*team, *(t["agent"] for t in tasks)]))
-    return {"kind": kind if kind in KINDS else guess_kind(f"{p['title']} {p['body']}"),
+    from . import languages
+    return {"lang": languages.clean(d.get("lang")), "kind": kind if kind in KINDS else guess_kind(f"{p['title']} {p['body']}"),
             "objetivo": str(d.get("objetivo") or "").strip()[:1000] or f"{p['body']} Para: {p['for']}.",
             "prioridades": _bullets(d.get("prioridades"))[:1200] or "- " + T("Que la primera versión funcione de punta a punta."),
             "fuera": _bullets(d.get("fuera"))[:1200] or "- " + T("Funciones que no hagan falta para el objetivo."),
@@ -416,7 +417,7 @@ async def launch(p: dict) -> dict:
             if not projects.exists(projects.slugify(name)) and not projects.path_of(projects.slugify(name) or "x").exists():
                 break
             name = f"{p['title']} {i}"
-        r = projects.create(name, plan["objetivo"], plan["kind"])
+        r = projects.create(name, plan["objetivo"], plan["kind"], plan.get("lang") or "")
         try:
             members.set_members(r["slug"], plan["team"])
             rumbo.write(r["slug"], {k: plan[k] for k in ("objetivo", "prioridades", "fuera", "terminado")}, T("Idea del equipo que aprobaste en una reunión"))

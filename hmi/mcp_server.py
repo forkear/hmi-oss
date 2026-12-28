@@ -626,8 +626,8 @@ TOOLS: list[Tool] = [
     Tool("proyecto_crear", "Crea un proyecto (carpeta con git) con su rumbo y su equipo. Antes preguntá en UNA frase qué no "
          "quiere que hagan y cuándo está listo, si no lo dijo.",
          _obj({"nombre": S, "descripcion": {**S, "description": "objetivo en una o dos frases"},
-               "tipo": {"type": "string", "enum": ["static", "flask", "django", "fastapi", "docs", "cad", "house"],
-                        "description": "docs: investigar o escribir informes y documentación; cad: piezas 3D (STL) y planos de piezas; "
+               "tipo": {"type": "string", "enum": ["static", "flask", "django", "fastapi", "console", "docs", "cad", "house"],
+                        "description": "console: programas, comandos, scripts y ejercicios que se ejecutan en una terminal (C, Python, Bash, Rust, Go…); docs: investigar o escribir informes y documentación; cad: piezas 3D (STL) y planos de piezas; "
                                        "house: planos de una casa o vivienda, con su maqueta 3D; "
                                        "static: web sin servidor; flask, django y fastapi: con servidor y base SQLite"},
                "equipo": {"type": "array", "items": S, "description": "agentes que trabajan en él (de equipo_estado)"},

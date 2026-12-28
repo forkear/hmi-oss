@@ -260,7 +260,11 @@ def describe(slug: str) -> dict:
     elif static_root(base, cfg):
         out.update(kind="static")
     else:
-        out.update(kind=None)
+        from . import console
+        if (own := projects._cfg(base, "kind")) not in ("docs", "cad", "house") and ((run := console.describe(base, projects.lang_of(slug)))["run"] or own == "console"):
+            out.update(run, kind="console")
+        else:
+            out.update(kind=None)
     return out
 
 

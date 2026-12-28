@@ -44,7 +44,7 @@ from .runtime import (Client, context_info, current_user, forgetter, health, hea
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
 from . import agents, app_update, bench, cleanup, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
-from . import project_draft, task_draft
+from . import languages, project_draft, task_draft, terminal
 from .nodes import NodeError, short_model as nodes_short
 from .vision import VisionError
 from .turn import parse_image, shot_id, start_turn
@@ -120,7 +120,9 @@ async def lifespan(_app: FastAPI):
     mcp_internal = asyncio.create_task(mcp_server.serve_internal()) if settings.stack else None
     if settings.stack and await asyncio.to_thread(mcp_server.connect_main_agent, "hmi"):
         log.info("agente principal conectado al servidor MCP de la HMI")
+    asyncio.create_task(asyncio.to_thread(terminal.sweep))
     yield
+    await terminal.close_all()
     if meeting_clock:
         meeting_clock.cancel()
     if work_loop:
@@ -733,6 +735,12 @@ async def ws_endpoint(ws: WebSocket):
             elif kind in ("preview_open", "preview_start", "preview_stop", "preview_logs",
                           "project_tree", "project_file", "project_diff", "project_photo"):
                 asyncio.create_task(project_view(client, kind, msg))
+            elif kind in ("term_in", "term_leave", "term_size"):       # en orden: son teclas
+                await terminal.handle(client, kind, msg)
+            elif kind.startswith("term_"):
+                asyncio.create_task(terminal.handle(client, kind, msg))
+            elif kind == "lang_install":
+                asyncio.create_task(install_language(languages.clean(msg.get("lang"))))
             elif kind == "agent_voice":
                 await set_agent_voice(client, str(msg.get("agent") or "")[:40], str(msg.get("key") or "")[:200], msg.get("speaker"))
             elif kind == "skills" or kind.startswith("skill_"):
@@ -788,6 +796,7 @@ async def ws_endpoint(ws: WebSocket):
         hub.clients.discard(client)
         watch_task(client, "")
         watch_pulse(client, False)
+        terminal.leave(client)
         log.info("dispositivo desconectado (%d en total)", len(hub.clients))
 
 
@@ -1033,6 +1042,7 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
             if busy:
                 raise team_actions.TeamError(T("hay {0} tarea(s) trabajando en este proyecto: esperá a que terminen", len(busy)))
             await preview.runner.stop(slug)
+            await terminal.close_project(slug)
             name = projects.name_of(slug)
             await asyncio.to_thread(projects.delete, slug)
             forgot = await asyncio.to_thread(project_memory.forget_project, slug, name)   # sin rastros en su memoria
@@ -1140,6 +1150,21 @@ async def told(client: Client, kind: str, msg: dict) -> str | None:
 
 def crew_for_drafts() -> list[dict]:
     return [{"id": p["id"], "role": team.role_of(p), "description": p.get("description") or ""} for p in team.profiles() if not p.get("main")]
+
+
+async def install_language(lang: str) -> None:
+    """Go, Rust o Java: se instalan una vez y sirven para todos los proyectos. Todos ven cuánto falta."""
+    if not languages.missing(lang) or lang in languages.busy:
+        return
+    job = asyncio.create_task(asyncio.to_thread(languages.ensure, lang))
+    label = languages.NAMES[lang]
+    while not job.done():
+        await hub.broadcast_all({"type": "lang_state", "id": lang, "label": label, "pct": (languages.busy.get(lang) or {}).get("pct", 0)})
+        await asyncio.wait({job}, timeout=2)
+    error = job.exception()
+    if error:
+        log.warning("lenguajes: %s: %s", lang, error)
+    await hub.broadcast_all({"type": "lang_state", "id": lang, "label": label, **({"error": str(error)} if error else {"done": True})})
 
 
 async def draft_project(client: Client, msg: dict) -> None:
@@ -1529,7 +1554,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                 message = await project_action(s("slug", 60), s("action", 20), msg)
             elif kind == "team_project":
                 try:
-                    r = await asyncio.to_thread(projects.create, s("name", 80), s("description", 1000), s("kind", 20))
+                    r = await asyncio.to_thread(projects.create, s("name", 80), s("description", 1000), s("kind", 20), s("lang", 20))
                 except projects.ProjectError as e:
                     raise team_actions.TeamError(str(e)) from None
                 # quiénes trabajan en él: los que eligió el usuario al crearlo
@@ -1552,6 +1577,8 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                         log.warning("rumbo del proyecto nuevo: %s", e)
                 asyncio.create_task(asyncio.to_thread(project_memory.project_created, r["name"], r["slug"], s("description", 1000)))
                 done_id = r["slug"]
+                if languages.missing(lang := await asyncio.to_thread(projects.lang_of, r["slug"])):      # que esté cuando arranque la primera tarea
+                    asyncio.create_task(install_language(lang))
                 message = T("Proyecto «{0}» creado.", r['name'])
             else:
                 message = await team_actions.task_action(s("id", 60), s("action", 20), s("text", 2000))

@@ -24,7 +24,8 @@ MAX_PIECES = 40
 
 
 def check(base: Path, kind: str, changed: list[str]) -> tuple[bool, list[str]]:
-    results = {"cad": cad, "house": house}.get(kind, docs)(base, changed)
+    from . import console
+    results = {"cad": cad, "house": house, "console": console.check}.get(kind, docs)(base, changed)
     return all(ok for ok, _ in results), [text for _, text in results]
 
 

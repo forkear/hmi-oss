@@ -39,13 +39,13 @@ DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
     "summarize_session", "clear_session", "delete_inactive", "task_draft", "team_task", "job",
     "voice_demo", "speech_lang", "approve", "approved", "retry", "preview_start", "preview_stop", "project_photo", "opencode_test", "opencode_probe", "team_notify",
-    "model_test",
+    "model_test", "term_open", "term_in", "term_run", "term_stop", "term_size", "term_leave", "term_reset",
 }
 LEAD = {
     "skill_project", "skill_analyze",
     "team_project", "import_options", "import_clone", "import_key", "import_check", "project_draft", "team_request", "project_rumbo_set", "rumbo_draft", "team_project_action", "team_assign", "review", "fix", "no_verdict",
     "meeting_start", "meeting_stop", "meeting_close", "meeting_proposal", "meeting_decide", "meeting_voice", "meeting_schedule",
-    "guideline", "guideline_set", "guideline_draft", "meeting_schedule_draft", "meeting_schedule_set", "meeting_forget", "agent_voice", "agent_opencode", "agent_effort_set",
+    "lang_install", "guideline", "guideline_set", "guideline_draft", "meeting_schedule_draft", "meeting_schedule_set", "meeting_forget", "agent_voice", "agent_opencode", "agent_effort_set",
 }
 
 
