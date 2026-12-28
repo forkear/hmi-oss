@@ -197,11 +197,20 @@ export function installMinutes(TeamView, k) {
       h("span.tv-chev", { html: svg("chev") }));
   };
 
+  /** Al final de Proyectos: las reuniones viejas que se hicieron sin elegir uno. Ya no se hacen, pero se pueden leer y decidir lo que quedó. */
+  P.looseMinutes = function () {
+    this._mtInit();
+    const list = this._mt.minutes.get("");
+    if (!list && this._mtAsked !== "") this._mnAskList("");
+    if (!list?.length) return null;
+    return h("button.tv-link.mn-loose", { type: "button", on: { click: () => this.push({ kind: "minutes", id: "" }) } }, T`Reuniones viejas sin proyecto · ${list.length}`);
+  };
+
   P.vMinutes = function (s) {
     this._mtInit(); this._mnInit();
     const project = s.id || "", list = this._mt.minutes.get(project), mn = this._mn;
     if (!list && this._mtAsked !== project) this._mnAskList(project);
-    const head = { title: T("Reuniones anteriores"), sub: project ? this.projectName(project) : T("Todo el trabajo del equipo") };
+    const head = { title: T("Reuniones anteriores"), sub: project ? this.projectName(project) : T("Sin proyecto") };
     if (!list) return { ...head, body: [skeleton("items", 5)] };
     if (!list.length) return { ...head, body: [this.empty(T("Todavía no hubo reuniones sobre esto."))] };
     const kinds = [["all", T("Todas"), () => true], ["auto", T("Automáticas"), (m) => m.auto], ["pending", T("Con algo sin decidir"), (m) => m.tally.pending]];

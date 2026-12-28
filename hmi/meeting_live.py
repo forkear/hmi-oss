@@ -144,6 +144,8 @@ async def start(client: Client, project: str = "", selected: list[str] | None = 
                 from . import people as persons                     # lo que se sabe de quien la pide, solo si quiere
                 notes = [n["text"] for n in await asyncio.to_thread(persons.notes, client.user)] if about_me and client.user else []
                 mt, context = await asyncio.to_thread(ideas.prepare, ppl, notes)
+            elif not project:
+                raise MeetingError(T("las reuniones son de un proyecto: elegí cuál"))
             else:
                 mt, tasks, detail = await prepare(project, selected)
         except MeetingError as e:

@@ -845,7 +845,6 @@ export class TeamView {
       body: [
         this.crewTabs(),
         att.length ? this.section(T`Para aprobar · ${att.length}`, h("div.tv-list", att)) : null,
-        org && this.subagents.length && can("meeting_start") ? this.meetingCard() : null,
         ...this.crewBoard(),
         org && trash.length ? this.section(T("Papelera del equipo"), h("div.tv-list", trash.map((it) => h("div.tv-row.tv-row--static",
           h("span.tv-row__main", h("span.tv-row__title", it.name), h("span.tv-row__meta", T`dado de baja ${ago(it.ts)}${it.workspace ? T(" · con su carpeta") : ""}`)),
@@ -948,6 +947,7 @@ export class TeamView {
       title: T("Proyectos"), sub: all.length ? T`${all.length} en ~/equipo/proyectos` : null,
       body: [
         this.projArchived ? null : this.ideasLink(),
+        this.meetingCard(),
         all.length ? seg : null,
         all.length && !this.projArchived ? this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "tv-btn--wide", () => this.openImport(), { needs: "import_clone" }) : null,
         show.length ? h("div.tv-list.tv-prjs", show.map(row))
@@ -956,6 +956,7 @@ export class TeamView {
             h("div.tv-actions",
               this.btn(h("span", { html: T`${svg("plus")} Crear el primero` }), "tv-btn--add", () => this.form("project"), { needs: "team_project" }),
               this.btn(h("span", { html: T`${svg("folder")} Importar uno que ya existe` }), "", () => this.openImport(), { needs: "import_clone" }))),
+        this.looseMinutes(),
       ],
       action: all.length ? this.addBtn(T("Nuevo proyecto"), () => this.form("project"), "team_project") : null,
     };
@@ -1397,6 +1398,7 @@ export class TeamView {
     return {
       title: p.name, sub: `${p.imported ? T("Importado") : projectKinds().find(([id]) => id === p.kind)?.[1] || T("Proyecto")}${p.archived ? T(" · archivado") : ""}`,
       body: [
+        this.meetingCard(s.id),
         this.projectHead(s.id, p, st),
         p.finished && !st.active ? h("div.tv-card.tv-finished",
           h("p", h("b", T("Terminado")), ` · ${p.finished.why || T("el equipo no ve nada más para hacer.")}`),

@@ -413,8 +413,10 @@ async def t_rumbo_cambiar(a: dict) -> str:
 
 async def t_reunion(a: dict) -> str:
     """Empieza una reunión en vivo; las voces suenan en el dispositivo de quien la pidió."""
-    from . import meeting_live
+    from . import meeting_live, projects
     from .runtime import hub
+    if not projects.exists(_s(a.get("proyecto"), 60)):
+        raise ToolError("las reuniones son de un proyecto: preguntale de cuál y pasá su slug (los ves con `proyectos`)")
     user = speaking()[0]
     room = hub.rooms.get(user)
     client = next(iter(room.clients), None) if room and room.clients else None
@@ -423,7 +425,7 @@ async def t_reunion(a: dict) -> str:
     if meeting_live.running():
         raise ToolError("ya hay una reunión en curso")
     await meeting_live.start(client, _s(a.get("proyecto"), 60), None)
-    return "Reunión empezada: se ve y se escucha en la app (Equipo → Reunión)."
+    return "Reunión empezada: se ve y se escucha en la app (en el proyecto → Reunión)."
 
 
 async def t_minutas(a: dict) -> str:
@@ -698,8 +700,8 @@ TOOLS: list[Tool] = [
     Tool("rumbo_cambiar", "Cambia el rumbo de un proyecto (solo lo que la persona pidió explícitamente).",
          _obj({"slug": S, "motivo": S, "objetivo": S, "prioridades": S, "fuera": S, "terminado": S}, ["slug", "motivo"]),
          "project_rumbo_set", t_rumbo_cambiar),
-    Tool("reunion_empezar", "Empieza una reunión del equipo en vivo (con voces) sobre un proyecto o todo el trabajo.",
-         _obj({"proyecto": {**S, "description": "slug; vacío: todo el trabajo"}}, []), "meeting_start", t_reunion, who=("principal",)),
+    Tool("reunion_empezar", "Empieza una reunión del equipo en vivo (con voces) sobre un proyecto, con quienes trabajan en él.",
+         _obj({"proyecto": {**S, "description": "slug"}}, ["proyecto"]), "meeting_start", t_reunion, who=("principal",)),
     Tool("reuniones_minutas", "Qué se habló y decidió en las últimas reuniones.", _obj({"proyecto": S}, []), "meeting_minutes", t_minutas),
     Tool("persona_anotar", "Anota algo que una persona contó de sí (cómo quiere que le hables, gustos, su rol).",
          _obj({"usuario": S, "nota": S}, ["usuario", "nota"]), "team", t_persona, who=("principal",)),

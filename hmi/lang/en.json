@@ -1167,5 +1167,6 @@
  "Que la primera versión funcione de punta a punta.": "That the first version works end to end.",
  "Hermes no dijo qué tarea creó": "Hermes didn't say which task it created",
  "no se crearon todas. Quedó lo que sigue, miralo en Tareas antes de repetir: {0}": "not all of them were created. These remain, check them in Tasks before trying again: {0}",
- "este proyecto no tiene a nadie en su equipo: sumá a alguien desde su ficha": "this project has nobody on its team: add someone from its page"
+ "este proyecto no tiene a nadie en su equipo: sumá a alguien desde su ficha": "this project has nobody on its team: add someone from its page",
+ "las reuniones son de un proyecto: elegí cuál": "meetings belong to a project: choose which one"
 }

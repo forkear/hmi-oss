@@ -1470,3 +1470,5 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 @media (max-width: 400px) { .pj__acts:has(> :nth-child(4)) { grid-auto-flow: column; grid-template-columns: none; gap: 6px; } .pj__act { padding: 8px 2px; } .pj__act b { font-size: 12.5px; } }
 .tv-pvrow { flex-wrap: nowrap; }
 .tv-pvrow > .tv-pvrow__out { flex: none; width: 52px; padding: 0; justify-content: center; }
+
+.mn-loose { display: flex; width: fit-content; margin-inline: auto; min-height: 44px; }

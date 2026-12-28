@@ -76,7 +76,7 @@ export function installMeeting(TeamView, k) {
     if (m.type === "meeting_minutes") {
       mt.minutes.set(m.project || "", m.minutes || []);
       this._mtForgetting = false;
-      if ((this.screen.kind === "meeting" && !mt.data) || this.screen.kind === "minutes") this._soft();
+      if ((this.screen.kind === "meeting" && !mt.data) || ["minutes", "projects"].includes(this.screen.kind)) this._soft();
       return;
     }
     if (m.type === "meeting_saved") {
@@ -125,23 +125,24 @@ export function installMeeting(TeamView, k) {
     this._mtSoft();
   };
 
-  P._badgeMeeting = function () { this.d.onMeeting?.(this._mt?.data && RUNNING.has(this._mt.data.phase)); };
+  P._badgeMeeting = function () {
+    this.d.onMeeting?.(this._mt?.data && RUNNING.has(this._mt.data.phase));
+    if (["projects", "project"].includes(this.screen.kind)) this._soft();         // ahí se ve la que está en curso
+  };
 
   P.meetingActive = function () { return !!(this._mt?.data && RUNNING.has(this._mt.data.phase)); };
 
-  /** Tarjeta de la portada del Equipo. */
-  P.meetingCard = function () {
+  /** Para volver a la reunión en curso, o a la que terminó con propuestas por decidir. Con `slug`, solo si es de ese proyecto. */
+  P.meetingCard = function (slug = "") {
     this._mtInit();
     const d = this._mt.data;
-    const live = d && RUNNING.has(d.phase);
-    const pending = d ? (d.proposals || []).filter((p) => p.status === "pending").length : 0;
-    const sub = live ? T`En curso · ${PHASES[d.phase]}${d.project ? ` · ${d.project_name}` : ""}`
-      : d && pending ? T`${PHASES[d.phase]} · ${pending} ${pending === 1 ? T("propuesta") : T("propuestas")} para revisar`
-        : T("Cada agente cuenta qué hizo y propone mejoras. Vos aprobás o descartás.");
-    // terminada y sin nada por decidir: tocarla arranca una nueva (no reabre la anterior)
-    return h(`button.tv-card.mt-card${live ? ".is-live" : ""}`, { type: "button", on: { click: () => this.push({ kind: "meeting", fresh: !live && !pending }) } },
+    if (!d || d.kind === "ideas" || (slug && d.project !== slug)) return null;
+    const live = RUNNING.has(d.phase), pending = (d.proposals || []).filter((p) => p.status === "pending").length;
+    if (!live && !pending) return null;
+    const sub = live ? T`En curso · ${PHASES[d.phase]}` : T`${PHASES[d.phase]} · ${pending} ${pending === 1 ? T("propuesta") : T("propuestas")} para revisar`;
+    return h(`button.tv-card.mt-card${live ? ".is-live" : ""}`, { type: "button", on: { click: () => this.push({ kind: "meeting", project: d.project }) } },
       h("span.mt-card__ic", { html: svg("people") }),
-      h("span.mt-card__main", h("span.mt-card__title", live || pending ? T("Reunión del equipo") : T("Hacer una reunión")), h("span.mt-card__sub", sub)),
+      h("span.mt-card__main", h("span.mt-card__title", slug || !d.project ? T("Reunión del equipo") : T`Reunión · ${d.project_name}`), h("span.mt-card__sub", sub)),
       live ? h("span.mt-card__dot") : h("span.tv-chev", { html: svg("chev") }));
   };
 
@@ -155,39 +156,34 @@ export function installMeeting(TeamView, k) {
       if (old && !RUNNING.has(old.phase) && can("meeting_close")) this._mtClose(false);
     }
     const d = this._mt.data;
+    if (d) s.project ||= d.project;            // al cerrarla, se sigue en su proyecto
+    if (!d && !s.project) return { title: T("Reunión del equipo"), body: this.empty(T("Las reuniones se hacen desde cada proyecto."), this.btn(T("Ver los proyectos"), "", () => this.go("projects"))) };
     if (!d) return this._mtSetup(s);
     return this._mtRoom(d);
   };
 
   // ------------------------------------------------------------ antes de empezar
   P._mtSetup = function (s) {
-    const st = this._mtForm ??= { project: s.project || "", agents: null };
-    if (s.project && !st.touched) st.project = s.project;
-    // la reunión de un proyecto es con su equipo; la de todo el trabajo, con todos
-    const crew = st.project ? new Set(this.crew(st.project)) : null;
-    const subs = crew ? this.subagents.filter((p) => crew.has(p.id)) : this.subagents;
+    const st = this._mtForm ??= { agents: null };
+    st.project = s.project;                    // cada reunión es de un proyecto (o de ideas) y con su equipo
+    const crew = new Set(this.crew(st.project));
+    const subs = this.subagents.filter((p) => crew.has(p.id));
     const ideas = st.project === IDEAS;
     if (!st.agents || st.agentsFor !== st.project) { st.agents = new Set((ideas ? this.ideaCrew() : subs).map((p) => p.id)); st.agentsFor = st.project; }
-    const projects = (this.data?.projects || []).filter((p) => !p.archived);
     const mins = this._mt.minutes.get(st.project);
     if (!mins && this._mtAsked !== st.project) { this._mtAsked = st.project; this.d.send({ type: "meeting_minutes", project: st.project }); }
-    const sel = h("select.tv-input", { "aria-label": T("Tema de la reunión"), on: { change: (e) => { st.project = e.target.value; st.touched = true; this.render(); } } },
-      h("option", { value: "", selected: !st.project }, T("Todo el trabajo del equipo")),
-      h("option", { value: IDEAS, selected: ideas }, T("Ideas para proyectos nuevos")),
-      projects.map((p) => h("option", { value: p.slug, selected: st.project === p.slug }, p.name)));
     const chips = h("div.tv-filter.mt-who", subs.map((p) => h("button.tv-fchip", {
       type: "button", "aria-pressed": String(st.agents.has(p.id)),
       on: { click: () => { st.agents.has(p.id) ? st.agents.delete(p.id) : st.agents.add(p.id); this.render(); } },
     }, this.avatar(p, "sm"), k.display(p))));
     const n = st.agents.size;
     return {
-      title: ideas ? T("Reunión de ideas") : T("Reunión del equipo"), sub: T("Queda guardada, para leerla o escucharla después"),
+      title: ideas ? T("Reunión de ideas") : T("Reunión del equipo"), sub: this.projectName(st.project),
       body: [
         ...(ideas ? this.ideasSetup(st) : [h("p.tv-lead", T`${this.person("default") ? k.display(this.person("default")) : T("El agente principal")} abre la reunión, cada uno cuenta qué hizo, `
           + T("propone ideas y vota las de los demás. Al final ves las propuestas ordenadas por puntaje y decidís cuáles se hacen."))]),
-        this.section(T("Tema"), sel),
         this.section(T`Quiénes participan · ${n}`, subs.length ? chips
-          : this.empty(st.project ? T("Este proyecto no tiene a nadie en su equipo: sumalos desde su ficha.") : T("Todavía no hay subagentes."))),
+          : this.empty(ideas ? T("Todavía no hay subagentes.") : T("Este proyecto no tiene a nadie en su equipo: sumalos desde su ficha."))),
         mins?.length && !ideas ? h("p.tv-hint.mt-follow", T`Sigue desde la reunión del ${day(mins[0].date)}: cada uno cuenta solo lo nuevo, `
           + T("no se vuelve a proponer lo que descartaste y lo que quedó sin decidir aparece en Propuestas.")) : null,
         h("p.tv-hint", T("En la reunión solo hablan: no usan herramientas, no tocan archivos y no crean tareas. ")
