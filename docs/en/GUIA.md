@@ -218,7 +218,9 @@ The more specific the request, the better the result. Say what you don't want to
 
 ![A project's screen](../img/en/tel-proyecto.webp)
 
-Each project is a folder with its history of changes. You choose its type when creating it:
+Each project is a folder with its history of changes. To create one, tap **New project** and say what you want, by talking or writing: HMI suggests the name, the type, who works on it and the priorities. You review it and create it. You can also fill it in yourself. If you have many, there's a search box at the top.
+
+The type sets what it delivers:
 
 | Type | What it delivers |
 |---|---|
@@ -237,7 +239,11 @@ From the project you can see files, PDFs and 3D models without leaving the app. 
 
 ### Tasks
 
-The work queue: what's being done, what's waiting, roughly how long it has left, and what needs your decision. The ones in progress are grouped by project. In each task you see the request, the steps, the result and how it was checked. You can comment, request changes, pause it, give it to another agent or stop it.
+The work queue: what's being done, what's waiting, roughly how long it has left, and what needs your decision. The ones in progress are grouped by project.
+
+To add one, tap **New task** and describe it, by talking or writing: it's split into parts, and each goes to the right agent on the project's team. You review it before assigning it.
+
+In each task you see the request, the steps, the result and how it was checked. You can comment, request changes, pause it, give it to another agent or stop it.
 
 ### Team
 

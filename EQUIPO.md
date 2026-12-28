@@ -132,13 +132,17 @@ Cuando de verdad te necesita, la tarea queda **bloqueada**, dice qué pasó y qu
 
 ## 7. Importar un proyecto que ya existe
 
-En **Proyectos → Importar**, desde una carpeta de la máquina (solo el Dueño) o desde un repositorio Git, público o privado.
+En **Proyectos → Importar**, en tres pasos:
+
+1. **De dónde.** Un repositorio (GitHub, GitLab o cualquier otro Git) o una carpeta de la máquina, que solo puede elegir el Dueño.
+2. **Cuál.** De un repositorio pegás la dirección como la ves en el navegador: la HMI comprueba si puede entrar y pide una clave solo si hace falta. De las carpetas, primero aparecen las que parecen proyectos, con un buscador.
+3. **Confirmar.** Ves qué se copia y cuánto ocupa, y elegís el nombre y quiénes trabajan. Al terminar, un agente lo recorre para conocerlo; se puede destildar en *Más opciones*.
 
 - **Tu original no se toca.** El equipo trabaja en una copia, en una rama llamada `hmi`, con un guardado por tarea.
 - **Se respeta lo tuyo**: si hay un `AGENTS.md`, los agentes lo siguen. Lo que ya fallaba antes no frena las tareas.
 - **Los `.env` nunca van a git**, pero los agentes los pueden leer: usá uno de desarrollo, sin claves reales.
 
-Para que la app vea una carpeta tuya, una vez, en la máquina:
+Por seguridad, la app no ve tus archivos: solo la carpeta que elijas, con todo lo que tenga adentro. Se elige una vez, en la máquina:
 
 ```bash
 ./hmictl importar-desde ~/codigos
@@ -177,7 +181,9 @@ En **Proyectos → ¿Qué hacemos ahora?** le pedís ideas al equipo. Es una reu
 
 1. **Contales qué te sirve.** En el *lineamiento general* decís, hablando o escribiendo, a qué te dedicás, qué te interesa y qué no. Se guarda para las próximas.
 2. **Escuchá las ideas.** Cada una dice qué es, para quién, por qué ahora y en qué se apoya, y trae su plan completo.
-3. **Decidí.** Un proyecto nuevo **nunca se aprueba solo**. Si descartás una idea, podés decir por qué, y lo tienen en cuenta la próxima vez. Las que no decidas vuelven en la reunión siguiente.
+3. **Decidí.** Un proyecto nuevo **nunca se aprueba solo**. Si descartás una idea, podés decir por qué, y lo tienen en cuenta la próxima vez. 
+
+**Dura lo que la necesites.** Con **Ir a las propuestas** se callan y te muestran las ideas en cuanto terminan. Al tocar **Terminar**, lo que no aprobaste se borra. Si te vas sin terminar, las ideas te esperan 24 horas. Solo se recuerdan los títulos y tus motivos, para no volver a proponerte lo mismo.
 
 **Al tocar «Crear el proyecto» el equipo arranca y sigue solo.** Quedan puestos el objetivo, las prioridades, qué no hacer, cuándo está terminado, quiénes trabajan, las primeras tareas y las reuniones automáticas. Cuando se quedan sin trabajo se reúnen, votan, aprueban las mejores mejoras y siguen, hasta que una reunión no propone nada más.
 

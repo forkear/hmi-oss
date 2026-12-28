@@ -132,13 +132,17 @@ When it really needs you, the task is **blocked**, says what happened and what y
 
 ## 7. Importing an existing project
 
-In **Projects → Import**, from a folder on the machine (Owner only) or from a Git repository, public or private.
+In **Projects → Import**, in three steps:
+
+1. **Where from.** A repository (GitHub, GitLab or any other Git) or a folder on the machine, which only the Owner can choose.
+2. **Which one.** For a repository, paste the address as you see it in the browser: HMI checks whether it can get in and asks for a key only if it's needed. For folders, the ones that look like projects come first, with a search box.
+3. **Confirm.** You see what will be copied and how big it is, and choose the name and who works on it. When it's done, an agent goes through it to get to know it; you can untick that in *More options*.
 
 - **Your original isn't touched.** The team works on a copy, on a branch called `hmi`, with one commit per task.
 - **What's yours is respected**: if there's an `AGENTS.md`, the agents follow it. Whatever was already failing doesn't hold tasks back.
 - **`.env` files never go to git**, but agents can read them: use a development one, without real keys.
 
-For the app to see a folder of yours, once, on the machine:
+For security, the app can't see your files: only the folder you choose, with everything inside it. You choose it once, on the machine:
 
 ```bash
 ./hmictl import-from ~/code
@@ -177,7 +181,9 @@ In **Projects → What shall we do next?** you ask the team for ideas. It's a sh
 
 1. **Tell them what's useful to you.** In the *general guidelines* you say, by talking or writing, what you do, what interests you and what doesn't. It's saved for next time.
 2. **Listen to the ideas.** Each one says what it is, who it's for, why now and what it's based on, and comes with its full plan.
-3. **Decide.** A new project is **never approved on its own**. If you discard an idea you can say why, and they take it into account next time. The ones you don't decide on come back in the next meeting.
+3. **Decide.** A new project is **never approved on its own**. If you discard an idea you can say why, and they take it into account next time. 
+
+**It lasts as long as you need it.** With **Go to the proposals** they go quiet and show you the ideas as soon as they finish. When you tap **Finish**, whatever you didn't approve is deleted. If you leave without finishing, the ideas wait for you for 24 hours. Only the titles and your reasons are remembered, so the same things aren't proposed again.
 
 **When you tap "Create the project" the team starts and carries on by itself.** The goal, the priorities, what not to do, when it's finished, who works on it, the first tasks and the automatic meetings are all set. When they run out of work they meet, vote, approve the best improvements and carry on, until a meeting has nothing more to propose.
 

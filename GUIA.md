@@ -218,7 +218,9 @@ Cuanto más concreto el pedido, mejor sale. Decí también qué no querés y cu�
 
 ![La pantalla de un proyecto](docs/img/es/tel-proyecto.webp)
 
-Cada proyecto es una carpeta con su historial de cambios. Al crearlo se elige el tipo:
+Cada proyecto es una carpeta con su historial de cambios. Para crear uno, tocá **Nuevo proyecto** y contá qué querés, hablando o escribiendo: la HMI propone el nombre, el tipo, quiénes trabajan y las prioridades. Lo revisás y lo creás. También podés completarlo a mano. Si tenés muchos, arriba hay un buscador.
+
+El tipo define qué entrega:
 
 | Tipo | Qué entrega |
 |---|---|
@@ -237,7 +239,11 @@ Desde el proyecto se ven los archivos, los PDF y los modelos 3D sin salir de la 
 
 ### Tareas
 
-La cola de trabajo: qué se está haciendo, qué espera, cuánto le falta más o menos y qué necesita que decidas. Las que están en curso se agrupan por proyecto. En cada tarea ves el pedido, los pasos, el resultado y cómo se comprobó. Podés comentar, pedir cambios, pausarla, pasársela a otro agente o frenarla.
+La cola de trabajo: qué se está haciendo, qué espera, cuánto le falta más o menos y qué necesita que decidas. Las que están en curso se agrupan por proyecto.
+
+Para sumar una, tocá **Nueva tarea** y contala, hablando o escribiendo: se separa en partes y cada una se le encarga a quien corresponde del equipo del proyecto. Lo revisás antes de asignarla.
+
+En cada tarea ves el pedido, los pasos, el resultado y cómo se comprobó. Podés comentar, pedir cambios, pausarla, pasársela a otro agente o frenarla.
 
 ### Equipo
 
