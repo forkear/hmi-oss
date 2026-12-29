@@ -139,6 +139,18 @@ def test_se_conecta_y_queda_guardada_en_privado(server):
     assert casa.listing() == {"connected": False, "apps": []}
 
 
+def test_la_clave_nueva_entra_sola_solo_si_es_la_misma_casa(server):
+    address, fp, seen = server
+    with pytest.raises(casa.CasaError):
+        casa.rekey("n" * 43 + "." + fp)                  # sin ninguna conectada
+    casa.connect(address, "s" * 43 + "." + fp)
+    with pytest.raises(casa.CasaError):
+        casa.rekey("n" * 43 + "." + "0" * 32)            # la clave de otra casa
+    assert casa.load()["key"] == "s" * 43
+    casa.rekey("n" * 43 + "." + fp)
+    assert casa.load()["key"] == "n" * 43 and casa.load()["url"] == f"https://{address}" and seen[-1] == "Bearer " + "n" * 43
+
+
 @pytest.mark.parametrize("a", ["http://192.168.1.5:8490", "https://u:p@x:8490", "", "https://x:99999", "ftp://x"])
 def test_direcciones_que_no_van(a):
     with pytest.raises(casa.CasaError):

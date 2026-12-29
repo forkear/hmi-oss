@@ -198,6 +198,15 @@ def clave() -> str:
     return f.read_text().strip()
 
 
+def cambiar_clave() -> None:
+    """Otra clave, y la de antes deja de servir en el acto: la puerta la lee en cada pedido. El certificado no cambia."""
+    f = HOME / "puerta" / "clave"
+    tmp = f.with_name(f".clave.{secrets.token_hex(4)}")
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as x:
+        x.write(secrets.token_urlsafe(24))
+    tmp.replace(f)
+
+
 CERT, KEY = HOME / "puerta" / "server.crt", HOME / "puerta" / "server.key"
 
 
@@ -612,7 +621,9 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     certificado()
-    if sys.argv[1:] == ["clave"]:
+    if sys.argv[1:] in (["clave"], ["clave-nueva"]):
+        if sys.argv[1] == "clave-nueva":
+            cambiar_clave()
         print(texto_clave())
         return
     clave()

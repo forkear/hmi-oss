@@ -202,6 +202,14 @@ def connect(address: str, key: str) -> dict:
     return d
 
 
+def rekey(key: str) -> dict:
+    """Se cambió la clave de la casa que ya usamos (misma huella): se sigue en la misma dirección. Con otra casa no se toca nada."""
+    d, m = load(), _KEY.fullmatch(key.strip())
+    if not d or not m or d.get("fp") != m[2]:
+        raise CasaError(T("Todavía no hay una casa conectada."))
+    return connect(d["url"], key)
+
+
 def renew() -> None:
     """El certificado que firmamos dura 800 días: se renueva solo con tiempo de sobra."""
     d = load()
@@ -352,10 +360,10 @@ def act(slug: str, action: str, msg: dict) -> dict:
     return {}
 
 
-if __name__ == "__main__":          # ./hmictl casa instalar, cuando HMI está en la misma máquina
+if __name__ == "__main__":          # ./hmictl casa instalar (dirección y clave) o cambiar-clave (la nueva), con HMI en la misma máquina
     import sys
     try:
-        connect(sys.argv[1], sys.argv[2])
+        rekey(sys.argv[1]) if len(sys.argv) == 2 else connect(sys.argv[1], sys.argv[2])
         print("ok")
     except (CasaError, IndexError) as e:
         sys.exit(str(e))

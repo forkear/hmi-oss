@@ -78,11 +78,18 @@ case "${1:-estado}" in
   actualizar|update)
     instalada; armar; levantar; ok "$(L "actualizada; las aplicaciones siguieron andando" "updated; the applications kept running")" ;;
   clave|key)          instalada; mostrar_clave ;;
+  cambiar-clave|new-key)
+    instalada
+    nueva="$(docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta clave-nueva)" || falla "$(L "no pude cambiarla: ¿está en marcha? ./hmictl casa arrancar" "I couldn't change it: is it running? ./hmictl apps start")"
+    ok "$(L "clave cambiada: la de antes ya no sirve. Las aplicaciones y quienes las usan siguen igual" "key changed: the old one no longer works. The applications and the people using them are not affected")"
+    if [ -f deploy/.env ] && docker exec hmi-app /opt/hmi/deploy/entry.sh python -m hmi.casa "$nueva" >/dev/null 2>&1; then
+      ok "$(L "la HMI de esta máquina ya usa la nueva" "the HMI on this machine already uses the new one")"
+    else mostrar_clave; fi ;;
   estado|status)      instalada; "${DC[@]}" ps --format 'table {{.Name}}\t{{.Status}}'
                       docker ps -a --filter "label=casa=$(de CASA_PREFIJO)" --format '{{.Names}}\t{{.Status}}' ;;
   arrancar|start)     instalada; levantar ;;
   # también las aplicaciones: son contenedores aparte, que por eso no se cortan al actualizar la casa
   parar|stop)         instalada; "${DC[@]}" stop -t 5; docker ps -q --filter "label=casa=$(de CASA_PREFIJO)" | xargs -r docker stop >/dev/null ;;
   logs)               instalada; "${DC[@]}" logs --tail 100 -f "${@:2}" ;;
-  *) echo "$(L "Uso: ./hmictl casa [instalar | estado | clave | actualizar | arrancar | parar | logs]" "Usage: ./hmictl apps [install | status | key | update | start | stop | logs]")" >&2; exit 2 ;;
+  *) echo "$(L "Uso: ./hmictl casa [instalar | estado | clave | cambiar-clave | actualizar | arrancar | parar | logs]" "Usage: ./hmictl apps [install | status | key | new-key | update | start | stop | logs]")" >&2; exit 2 ;;
 esac
