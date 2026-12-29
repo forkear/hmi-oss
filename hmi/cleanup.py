@@ -1,4 +1,4 @@
-"""Liberar espacio desde la app (Más → Sistema) y avisar cuando el disco se llena.
+"""Liberar espacio desde la app (Más → Actualizaciones) y avisar cuando el disco se llena.
 
 Lo que se borra lo decide el guardián de Docker (docker_guard.py, `/hmi/cleanup`): imágenes viejas de la HMI y la caché de
 construcción. Proyectos, charlas, respaldos e imágenes de otros programas no entran."""
@@ -76,7 +76,7 @@ async def loop() -> None:
     while True:
         try:
             if d := await asyncio.to_thread(due):
-                title, body = T("El disco se está llenando"), T("Está al {0} %: quedan {1} GB. En Más → Sistema podés liberar espacio.",
+                title, body = T("El disco se está llenando"), T("Está al {0} %: quedan {1} GB. En Más → Servidores → HMI podés liberar espacio.",
                                                                 d["used"], round(d["free"] / 1e9))
                 # con la app abierta el teléfono no muestra el aviso: va también adentro
                 await asyncio.gather(*(c.send({"type": "disk_full", "title": title, "text": body})

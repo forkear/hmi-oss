@@ -553,7 +553,7 @@ async def t_modelos(_: dict) -> str:
     default = opencode_config().get("model") or ""
     out = ["Modelos en los servidores propios:"] + [f"- {m}{' (predeterminado)' if m == default else ''}" for m in mine[:30]]
     if not mine:
-        out.append("- ninguno (se suman en Más → Modelos)")
+        out.append("- ninguno (se suman en Más → Servidores)")
     if other:
         out += ["En internet:"] + [f"- {m}{' (predeterminado)' if m == default else ''}" for m in other[:20]]
         if len(other) > 20:
@@ -749,7 +749,7 @@ async def a_mirar(a: dict, key: dict) -> str:
         eyes = {"url": "", "model": ""}
     node = next((n for n, m in found if eyes.get("url") and nodes.norm_url(n.url) == nodes.norm_url(eyes["url"])), None)
     if node is None and not found:
-        raise ToolError("no hay ningún servidor con un modelo que vea imágenes (sumalo en Más → Modelos)")
+        raise ToolError("no hay ningún servidor con un modelo que vea imágenes (sumalo en Más → Servidores)")
     if node:
         v = Vision(node.url, eyes["model"], node.key or "")
     else:                                             # sin uno propio: el mismo que usa la HMI

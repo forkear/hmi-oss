@@ -63,7 +63,7 @@ async def test_choose_test_and_go_back(servers):
 async def test_without_any_model_it_says_what_to_do(servers):
     for n in servers[:2]:
         n.vision = []
-    with pytest.raises(VisionError, match="Más → Modelos"):
+    with pytest.raises(VisionError, match="Más → Servidores"):
         await eyes.describe(b"x")
 
 

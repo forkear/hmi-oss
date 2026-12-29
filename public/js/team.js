@@ -23,6 +23,7 @@ import { installProjects } from "./projects.js";
 import { installModelTrack } from "./modeltrack.js";
 import { installTerminal } from "./terminal.js";
 import { installSettings } from "./settings.js";
+import { installConfig } from "./config.js";
 import { can, applyNeeds, terminalWho } from "./perms.js";
 import { backupsView, codeAttrs, setupView } from "./twofactor.js";
 import { voiceStatus } from "./voicefx.js";
@@ -335,6 +336,7 @@ export class TeamView {
     if (this.tab === "settings") {                       // lo de cada pantalla, al día
       this.mainAsk = this.spreadAsk = false;
       this.d.send({ type: "team_context" });
+      if (["servers", "updates"].includes(this.page)) this.cfgAsk();
       if (["main", "models"].includes(this.page || "models")) { this._nodesAsked = true; this.d.send({ type: "nodes" }); }
       if (["main", "voices"].includes(this.page)) { this._voxAsked = true; this.d.send({ type: "voices" }); }
     }
@@ -455,9 +457,16 @@ export class TeamView {
       this.vision = m.vision || this.vision;
       this.mainNow = m.main || this.mainNow;
       this.tests = m.tests || this.tests;
-      if (m.message) { this.d.toast?.(m.message); this.nodeForm = null; }
+      if (m.message) {
+        this.d.toast?.(m.message);
+        if (this.nodeForm && this.screen.kind === "serveradd" && this.screen.what === "models") { this.stack.pop(); this.render(); }
+        this.nodeForm = null;
+        const at = this.screen;                      // se quitó el que se estaba mirando: a la lista
+        if (at.kind === "server" && at.id.startsWith("node:") && !this.nodes.some((n) => `node:${n.url}` === at.id)) { this.stack.pop(); this.render(); }
+      }
     }
-    if (["settings", "agent", "model"].includes(this.screen.kind)) this._soft();
+    if (["settings", "agent", "model", "server", "serveradd"].includes(this.screen.kind)) this._soft();
+    this.d.overview?.();
   }
   setTask(id, t) { if (t) this.tasks.set(id, t); if (t && this.optim.get(id)?.ok) this.optim.delete(id); if (this.screen.kind === "task" && this.screen.id === id) this._soft(); }
   setProject(slug, p) { if (p) this.projects.set(slug, p); if (this.screen.kind === "project" && this.screen.id === slug) this._soft(); }
@@ -635,7 +644,7 @@ export class TeamView {
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
       doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
-      inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), machine: () => this.vMachine(s), inushare: () => this.vInUseShare(s),
+      inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), server: () => this.vServer(s), serveradd: () => this.vServerAdd(s), inushare: () => this.vInUseShare(s),
       minutes: () => this.vMinutes(s), minute: () => this.vMinute(s),
     }[s.kind];
     const out = fn ? fn() : { title: T("Equipo"), body: [] };
@@ -670,7 +679,7 @@ export class TeamView {
     const arrived = waited && !this.body.querySelector(".skl");
     if (arrived) { this.body.classList.add("is-arriving"); setTimeout(() => this.body.classList.remove("is-arriving"), 300); }
     this.root.dataset.bar = out.bar ? "1" : "";
-    this.root.dataset.cfg = this.tab === "settings" ? "1" : "";      // Más: listas agrupadas, como Sistema
+    this.root.dataset.cfg = this.tab === "settings" || ["server", "serveradd"].includes(s.kind) ? "1" : "";      // Más: listas agrupadas, como Sistema
     this._borrowed();
     this.root.dataset.full = out.full === true ? "frame" : out.full || "";
     this.root.querySelectorAll("textarea").forEach((t) => t.value && grow(t));
@@ -693,6 +702,8 @@ export class TeamView {
   _borrowed(open = true) {
     this._mnLeave(open);
     for (const x of [this.d.face, this.d.memory]) x?.sync(open && this.body.contains(x.box));
+    const sys = this.d.system;
+    if (sys) sys.sync(open && Object.values(sys.box).some((b) => this.body.contains(b)));
   }
 
   /** Cambió la pestaña de adentro de la pantalla: la barra de pestañas queda donde estaba, sin saltar arriba. */
@@ -2200,7 +2211,7 @@ export class TeamView {
     return this.section(T("Mira con"),
       h("p.tv-hint", seeing.length
         ? T("El modelo de visión al que le pasa las imágenes (capturas, fotos) con la herramienta «mirar». Programa con su modelo y mira con este, aunque tenga poco contexto.")
-        : T("Ningún servidor tiene un modelo que vea imágenes. Sumá uno en Más → Modelos.")),
+        : T("Ningún servidor tiene un modelo que vea imágenes. Sumá uno en Más → Servidores.")),
       sel,
       chosen !== now ? h("div.tv-actions",
         this.btn(T("Guardar"), "tv-btn--primary", () => {
@@ -2221,7 +2232,7 @@ export class TeamView {
     const effective = chosen || this.oc.model;
     return this.section(T("Programa con"),
       h("p.tv-hint", (p.opencode ? T`Elegido: ${p.opencode}.` : T`Ahora usa el predeterminado (${this.oc.model || T("sin definir")}).`)
-        + T(" De tus servidores, gratis de OpenCode o de tus cuentas (Más → Modelos).")),
+        + T(" De tus servidores, gratis de OpenCode o de tus cuentas (Más → Servidores).")),
       !changed && p.runs?.state === "sub" ? h("div.tv-swap", { role: "status" },
         h("p", h("b", T`Ahora trabaja con ${p.runs.model}.`), " ", T`El que elegiste, ${p.runs.wants}, no puede: ${p.runs.why}. Cuando pueda, vuelve solo.`),
         p.runs.id ? this.btn(T`Dejar ${p.runs.model}`, "", () => this.d.send({ type: "agent_opencode", agent: p.id, model: p.runs.id })) : null) : null,
@@ -2767,5 +2778,6 @@ installProjects(TeamView, { h, svg, display, ago, mainName, field, grow, project
 installModelTrack(TeamView, { h, svg });
 installTerminal(TeamView, { h, svg });
 installSettings(TeamView, { h, svg, display, mainName, field, kib });
+installConfig(TeamView, { h, svg, display, mainName });
 installSkills(TeamView, { h, svg, mainName, field, size, grow });
 installProjectAuto(TeamView, { h, svg, display, grow, mainName });

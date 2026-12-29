@@ -144,11 +144,11 @@ case "$(en_castellano "${1:-ayuda}")" in
       "") git pull --ff-only || { echo "$(L "No pude traer la versión nueva: no se tocó nada." "I couldn't get the new version: nothing was touched.")" >&2; exit 1; }
           exec deploy/actualizar.sh ;;            # el de la versión recién traída
       hermes) exec deploy/hermes.sh actualizar "${3:-}" ;;
-      opencode) echo "$(L "OpenCode se actualiza desde la app: Más → Sistema → Versiones." "OpenCode is updated from the app: More → System → Versions.")" ;;
+      opencode) echo "$(L "OpenCode se actualiza desde la app: Más → Actualizaciones." "OpenCode is updated from the app: More → Updates.")" ;;
       *) echo "$(L "Uso: ./hmictl actualizar" "Usage: ./hmictl update") [hermes [vX.Y.Z]]" >&2; exit 2 ;;
     esac ;;
   volver)
-    [ "${2:-}" = hermes ] || { echo "$(L "Uso: ./hmictl volver hermes   (OpenCode, desde la app: Más → Sistema)" "Usage: ./hmictl rollback hermes   (OpenCode, from the app: More → System)")" >&2; exit 2; }
+    [ "${2:-}" = hermes ] || { echo "$(L "Uso: ./hmictl volver hermes   (OpenCode, desde la app: Más → Actualizaciones)" "Usage: ./hmictl rollback hermes   (OpenCode, from the app: More → Updates)")" >&2; exit 2; }
     exec deploy/hermes.sh volver ;;
   respaldar)  exec deploy/respaldo.sh crear ;;
   respaldos)  exec deploy/respaldo.sh listar ;;

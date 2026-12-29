@@ -1,4 +1,4 @@
-"""Contexto de OpenCode, por modelo: se elige en la ficha de cada modelo (Más → Modelos).
+"""Contexto de OpenCode, por modelo: se elige en la ficha de cada modelo (Más → Servidores).
 
 Por qué importa: con un modelo local chico, pasados los ~50-90 mil tokens de conversación empieza a repetir el
 mismo paso (los bucles). Lo que se elige acá es cuánta memoria cree tener, y de eso depende cuándo resume (compacta)

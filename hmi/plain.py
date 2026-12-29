@@ -48,7 +48,7 @@ def explain(reason: str) -> dict | None:
         "context": lambda: {"what": T("El pedido era demasiado grande para su modelo."),
                             "do": T("Dividila en tareas más chicas, o elegile al agente un modelo con más contexto.")},
         "balance": lambda: {"what": T("La cuenta del servicio de su modelo se quedó sin saldo."), "do": T("Cargá saldo o elegile otro modelo.") + " " + again},
-        "key": lambda: {"what": T("El servicio de su modelo rechazó la clave."), "do": T("Revisá la clave en Más → Modelos, o elegile otro modelo.") + " " + again},
+        "key": lambda: {"what": T("El servicio de su modelo rechazó la clave."), "do": T("Revisá la clave en Más → Servidores, o elegile otro modelo.") + " " + again},
         "quota": lambda: {"what": T("Se terminó el cupo del modelo que usa."), "do": T("Esperá a que se renueve o elegile otro modelo.") + " " + again},
         "model": lambda: {"what": T("Su modelo no respondía y no había otro para seguir."),
                           "do": T("Fijate que ese servidor esté prendido, o elegile otro modelo.") + " " + again},

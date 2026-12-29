@@ -35,7 +35,7 @@ html[data-glass="simple"] { --blur: none; --g: rgba(8, 19, 35, 0.9); --g-bar: rg
 @media (prefers-reduced-transparency: reduce) { html[data-bg] { --blur: none; --g: #0a1524; --g-bar: #050b15; --g-solid: #070e1a; --panel-2: #101d32; } }
 
 /* ---------- el fondo, pantalla por pantalla ---------- */
-body, .app, .tv, .page, .memview, .login, html[data-sub="sys"] #sys, .pulse[data-view="dash"] {
+body, .app, .tv, .page, .memview, .login, .pulse[data-view="dash"] {
   background: linear-gradient(var(--veil), var(--veil)), var(--wall) 56% 50% / cover no-repeat, var(--bg);
 }
 .tv:not([data-root="1"]) { --veil: rgba(2, 6, 12, 0.76); }          /* adentro hay formularios y párrafos sueltos */
@@ -58,7 +58,7 @@ body.is-locked :is(.chat, .dock, .tabs, .term, .hud) { visibility: hidden; }
   background: var(--g-bar); border-color: var(--edge); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
 }
 /* estas quedan fijas con cosas que les pasan por debajo */
-.page__head, html[data-sub] #sys .sheet__head, .memview__head, .memview--list .memview__head {
+.page__head, .memview__head, .memview--list .memview__head {
   background: var(--g-solid); border-color: var(--edge);
 }
 .sheet, .drawer, .gallery__window {

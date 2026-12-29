@@ -82,6 +82,17 @@ def test_many_logins_at_once_do_not_buy_more_tries(monkeypatch):
     assert len(tried) == LoginLimiter.FREE_ATTEMPTS and out.count(429) >= 25 and 200 not in out
 
 
+def test_every_page_of_the_more_menu_exists_and_can_be_reached():
+    """Las páginas que settings.js sabe mostrar son las que se abren desde Más o desde una de sus entradas."""
+    html, cfg, st = ((PUBLIC / f).read_text() for f in ("index.html", "js/config.js", "js/settings.js"))
+    more = html[html.index('id="more"'):html.index('id="logoutBtn"')]
+    linked = set(re.findall(r'data-page="(\w+)"', more)) | set(re.findall(r'go\(this, "(\w+)"\)', cfg))
+    known = set(re.findall(r'if \(page === "(\w+)"\) return', st)) | {"models"}
+    assert linked == known
+    parents = dict(re.findall(r'(\w+): "(\w+)"', re.search(r"PARENT = \{(.*?)\}", cfg)[1]))
+    assert set(parents) <= known and set(parents.values()) <= known
+
+
 def test_every_background_to_choose_has_its_pictures():
     """Un fondo nuevo se agrega en cuatro lugares: el botón, theme.js (que lo acepta), glass.css y las imágenes."""
     html, theme, css = ((PUBLIC / f).read_text() for f in ("index.html", "js/theme.js", "css/glass.css"))

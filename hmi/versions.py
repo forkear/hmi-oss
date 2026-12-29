@@ -470,7 +470,7 @@ def main() -> None:
     if r["hermes"]["new"]:
         print("\nHermes:   " + T("./hmictl actualizar hermes"))
     if r["opencode"]["new"]:
-        print(T("OpenCode: en la app, Más → Sistema → Versiones"))
+        print(T("OpenCode: en la app, Más → Actualizaciones"))
 
 
 if __name__ == "__main__":

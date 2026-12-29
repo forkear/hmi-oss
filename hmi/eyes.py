@@ -1,5 +1,5 @@
 """Con qué ve la HMI las fotos: solo (el modelo principal si ve imágenes; si no, otro de los servidores) o el que se
-elija en Más → Modelos. Lo usan la cámara y las fotos de la charla, y la herramienta «mirar» de los agentes que no
+elija en Más → Servidores. Lo usan la cámara y las fotos de la charla, y la herramienta «mirar» de los agentes que no
 tienen uno propio.
 
 La elección queda en data/vision.json (sin claves: son las del servidor). Si el servidor elegido no responde, mira otro.
@@ -82,7 +82,7 @@ async def _look(m: dict, image: bytes, question: str = "") -> str:
 async def describe(image: bytes, question: str = "") -> str:
     m = await asyncio.to_thread(resolve)
     if m is None:
-        raise VisionError(T("ningún modelo de tus servidores ve imágenes (se elige en Más → Modelos)"))
+        raise VisionError(T("ningún modelo de tus servidores ve imágenes (se elige en Más → Servidores)"))
     return await _look(m, image, question)
 
 

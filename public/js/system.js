@@ -1,5 +1,6 @@
 /* ============================================================
-   SISTEMA (Más → Sistema): si todo anda, las versiones, lo programado y el mantenimiento.
+   SISTEMA: si todo anda, las versiones, lo programado y el mantenimiento. Cada parte vive en su caja (`box`) y la
+   ponen donde va las pantallas de Más (config.js): Servidores → HMI, Agentes y Actualizaciones.
    Los datos los arman hmi/system.py y hmi/versions.py. Se redibuja solo cuando algo cambió: llega un estado nuevo
    cada 15 s y no tiene que cerrar lo que está abierto ni sacar el foco.
    ============================================================ */
@@ -52,7 +53,7 @@ const when = (iso) => {
 };
 
 export class SystemView {
-  /** d: { root, send, toast, name(): nombre del agente principal, busy(): está respondiendo } */
+  /** d: { changed(), send, toast, name(): nombre del agente principal, busy(): está respondiendo } */
   constructor(d) {
     this.d = d;
     this.st = null;            // último "system"
@@ -64,6 +65,18 @@ export class SystemView {
     this.checking = false;
     this.clean = null;         // liberar espacio: { step: checking | check | running | done | error, … }
     this._last = {};
+    this.box = Object.fromEntries(["hero", "versions", "jobs", "care", "backup"].map((k) => [k, h("div.sy")]));
+    this.on = false;
+  }
+
+  /** Alguna caja está a la vista: se mantiene al día. */
+  sync(on) {
+    if (on === this.on) return;
+    this.on = on;
+    clearInterval(this._timer);
+    if (!on) return;
+    this.show();
+    this._timer = setInterval(() => this.refresh(), 15000);
   }
 
   refresh() { this.d.send({ type: "system" }); }
@@ -85,18 +98,17 @@ export class SystemView {
   setGateway(state) { this.restarting = state === "restarting"; this.render(); }
 
   toggle(id) { if (!this.open.delete(id)) this.open.add(id); this.render(); }
-  confirm(id) { this.ask = id; this.render(); this.d.root.querySelector(".sy-ask button")?.focus({ preventScroll: true }); }
+  confirm(id) { this.ask = id; this.render(); Object.values(this.box).map((b) => b.isConnected && b.querySelector(".sy-ask button")).find(Boolean)?.focus({ preventScroll: true }); }
 
   render() {
-    const parts = { hero: this.hero(), versions: this.versions(), jobs: this.jobs(), care: this.care() };
-    const root = this.d.root;
-    if (!root.children.length) root.append(...Object.keys(parts).map((k) => h("div", { "data-part": k })));
+    const parts = { hero: this.hero(), versions: this.versions(), jobs: this.jobs(), care: this.care(), backup: this.backup() };
     for (const [k, nodes] of Object.entries(parts)) {
       const box = h("div", nodes), html = box.innerHTML;
       if (this._last[k] === html) continue;             // nada nuevo: no se toca (ni el foco ni el scroll)
       this._last[k] = html;
-      root.querySelector(`[data-part="${k}"]`).replaceChildren(...box.childNodes);
+      this.box[k].replaceChildren(...box.childNodes);
     }
+    this.d.changed?.();
   }
 
   // ------------------------------------------------------------ piezas
@@ -126,17 +138,32 @@ export class SystemView {
 
   // ------------------------------------------------------------ estado general
 
-  hero() {
+  /** Cómo anda: { kind: ok | wait | bad, title, text }, o null si todavía no se sabe. */
+  health() {
     const m = this.st, name = this.d.name();
-    if (!m) return skeleton("rows", 1, "tiles", 1);
+    if (!m) return null;
     const links = Object.entries(m.platforms || {}).map(([k, v]) => ({ name: k === "api_server" ? T("la app") : k === "telegram" ? "Telegram" : k, ok: v === "connected" }));
     const down = links.filter((l) => !l.ok).map((l) => l.name);
     const bad = Object.entries(m.checks || {}).filter(([, v]) => v !== "ok").map(([k]) => (k === "disk" ? T("disco") : k));
     const [kind, title, text] = this.restarting ? ["wait", T("Reiniciando Hermes…"), T`${name} vuelve en unos segundos.`]
-      : m.error ? ["bad", T("Hermes no responde"), T`${name} no puede contestar. Probá reiniciarlo, abajo en Mantenimiento.`]
+      : m.error ? ["bad", T("Hermes no responde"), T`${name} no puede contestar. Probá reiniciarlo, más abajo.`]
       : !m.ok || m.gateway !== "running" || bad.length ? ["bad", T("Hay algo para revisar"), bad.length ? T`Fallan estos chequeos: ${bad.join(", ")}.` : T`Hermes informa: ${m.gateway || T("sin estado")}.`]
       : down.length ? ["wait", T("Funciona, con algo desconectado"), T`Sin conexión: ${down.join(", ")}.`]
       : ["ok", T("Todo funciona"), T`${name} está en línea${links.some((l) => l.name === "Telegram") ? T(", también por Telegram") : ""}.`];
+    return { kind, title, text };
+  }
+
+  /** Disco y memoria, para la tarjeta del servidor. */
+  meters() {
+    const disk = this.st?.disk || {}, mem = this.st?.machine?.memory || {};
+    return [disk.used == null ? null : { label: T("Disco"), text: T`${n1(disk.free_gb, disk.free_gb < 10 ? 1 : 0)} GB libres`, used: disk.used, level: disk.free_gb < 5 ? "bad" : disk.free_gb < 12 ? "wait" : "ok" },
+      mem.used == null ? null : { label: T("Memoria"), text: `${n1(mem.used, 0)} %`, used: mem.used, level: mem.used >= 93 ? "bad" : mem.used >= 85 ? "wait" : "ok" }].filter(Boolean);
+  }
+
+  hero() {
+    const m = this.st, now = this.health();
+    if (!m) return skeleton("rows", 1, "tiles", 1);
+    const { kind, title, text } = now;
     const out = [h(`div.sy-hero.is-${kind}`, { role: "status" }, h("span.sy-dot"), h("div", h("p.sy-hero__t", title), h("p.sy-hero__s", text)))];
     const disk = m.disk || {}, mem = m.machine?.memory || {}, temp = m.machine?.temp, cpu = m.machine?.cpu;
     const level = (bad, wait) => (bad ? "bad" : wait ? "wait" : "ok");
@@ -260,7 +287,15 @@ export class SystemView {
       }, "warn", this.restarting),
       this.ask === "restart" ? h("div.sy-below", this.asking("restart", T`${name} se corta unos segundos. Las tareas que estén usando Hermes se interrumpen.`, T("Reiniciar"),
         () => this.d.send({ type: "restart_gateway" }), "warn")) : null));
-    const full = this.ver?.full_backup;                          // null: la máquina no lo informó
+    if (can("system_config")) rows.push(this.fold("config", "file", T("Configuración de Hermes"), T("Solo lectura, con las claves ocultas"), null, () => {
+      if (this.config == null) { this.config = ""; this.d.send({ type: "system_config" }); }
+      return this.config ? h("pre.sys-config", { tabindex: "0" }, this.config) : skeleton("text", 6);
+    }));
+    return rows.length ? this.group("Hermes", rows) : null;
+  }
+
+  backup() {
+    const rows = [], full = this.ver?.full_backup;                          // null: la máquina no lo informó
     if (full != null) {
       const old = Date.now() / 1000 - full > 7 * 86400;
       rows.push(this.fold("backup", "box", T("Copia completa"), full ? T`Con tus proyectos · ${ago(full)}` : T("Con tus proyectos · todavía no hay ninguna"),
@@ -268,10 +303,6 @@ export class SystemView {
           h("p", T("Al actualizar se copian los datos de la HMI, no tus proyectos. Para guardar todo, corré en la máquina, en la carpeta de la HMI:")),
           h("div.sy-cmd", h("code", T("./hmictl respaldar")))]));
     }
-    if (can("system_config")) rows.push(this.fold("config", "file", T("Configuración de Hermes"), T("Solo lectura, con las claves ocultas"), null, () => {
-      if (this.config == null) { this.config = ""; this.d.send({ type: "system_config" }); }
-      return this.config ? h("pre.sys-config", { tabindex: "0" }, this.config) : skeleton("text", 6);
-    }));
-    return rows.length ? this.group(T("Mantenimiento"), rows) : null;
+    return rows.length ? this.group(T("Copias de seguridad"), rows) : null;
   }
 }

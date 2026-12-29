@@ -24,6 +24,7 @@ export function installInUse(TeamView, k) {
   const { h, svg, ago, field } = k;
   const P = TeamView.prototype;
   const running = (a) => !!a?.job?.step;
+  const host = (u) => new URL(u).hostname;
 
   /** Dos toques para lo que no conviene hacer sin querer. */
   const twice = (view, label, cls, on, attrs) => view.btn(label, cls, (e) => {
@@ -81,9 +82,11 @@ export function installInUse(TeamView, k) {
     if (m.type === "casa_do" && m.log != null) this._csLog = { slug: m.slug, text: m.log };
     if (m.type === "casa_connect") {
       this._csBusy = false;
-      if (m.done && this.screen.kind === "inuseset") { this.d.toast(m.casa.connected ? T("Conectada. Ya podés dejar aplicaciones andando.") : T("Desconectada."), 4000); this.stack.pop(); return this.render(); }
+      if (m.done && this.screen.kind === "inuseset") { this.d.toast(m.casa.connected ? T("Conectada. Ya podés dejar aplicaciones andando.") : T("Desconectada."), 4000); this.stack.pop(); if (this.screen.kind === "serveradd") this.stack.pop(); return this.render(); }
+      if (m.done && this.screen.kind === "server") { this.d.toast(T("Desconectada."), 4000); this.stack.pop(); return this.render(); }
     }
-    if (["projects", "project", "inuse", "inushare", "inuseset"].includes(this.screen.kind)) this._soft();
+    if (["projects", "project", "inuse", "inushare", "inuseset", "server", "serveradd", "settings"].includes(this.screen.kind)) this._soft();
+    if (m.casa) this.d.overview?.();
   };
 
   P._csOpen = function (slug) {
@@ -164,7 +167,7 @@ export function installInUse(TeamView, k) {
       lost.length ? this.section(T("Sin proyecto"), h("ul.iu-list", lost.map((a) => h("li", h("span", h("b", a.name), h("small", a.job?.error || T("Su proyecto ya no está en HMI."))),
         this.btn(T("Ajustes"), "tv-btn--sm", () => this.push({ kind: "inuse", id: a.slug })))))) : null,
       this.machineRow(),
-      can("casa_connect") ? h("button.tv-link.iu-where", { type: "button", on: { click: () => this.push({ kind: "inuseset" }) } }, c.local ? T("Viven en esta máquina") : T`Viven en ${new URL(c.address).hostname}`) : null];
+      can("casa_connect") ? h("button.tv-link.iu-where", { type: "button", on: { click: () => this.push({ kind: "server", id: "casa" }) } }, c.local ? T("Viven en esta máquina") : T`Viven en ${new URL(c.address).hostname}`) : null];
   };
 
   // ------------------------------------------------------------ una aplicación
@@ -246,8 +249,9 @@ export function installInUse(TeamView, k) {
     if (m.error) this.d.toast(m.error, 6000);
     for (const x of m.machines) if (busy(was.find((w) => w.id === x.id) || {}) && x.situacion === "bien" && !x.error) this.d.toast(x.mensaje || T("Listo: la máquina está al día."), 5000);
     clearTimeout(this._mcTimer);
-    if (this.screen.kind === "machine" && m.machines.some(busy)) this._mcTimer = setTimeout(() => this._mcAsk(), 3000);
-    if (["projects", "machine"].includes(this.screen.kind)) this._soft();
+    if (["server", "settings"].includes(this.screen.kind) && m.machines.some(busy)) this._mcTimer = setTimeout(() => this._mcAsk(), 3000);
+    if (["projects", "server", "settings"].includes(this.screen.kind)) this._soft();
+    this.d.overview?.();
   };
   /** Lo que hay para decir de una, en una línea. */
   const word = (m) => (m.error ? T("No contesta") : m.situacion === "reiniciando" ? T("Reiniciando…") : m.situacion === "trabajando" ? T("Actualizando…") : m.situacion === "fallo" ? T("Algo no se pudo hacer")
@@ -257,37 +261,57 @@ export function installInUse(TeamView, k) {
     if (this._mcTabAt !== this.projTab) { this._mcTabAt = this.projTab; this._mcAsk(); }
     if (!this._machines?.length) return null;
     const bad = this._machines.find((m) => word(m) !== T("Todo al día")) || this._machines[0];
-    return h("button.tv-card.iu-srv", { type: "button", on: { click: () => this.push({ kind: "machine" }) } }, h("span.iu-srv__i", { html: SERVER }), h("span", h("b", T("Servidor")), h("small", word(bad))), h("span.iu-srv__go", { html: svg("chev") || "›" }));
+    return h("button.tv-card.iu-srv", { type: "button", on: { click: () => this.push({ kind: "server", id: bad.id }) } }, h("span.iu-srv__i", { html: SERVER }), h("span", h("b", T("Servidor")), h("small", word(bad))), h("span.iu-srv__go", { html: svg("chev") || "›" }));
   };
   const meter = (label, used, total, free) => h("div.iu-meter", h("p", h("b", label), h("small", T`${gb(free)} libres de ${gb(total)}`)),
     h("div.tm-meter", { role: "img", "aria-label": T`${Math.round((used / total) * 100)}% usado` }, h("i", { style: `width:${Math.round((used / total) * 100)}%` })));
-  P.vMachine = function (s) {
-    if (!s.asked) { s.asked = true; this._mcAsk(); }
-    const all = this._machines;
-    if (!all) return { title: T("Servidor"), body: skeleton("cards", 2) };
-    const run = (m, order) => () => { m.situacion = order === "reiniciar" ? "reiniciando" : "trabajando"; m.mensaje = ""; this.d.send({ type: "machine_do", id: m.id, order }); this.render(); };
-    return {
-      title: T("Servidor"),
-      body: all.map((m) => {
-        const name = m.id === "casa" ? T`Las aplicaciones · ${m.address}` : m.casa ? T("HMI y tus aplicaciones") : T("HMI");
-        if (m.error) return this.section(name, h("div.tv-card.iu-fail", h("p", m.error)));
-        const now = busy(m), n = m.pendientes, off = { disabled: now };
-        return this.section(name, h("div.tv-card.iu-mach",
-          meter(T("Disco"), m.disco - m.libre, m.disco, m.libre),
-          m.memoria ? meter(T("Memoria"), m.memoria - m.memoria_libre, m.memoria, m.memoria_libre) : null,
-          h("p.tv-hint", [m.sistema, m.prendida ? T`prendida hace ${up(m.prendida)}` : ""].filter(Boolean).join(" · "))),
-        now ? h("div.tv-card", h("p.tv-hint.iu-wait", h("span.iu-spin"), m.situacion === "reiniciando" ? T("Reiniciando. Vuelve sola en unos minutos.") : m.mensaje || T("Un momento…"))) : null,
-        !m.servicio ? h("div.tv-card.iu-home", h("p", T("Para actualizarla y reiniciarla desde acá falta un servicio. En esa máquina, en la carpeta de HMI, una sola vez:")), h("pre.tv-code.iu-cmd", h("code", "sudo deploy/instalar-servidor.sh"))) : null,
-        m.servicio && !now ? h("div.tv-card.iu-home",
-          m.situacion === "fallo" ? h("p.iu-warn", m.mensaje || T("Algo no se pudo hacer")) : m.mensaje ? h("p.tv-hint", m.mensaje) : null,
-          m.reiniciar ? h("p", h("b", T("Hay que reiniciarla")), " ", T("para que empiece a usar lo que ya se instaló. Todo se apaga unos minutos y vuelve solo.")) : null,
-          m.apt ? h("p", !n ? T("El sistema está al día.") : m.seguridad ? T`Actualizaciones pendientes: ${n}. De seguridad: ${m.seguridad}.` : T`Actualizaciones pendientes: ${n}.`) : h("p.tv-hint", T("Este sistema se actualiza por su cuenta: desde acá solo se renuevan los contenedores de tus aplicaciones.")),
-          h("div.tv-actions", twice(this, T("Actualizar"), n ? "tv-btn--sm tv-btn--primary" : "tv-btn--sm", run(m, "actualizar"), off), twice(this, T("Reiniciar"), `tv-btn--sm${m.reiniciar && !n ? " tv-btn--primary" : ""}`, run(m, "reiniciar"), off),
-            m.apt ? this.btn(T("Buscar de nuevo"), "tv-btn--sm", run(m, "mirar"), off) : null),
-          h("p.tv-hint", m.casa ? T("Actualiza el sistema y los contenedores de tus aplicaciones. Cada una se corta unos segundos.") : T("Actualiza el sistema. Puede cortarse un momento.")),
-          !m.apt ? null : m.automaticas ? h("p.tv-hint", T("✓ Las actualizaciones de seguridad del sistema se instalan solas.")) : h("div.iu-home", h("p", T("Las actualizaciones de seguridad no se instalan solas en esta máquina.")), this.btn(T("Que se instalen solas"), "tv-btn--sm", run(m, "automaticas"), off))) : null);
-      }),
-    };
+  P.machineLow = (m) => !m.error && (m.libre < 5e9 || m.libre < m.disco * 0.08);
+  P.machineMeters = (m) => [{ label: T("Disco"), text: T`${gb(m.libre)} libres`, used: 100 * (1 - m.libre / m.disco), level: P.machineLow(m) ? "bad" : "ok" },
+    m.memoria ? { label: T("Memoria"), text: T`${gb(m.memoria_libre)} libres`, used: 100 * (1 - m.memoria_libre / m.memoria), level: "ok" } : null].filter(Boolean);
+  P._mcRun = function (m, order) {
+    return () => { m.situacion = order === "reiniciar" ? "reiniciando" : "trabajando"; m.mensaje = ""; this.d.send({ type: "machine_do", id: m.id, order }); this.render(); };
+  };
+  const waiting = (m) => (busy(m) ? h("div.tv-card", h("p.tv-hint.iu-wait", h("span.iu-spin"), m.situacion === "reiniciando" ? T("Reiniciando. Vuelve sola en unos minutos.") : m.mensaje || T("Un momento…"))) : null);
+
+  P.machineCard = function (m) {
+    if (m.error) return h("div.tv-card.iu-fail", h("p", m.error));
+    return h("div.tv-card.iu-mach", meter(T("Disco"), m.disco - m.libre, m.disco, m.libre), m.memoria ? meter(T("Memoria"), m.memoria - m.memoria_libre, m.memoria, m.memoria_libre) : null);
+  };
+  /** En la pantalla de cada servidor: qué sistema tiene, si le falta algo y reiniciarla. Instalar es de Actualizaciones. */
+  P.machineCare = function (m) {
+    if (m.error) return null;
+    return this.section(T("La máquina"), waiting(m), h("div.tv-card.iu-home",
+      h("p.tv-hint", [m.sistema, m.prendida ? T`prendida hace ${up(m.prendida)}` : ""].filter(Boolean).join(" · ")),
+      m.reiniciar ? h("p", h("b", T("Hay que reiniciarla")), " ", T("para que empiece a usar lo que ya se instaló.")) : null,
+      h("div.tv-actions", this.btn(m.pendientes ? T`Ver actualizaciones (${m.pendientes})` : T("Ver actualizaciones"), "tv-btn--sm", () => this.d.openPage("updates")),
+        m.servicio ? twice(this, T("Reiniciar"), "tv-btn--sm", this._mcRun(m, "reiniciar"), { disabled: busy(m) }) : null),
+      m.servicio ? h("p.tv-hint", m.casa ? T("Al reiniciarla se apagan también tus aplicaciones. Todo vuelve solo en unos minutos.") : T("Al reiniciarla todo se apaga unos minutos y vuelve solo.")) : null));
+  };
+  /** En Actualizaciones: el sistema de cada máquina. */
+  P.machineUpdates = function (m, several = false) {
+    const where = m.id === "casa" ? m.address : several ? "HMI" : "", title = where ? T`Sistema de ${where}` : T("Sistema de la máquina");
+    if (m.error) return this.section(title, h("div.tv-card.iu-fail", h("p", m.error)));
+    const now = busy(m), n = m.pendientes, off = { disabled: now }, run = (order) => this._mcRun(m, order);
+    return this.section(title, waiting(m),
+      !m.servicio ? h("div.tv-card.iu-home", h("p", T("Para actualizarla y reiniciarla desde acá falta un servicio. En esa máquina, en la carpeta de HMI, una sola vez:")), h("pre.tv-code.iu-cmd", h("code", "sudo deploy/instalar-servidor.sh"))) : null,
+      m.servicio && !now ? h("div.tv-card.iu-home",
+        m.situacion === "fallo" ? h("p.iu-warn", m.mensaje || T("Algo no se pudo hacer")) : m.mensaje ? h("p.tv-hint", m.mensaje) : null,
+        h("p", h("b", m.sistema || "Linux")),
+        m.reiniciar ? h("p", h("b", T("Hay que reiniciarla")), " ", T("para que empiece a usar lo que ya se instaló. Todo se apaga unos minutos y vuelve solo.")) : null,
+        m.apt ? h("p", !n ? T("El sistema está al día.") : m.seguridad ? T`Actualizaciones pendientes: ${n}. De seguridad: ${m.seguridad}.` : T`Actualizaciones pendientes: ${n}.`) : h("p.tv-hint", T("Este sistema se actualiza por su cuenta: desde acá solo se renuevan los contenedores de tus aplicaciones.")),
+        h("div.tv-actions", twice(this, T("Actualizar"), n ? "tv-btn--sm tv-btn--primary" : "tv-btn--sm", run("actualizar"), off),
+          m.reiniciar ? twice(this, T("Reiniciar"), `tv-btn--sm${n ? "" : " tv-btn--primary"}`, run("reiniciar"), off) : null,
+          m.apt ? this.btn(T("Buscar de nuevo"), "tv-btn--sm", run("mirar"), off) : null),
+        h("p.tv-hint", m.casa ? T("Actualiza el sistema y los contenedores de tus aplicaciones. Cada una se corta unos segundos.") : T("Actualiza el sistema. Puede cortarse un momento.")),
+        !m.apt ? null : m.automaticas ? h("p.tv-hint", T("✓ Las actualizaciones de seguridad del sistema se instalan solas.")) : h("div.iu-home", h("p", T("Las actualizaciones de seguridad no se instalan solas en esta máquina.")), this.btn(T("Que se instalen solas"), "tv-btn--sm", run("automaticas"), off))) : null);
+  };
+
+  /** Dónde está conectada la casa, y soltarla. */
+  P.casaLink = function () {
+    const c = this._casa;
+    if (!c?.connected) return this.btn(T("Elegir dónde"), "tv-btn--primary", () => this.push({ kind: "inuseset" }));
+    return this.section(T("Conexión"), h("div.tv-card.iu-home", h("p", h("b", c.local ? T("En esta máquina") : host(c.address))), h("p.tv-hint", c.error || T("Conectada y funcionando.")),
+      twice(this, T("Desconectar"), "tv-btn--sm", () => this.d.send({ type: "casa_connect", forget: true })), h("p.tv-hint", T("Desconectarla no apaga nada: lo publicado sigue andando."))));
   };
 
   // ------------------------------------------------------------ dónde viven
@@ -302,8 +326,7 @@ export function installInUse(TeamView, k) {
     return {
       title: T("Dónde viven tus aplicaciones"),
       body: [
-        c?.connected ? h("div.tv-card.iu-home", h("p", h("b", c.local ? T("En esta máquina") : new URL(c.address).hostname)), h("p.tv-hint", c.error || T("Conectada y funcionando.")),
-          twice(this, T("Desconectar"), "tv-btn--sm", () => this.d.send({ type: "casa_connect", forget: true })), h("p.tv-hint", T("Desconectarla no apaga nada: lo publicado sigue andando.")))
+        c?.connected ? h("div.tv-card.iu-home", h("p", h("b", T`Hoy viven en ${c.local ? T("esta máquina") : host(c.address)}.`)), h("p.tv-hint", T("HMI maneja un solo lugar por vez. Si conectás otro, las que ya están siguen andando allá, pero dejás de verlas acá.")))
           : h("p.tv-hint", T("HMI es el taller. Lo que te gusta y querés usar todos los días se muda a un lugar aparte, que sigue andando aunque HMI esté apagada o actualizándose.")),
         this.section(T("En la misma máquina que HMI"), h("p.tv-hint", T("Lo más simple. En la carpeta de HMI, una sola vez:")), cmd(T("./hmictl casa instalar")), h("p.tv-hint", T("Se conecta sola."))),
         this.section(T("En otra máquina"), h("p.tv-hint", T("Una con Linux que quede siempre prendida; no necesita placa de video. Bajá HMI ahí y corré:")), cmd(T("./instalar --aplicaciones")),

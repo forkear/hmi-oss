@@ -30,6 +30,7 @@
   <link rel="modulepreload" href="/js/gallery.js">
   <link rel="modulepreload" href="/js/i18n.js">
   <link rel="modulepreload" href="/js/inuse.js">
+  <link rel="modulepreload" href="/js/config.js">
   <link rel="modulepreload" href="/js/look.js">
   <link rel="modulepreload" href="/js/markdown.js">
   <link rel="modulepreload" href="/js/meeting.js">
@@ -272,44 +273,59 @@
   <section class="page" id="more" aria-labelledby="moreTitle" hidden>
     <header class="page__head"><h2 class="page__title" id="moreTitle">Más</h2></header>
     <div class="page__body">
-      <div class="more__group more__group--main">
-      <button type="button" class="more__item" id="openMain">
+      <button type="button" class="more__state" id="moreState" hidden><span class="sy-dot" aria-hidden="true"></span><span class="more__main"><b></b><small></small></span></button>
+      <div class="more__group more__group--five">
+      <button type="button" class="more__item" data-page="servers">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6.5" rx="1.6" fill="none"/><rect x="4" y="13" width="16" height="6.5" rx="1.6" fill="none"/><path d="M7.5 7.8h.01M7.5 16.2h.01M11 7.8h5.5M11 16.2h5.5" fill="none"/></svg>
+        <span class="more__main"><b>Servidores</b><small id="moreServers">HMI, las aplicaciones y los modelos</small></span>
+      </button>
+      <button type="button" class="more__item" data-page="agents">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="4" fill="none"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0" fill="none"/></svg>
-        <span class="more__main"><b data-main-name>Aurora</b><small>Nombre, aspecto, voz, modelo y memoria</small></span>
+        <span class="more__main"><b>Agentes</b><small>Quiénes son, qué modelo usan, skills y voces</small></span>
       </button>
-      </div>
-      <p class="more__label">Configuración</p>
-      <div class="more__group">
-      <button type="button" class="more__item" id="openTeamSettings" data-needs="opencode_model">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h9M18 7h1M5 17h3M12 17h7M5 12h14" fill="none"/><circle cx="16" cy="7" r="2" fill="none"/><circle cx="10" cy="17" r="2" fill="none"/></svg>
-        <span class="more__main"><b>Modelos</b><small>Qué sabe hacer cada uno, probarlos y sumar servidores</small></span>
+      <button type="button" class="more__item" data-page="updates">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V6M6.5 11.5 12 6l5.5 5.5M5 21h14" fill="none"/></svg>
+        <span class="more__main"><b>Actualizaciones</b><small id="moreUpdates">Todo lo que se actualiza, y las copias de seguridad</small></span>
       </button>
-      <button type="button" class="more__item" id="openSkills">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 4.5v13c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5zM12 6.5v13" fill="none"/></svg>
-        <span class="more__main"><b>Skills</b><small>Lo que saben hacer tus agentes: verlas, prenderlas y sumar las tuyas</small></span>
-      </button>
-      <button type="button" class="more__item" id="openVoxBtn">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" fill="none"/></svg>
-        <span class="more__main"><b>Voz</b><small>La de cada agente y cómo te escuchan</small></span>
-      </button>
-      <button type="button" class="more__item" id="openTeamNotify">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z" fill="none"/><path d="M10 20a2 2 0 0 0 4 0" fill="none"/></svg>
-        <span class="more__main"><b>Avisos</b><small>Cuándo y cómo enterarte de las tareas</small></span>
-      </button>
-      <button type="button" class="more__item" id="openAccounts">
+      <button type="button" class="more__item" data-page="users">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5" fill="none"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5M16 5.5a3 3 0 0 1 0 6M18 14.8c1.9.7 3 2.3 3.5 5.2" fill="none"/></svg>
-        <span class="more__main"><b>Cuentas y permisos</b><small>Quién entra y qué puede hacer</small></span>
+        <span class="more__main"><b>Personas</b><small>Quién entra y qué puede hacer</small></span>
+      </button>
+      <button type="button" class="more__item" data-page="device">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" fill="none"/><path d="M11 18h2" fill="none"/></svg>
+        <span class="more__main"><b>Este dispositivo</b><small>Fondo, vidrio, cómo se ve Estado y avisos</small></span>
       </button>
       </div>
-      <p class="more__label">General</p>
+      <p class="more__label">Para consultar</p>
       <div class="more__group">
-      <button type="button" class="more__item" id="openSysBtn">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4M7 12l3-3 2 2 4-4" fill="none"/></svg>
-        <span class="more__main"><b>Sistema</b><small>Estado, temperatura, versiones y actualizaciones</small></span>
+      <button type="button" class="more__item" data-page="stats">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none"/></svg>
+        <span class="more__main"><b>Estadísticas</b><small>Consumo y rendimiento de cada modelo</small></span>
       </button>
+      <button type="button" class="more__item" data-page="help">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" fill="none"/></svg>
+        <span class="more__main"><b>Ayuda y guías</b><small>Cómo se usa cada cosa</small></span>
+      </button>
+      <a class="more__item" href="/licencias.html">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z" fill="none"/><path d="M14 3v4h4M10 12h5M10 16h5" fill="none"/></svg>
+        <span class="more__main"><b>Licencias</b><small>Software libre que usa la HMI</small></span>
+      </a>
+      </div>
+      <div class="more__group">
+      <button type="button" class="more__item" id="logoutBtn">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" fill="none"/></svg>
+        Cerrar sesión
+      </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Más → Este dispositivo: las muestra config.js -->
+  <div hidden>
+    <div class="more__group more__look" id="lookBox">
       <div class="more__item more__item--pick">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none"/><path d="M3 16l5-5 4 4 3-3 6 6" fill="none"/><circle cx="16" cy="9" r="1.6" fill="none"/></svg>
-        <span class="more__main"><b id="bgTitle">Fondo</b><small>La imagen de atrás, en este dispositivo</small></span>
+        <span class="more__main"><b id="bgTitle">Fondo</b><small>La imagen de atrás</small></span>
         <div class="more__pick more__pick--bg" id="bgStyles" role="group" aria-labelledby="bgTitle">
           <button type="button" data-style="tron"><i aria-hidden="true"></i>Tron</button>
           <button type="button" data-style="codigo"><i aria-hidden="true"></i>Código</button>
@@ -328,34 +344,15 @@
       </div>
       <div class="more__item more__item--pick">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12h4l2.5-6 4 12 2.5-6h6" fill="none"/></svg>
-        <span class="more__main"><b id="pulseStyleTitle">Cómo se ve Estado</b><small>Dos animaciones o un tablero, en este dispositivo</small></span>
+        <span class="more__main"><b id="pulseStyleTitle">Cómo se ve Estado</b><small>Dos animaciones o un tablero</small></span>
         <div class="more__pick" id="pulseStyles" role="group" aria-labelledby="pulseStyleTitle">
           <button type="button" data-style="net">Simple<small>Agentes, tareas y mensajes</small></button>
           <button type="button" data-style="dash">Tablero<small>Gráficos y datos en vivo</small></button>
           <button type="button" data-style="space">Espacial<small>Naves y salto de llegada</small></button>
         </div>
       </div>
-      <button type="button" class="more__item" id="openTeamStats">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2" fill="none"/></svg>
-        <span class="more__main"><b>Estadísticas</b><small>Consumo y rendimiento de cada modelo</small></span>
-      </button>
-      <button type="button" class="more__item" id="openHelp">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01" fill="none"/></svg>
-        <span class="more__main"><b>Ayuda y guías</b><small>Cómo se usa cada cosa</small></span>
-      </button>
-      <a class="more__item" href="/licencias.html">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z" fill="none"/><path d="M14 3v4h4M10 12h5M10 16h5" fill="none"/></svg>
-        <span class="more__main"><b>Licencias</b><small>Software libre que usa la HMI</small></span>
-      </a>
-      </div>
-      <div class="more__group">
-      <button type="button" class="more__item" id="logoutBtn">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" fill="none"/></svg>
-        Cerrar sesión
-      </button>
-      </div>
     </div>
-  </section>
+  </div>
 
   <!-- Acceso -->
   <div class="login" id="login" role="dialog" aria-modal="true" aria-labelledby="loginTitle" hidden>
@@ -432,22 +429,6 @@
         <button type="button" data-gesture="antenna">Antena</button>
       </div>
     </details>
-  </div>
-
-  <!-- Sistema -->
-  <div class="sheet-backdrop" id="sysBackdrop" hidden></div>
-  <div class="sheet sheet--sys" id="sys" role="dialog" aria-modal="true" aria-labelledby="sysTitle" data-size="full" hidden>
-    <div class="sheet__head">
-      <button class="sheet__close sheet__back" id="sysBack" type="button" aria-label="Volver al menú" title="Volver">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none"/></svg>
-      </button>
-      <h2 class="sheet__title" id="sysTitle">Sistema</h2>
-      <button class="sheet__close" id="sysClose" type="button" aria-label="Cerrar" title="Cerrar">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none"/></svg>
-      </button>
-    </div>
-
-    <div class="sy" id="sysBody"></div>
   </div>
 
   <!-- Equipo: pantalla propia (team.js): proyectos, tareas, agentes y OpenCode -->

@@ -1,4 +1,4 @@
-"""Cómo anduvieron las tareas con cada contexto de OpenCode, y cuál conviene (Más → Modelos → un modelo).
+"""Cómo anduvieron las tareas con cada contexto de OpenCode, y cuál conviene (Más → Servidores → un modelo).
 
 Por cada ejecución de una tarea del kanban: quién, cuánto tardó, cómo terminó (al primer intento, bloqueada,
 cortada por bucle, falló), hasta dónde llegó la conversación de OpenCode (el pedido más grande de las sesiones que

@@ -67,7 +67,7 @@ def check_nodes() -> list[Check]:
     items = nodes.listing(refresh=True)
     if not items:
         return [Check(T("Servidores de modelos"), False, T("no hay ninguno configurado"),
-                      T("Sumá uno en Más → Modelos (una dirección http://IP:puerto/v1)."))]
+                      T("Sumá uno en Más → Servidores (una dirección http://IP:puerto/v1)."))]
     out = []
     for n in items:
         if not n.ok:

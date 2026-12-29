@@ -901,7 +901,7 @@ async def change_opencode(client: Client, kind: str) -> None:
 
 
 async def test_model(client: Client, url: str, model: str) -> None:
-    """Más → Modelos → un modelo → Probar: velocidad, herramientas e imágenes, de verdad."""
+    """Más → Servidores → un modelo → Probar: velocidad, herramientas e imágenes, de verdad."""
     async def step(text: str) -> None:
         await client.send({"type": "model_test", "url": url, "model": model, "step": text})
     try:
@@ -2187,7 +2187,7 @@ async def stt_server(client: Client, kind: str, msg: dict) -> None:
 
 
 async def vision_model(client: Client, kind: str, msg: dict) -> None:
-    """Con qué ve las fotos (Más → Modelos): probar un modelo, elegirlo o volver al automático. Solo el Dueño."""
+    """Con qué ve las fotos (Más → Servidores): probar un modelo, elegirlo o volver al automático. Solo el Dueño."""
     saved = kind == "vision_save"
     try:
         result = await (eyes.use if saved else eyes.test)(str(msg.get("url") or "")[:300], str(msg.get("model") or "")[:300])

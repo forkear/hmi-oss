@@ -1,6 +1,6 @@
 /* ============================================================
    MÁS — las pantallas de configuración (TeamView, pestaña "settings")
-   El agente principal (nombre, aspecto, voz, modelo y memoria, todo en una pantalla) y los modelos: qué sabe hacer
+   Cómo se ordenan y sus portadas: config.js. Acá, el agente principal (nombre, aspecto, voz, modelo y memoria, todo en una pantalla) y los modelos: qué sabe hacer
    cada uno, probarlo, quién lo usa, qué contexto le conviene y cómo repartir el trabajo entre las computadoras.
    Todas usan las mismas piezas: grupo (grp), renglón (line) y etiqueta (chip), las de Sistema.
    ============================================================ */
@@ -50,10 +50,14 @@ export function installSettings(TeamView, k) {
 
   P.vSettings = function () {
     const page = this.page || "models";
+    if (page === "servers") return this.vServers();
+    if (page === "agents") return this.vAgentsCfg();
+    if (page === "updates") return this.vUpdates();
+    if (page === "device") return this.vDevice();
     if (page === "main") return this.vMain();
     if (page === "notify") return this.vNotify();
     if (page === "stats") return this.statsPage();
-    if (page === "users") return { title: T("Cuentas y permisos"), body: [this.usersSection()].flat(), action: this.helpBtn("guia", "6-cuentas-y-roles") };
+    if (page === "users") return { title: T("Personas"), body: [this.usersSection()].flat(), action: this.helpBtn("guia", "6-cuentas-y-roles") };
     if (page === "help") return this.vHelp();
     if (page === "voices") return this.vVoices();
     if (page === "skills") return this.vSkills();
@@ -180,21 +184,17 @@ export function installSettings(TeamView, k) {
   P.vModels = function () {
     this._askNodes();
     const m = this.oc, action = this.helpBtn("equipo", "4-los-modelos");
-    if (!this.nodes) return { title: T("Modelos"), body: [grp("", skeleton("rows", 3))], action };
+    if (!this.nodes) return { title: T("Qué modelo usa cada uno"), body: [grp("", skeleton("rows", 3))], action };
     const def = m?.available && !m.error ? this.modelSelect(m.model) : null;
     def?.addEventListener("change", () => { def.blur(); this.d.send({ type: "opencode_model", model: def.value }); });
     if (def && !can("opencode_model")) def.disabled = true;
-    return { title: T("Modelos"), action, body: [
+    return { title: T("Qué modelo usa cada uno"), action, body: [
       this._teamCard(),
       this._sharing(),
-      ...this.nodes.map((n) => this._server(n)),
-      can("node_add") ? this._serverForm() : null,
+      this.whoUses(),
       def ? grp(T("Para programar"), h("div.cfg-pad", h("p.sy-row__s", T("El que usan los agentes que no tienen uno propio.")), def)) : null,
       this.visionSection(),
-      m ? this._internet(m) : null,
-      h("button.sys-btn.cfg-wide", { type: "button", disabled: !!this.nodesBusy, on: { click: () => {
-        this.nodesBusy = true; this.d.send({ type: "services", refresh: true }); this.d.send({ type: "nodes", refresh: true }); this.d.send({ type: "opencode", refresh: true }); this.render();
-      } } }, this.nodesBusy ? T("Consultando…") : T("Volver a consultar los servidores")),
+      h("button.sys-btn.cfg-wide", { type: "button", on: { click: () => this.d.openPage("servers") } }, T("Ver los servidores y sus modelos")),
     ].flat() };
   };
 
@@ -219,7 +219,7 @@ export function installSettings(TeamView, k) {
           h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: () => { this.spreadAsk = false; this.render(); } } }, T("Cancelar"))))
         : h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "button", on: { click: () => { this.spreadAsk = true; this.render(); } } }, T("Repartir el trabajo"))) : null,
       !more && !full ? h("div.cfg-tips", plan?.cant.length ? plan.cant.map((x) => h("p.sy-hero__s", h("b", T`${x.name} todavía no suma: `), `${x.model ? `${x.model} ` : ""}${x.why}. `, this.nodes?.find((n) => n.url === x.url && Object.values(n.info || {}).some((i) => i.loads)) ? T("Tocá el modelo, más abajo, para cambiarlo.") : /K/.test(x.why) ? HOW[x.kind] || "" : ""))
-        : h("p.sy-hero__s", T("Para que trabajen más a la vez, sumá otra computadora con un modelo: «Agregar un servidor».")) ) : null));
+        : h("p.sy-hero__s", T("Para que trabajen más a la vez, sumá otra computadora con un modelo en Más → Servidores.")) ) : null));
   };
 
   /** Qué hacer cuando no alcanza el lugar (hmi/sharing.py). Solo se muestra lo que a esta instalación le sirve. */
@@ -247,15 +247,11 @@ export function installSettings(TeamView, k) {
         h("span.sy-row__r", h("span.cfg-go", { "aria-hidden": "true" }))));
     };
     const shown = this.shownModels?.has(n.url) ? chat : chat.slice(0, 6);
-    const open = this.serverOpen === n.url;
-    return grp(n.name, 
+    return [grp(T("Modelos"),
       n.ok ? shown.map(row) : line("chip", T("No responde"), T("¿Está prendido? Los agentes que lo usan esperan.")),
       chat.length > shown.length ? tap("search", T`Ver ${chat.length - shown.length} más`, "", () => { (this.shownModels ??= new Set()).add(n.url); this.render(); }) : null,
-      n.ok && other.length ? line("search", other.map(short).join(", "), T("Para buscar en textos: no conversa ni programa")) : null,
-      h("div.sy-row", h("button.sy-row__top.sy-row__tap", { type: "button", "aria-expanded": String(open), on: { click: () => { this.serverOpen = open ? "" : n.url; this.nodeSure = false; this.render(); } } },
-        icon("gear"), h("span.sy-row__main", h("span.sy-row__t", T("Servidor")), h("span.sy-row__s", `${n.kind_label} · ${host(n.url)}`)),
-        h("span.sy-row__r", chip(n.ok ? T("Responde") : T("Apagado"), n.ok ? "ok" : "bad"), h("span.sy-chev", { "aria-hidden": "true" }))),
-      open ? this._serverSettings(n) : null));
+      n.ok && other.length ? line("search", other.map(short).join(", "), T("Para buscar en textos: no conversa ni programa")) : null),
+      grp(T("Ajustes"), line("gear", T("Dirección"), host(n.url)), this._serverSettings(n))];
   };
 
   P._serverSettings = function (n) {
@@ -280,14 +276,13 @@ export function installSettings(TeamView, k) {
   };
   P._isMain = function (n) { return !!this.mainNow && host(this.mainNow.url) === host(n.url); };
 
-  P._serverForm = function () {
-    const f = this.nodeForm;
-    if (!f) return h("button.sys-btn.sys-btn--go.cfg-wide", { type: "button", on: { click: () => { this.nodeForm = {}; this.render(); } } }, T("+ Agregar un servidor"));
+  P._serverForm = function (back) {
+    const f = this.nodeForm || {};
     const inp = (id, attrs) => h("input.tv-input", { "data-keep": `node-${id}`, value: f[id] || "", autocomplete: "off", ...attrs });
     const url = inp("url", { type: "url", inputmode: "url", autocapitalize: "none", placeholder: "http://192.168.1.30:8080/v1" });
     const name = inp("name", { maxLength: 60, placeholder: T("ej. PC del taller") });
     const key = inp("key", { type: "password", placeholder: T("solo si el servidor la pide") });
-    return grp(T("Agregar un servidor"), h("div.cfg-pad",
+    return grp("", h("div.cfg-pad",
       h("p.sy-row__s", T("Una computadora de tu red con llama.cpp, Ollama, LM Studio, MLX o cualquier servidor compatible con OpenAI.")),
       field(T("Dirección"), url), field(T("Nombre"), name), field(T("Clave (opcional)"), key),
       h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "button", disabled: !!this.nodesBusy, on: { click: () => {
@@ -295,7 +290,7 @@ export function installSettings(TeamView, k) {
         this.nodesBusy = true;
         this.d.send({ type: "node_add", ...this.nodeForm });
         this.render();
-      } } }, this.nodesBusy ? T("Probando…") : T("Agregar")), h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: () => { this.nodeForm = null; this.render(); } } }, T("Cancelar")))));
+      } } }, this.nodesBusy ? T("Probando…") : T("Agregar")), h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: back } }, T("Cancelar")))));
   };
 
   /** Modelos de internet: los gratis de OpenCode y las cuentas con clave. */
@@ -360,7 +355,7 @@ export function installSettings(TeamView, k) {
     if (m.error) { this.d.toast(m.error); return; }
     this.services = m.items || this.services;
     if (m.message) this.d.toast(m.message);
-    if (on(this, "models")) this._soft();
+    if (on(this, "models") || ["server", "settings"].includes(this.screen.kind)) this._soft();
   };
 
   // ============================================================ un modelo
@@ -370,7 +365,7 @@ export function installSettings(TeamView, k) {
     if (m.step) this.testing.set(k, { step: m.step });
     else if (m.error) this.testing.set(k, { error: m.error });
     else { this.testing.delete(k); this.tests = { ...this.tests, [k]: m.result }; }
-    if (this.screen.kind === "model" || on(this, "models")) this._soft();
+    if (["model", "server"].includes(this.screen.kind) || on(this, "models")) this._soft();
   };
 
   P.vModel = function (s) {

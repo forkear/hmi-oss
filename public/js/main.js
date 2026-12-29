@@ -5,6 +5,7 @@
 import { initLook } from "./look.js";
 import { backupsView, codeAttrs, setupView } from "./twofactor.js";
 import { T, LANG, LOCALE, translateMessage, translatePage } from "./i18n.js";
+import { PARENT } from "./config.js";
 import { Avatar, STYLES } from "./avatar.js";
 import { VoicePlayer, Recorder, unlockAudio, resumeAudio, tapAudio, onAudioBlocked, micSupported, blobToBase64 } from "./audio.js";
 import { VoiceLoop } from "./conversation.js";
@@ -338,7 +339,7 @@ if ("serviceWorker" in navigator) {
   navigator.serviceWorker.addEventListener("message", (e) => openFromNotice(e.data || {}));
 }
 function openFromNotice(d) {
-  if (d.kind === "system") { setSection("more", "sys"); return; }
+  if (d.kind === "system") { openServer("hmi"); return; }
   if (d.kind === "meeting" && d.id) openMinute(d.project || "", d.id);
   else if (d.task) openTask(d.task);
 }
@@ -1093,7 +1094,7 @@ const handlers = {
   system(m) { systemView.setStatus(m); },
   system_clean(m) { systemView.setClean(m); },
   disk_full(m) {
-    notify({ kind: "warn", title: m.title, body: m.text, action: { label: T("Ver"), run: () => setSection("more", "sys") }, ms: 20000 });
+    notify({ kind: "warn", title: m.title, body: m.text, action: { label: T("Ver"), run: () => openServer("hmi") }, ms: 20000 });
   },
   system_config(m) { systemView.setConfig(m.text); },
   model_test(m) { teamView.modelTested(m); },
@@ -2027,10 +2028,15 @@ const teamView = new TeamView($("teamApp"), {
     style: () => avatar.style, setStyle: (id) => setAvatarStyle(id), mood: (id) => { avatar.setMood(id); syncMoodButtons(id); }, play: (id) => avatar.play(id) },
   push: pushState,
   pushToggle: () => pushToggle(),
-  openStats: () => setSection("more", "team-settings:stats"),
+  // cajas que se prestan a las pantallas de Más (config.js)
+  get system() { return { box: systemView.box, sync: (on) => systemView.sync(on), health: () => systemView.health(), meters: () => systemView.meters(), versions: () => systemView.ver }; },
+  look: { box: $("lookBox") },
+  openPage: (page) => openPage(page),
+  overview: () => drawMore(),
+  openStats: () => openPage("stats"),
   onClose: () => {},
   // Atrás desde la portada de una sección del equipo: Ajustes vuelve a Más; el resto, al agente principal.
-  onRootBack: () => setSection(teamView.tab === "settings" ? "more" : "chat"),
+  onRootBack: () => (teamView.tab === "settings" ? leavePage() : setSection("chat")),
   onTab: (tab) => markNav(TEAM_SECTION[tab] || "more"),
   onCounts: ({ attention, active, waiting }) => {
     const n = $("navTasksN");
@@ -2044,8 +2050,24 @@ const teamView = new TeamView($("teamApp"), {
   },
 });
 // Más: una pantalla por tema
-for (const [id, page] of [["openMain", "main"], ["openTeamNotify", "notify"], ["openTeamStats", "stats"], ["openTeamSettings", "models"], ["openAccounts", "users"], ["openHelp", "help"], ["openVoxBtn", "voices"], ["openSkills", "skills"]]) {
-  $(id).addEventListener("click", () => setSection("more", `team-settings:${page}`));
+for (const b of document.querySelectorAll("#more [data-page]")) b.addEventListener("click", () => openPage(b.dataset.page));
+function openPage(page) { setSection("more", `team-settings:${page}`); }
+/** Un servidor, con «Servidores» detrás. Sin id, la lista. */
+function openServer(id = "") { openPage("servers"); if (id) teamView.push({ kind: "server", id }); }
+/** Atrás desde una pantalla de Más: a la entrada de la que cuelga; si es una entrada, a Más. */
+function leavePage() { const up = PARENT[teamView.page]; if (up) openPage(up); else setSection("more"); }
+
+/** La portada de Más dice de una cómo está todo; tocar lo que anda mal lleva hasta ahí. */
+function drawMore() {
+  if ($("more").hidden) return;
+  const o = teamView.overview(), box = $("moreState"), [title, text] = box.querySelectorAll("b, small");
+  box.hidden = !o.ready;
+  box.className = `more__state is-${o.bad.length ? "bad" : "ok"}`;
+  title.textContent = !o.bad.length ? T("Todo funciona") : o.bad.length === 1 ? T("Hay 1 cosa para revisar") : T`Hay ${o.bad.length} cosas para revisar`;
+  text.textContent = o.bad.length ? o.bad.map((b) => b.text).join(" · ") : "";
+  box.onclick = () => openServer(o.bad.length === 1 ? o.bad[0].id : "");
+  if (o.servers && !o.bad.length) $("moreServers").textContent = o.servers;
+  if (o.updates) { $("moreUpdates").textContent = o.updates; $("moreUpdates").classList.toggle("is-new", !!o.pending); }
 }
 
 /* ============================================================ secciones (barra de navegación) */
@@ -2063,13 +2085,12 @@ function markNav(name) {
 }
 
 /** Ir a una sección: chat (El agente principal), projects, tasks, team (agentes) o more (Más). `sub` abre una
-    pantalla de Más: sys o team-settings. */
+    pantalla de Más: team-settings:<página> (config.js y settings.js). */
 function setSection(name, sub = null) {
   const prev = document.documentElement.dataset.section || "chat";
   if (name !== "chat" && el.app.dataset.stage === "full") { setStage(state.stageManual, true); backToFull = true; }   // al volver con la barra, sigue como estaba
   openDrawer(false);
   openMenu(false);
-  if (sub !== "sys") openSys(false);
   const teamSettings = (sub || "").startsWith("team-settings");
   if (teamSettings) teamView.page = sub.split(":")[1] || "models";
   const team = SECTION_TEAM[name] || (teamSettings ? "settings" : null);
@@ -2077,7 +2098,6 @@ function setSection(name, sub = null) {
     if (teamView.isOpen && teamView.tab === team && prev === name && !sub) teamView.go(team);   // segundo toque: a la portada
     else teamView.open(team);
   } else if (teamView.isOpen) teamView.close();
-  if (sub === "sys") openSys(true);
   openPulse(name === "pulse");
   $("more").hidden = !(name === "more" && !sub);
   document.documentElement.dataset.section = name;
@@ -2086,7 +2106,7 @@ function setSection(name, sub = null) {
   syncAvatarPause();
   if (name === "chat") queueMicrotask(() => { backToFull = false; });
   if (name === "chat" && prev !== "chat") requestAnimationFrame(() => { if (stickToBottom) el.log.scrollTop = el.log.scrollHeight; });
-  if (name === "more" && !sub) $("more").scrollTop = 0;
+  if (name === "more" && !sub) { $("more").scrollTop = 0; teamView.cfgAsk(); drawMore(); }
 }
 for (const b of document.querySelectorAll(".nav__btn")) b.addEventListener("click", () => {
   const name = b.dataset.section;
@@ -2130,7 +2150,7 @@ function openPulse(open) {
     openTask: (id, live) => { setSection("tasks"); teamView.push({ kind: live ? "live" : "task", id }); },
     stopTask: (id, text) => send({ type: "team_task", id, action: "stop", text }),
     talkTo: () => setSection("chat"),
-    openSystem: () => setSection("more", "sys"),
+    openSystem: () => openServer("hmi"),
   })).catch((e) => { delete pulseViews[kind]; toast(T`No se pudo abrir el mapa: ${e.message}`); });
   pulseViews[kind].then((v) => {
     if (!v || root.hidden || root.dataset.view !== kind) return;
@@ -2143,10 +2163,11 @@ function openPulse(open) {
 }
 /** Cómo se ve Estado (por dispositivo): "net" = simple, "dash" = tablero, "space" = naves. Se elige en Más. */
 function pulseStyle() { const s = store.get("pulseStyle", "net"); return ["space", "dash"].includes(s) ? s : "net"; }
+const pulsePicks = $("pulseStyles");       // su pantalla la saca y la pone de la página
 function syncPulseStyle() {
-  for (const b of $("pulseStyles").children) b.setAttribute("aria-pressed", String(b.dataset.style === pulseStyle()));
+  for (const b of pulsePicks.children) b.setAttribute("aria-pressed", String(b.dataset.style === pulseStyle()));
 }
-$("pulseStyles").addEventListener("click", (e) => {
+pulsePicks.addEventListener("click", (e) => {
   const b = e.target.closest("[data-style]");
   if (!b) return;
   store.set("pulseStyle", b.dataset.style);
@@ -2296,21 +2317,7 @@ handlers.voice_progress = (m) => {
 
 /* ============================================================ panel Sistema */
 
-let sysTimer = 0;
-const systemView = new SystemView({ root: $("sysBody"), send, toast, name: mainName, busy: () => state.busy });
-
-function openSys(open) {
-  $("sys").hidden = $("sysBackdrop").hidden = !open;
-  clearInterval(sysTimer);
-  if (!open) return;
-  systemView.show();
-  sysTimer = setInterval(() => !$("sys").hidden && systemView.refresh(), 15000);
-  $("sysClose").focus({ preventScroll: true });
-}
-$("openSysBtn").addEventListener("click", () => setSection("more", "sys"));
-$("sysClose").addEventListener("click", () => setSection("more"));
-$("sysBackdrop").addEventListener("click", () => openSys(false));
-$("sysBack").addEventListener("click", () => setSection("more"));
+const systemView = new SystemView({ changed: () => { teamView.onSystem(); drawMore(); }, send, toast, name: mainName, busy: () => state.busy });
 handlers.ui_lang = () => location.reload();
 handlers.versions = (m) => systemView.setVersions(m);
 handlers.app_update = (m) => {                       // al conectarse (solo el Dueño): cómo salió o si hay una nueva
@@ -2321,7 +2328,7 @@ handlers.app_update = (m) => {                       // al conectarse (solo el D
   }
   if (m.status === "hay" && m.changes[0] && store.get("upd.seen", "") !== m.changes[0]) {
     store.set("upd.seen", m.changes[0]);
-    toast(T("Hay una versión nueva de la HMI: Más → Sistema."), 7000);
+    toast(T("Hay una versión nueva de la HMI: Más → Actualizaciones."), 7000);
   }
 };
 handlers.versions_done = (m) => toast(m.ok ? m.message : T`No se pudo: ${m.message}`, m.ok ? 6000 : 12000);
@@ -2423,7 +2430,6 @@ function goBack() {
   if (state.drawerOpen) return openDrawer(false);
   if (!el.menu.hidden) return openMenu(false);
   if ($("monitor").classList.contains("is-expanded")) return expandTerminal(false);
-  if (sub === "sys") return setSection("more");
   if (teamView.isOpen) return teamView.back();
   if (sec === "more") return setSection("chat");
   if (state.cam) return closeCam();
@@ -2441,12 +2447,11 @@ swipeBack(() => {
   if (state.drawerOpen || !el.menu.hidden) return null;
   const sub = document.documentElement.dataset.sub;
   if ($("monitor").classList.contains("is-expanded")) return { els: [$("monitor")], back: () => expandTerminal(false) };
-  if (sub === "sys") return { els: [$("sys")], back: () => setSection("more") };
   if (teamView.isOpen && teamView.stack.length) {
     const tv = teamView;
     return { els: [tv.head, tv.body, tv.bar], back: () => tv.back() };
   }
-  if (teamView.isOpen && teamView.tab === "settings") return { els: [teamView.root], back: () => setSection("more") };
+  if (teamView.isOpen && teamView.tab === "settings") return { els: [teamView.root], back: leavePage };
   return null;
 });
 
@@ -2958,7 +2963,7 @@ async function init() {
     }
     if (location.hash === "#sistema" && me.authenticated) {
       history.replaceState(null, "", location.pathname);
-      setTimeout(() => setSection("more", "sys"), 1500);
+      setTimeout(() => openPage("updates"), 1500);
     }
     // abierta desde un aviso con la app cerrada: #tarea=t_… o #reunion=proyecto:id
     const hm = location.hash.match(/^#(tarea|reunion)=(.+)$/);

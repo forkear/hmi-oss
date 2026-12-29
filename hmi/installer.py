@@ -187,7 +187,7 @@ def main() -> int:
     names += [x.strip() for x in extra.split(",") if x.strip()]
 
     title(4, total, T("Tu cuenta (Dueño)"))
-    print(c(DIM, T("    Después, desde la app (Más → Cuentas y permisos), podés sumar a otras personas con "
+    print(c(DIM, T("    Después, desde la app (Más → Personas), podés sumar a otras personas con "
                    "su rol.")))
     while True:
         owner = ask(T("Usuario"), T("dueno")).lower()

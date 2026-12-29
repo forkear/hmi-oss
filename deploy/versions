@@ -1,4 +1,4 @@
-# Versiones con las que se probó esta HMI. Para usar otra: OpenCode desde la app (Más → Sistema), Hermes con
+# Versiones con las que se probó esta HMI. Para usar otra: OpenCode desde la app (Más → Actualizaciones), Hermes con
 # ./hmictl actualizar hermes
 OPENCODE_VERSION=1.19.6
 HERMES_REF=v1.0.5
