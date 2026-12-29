@@ -2321,7 +2321,12 @@ const systemView = new SystemView({ changed: () => { teamView.onSystem(); drawMo
 handlers.ui_lang = () => location.reload();
 handlers.versions = (m) => systemView.setVersions(m);
 handlers.app_update = (m) => {                       // al conectarse (solo el Dueño): cómo salió o si hay una nueva
-  if (systemView.ver?.update?.status === "actualizando" || m.status === "actualizando") send({ type: "versions" });
+  if (systemView.ver?.update?.status === "actualizando" || m.status === "actualizando" || m.hermes?.status === "actualizando") send({ type: "versions" });
+  const he = m.hermes || {};
+  if ((he.status === "listo" || he.status === "fallo") && Date.now() / 1000 - he.when < 3600 && store.get("upd.hermes", 0) < he.when) {
+    store.set("upd.hermes", he.when);
+    toast(he.message, 9000);
+  }
   if ((m.status === "listo" || m.status === "fallo") && Date.now() / 1000 - m.when < 3600 && store.get("upd.done", 0) < m.when) {
     store.set("upd.done", m.when);
     toast(m.message, 9000);

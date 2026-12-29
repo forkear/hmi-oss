@@ -571,7 +571,8 @@ async def ws_endpoint(ws: WebSocket):
                 if hub.turn is None:          # medida fresca (la guardada puede venir de antes de un reinicio)
                     asyncio.create_task(push_context(state.session_id))
                 if users_allowed(client.role, "app_update"):
-                    await client.send({"type": "app_update", **await asyncio.to_thread(app_update.state)})
+                    await client.send({"type": "app_update", **await asyncio.to_thread(app_update.state),
+                                       "hermes": await asyncio.to_thread(app_update.hermes)})
                 reqs = await requests_payload()
                 await client.send(reqs)
                 await client.send(team_summary(await asyncio.to_thread(team.tasks),
@@ -680,6 +681,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(send_versions(client, bool(msg.get("check"))))
             elif kind == "app_update":
                 asyncio.create_task(update_app(client))
+            elif kind in ("hermes_update", "hermes_revert"):
+                asyncio.create_task(update_app(client, "hermes" if kind == "hermes_update" else "hermes-volver"))
             elif kind in ("opencode_update", "opencode_revert"):
                 asyncio.create_task(change_opencode(client, kind))
             elif kind == "system_clean":
@@ -871,16 +874,17 @@ async def send_versions(client: Client, check: bool = False) -> None:
     data = await versions.report(check)
     if mine:
         data["update"] = await asyncio.to_thread(app_update.state)
+        data["hermes_update"] = await asyncio.to_thread(app_update.hermes)
         data["full_backup"] = await asyncio.to_thread(app_update.full_backup)
     await client.send({"type": "versions", **data})
 
 
-async def update_app(client: Client) -> None:
-    """Actualizar la HMI: lo hace un servicio de la máquina (app_update.py); acá solo se pide."""
+async def update_app(client: Client, word: str = "actualizar") -> None:
+    """Actualizar la HMI, o Hermes: lo hace un servicio de la máquina (app_update.py); acá solo se pide."""
     try:
         if await asyncio.to_thread(versions.running):
             raise app_update.UpdateError(T("hay agentes trabajando: esperá a que terminen o pausalos"))
-        await asyncio.to_thread(app_update.ask, "actualizar")
+        await asyncio.to_thread(app_update.ask, word)
     except (app_update.UpdateError, sandbox.SandboxError, OSError, subprocess.SubprocessError) as e:
         await client.send({"type": "versions_done", "ok": False, "message": str(e)})
     await send_versions(client)

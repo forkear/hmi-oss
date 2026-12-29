@@ -55,3 +55,22 @@ def test_stuck_update_and_owner_only(d):
     assert U.state()["status"] == "fallo"
     from hmi.users import allowed
     assert allowed("dueno", "app_update") and not allowed("lider", "app_update")
+
+
+def test_hermes_has_its_own_state_and_waits_its_turn(d):
+    write(d, "hay", None, "hermes_anterior=v1.0.5")
+    assert U.hermes() == {"status": "", "message": "", "when": 0, "previous": "1.0.5"}
+    U.ask("hermes")
+    assert (d / "pedido").read_text() == "hermes\n" and U.hermes()["status"] == "actualizando"
+    assert U.state()["status"] == "hay"               # la de la HMI no cambia
+    with pytest.raises(U.UpdateError):
+        U.ask("actualizar")
+    (d / "pedido").unlink()
+    (d / "estado-hermes").write_text(f"situacion=actualizando\ncuando={int(time.time())}\nmensaje=Armo\n")
+    with pytest.raises(U.UpdateError):
+        U.ask("actualizar")
+    (d / "estado-hermes").write_text(f"situacion=listo\ncuando={int(time.time())}\nmensaje=Quedó\n")
+    assert U.hermes()["message"] == "Quedó"
+    U.ask("hermes-volver")
+    from hmi.users import allowed
+    assert all(allowed("dueno", k) and not allowed("lider", k) for k in ("hermes_update", "hermes_revert"))

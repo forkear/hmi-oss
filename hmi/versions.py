@@ -6,8 +6,8 @@ Nada se actualiza solo. La app avisa si hay una versión nueva y:
     firma sha512 que publica el registro; no se corre ningún instalador) a `sandbox/opencode-bin/<versión>/` y se monta,
     solo de lectura, encima del que trae la imagen de trabajo. Antes de activarlo se prueba con una tarea chiquita sobre
     una COPIA de sus datos. Volver atrás es dejar de montarlo.
-  - Hermes vive en la imagen de la app, y la app no puede construir imágenes (ver docker_guard.py): se actualiza en la
-    máquina, con `./hmictl actualizar hermes`. Acá solo se avisa.
+  - Hermes vive en la imagen de la app, y la app no puede construir imágenes (ver docker_guard.py): lo actualiza un
+    servicio de la máquina (app_update.py), o `./hmictl actualizar hermes`.
 
 Una versión nueva de OpenCode puede cambiar el formato de su base, y la vieja ya no leerla: antes de activar se guarda
 una copia, que al volver atrás se usa solo si el formato cambió.

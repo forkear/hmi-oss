@@ -13,8 +13,12 @@ CASA="$(env_de HMI_HOME)"; VERSION="$(cat VERSION)"
 RESP="$CASA/respaldos"; COPIA="$RESP/hermes-antes.tar"; PRUEBA="$RESP/prueba-hermes"
 [ -n "$CASA" ] && [ -d "$CASA/hermes" ] || { echo "$(L "no encuentro los datos de Hermes de la HMI" "I can't find the HMI's Hermes data")" >&2; exit 1; }
 
-paso() { printf '\n\033[96m▸ %s\033[0m\n' "$1"; }
-falla() { printf '\033[95m✗ %s\033[0m\n' "$1" >&2; exit 1; }
+# Cómo va, para la app (Más → Actualizaciones). Si esto se corta sin decir nada, queda dicho igual.
+ESTADO_EN=estado-hermes; CONTADO=1
+paso() { printf '\n\033[96m▸ %s\033[0m\n' "$1"; CONTADO=; estado_app actualizando "$1"; }
+falla() { printf '\033[95m✗ %s\033[0m\n' "$1" >&2; CONTADO=1; estado_app fallo "$1"; exit 1; }
+listo() { CONTADO=1; estado_app listo "$1"; }
+trap '[ -n "$CONTADO" ] || estado_app fallo "$(L "La actualización de Hermes se cortó. Mirá ./hmictl estado en la máquina." "The Hermes update was cut short. See ./hmictl status on the machine.")"' EXIT
 seguir() { [ "${HMI_SI:-}" = 1 ] && return 0; local r; read -r -p "$1 $(L "[s/N]" "[y/N]") " r </dev/tty; [[ "$r" =~ ^[sSyY] ]]; }
 libre_gb() { df -Pk "$1" | awk 'NR==2{print int($4/1048576)}'; }
 
@@ -42,7 +46,8 @@ case "${1:-}" in
     COMMIT="$(printf '%s\n' "$TAGS" | awk -v t="refs/tags/$NUEVA" '$2==t"^{}"{c=$1} $2==t&&!c{b=$1} END{print c?c:b}')"
     [ -n "$COMMIT" ] || falla "$(L "no existe Hermes $NUEVA" "Hermes $NUEVA doesn't exist")"
     echo "$(L "Puesta: $AHORA · Nueva: $NUEVA" "Installed: $AHORA · New: $NUEVA")"
-    [ "$NUEVA" != "$AHORA" ] || { echo "$(L "Ya la tenés." "You already have it.")"; exit 0; }
+    [ "$NUEVA" != "$AHORA" ] || { echo "$(L "Ya la tenés." "You already have it.")"; listo "$(L "Ya tenés la última versión de Hermes." "You already have the latest Hermes.")"; exit 0; }
+    [ "$(libre_gb "$CASA")" -ge 6 ] || [ -z "${HMI_ACTUALIZADOR:-}" ] || falla "$(L "Hacen falta 6 GB libres y hay $(libre_gb "$CASA"). Liberá espacio en Más → Servidores → HMI." "6 GB free are needed and there are $(libre_gb "$CASA"). Free up space in More → Servers → HMI.")"
     [ "$(libre_gb "$CASA")" -ge 6 ] || falla "$(L "hacen falta 6 GB libres" "6 GB free are needed") ($(libre_gb "$CASA")): $(L "./hmictl limpiar --cache" "./hmictl clean --cache")"
 
     paso "$(L "Armo Hermes $NUEVA (tarda varios minutos; la HMI sigue andando)" "Building Hermes $NUEVA (it takes several minutes; the HMI keeps running)")"
@@ -58,7 +63,7 @@ case "${1:-}" in
       || rechazar "$(L "Hermes $NUEVA no pasó la prueba: seguís con $AHORA y no se tocó nada" "Hermes $NUEVA didn't pass the test: you're still on $AHORA and nothing was touched")"
     descartar
 
-    seguir "$(L "Pasó la prueba. ¿Cambio ahora? La HMI se corta alrededor de un minuto." "It passed the test. Switch now? The HMI goes down for about a minute.")" || { echo "$(L "Quedó armada: volvé a correr el comando cuando quieras." "It's built: run the command again whenever you want.")"; exit 0; }
+    seguir "$(L "Pasó la prueba. ¿Cambio ahora? La HMI se corta alrededor de un minuto." "It passed the test. Switch now? The HMI goes down for about a minute.")" || { echo "$(L "Quedó armada: volvé a correr el comando cuando quieras." "It's built: run the command again whenever you want.")"; listo "$(L "Hermes $NUEVA quedó armada, sin instalar." "Hermes $NUEVA is built, not installed.")"; exit 0; }
     sin_tareas
     paso "$(L "Cambio de versión" "Switching version")"
     anotar "$NUEVA" "$COMMIT"
@@ -69,6 +74,7 @@ case "${1:-}" in
     poner_env HERMES_ANTERIOR "$AHORA"; poner_env HERMES_ANTERIOR_COMMIT "$AHORA_COMMIT"
     if subir && sana; then
       limpiar_imagenes >/dev/null
+      listo "$(L "Hermes quedó en $NUEVA." "Hermes is now on $NUEVA.")"
       printf '\n\033[96m✓ %s\033[0m %s\n' "$(L "Hermes quedó en $NUEVA." "Hermes is now on $NUEVA.")" "$(L "Si algo anda mal:" "If anything goes wrong:") $(L "./hmictl volver hermes" "./hmictl rollback hermes")"
     else
       echo "$(L "No arrancó bien: vuelvo a $AHORA…" "It didn't start properly: going back to $AHORA…")"
@@ -90,6 +96,7 @@ case "${1:-}" in
     parar; restaurar; poner_env HERMES_ANTERIOR ""; poner_env HERMES_ANTERIOR_COMMIT ""
     subir && sana || falla "$(L "no arrancó: mirá ./hmictl logs hermes" "it didn't start: check ./hmictl logs hermes")"
     limpiar_imagenes >/dev/null
+    listo "$(L "Hermes volvió a $ANT." "Hermes is back on $ANT.")"
     printf '\n\033[96m✓ %s\033[0m\n' "$(L "Hermes volvió a $ANT." "Hermes is back on $ANT.")" ;;
   *) echo "$(L "Uso: ./hmictl actualizar hermes [vX.Y.Z] · ./hmictl volver hermes" "Usage: ./hmictl update hermes [vX.Y.Z] · ./hmictl rollback hermes")" >&2; exit 2 ;;
 esac

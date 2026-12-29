@@ -265,7 +265,15 @@ class TestService:
         assert linked.status()["situacion"] == "listo" and (linked.repo / "VERSION").read_text() == "0.9.1"
         assert not (linked.home / "actualizador/pedido").exists() and any(linked.backups.iterdir())
 
-    @pytest.mark.parametrize("word", ["$(touch /tmp/x)", "actualizar; rm -rf /", "otra", "../actualizar/../x"])
+    @pytest.mark.parametrize("word,does", [("hermes", "actualizar"), ("hermes-volver", "volver")])
+    def test_hermes_when_asked(self, linked, word, does):
+        (linked.repo / "deploy/hermes.sh").write_text('#!/bin/bash\necho "$@" > "$FAKE_LOG.hermes"\nexit 3\n')
+        linked.ask(word)
+        linked.run("deploy/actualizador.sh", ok=False)
+        assert Path(f"{linked.log}.hermes").read_text().strip() == does
+        assert linked.status()["situacion"] == "hay" and not (linked.home / "actualizador/pedido").exists()
+
+    @pytest.mark.parametrize("word", ["hermes v1", "$(touch /tmp/x)", "actualizar; rm -rf /", "otra", "../actualizar/../x"])
     def test_anything_else_is_ignored(self, linked, word):
         linked.ask(word)
         linked.run("deploy/actualizador.sh")

@@ -87,10 +87,13 @@ export class SystemView {
     m.update ??= this.ver?.update;                    // los avisos para todos no lo traen
     const was = this.ver?.update?.status, now = m.update?.status;
     if (was === "actualizando" && (now === "listo" || now === "fallo")) this.d.toast(m.update.message, 9000);
+    const hw = this.ver?.hermes_update?.status, hn = m.hermes_update?.status;
+    m.hermes_update ??= this.ver?.hermes_update;
+    if (hw === "actualizando" && (hn === "listo" || hn === "fallo")) this.d.toast(m.hermes_update.message, 9000);
     this.ver = m;
     this.checking = !!m.update?.checking;
     clearTimeout(this._poll);                         // mientras busca o instala, se sigue cómo va
-    if (this.checking || m.update?.status === "actualizando") this._poll = setTimeout(() => this.d.send({ type: "versions" }), 3000);
+    if (this.checking || m.update?.status === "actualizando" || m.hermes_update?.status === "actualizando") this._poll = setTimeout(() => this.d.send({ type: "versions" }), 3000);
     this.render();
   }
   setClean(m) { this.clean = m; this.render(); }
@@ -220,18 +223,41 @@ export class SystemView {
       this.asking("oc-up", T`Pasa de ${oc.now} a ${oc.latest}. Primero se prueba con una tarea chiquita, que usa tu modelo unos minutos. Si falla, seguís con la que tenés.`,
         T("Actualizar"), () => this.change("opencode_update", T("Empezando…")), "go"),
       this.asking("oc-back", T`OpenCode vuelve a la versión ${oc.previous}. Tus proyectos no se tocan.`, T`Volver a ${oc.previous}`, () => this.change("opencode_revert", T("Volviendo…")), "go")];
-    const heSub = T`${he.now || "?"} · el motor de ${this.d.name()}`;
     return this.group(T("Versiones"),
       this.row("code", "OpenCode", T`${oc.now || "?"} · con lo que programan los agentes`, state(oc), ocBelow.some(Boolean) ? h("div.sy-below", ocBelow) : null),
-      he.new && mine ? this.fold("hermes", "core", "Hermes", heSub, state(he), () => [
-        h("p", T("Guarda las charlas y la memoria, así que se actualiza desde la máquina, en la carpeta de la HMI. El comando la prueba con una copia de tus datos y pregunta antes de cambiar.")),
-        h("div.sy-cmd", h("code", T("./hmictl actualizar hermes")), this.btn(T("Copiar"), async (e) => {
-          const b = e.currentTarget;
-          try { await navigator.clipboard.writeText(T("./hmictl actualizar hermes")); b.textContent = T("Copiado"); } catch { this.d.toast(T("Seleccionalo y copialo a mano.")); }
-        }, "ghost")), notes(he)]) : this.row("core", "Hermes", heSub, state(he)),
+      this.hermesRow(m, state(he), notes(he)),
       m.app ? this.appRow(m) : null,
       h("div.sy-foot", h("span", this.checking ? T("Buscando…") : m.check_error ? T`No pude consultar: ${m.check_error}` : m.checked ? T`Revisado ${ago(m.checked)}. Nada se actualiza solo.` : T("Nada se actualiza solo.")),
         this.btn(T("Buscar ahora"), () => { this.checking = true; this.d.send({ type: "versions", check: true }); this.render(); }, "ghost", this.checking || !!m.busy)));
+  }
+
+  /** Hermes: lo cambia el mismo servicio de la máquina que actualiza la HMI. Sin él, queda el comando. */
+  hermesRow(m, now, notes) {
+    const he = m.hermes, u = m.hermes_update, sub = T`${he.now || "?"} · el motor de ${this.d.name()}`, name = this.d.name();
+    if (!u) return this.row("core", "Hermes", sub, now);
+    const running = u.status === "actualizando", bad = u.status === "fallo" && (he.new || Date.now() / 1000 - u.when < 86400);
+    if (!running && !m.update?.available) {
+      return he.new ? this.fold("hermes", "core", "Hermes", sub, now, () => [
+        h("p", T("Se actualiza desde la máquina, en la carpeta de la HMI. El comando la prueba con una copia de tus datos y pregunta antes de cambiar.")),
+        h("div.sy-cmd", h("code", T("./hmictl actualizar hermes")), this.btn(T("Copiar"), async (e) => {
+          const b = e.currentTarget;
+          try { await navigator.clipboard.writeText(T("./hmictl actualizar hermes")); b.textContent = T("Copiado"); } catch { this.d.toast(T("Seleccionalo y copialo a mano.")); }
+        }, "ghost")), notes]) : this.row("core", "Hermes", sub, now);
+    }
+    const busy = running || m.busy || m.update?.status === "actualizando", asking = this.ask === "he-up" || this.ask === "he-back";
+    const go = (type) => () => { this.ver = { ...this.ver, hermes_update: { ...u, status: "actualizando", message: T("Empezando…") } }; this.d.send({ type }); };
+    const acts = busy || asking ? [] : [
+      he.new ? this.btn(T`Actualizar a ${he.latest}`, () => this.confirm("he-up"), "go") : null,
+      u.previous && u.previous !== he.now ? this.btn(T`Volver a ${u.previous}`, () => this.confirm("he-back"), "ghost") : null].filter(Boolean);
+    const below = [
+      running ? h("p.sy-note.is-run", { role: "status" }, u.message, " ", T("Tarda varios minutos. La HMI se corta un momento al final; dejá esta pantalla abierta.")) : null,
+      bad ? h("p.sy-note.is-bad", u.message) : null,
+      acts.length || he.new ? h("div.sy-acts", acts, he.new ? notes : null) : null,
+      busy ? null : this.asking("he-up", T`Pasa de ${he.now} a ${he.latest}. Primero se prueba con una copia de tus datos, mientras ${name} sigue trabajando. Si no arranca, volvés a la que tenés, con tus charlas y tu memoria.`,
+        T("Actualizar"), go("hermes_update"), "go"),
+      busy ? null : this.asking("he-back", T`Hermes vuelve a ${u.previous}, con las charlas, la memoria y las tareas que había antes de actualizarlo: las posteriores se pierden. Tus proyectos no se tocan.`,
+        T`Volver a ${u.previous}`, go("hermes_revert"), "go")];
+    return this.row("core", "Hermes", sub, running ? chip(T("Actualizando…"), "new") : bad ? chip(T("Falló"), "bad") : now, below.some(Boolean) ? h("div.sy-below", below) : null);
   }
 
   /** La HMI: si hay versión nueva, se instala desde acá (lo hace un servicio de la máquina). */

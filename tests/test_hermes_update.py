@@ -49,6 +49,7 @@ def sim(tmp_path):
         dot = dict(ln.split("=", 1) for ln in (repo / "deploy" / ".env").read_text().splitlines())
         log = (tmp_path / "docker.log").read_text() if (tmp_path / "docker.log").exists() else ""
         return r, dot, log
+    run.told = lambda: dict(ln.split("=", 1) for ln in (home / "actualizador/estado-hermes").read_text().splitlines())
     return run, home, tmp_path
 
 
@@ -57,6 +58,7 @@ def test_update_and_back(sim):
     r, env, log = run("actualizar")
     assert r.returncode == 0, r.stdout + r.stderr
     assert env["HERMES_REF"] == "v1.0.8" and env["HERMES_COMMIT"] == "ccc" and env["HERMES_ANTERIOR"] == "v1.0.5"
+    assert run.told()["situacion"] == "listo" and run.told()["hermes_anterior"] == "v1.0.5" and "v1.0.8" in run.told()["mensaje"]
     assert "--network none" in log and "rmi hmi-hermes:v1.0.1" in log and "rmi hmi-hermes:v1.0.5" not in log
     (home / "hermes" / "charlas").write_text("con cosas nuevas")
     r, env, _ = run("volver")
@@ -73,6 +75,15 @@ def test_failed_trial_touches_nothing(sim):
     r, env, log = run("actualizar")
     assert r.returncode == 1 and "no pasó la prueba" in r.stderr
     assert "HERMES_REF" not in env and " stop " not in log and not (home / "respaldos" / "prueba-hermes").exists()
+    assert run.told()["situacion"] == "fallo" and "no pasó la prueba" in run.told()["mensaje"]
+
+
+def test_if_it_is_cut_short_the_app_finds_out(sim):
+    run, _, tmp = sim
+    d = tmp / "bin" / "docker"
+    d.write_text(d.read_text().replace('"image inspect"*) exit 1', '"image inspect"*|build*) exit 1'))
+    r, env, _ = run("actualizar")
+    assert r.returncode and run.told()["situacion"] == "fallo" and "HERMES_REF" not in env
 
 
 def test_comes_back_alone_if_it_does_not_start(sim):

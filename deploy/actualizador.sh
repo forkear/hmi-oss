@@ -3,8 +3,8 @@
 #   - una vez por día, para saber si hay una versión nueva;
 #   - cuando la app deja un pedido en HMI_HOME/actualizador/pedido.
 #
-# La app no maneja Docker ni esta máquina: lo único que puede pedir es una de estas dos palabras, «mirar» o
-# «actualizar». No elige qué versión, de dónde ni qué comando: sale siempre del git de esta carpeta.
+# La app no maneja Docker ni esta máquina: lo único que puede pedir es una de estas palabras: «mirar»,
+# «actualizar», «hermes» (la última publicada) o «hermes-volver» (la que tenías). No elige qué versión, de dónde ni qué comando: sale siempre del git de esta carpeta y del de Hermes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . deploy/lib.sh
@@ -17,7 +17,7 @@ export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTim
 QUE=mirar
 if [ -f "$D/pedido" ] && [ ! -L "$D/pedido" ]; then QUE="$(head -c 32 "$D/pedido" | tr -d '\000')"; fi
 rm -rf "$D/pedido"
-case "$QUE" in mirar|actualizar) ;; *) exit 0 ;; esac
+case "$QUE" in mirar|actualizar|hermes|hermes-volver) ;; *) exit 0 ;; esac
 
 mirar() {       # deja en SITUACION, MENSAJE y CAMBIOS qué hay de nuevo
   local puesta destino
@@ -35,6 +35,12 @@ mirar() {       # deja en SITUACION, MENSAJE y CAMBIOS qué hay de nuevo
 }
 
 if [ "$QUE" = mirar ]; then deploy/respaldo.sh anotar || true; mirar; estado_app "$SITUACION" "$MENSAJE"; exit 0; fi
+
+# Después se anota de nuevo qué hay, porque cambió a qué Hermes se puede volver
+case "$QUE" in hermes|hermes-volver)
+  BIEN=0; if [ "$QUE" = hermes ]; then deploy/hermes.sh actualizar || BIEN=$?; else deploy/hermes.sh volver || BIEN=$?; fi
+  mirar; estado_app "$SITUACION" "$MENSAJE"; exit "$BIEN" ;;
+esac
 
 estado_app actualizando "$(L "Busco la versión nueva" "Looking for the new version")"
 if ! SALIDA="$(timeout 120 git pull --ff-only 2>&1)"; then
