@@ -97,8 +97,9 @@ case "${1:-estado}" in
   estado|status)      instalada; "${DC[@]}" ps --format 'table {{.Name}}\t{{.Status}}'
                       docker ps -a --filter "label=casa=$(de CASA_PREFIJO)" --format '{{.Names}}\t{{.Status}}' ;;
   arrancar|start)     instalada; levantar ;;
+  reiniciar|restart)  instalada; "${DC[@]}" restart -t 5 puerta encargado proxy; levantar ;;
   # también las aplicaciones: son contenedores aparte, que por eso no se cortan al actualizar la casa
   parar|stop)         instalada; "${DC[@]}" stop -t 5; docker ps -q --filter "label=casa=$(de CASA_PREFIJO)" | xargs -r docker stop >/dev/null ;;
   logs)               instalada; "${DC[@]}" logs --tail 100 -f "${@:2}" ;;
-  *) echo "$(L "Uso: ./hmictl casa [instalar | estado | clave | cambiar-clave | actualizar | renovar | arrancar | parar | logs]" "Usage: ./hmictl apps [install | status | key | new-key | update | renew | start | stop | logs]")" >&2; exit 2 ;;
+  *) echo "$(L "Uso: ./hmictl casa [instalar | estado | clave | cambiar-clave | actualizar | renovar | arrancar | parar | reiniciar | logs]" "Usage: ./hmictl apps [install | status | key | new-key | update | renew | start | stop | restart | logs]")" >&2; exit 2 ;;
 esac

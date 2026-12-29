@@ -60,8 +60,19 @@ ayuda() {
   cmd "$(L "arrancar | parar" "start | stop")" "$(L "prende o apaga la HMI" "start or stop HMI")"
   cmd "$(L "reiniciar [servicio]" "restart [service]")" "$(L "todo, o uno solo" "restart everything, or just one")"
   grupo "$(L "Tus aplicaciones" "Your applications")"
-  cmd "$(L "casa instalar" "apps install")" "$(L "dónde quedan andando las que usás todos los días" "where the ones you use every day keep running")"
-  cmd "$(L "casa estado" "apps status")" "$(L "cómo están (y con «casa clave», cómo conectarla desde otra HMI)" "how they are (and with “apps key”, how to connect from another HMI)")"
+  if [ -f casa/.env ]; then
+    cmd "$(L "casa estado" "apps status")" "$(L "cuáles están andando" "which ones are running")"
+    cmd "$(L "casa logs" "apps logs")" "$(L "los mensajes, en vivo" "the messages, live")"
+    cmd "$(L "casa arrancar" "apps start")" "$(L "prende la casa y tus aplicaciones" "start the applications' home and your applications")"
+    cmd "$(L "casa parar" "apps stop")" "$(L "las apaga a todas, también las que alguien esté usando" "stop them all, even the ones in use")"
+    cmd "$(L "casa reiniciar" "apps restart")" "$(L "solo la casa; tus aplicaciones siguen andando" "just the applications' home; your applications keep running")"
+    cmd "$(L "casa actualizar" "apps update")" "$(L "a la versión de esta carpeta (./hmictl actualizar ya lo hace)" "to this folder's version (./hmictl update already does it)")"
+    cmd "$(L "casa renovar" "apps renew")" "$(L "baja Python, Node y Postgres al día" "get up-to-date Python, Node and Postgres")"
+    cmd "$(L "casa clave" "apps key")" "$(L "para conectarla desde otra HMI" "to connect it from another HMI")"
+    cmd "$(L "casa cambiar-clave" "apps new-key")" "$(L "pone otra, si alguien la vio" "set a new key, if someone saw it")"
+  else
+    cmd "$(L "casa instalar" "apps install")" "$(L "dónde quedan andando las que usás todos los días" "where the ones you use every day keep running")"
+  fi
   grupo "$(L "Versiones" "Versions")"
   cmd "$(L "versiones" "versions")" "$(L "qué hay puesto y qué salió" "what's installed and what's new")"
   cmd "$(L "actualizar" "update")" "$(L "la HMI (tus datos quedan)" "update HMI (your data stays)")"

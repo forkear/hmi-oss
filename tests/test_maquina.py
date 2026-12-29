@@ -121,3 +121,13 @@ def test_un_enlace_en_vez_del_estado_no_pisa_otro_archivo(servicio, tmp_path):
     (servicio.casa / "servidor/estado").symlink_to(otro)
     servicio()
     assert otro.read_text() == "intacto" and not (servicio.casa / "servidor/estado").is_symlink()
+
+
+def test_la_ayuda_nombra_todos_los_comandos_de_la_casa():
+    """Los que entiende deploy/casa.sh aparecen en ./hmictl, en los dos idiomas."""
+    import re
+    ayuda, casa = (ROOT / "hmictl").read_text(), (ROOT / "deploy/casa.sh").read_text()
+    pares = re.findall(r"^  ([a-z-]+)\|([a-z-]+)\)", casa[casa.index("\ncase "):], flags=re.M) + [("logs", "logs")]
+    assert len(pares) >= 10
+    for es, en in pares:
+        assert f'"casa {es}" "apps {en}"' in ayuda, es
