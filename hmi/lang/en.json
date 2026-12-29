@@ -1247,5 +1247,7 @@
  "Por ahora se pueden dejar andando las páginas y las aplicaciones web.": "For now, only websites and web applications can be kept running.",
  "Preparar la aplicación tardó demasiado.": "Preparing the application took too long.",
  "Todavía no hay una casa conectada.": "There's no applications' home connected yet.",
- "Ya hay algo en marcha con esa aplicación.": "Something is already in progress with that application."
+ "Ya hay algo en marcha con esa aplicación.": "Something is already in progress with that application.",
+ "En esa máquina falta el servicio que la cuida: corré ahí sudo deploy/instalar-servidor.sh": "That machine is missing the service that looks after it: run sudo deploy/instalar-servidor.sh there",
+ "La máquina ya está con otro pedido.": "The machine is already busy with another request."
 }

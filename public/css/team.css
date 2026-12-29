@@ -1618,5 +1618,15 @@ html[data-term][data-editing] .tm-pad { padding-bottom: 5px; }
 .iu-cmd { padding: 11px 14px; }
 .iu-home { display: grid; gap: 10px; justify-items: start; }
 .iu-home p { margin: 0; }
+.iu-srv { width: 100%; display: flex; align-items: center; gap: 14px; margin-top: 16px; text-align: left; color: var(--text); font: inherit; cursor: pointer; }
+.iu-srv > span:nth-child(2) { flex: 1; min-width: 0; }
+.iu-srv small { display: block; color: var(--muted); font-size: 13.5px; }
+.iu-srv__i svg { width: 26px; height: 26px; color: var(--cyan); display: block; }
+.iu-srv__go { color: var(--muted); }
+.iu-mach { display: grid; gap: 14px; }
+.iu-mach p { margin: 0; }
+.iu-meter p { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 7px; }
+.iu-meter small { color: var(--muted); font-size: 13.5px; }
+.iu-warn { color: var(--yel); }
 .iu-qr svg path { stroke: none !important; fill: #000 !important; }      /* si no, los íconos de la app le dan otro trazo */
 .iu-qr svg path:first-child { fill: #fff !important; }

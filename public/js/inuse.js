@@ -15,6 +15,7 @@ const STEPS = [["empezar", T("Preparando el paquete")], ["preparar", T("Instalan
 const ORDER = { empezar: 0, recibir: 0, preparar: 1, probar: 2, respaldar: 3, cambiar: 4 };
 const WHY = { diario: T("la del día"), antes: T("antes de un cambio"), manual: T("la pediste"), final: T("al quitarla") };
 const HOUSE = '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4l8 7.2M6.2 9.6V20h11.6V9.6M10 20v-5.4h4V20"/></svg>';
+const SERVER = '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6.5" rx="1.6"/><rect x="4" y="13" width="16" height="6.5" rx="1.6"/><path d="M7.5 7.8h.01M7.5 16.2h.01M11 7.8h5.5M11 16.2h5.5"/></svg>';
 const SHARE = '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.4"/><circle cx="17.5" cy="5.5" r="2.4"/><circle cx="17.5" cy="18.5" r="2.4"/><path d="m8.2 10.8 7.2-4.1M8.2 13.2l7.2 4.1"/></svg>';
 const when = (t) => new Date(t * 1000).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const size = (n) => (n < 1048576 ? T`${Math.max(1, Math.round(n / 1024))} KB` : T`${Math.round(n / 1048576)} MB`);
@@ -156,6 +157,7 @@ export function installInUse(TeamView, k) {
           h("span.tv-prj__meta", a.versions[0] ? `${state(a)} · ${T`versión ${a.current}`}` : a.job?.error || "")),
         a.versions.length && a.state !== "apagada" ? this.btn(T("Abrir"), "tv-btn--sm", () => this._csOpen(a.slug)) : null)))
         : c.error ? null : this.empty(T("Todavía no hay ninguna. Entrá a un proyecto que te guste y tocá «Usar todos los días».")),
+      this.machineRow(),
       can("casa_connect") ? h("button.tv-link.iu-where", { type: "button", on: { click: () => this.push({ kind: "inuseset" }) } }, c.local ? T("Viven en esta máquina") : T`Viven en ${new URL(c.address).hostname}`) : null];
   };
 
@@ -204,6 +206,62 @@ export function installInUse(TeamView, k) {
           h("div.tv-actions", this.btn(h("span", { html: svg("power") }, off ? T("Prender") : T("Apagar")), "tv-btn--sm", () => this._csDo(a.slug, off ? "on" : "off"), { disabled: blocked }),
             twice(this, T("Quitarla"), "tv-btn--sm", () => this._csDo(a.slug, "remove"), { disabled: blocked })),
           h("p.tv-hint", T("Quitarla no borra el proyecto. Queda guardada una última copia de sus datos."))) : null],
+    };
+  };
+
+  // ------------------------------------------------------------ el servidor
+  const busy = (m) => ["trabajando", "reiniciando"].includes(m.situacion);
+  const gb = (n) => T`${n >= 1e10 ? Math.round(n / 1e9) : (n / 1e9).toFixed(1).replace(".", (0.5).toLocaleString(LOCALE)[1])} GB`;
+  const up = (s) => (s < 7200 ? T`${Math.max(1, Math.round(s / 60))} min` : s < 172800 ? T`${Math.round(s / 3600)} horas` : T`${Math.round(s / 86400)} días`);
+  P._mcAsk = function () { if (can("machine")) this.d.send({ type: "machine" }); };
+  P.onMachine = function (m) {
+    const was = this._machines || [];
+    this._machines = m.machines;
+    this._mcLost = false;
+    if (m.error) this.d.toast(m.error, 6000);
+    for (const x of m.machines) if (busy(was.find((w) => w.id === x.id) || {}) && x.situacion === "bien" && !x.error) this.d.toast(x.mensaje || T("Listo: la máquina está al día."), 5000);
+    clearTimeout(this._mcTimer);
+    if (this.screen.kind === "machine" && m.machines.some(busy)) this._mcTimer = setTimeout(() => this._mcAsk(), 3000);
+    if (["projects", "machine"].includes(this.screen.kind)) this._soft();
+  };
+  /** Lo que hay para decir de una, en una línea. */
+  const word = (m) => (m.error ? T("No contesta") : m.situacion === "reiniciando" ? T("Reiniciando…") : m.situacion === "trabajando" ? T("Actualizando…") : m.situacion === "fallo" ? T("Algo no se pudo hacer")
+    : m.libre < 5e9 || m.libre < m.disco * 0.08 ? T("Queda poco lugar en el disco") : m.reiniciar ? T("Hay que reiniciarla") : m.seguridad ? T("Hay actualizaciones de seguridad") : m.pendientes ? T("Hay actualizaciones") : m.servicio ? T("Todo al día") : T`${gb(m.libre)} libres`);
+  P.machineRow = function () {
+    if (!can("machine")) return null;
+    if (this._mcTabAt !== this.projTab) { this._mcTabAt = this.projTab; this._mcAsk(); }
+    if (!this._machines?.length) return null;
+    const bad = this._machines.find((m) => word(m) !== T("Todo al día")) || this._machines[0];
+    return h("button.tv-card.iu-srv", { type: "button", on: { click: () => this.push({ kind: "machine" }) } }, h("span.iu-srv__i", { html: SERVER }), h("span", h("b", T("Servidor")), h("small", word(bad))), h("span.iu-srv__go", { html: svg("chev") || "›" }));
+  };
+  const meter = (label, used, total, free) => h("div.iu-meter", h("p", h("b", label), h("small", T`${gb(free)} libres de ${gb(total)}`)),
+    h("div.tm-meter", { role: "img", "aria-label": T`${Math.round((used / total) * 100)}% usado` }, h("i", { style: `width:${Math.round((used / total) * 100)}%` })));
+  P.vMachine = function (s) {
+    if (!s.asked) { s.asked = true; this._mcAsk(); }
+    const all = this._machines;
+    if (!all) return { title: T("Servidor"), body: skeleton("cards", 2) };
+    const run = (m, order) => () => { m.situacion = order === "reiniciar" ? "reiniciando" : "trabajando"; m.mensaje = ""; this.d.send({ type: "machine_do", id: m.id, order }); this.render(); };
+    return {
+      title: T("Servidor"),
+      body: all.map((m) => {
+        const name = m.id === "casa" ? T`Las aplicaciones · ${m.address}` : m.casa ? T("HMI y tus aplicaciones") : T("HMI");
+        if (m.error) return this.section(name, h("div.tv-card.iu-fail", h("p", m.error)));
+        const now = busy(m), n = m.pendientes, off = { disabled: now };
+        return this.section(name, h("div.tv-card.iu-mach",
+          meter(T("Disco"), m.disco - m.libre, m.disco, m.libre),
+          m.memoria ? meter(T("Memoria"), m.memoria - m.memoria_libre, m.memoria, m.memoria_libre) : null,
+          h("p.tv-hint", [m.sistema, m.prendida ? T`prendida hace ${up(m.prendida)}` : ""].filter(Boolean).join(" · "))),
+        now ? h("div.tv-card", h("p.tv-hint.iu-wait", h("span.iu-spin"), m.situacion === "reiniciando" ? T("Reiniciando. Vuelve sola en unos minutos.") : m.mensaje || T("Un momento…"))) : null,
+        !m.servicio ? h("div.tv-card.iu-home", h("p", T("Para actualizarla y reiniciarla desde acá falta un servicio. En esa máquina, en la carpeta de HMI, una sola vez:")), h("pre.tv-code.iu-cmd", h("code", "sudo deploy/instalar-servidor.sh"))) : null,
+        m.servicio && !now ? h("div.tv-card.iu-home",
+          m.situacion === "fallo" ? h("p.iu-warn", m.mensaje || T("Algo no se pudo hacer")) : m.mensaje ? h("p.tv-hint", m.mensaje) : null,
+          m.reiniciar ? h("p", h("b", T("Hay que reiniciarla")), " ", T("para que empiece a usar lo que ya se instaló. Todo se apaga unos minutos y vuelve solo.")) : null,
+          m.apt ? h("p", !n ? T("El sistema está al día.") : m.seguridad ? T`Actualizaciones pendientes: ${n}. De seguridad: ${m.seguridad}.` : T`Actualizaciones pendientes: ${n}.`) : h("p.tv-hint", T("Este sistema se actualiza por su cuenta: desde acá solo se renuevan los contenedores de tus aplicaciones.")),
+          h("div.tv-actions", twice(this, T("Actualizar"), n ? "tv-btn--sm tv-btn--primary" : "tv-btn--sm", run(m, "actualizar"), off), twice(this, T("Reiniciar"), `tv-btn--sm${m.reiniciar && !n ? " tv-btn--primary" : ""}`, run(m, "reiniciar"), off),
+            m.apt ? this.btn(T("Buscar de nuevo"), "tv-btn--sm", run(m, "mirar"), off) : null),
+          h("p.tv-hint", m.casa ? T("Actualiza el sistema y los contenedores de tus aplicaciones. Cada una se corta unos segundos.") : T("Actualiza el sistema. Puede cortarse un momento.")),
+          !m.apt ? null : m.automaticas ? h("p.tv-hint", T("✓ Las actualizaciones de seguridad del sistema se instalan solas.")) : h("div.iu-home", h("p", T("Las actualizaciones de seguridad no se instalan solas en esta máquina.")), this.btn(T("Que se instalen solas"), "tv-btn--sm", run(m, "automaticas"), off))) : null);
+      }),
     };
   };
 

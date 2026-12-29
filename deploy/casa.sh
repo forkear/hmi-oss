@@ -19,10 +19,10 @@ ips() {          # las de esta máquina, sin las redes internas de Docker; la de
   ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(br-|docker|veth|virbr|podman)/ {split($4,a,"/"); print (a[1] ~ /^100\./ ? 1 : 0), a[1]}' | sort -s -k1,1 | cut -d' ' -f2 || true
 }
 
-armar() {
+armar() {        # armar [--pull]: con --pull, sobre las imágenes base de hoy
   local tag; tag="$(cat VERSION)"
-  docker build -q -f casa/app/Dockerfile -t "hmi-casa-app:$tag" casa/app >/dev/null
-  docker build -q -f casa/Dockerfile -t "hmi-casa:$tag" casa >/dev/null
+  docker build -q ${1:-} -f casa/app/Dockerfile -t "hmi-casa-app:$tag" casa/app >/dev/null
+  docker build -q ${1:-} -f casa/Dockerfile -t "hmi-casa:$tag" casa >/dev/null
   poner CASA_IMAGE "hmi-casa:$tag"; poner CASA_APP_IMAGE "hmi-casa-app:$tag"; poner CASA_VERSION "$tag"
 }
 levantar() {
@@ -74,9 +74,18 @@ case "${1:-estado}" in
     if [ "$CENV" = casa/.env ] && [ -f deploy/.env ] \
        && docker exec hmi-app /opt/hmi/deploy/entry.sh python -m hmi.casa "https://host.docker.internal:$(de CASA_API)" "$(clave)" >/dev/null 2>&1; then
       ok "$(L "conectada a esta HMI: ya podés tocar «Usar todos los días» en un proyecto" "connected to this HMI: you can now tap “Use every day” in a project")"
-    else mostrar_clave; fi ;;
+    else mostrar_clave; fi
+    if command -v systemctl >/dev/null 2>&1 && ! deploy/instalar-servidor.sh --revisar 2>/dev/null; then
+      echo "   $(L "Para ver y actualizar esta máquina desde HMI:" "To see and update this machine from HMI:") sudo deploy/instalar-servidor.sh"
+    fi ;;
   actualizar|update)
     instalada; armar; levantar; ok "$(L "actualizada; las aplicaciones siguieron andando" "updated; the applications kept running")" ;;
+  renovar|renew)      # lo mismo, con Python, Node y Postgres al día: las aplicaciones se reinician una por una
+    instalada
+    armar --pull; "${DC[@]}" build -q --pull proxy; "${DC[@]}" pull -q postgres; levantar
+    docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta renovar || falla "$(L "no pude renovar las aplicaciones" "I couldn't renew the applications")"
+    for i in $(docker images -q --no-trunc -f dangling=true -f label=hmi.image=1 | sort -u); do docker rmi "$i" >/dev/null 2>&1 || true; done
+    ok "$(L "contenedores al día" "containers up to date")" ;;
   clave|key)          instalada; mostrar_clave ;;
   cambiar-clave|new-key)
     instalada
@@ -91,5 +100,5 @@ case "${1:-estado}" in
   # también las aplicaciones: son contenedores aparte, que por eso no se cortan al actualizar la casa
   parar|stop)         instalada; "${DC[@]}" stop -t 5; docker ps -q --filter "label=casa=$(de CASA_PREFIJO)" | xargs -r docker stop >/dev/null ;;
   logs)               instalada; "${DC[@]}" logs --tail 100 -f "${@:2}" ;;
-  *) echo "$(L "Uso: ./hmictl casa [instalar | estado | clave | cambiar-clave | actualizar | arrancar | parar | logs]" "Usage: ./hmictl apps [install | status | key | new-key | update | start | stop | logs]")" >&2; exit 2 ;;
+  *) echo "$(L "Uso: ./hmictl casa [instalar | estado | clave | cambiar-clave | actualizar | renovar | arrancar | parar | logs]" "Usage: ./hmictl apps [install | status | key | new-key | update | renew | start | stop | logs]")" >&2; exit 2 ;;
 esac

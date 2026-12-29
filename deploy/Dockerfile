@@ -63,7 +63,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # La HMI
 COPY hmi ./hmi
-COPY casa/__init__.py casa/ficha.py ./casa/
+COPY casa/__init__.py casa/ficha.py casa/maquina.py ./casa/
 COPY public ./public
 COPY hermes ./hermes
 COPY scripts ./scripts

@@ -774,6 +774,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(project_view(client, kind, msg))
             elif kind in ("casa", "casa_open", "casa_share", "casa_do", "casa_connect"):
                 asyncio.create_task(casa_view(client, kind, msg))
+            elif kind in ("machine", "machine_do"):
+                asyncio.create_task(machine_view(client, kind, msg))
             elif kind == "term_who":
                 asyncio.create_task(terminal_who(client, str(msg.get("who") or "")[:10]))
             elif kind in ("term_in", "term_leave", "term_size"):       # en orden: son teclas
@@ -2265,6 +2267,22 @@ async def renew_casa() -> None:
         await asyncio.to_thread(casa.renew)
     except Exception as e:  # noqa: BLE001 — la casa puede estar apagada: se prueba en el próximo arranque
         log.warning("casa: no pude renovar su certificado: %s", e)
+
+
+async def machine_view(client: Client, kind: str, msg: dict) -> None:
+    """Las máquinas donde corren HMI y la casa: cómo están, actualizarlas y reiniciarlas (casa/maquina.py). Solo el Dueño."""
+    out = {"type": kind}
+    try:
+        if kind == "machine_do":
+            which, order = str(msg.get("id") or "")[:10], str(msg.get("order") or "")[:20]
+            if which == "hmi" and order in ("actualizar", "reiniciar") and await asyncio.to_thread(versions.running):
+                raise casa.CasaError(T("hay agentes trabajando: esperá a que terminen o pausalos"))
+            log.info("máquina: %s pidió %s en %s", client.user, order, which)
+            await asyncio.to_thread(casa.machine_do, which, order)
+    except (casa.CasaError, sandbox.SandboxError, OSError, subprocess.SubprocessError) as e:
+        out["error"] = str(e)
+    out["machines"] = await asyncio.to_thread(casa.machines)
+    await client.send(out)
 
 
 async def casa_view(client: Client, kind: str, msg: dict) -> None:

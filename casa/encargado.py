@@ -32,6 +32,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import maquina
 from .ficha import SLUG, FichaError, revisar
 
 log = logging.getLogger("casa.encargado")
@@ -328,11 +329,11 @@ c.request('GET','/',headers={'Host':'127.0.0.1:'+sys.argv[1],'X-Forwarded-Proto'
 r=c.getresponse();r.read(1);print(r.status)"""
 
 
-def prender(app: App, ficha: dict, red: str, codigo: Path, datos: Path, base: str, nombre: str) -> None:
+def prender(app: App, ficha: dict, red: str, codigo: Path, datos: Path, base: str, nombre: str, imagen: str = "") -> None:
     """La prende y espera a que conteste una página. Si no contesta, o contesta con un error suyo, es una falla."""
     docker("rm", "-f", nombre)
     env = {"NODE_ENV": "production", **app.env(ficha, base)}
-    docker(*correr_args(app.slug, red, codigo, datos, nombre=nombre, env=env, fijo=True), IMAGEN, "sh", "-c",
+    docker(*correr_args(app.slug, red, codigo, datos, nombre=nombre, env=env, fijo=True), imagen or IMAGEN, "sh", "-c",
            f'casa-reenvio {AFUERA} "$PORT" & exec sh -c "$1"', "sh", ficha["comando"], check=True)
     fin, ultimo = time.monotonic() + ficha["espera"], ""
     while time.monotonic() < fin:
@@ -590,10 +591,32 @@ def apagar(slug: str, si: bool) -> None:
             _levantar(app)
 
 
-def _levantar(app: App) -> None:
+def _levantar(app: App, imagen: str = "") -> None:
     v = app.version()
     red = conectar(app.slug, app.d["red"], v["ficha"]["base"])
-    prender(app, v["ficha"], red, app.codigo(v["n"]), app.datos, base_de(app.slug), contenedor(app.slug))
+    prender(app, v["ficha"], red, app.codigo(v["n"]), app.datos, base_de(app.slug), contenedor(app.slug), imagen)
+
+
+def renovar(slug: str) -> None:
+    """La misma versión con los mismos datos, sobre la imagen recién bajada. Si ahí no anda, sigue con la de antes."""
+    app = _app(slug)
+    antes = docker("inspect", "-f", "{{.Image}}", contenedor(slug)).stdout.strip()
+    docker("stop", "-t", "10", contenedor(slug), timeout=40)
+    try:
+        _levantar(app)
+    except Falla:
+        if not antes:
+            raise
+        log.warning("%s no anduvo con la imagen nueva: sigue con la de antes", slug)
+        _levantar(app, antes)
+        raise
+
+
+def atrasadas() -> list[str]:
+    """Las que están prendidas con una imagen que ya no es la última."""
+    ultima = docker("image", "inspect", "-f", "{{.Id}}", IMAGEN, check=True).stdout.strip()
+    return [a.slug for a in todas() if not a.d.get("apagada") and (v := a.version()) and v["ficha"]["tipo"] == "web"
+            and docker("inspect", "-f", "{{.Image}}", contenedor(a.slug)).stdout.strip() != ultima]
 
 
 # ---------------------------------------------------------------- lo que se ve, y la vuelta de vigilancia
@@ -706,6 +729,19 @@ def atender(p: dict) -> dict:
     op, slug = p.get("op"), str(p.get("slug") or "")
     if op == "apps":
         return {"apps": resumen()}
+    if op == "maquina":
+        return {"maquina": maquina.estado(HOME)}
+    if op == "maquina_pedir":
+        if porque := maquina.pedir(HOME, str(p.get("orden") or "")):
+            raise Falla(porque)
+        log.info("pedido para la máquina: %s", p["orden"])
+        return {"maquina": maquina.estado(HOME)}
+    if op == "renovar":
+        van = atrasadas()
+        for s in van:
+            with contextlib.suppress(Falla):                   # ocupada: la próxima vez
+                trabajar(s, _con_paso(renovar), s)
+        return {"apps": van}
     App(slug)                                                  # valida el nombre
     if op == "publicar":
         if not ENTRADA.fullmatch(str(p.get("archivo") or "")):

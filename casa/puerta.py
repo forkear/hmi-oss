@@ -323,6 +323,14 @@ async def api(request: Request) -> Response:
         except (ValueError, KeyError, TypeError, ssl.SSLError):
             return _r({"ok": False, "error": "certificado"})
         return _r({"ok": True})
+    if partes == ["maquina"]:
+        if request.method != "POST":
+            return _r(await encargado(op="maquina"))
+        try:
+            orden = str((await request.json())["orden"])[:20]
+        except (ValueError, KeyError, TypeError):
+            return _r({"ok": False, "error": "pedido"})
+        return _r(await encargado(op="maquina_pedir", orden=orden))
     if partes == ["apps"]:
         d = await encargado(op="apps")
         for a in d.get("apps", []):
@@ -626,6 +634,9 @@ def main() -> None:
             cambiar_clave()
         print(texto_clave())
         return
+    if sys.argv[1:] == ["renovar"]:
+        d = asyncio.run(encargado(op="renovar"))
+        sys.exit(0 if d.get("ok") else str(d.get("error")))
     clave()
     pases = Pases()
     asyncio.run(servir())

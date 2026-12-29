@@ -29,6 +29,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from casa import maquina
 from casa.ficha import FichaError, revisar
 
 from . import preview, projects, twofactor
@@ -59,6 +60,7 @@ def _errors() -> dict[str, str]:
         "da_error": T("La aplicación arranca, pero su página principal da error."), "no_abre": T("La aplicación no llegó a abrir."),
         "guarda": T("No se puede guardar ese archivo de la aplicación."), "base": T("Falló la base de datos."), "datos": T("No se pudieron copiar los datos."),
         "respaldo": T("No se pudo hacer la copia de los datos."), "paquete": T("El paquete del proyecto no se pudo abrir."),
+        "sin_servicio": T("En esa máquina falta el servicio que la cuida: corré ahí sudo deploy/instalar-servidor.sh"), "ocupado": T("La máquina ya está con otro pedido."),
         "no_existe": T("Esa aplicación no está publicada."), "version": T("Esa versión ya no está guardada."), "ficha": T("La casa no entiende este proyecto: puede que haya que actualizarla.")}
 
 
@@ -290,6 +292,30 @@ def publish(slug: str) -> None:
             _ask("POST", f"/api/apps/{slug}/version", timeout=300, content=body,
                  headers={"X-Ficha": base64.b64encode(json.dumps(d).encode()).decode(), "Content-Length": str(size)})
     log.info("casa: %s publicado (%s, %d KB)", slug, d["version"], size // 1024)
+
+
+# ---------------------------------------------------------------- las máquinas
+
+def machines() -> list[dict]:
+    """La de HMI y, si la casa está en otra, la de la casa."""
+    d = load()
+    local = bool(d) and urlsplit(d["url"]).hostname == LOCAL
+    out = [{"id": "hmi", "casa": local, **maquina.estado(settings.hermes_home.parent)}] if settings.stack else []
+    if d and not local:
+        m = {"id": "casa", "casa": True, "address": urlsplit(d["url"]).hostname}
+        try:
+            out.append({**_ask("GET", "/api/maquina", d, timeout=8)["maquina"], **m})
+        except (CasaError, KeyError) as e:
+            out.append({**m, "error": str(e) if isinstance(e, CasaError) else message("")})
+    return out
+
+
+def machine_do(which: str, order: str) -> None:
+    if which == "casa":
+        _ask("POST", "/api/maquina", json={"orden": order})
+    elif why := maquina.pedir(settings.hermes_home.parent, order):
+        raise CasaError(message(why))
+    log.info("máquina %s: %s", which, order)
 
 
 # ---------------------------------------------------------------- lo que se ve

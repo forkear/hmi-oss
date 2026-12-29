@@ -229,6 +229,11 @@ if [ "$OS" = Linux ] && [ "${HMI_ACTUALIZADOR:-}" != 1 ] && command -v systemctl
   aviso "$(L "Para poder actualizar desde la app falta un servicio en esta máquina (solo busca e instala versiones de la HMI)." "To update from the app, this machine needs a service (it only looks for and installs HMI versions).")"
   ( correr $SUDO deploy/instalar-actualizador.sh "$(id -un)" ) || aviso "$(L "sin el servicio, se actualiza con ./hmictl actualizar" "without the service, update with ./hmictl update")"
 fi
+# Ver y actualizar esta máquina desde la app: otro servicio, que corre como root y solo acepta cuatro pedidos
+if [ "$OS" = Linux ] && [ "${HMI_ACTUALIZADOR:-}" != 1 ] && command -v systemctl >/dev/null 2>&1 && ! deploy/instalar-servidor.sh --revisar; then
+  aviso "$(L "Para ver y actualizar esta máquina desde la app falta un servicio (instala las actualizaciones del sistema y reinicia, solo si lo pedís)." "To see and update this machine from the app, it needs a service (it installs system updates and restarts, only when you ask).")"
+  ( correr $SUDO deploy/instalar-servidor.sh ) || aviso "$(L "sin el servicio, la app solo muestra el disco y la memoria. Más tarde: sudo deploy/instalar-servidor.sh" "without the service, the app only shows disk and memory. Later: sudo deploy/instalar-servidor.sh")"
+fi
 # Opcional: detrás de tu nginx, con tu dominio y tu certificado (en vez del certificado propio de la HMI)
 if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
   ok "$(L "detrás de nginx (ya configurado)" "behind nginx (already configured)")"
