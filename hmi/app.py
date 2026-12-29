@@ -2310,7 +2310,13 @@ async def casa_view(client: Client, kind: str, msg: dict) -> None:
             log.info("casa: %s pidió %s en %s", client.user, out["action"], slug)
             out.update(await asyncio.to_thread(casa.act, slug, out["action"], msg))
         elif kind == "casa_connect":
-            await asyncio.to_thread(casa.forget if msg.get("forget") else casa.connect, *(() if msg.get("forget") else (str(msg.get("address") or "")[:300], str(msg.get("key") or "")[:200])))
+            which, name = str(msg.get("id") or "")[:10], str(msg.get("name") or "")[:80]
+            if msg.get("forget"):
+                await asyncio.to_thread(casa.forget, which)
+            elif which:
+                await asyncio.to_thread(casa.rename, which, name)
+            else:
+                await asyncio.to_thread(casa.connect, str(msg.get("address") or "")[:300], str(msg.get("key") or "")[:200], name)
             out["done"] = True
     except (casa.CasaError, projects.ProjectError, subprocess.SubprocessError, OSError, ValueError) as e:
         out["error"] = str(e)

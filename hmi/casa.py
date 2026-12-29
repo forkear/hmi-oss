@@ -3,7 +3,9 @@
 HMI es el taller: acá se arma la ficha (qué necesita la aplicación) y el paquete con el último guardado del proyecto. La casa lo
 prueba con una copia de los datos y recién después lo cambia. Publicar es siempre una decisión de una persona: los agentes no pueden.
 
-La conexión queda en data/casa.json (600). La clave trae la huella del certificado de la casa: antes de mandarle nada se mira que
+Puede haber más de una casa. Cada aplicación vive en una sola, y HMI recuerda en cuál (data/casa-en-uso.json).
+
+Las conexiones quedan en data/casa.json (600). La clave trae la huella del certificado de la casa: antes de mandarle nada se mira que
 sea ella, así en la red nadie puede hacerse pasar. HMI firma ese certificado con su autoridad, para que los teléfonos que ya confían
 en HMI confíen también en las aplicaciones.
 """
@@ -17,6 +19,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import shlex
 import socket
 import ssl
@@ -24,6 +27,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -74,37 +78,94 @@ def _path() -> Path:
     return settings.data_dir / "casa.json"
 
 
-def load() -> dict:
+_lock = threading.RLock()
+
+
+def houses() -> list[dict]:
+    """Las casas conectadas. Antes había una sola, y el archivo era directamente ella."""
     try:
         d = json.loads(_path().read_text())
-        return d if d.get("url") and d.get("key") and d.get("cert") else {}
-    except (OSError, ValueError, AttributeError):
-        return {}
+        return [{"id": "casa", **x} for x in d.get("casas", [d]) if x.get("url") and x.get("key") and x.get("cert")]
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
 
 
-def _save(d: dict) -> None:
+def house(which: str) -> dict:
+    d = next((x for x in houses() if x["id"] == which), None)
+    if not d:
+        raise CasaError(T("Esa casa ya no está conectada."))
+    return d
+
+
+def _save(all_: list[dict]) -> None:
     from .auth import _write_private
-    _write_private(_path(), d)
+    if all_:
+        _write_private(_path(), {"casas": all_})
+    else:
+        _path().unlink(missing_ok=True)
 
 
-def forget() -> None:
-    _path().unlink(missing_ok=True)
-    _known_path().unlink(missing_ok=True)
+def forget(which: str) -> None:
+    with _lock:
+        _save([x for x in houses() if x["id"] != which])
+        _note(which, {})
+
+
+def rename(which: str, name: str) -> None:
+    with _lock:
+        house(which)
+        _save([{**x, "name": " ".join(name.split())[:40]} if x["id"] == which else x for x in houses()])
+
+
+def label(d: dict) -> str:
+    return d.get("name") or (T("la máquina de HMI") if _local(d) else str(urlsplit(d["url"]).hostname))
+
+
+def _local(d: dict) -> bool:
+    return urlsplit(d["url"]).hostname == LOCAL
 
 
 def _known_path() -> Path:
     return settings.data_dir / "casa-en-uso.json"
 
 
-def _known(slugs: set[str] | None = None) -> set[str]:
-    """Las que estaban en uso la última vez que la casa contestó: para no borrar un proyecto en uso si ahora no contesta."""
+def _known() -> dict[str, tuple[str, bool]]:
+    """{proyecto: (en qué casa, si está en uso)}, según la última vez que cada casa contestó. Sirve para saber a cuál pedirle, y
+    para no borrar un proyecto en uso si ahora no contesta."""
     try:
-        old = {str(x) for x in json.loads(_known_path().read_text())}
-    except (OSError, ValueError, TypeError):
-        old = set()
-    if slugs is not None and slugs != old:
-        _known_path().write_text(json.dumps(sorted(slugs)))
-    return old if slugs is None else slugs
+        d = json.loads(_known_path().read_text())
+        if isinstance(d, list):                     # de cuando había una sola
+            first = houses()
+            return {str(x): (first[0]["id"], True) for x in d} if first else {}
+        return {str(k): (str(v[0]), bool(v[1])) for k, v in d.items()}
+    except (OSError, ValueError, TypeError, IndexError, AttributeError):
+        return {}
+
+
+def _note(which: str, apps: dict[str, bool]) -> None:
+    """Lo que hay ahora en esa casa: {proyecto: en uso}. Si está en dos, vale la que ya se sabía."""
+    with _lock:
+        old = _known()
+        new = {k: v for k, v in old.items() if v[0] != which}
+        for slug, used in apps.items():
+            if slug not in new or used and not new[slug][1]:
+                new[slug] = (which, used)
+        if new != old or not _known_path().exists():
+            _known_path().write_text(json.dumps(new))
+
+
+def _of(slug: str, which: str = "") -> dict:
+    """La casa donde vive. Si no se sabe y hay una sola, es esa."""
+    if which:
+        return house(which)
+    all_ = houses()
+    if not all_:
+        raise CasaError(T("Todavía no hay una casa conectada."))
+    at = _known().get(slug)
+    d = next((x for x in all_ if at and x["id"] == at[0]), None) or (all_[0] if len(all_) == 1 else None)
+    if not d:
+        raise CasaError(message("no_existe"))
+    return d
 
 
 def _address(text: str) -> tuple[str, int]:
@@ -147,10 +208,7 @@ def _client(d: dict, timeout: float = 20) -> httpx.Client:
                         headers={"Authorization": f"Bearer {d['key']}"})
 
 
-def _ask(method: str, path: str, d: dict | None = None, timeout: float = 20, **kw) -> dict:
-    d = d or load()
-    if not d:
-        raise CasaError(T("Todavía no hay una casa conectada."))
+def _ask(method: str, path: str, d: dict, timeout: float = 20, **kw) -> dict:
     try:
         with _client(d, timeout) as c:
             out = c.request(method, path, **kw).json()
@@ -202,37 +260,46 @@ def _sign(csr: str, names: list[str]) -> str:
         return (t / "crt").read_text()
 
 
-def connect(address: str, key: str) -> dict:
+def connect(address: str, key: str, name: str = "") -> dict:
+    """Suma una casa; si ya estaba (es la misma huella), queda con la dirección y la clave nuevas."""
     host, port = _address(address)
     m = _KEY.fullmatch(key.strip())
     if not m:
         raise CasaError(T("Esa clave está incompleta: copiala entera."))
-    old = load()
     d = {"url": f"https://{host}:{port}", "key": m[1], "fp": m[2], "cert": _peer_cert(host, port, m[2])}
     hi = _ask("GET", "/api/hola", d)
     if signed := _sign(str(hi.get("csr") or ""), [str(x) for x in hi.get("nombres") or []]):
         _ask("POST", "/api/certificado", d, json={"certificado": signed})
         d["cert"] = _peer_cert(host, port, m[2])
     d.update(at=time.time(), signed=time.time() if signed else 0)
-    _save(d)
-    if old and old.get("url") != d["url"]:
-        log.info("casa: ahora es %s", d["url"])
+    with _lock:
+        all_ = houses()
+        old = next((x for x in all_ if x.get("fp") == m[2]), None)
+        ids = {x["id"] for x in all_}
+        d["id"] = old["id"] if old else "casa" if not ids else next(i for i in iter(lambda: f"casa-{secrets.token_hex(2)}", None) if i not in ids)
+        d["name"] = " ".join(name.split())[:40] or (old or {}).get("name", "")
+        _save([d if x is old else x for x in all_] if old else [*all_, d])
+    log.info("casa: %s es %s", d["id"], d["url"])
     return d
 
 
 def rekey(key: str) -> dict:
-    """Se cambió la clave de la casa que ya usamos (misma huella): se sigue en la misma dirección. Con otra casa no se toca nada."""
-    d, m = load(), _KEY.fullmatch(key.strip())
-    if not d or not m or d.get("fp") != m[2]:
+    """Se cambió la clave de una casa que ya usamos (misma huella): se sigue en la misma dirección. Con otra no se toca nada."""
+    m = _KEY.fullmatch(key.strip())
+    d = next((x for x in houses() if m and x.get("fp") == m[2]), None)
+    if not d:
         raise CasaError(T("Todavía no hay una casa conectada."))
     return connect(d["url"], key)
 
 
 def renew() -> None:
     """El certificado que firmamos dura 800 días: se renueva solo con tiempo de sobra."""
-    d = load()
-    if d.get("signed") and d["signed"] < time.time() - 600 * 86400:
-        connect(d["url"], f"{d['key']}.{d['fp']}")
+    for d in houses():
+        if d.get("signed") and d["signed"] < time.time() - 600 * 86400:
+            try:
+                connect(d["url"], f"{d['key']}.{d['fp']}")
+            except CasaError as e:                  # puede estar apagada: se prueba en el próximo arranque
+                log.warning("casa: no pude renovar el certificado de %s: %s", d["id"], e)
 
 
 # ---------------------------------------------------------------- la ficha de un proyecto
@@ -289,10 +356,16 @@ def sheet(slug: str) -> dict:
 _publishing = threading.Lock()
 
 
-def publish(slug: str) -> None:
+def publish(slug: str, which: str = "") -> None:
     """Manda el último guardado. Lo que sigue (probar, respaldar, cambiar) lo hace la casa y se ve en `listing`."""
-    if not load():
+    if not houses():
         raise CasaError(T("Todavía no hay una casa conectada."))
+    at = _known().get(slug)
+    if which and at and at[1] and at[0] != which and any(x["id"] == at[0] for x in houses()):
+        raise CasaError(T("Ya está en uso en {0}. Para mudarla, primero dejá de usarla ahí.", label(house(at[0]))))
+    if not which and not at and len(houses()) > 1:
+        raise CasaError(T("Elegí en qué servidor va a quedar."))
+    to = _of(slug, which)
     if not projects.exists(slug):
         raise CasaError(T("ese proyecto no existe"))
     d = sheet(slug)
@@ -305,30 +378,42 @@ def publish(slug: str) -> None:
         f.flush()
         size = os.stat(f.name).st_size
         with open(f.name, "rb") as body:
-            _ask("POST", f"/api/apps/{slug}/version", timeout=300, content=body,
+            _ask("POST", f"/api/apps/{slug}/version", to, timeout=300, content=body,
                  headers={"X-Ficha": base64.b64encode(json.dumps(d).encode()).decode(), "Content-Length": str(size)})
-    log.info("casa: %s publicado (%s, %d KB)", slug, d["version"], size // 1024)
+    with _lock:
+        if (now := _known()).get(slug, ("",))[0] != to["id"]:
+            _known_path().write_text(json.dumps({**now, slug: (to["id"], False)}))
+    log.info("casa: %s publicado en %s (%s, %d KB)", slug, to["id"], d["version"], size // 1024)
 
 
 # ---------------------------------------------------------------- las máquinas
 
+def _each(fn, all_: list[dict]) -> list:
+    """A todas a la vez: una apagada no demora a las demás."""
+    if len(all_) < 2:
+        return [fn(d) for d in all_]
+    from contextvars import copy_context            # el idioma de quien pregunta
+    with ThreadPoolExecutor(min(8, len(all_))) as pool:
+        return [f.result() for f in [pool.submit(copy_context().run, fn, d) for d in all_]]
+
+
 def machines() -> list[dict]:
-    """La de HMI y, si la casa está en otra, la de la casa."""
-    d = load()
-    local = bool(d) and urlsplit(d["url"]).hostname == LOCAL
-    out = [{"id": "hmi", "casa": local, **maquina.estado(settings.hermes_home.parent)}] if settings.stack else []
-    if d and not local:
-        m = {"id": "casa", "casa": True, "address": urlsplit(d["url"]).hostname}
+    """La de HMI y la de cada casa que esté en otra."""
+    all_ = houses()
+
+    def one(d: dict) -> dict:
+        m = {"id": d["id"], "casa": True, "address": urlsplit(d["url"]).hostname, "name": d.get("name", "")}
         try:
-            out.append({**_ask("GET", "/api/maquina", d, timeout=8)["maquina"], **m})
+            return {**_ask("GET", "/api/maquina", d, timeout=8)["maquina"], **m}
         except (CasaError, KeyError) as e:
-            out.append({**m, "error": str(e) if isinstance(e, CasaError) else message("")})
-    return out
+            return {**m, "error": str(e) if isinstance(e, CasaError) else message("")}
+    own = [{"id": "hmi", "casa": any(map(_local, all_)), **maquina.estado(settings.hermes_home.parent)}] if settings.stack else []
+    return own + _each(one, [d for d in all_ if not _local(d)])
 
 
 def machine_do(which: str, order: str) -> None:
-    if which == "casa":
-        _ask("POST", "/api/maquina", json={"orden": order})
+    if which != "hmi":
+        _ask("POST", "/api/maquina", house(which), json={"orden": order})
     elif why := maquina.pedir(settings.hermes_home.parent, order):
         raise CasaError(message(why))
     log.info("máquina %s: %s", which, order)
@@ -344,73 +429,104 @@ def _job(j: dict | None) -> dict | None:
     return {"step": j.get("paso"), "since": j.get("desde")}
 
 
+def _app(a: dict, d: dict) -> dict:
+    return {"slug": a["slug"], "casa": d["id"], "name": a["nombre"], "state": a["estado"], "access": a.get("acceso"), "kind": a.get("tipo"), "current": a.get("actual"),
+            "versions": [{"n": v["n"], "hash": v["version"], "subject": v["cambio"], "at": v["cuando"]} for v in a["versiones"]],
+            "backups": [{"id": b["id"], "why": b["motivo"], "at": b["cuando"], "bytes": b["bytes"], "version": b["version"]} for b in a["respaldos"]],
+            "devices": [{"name": x["equipo"], "since": x["desde"], "seen": x["visto"]} for x in a.get("equipos") or []],
+            "project": projects.exists(a["slug"]), "job": _job(a.get("trabajo"))}
+
+
 def listing() -> dict:
-    d = load()
-    if not d:
-        return {"connected": False, "apps": []}
-    out = {"connected": True, "address": d["url"], "local": urlsplit(d["url"]).hostname == LOCAL}
-    try:
-        apps = _ask("GET", "/api/apps", d, timeout=8)["apps"]
-    except CasaError as e:
-        return {**out, "error": str(e), "apps": []}
-    _known({a["slug"] for a in apps if a["versiones"]})
-    out["apps"] = [{"slug": a["slug"], "name": a["nombre"], "state": a["estado"], "access": a.get("acceso"), "kind": a.get("tipo"), "current": a.get("actual"),
-                    "versions": [{"n": v["n"], "hash": v["version"], "subject": v["cambio"], "at": v["cuando"]} for v in a["versiones"]],
-                    "backups": [{"id": b["id"], "why": b["motivo"], "at": b["cuando"], "bytes": b["bytes"], "version": b["version"]} for b in a["respaldos"]],
-                    "devices": [{"name": x["equipo"], "since": x["desde"], "seen": x["visto"]} for x in a.get("equipos") or []],
-                    "project": projects.exists(a["slug"]), "job": _job(a.get("trabajo"))} for a in apps]
-    return out
+    """{connected, casas: [{id, name, address, local, error?}], apps, lost: {proyecto: casa que no contesta}}.
+    Si una aplicación está en dos casas (se había soltado una y se volvió a conectar), va una vez, y `also` dice en cuál otra."""
+    all_ = houses()
+
+    def one(d: dict) -> tuple[dict, list | None]:
+        info = {"id": d["id"], "name": d.get("name", ""), "address": d["url"], "local": _local(d)}
+        try:
+            apps = _ask("GET", "/api/apps", d, timeout=8)["apps"]
+        except CasaError as e:
+            return {**info, "error": str(e)}, None
+        _note(d["id"], {a["slug"]: bool(a["versiones"]) for a in apps})
+        return info, [_app(a, d) for a in apps]
+    got = _each(one, all_)
+    known, apps = _known(), {}
+    mine = [a for _, some in got for a in some or []]
+    for a in sorted(mine, key=lambda a: (known.get(a["slug"], ("",))[0] != a["casa"], not a["versions"])):
+        first = apps.setdefault(a["slug"], a)
+        if first is not a and a["versions"]:
+            first.setdefault("also", []).append(a["casa"])
+    down = {info["id"] for info, some in got if some is None}
+    return {"connected": bool(all_), "casas": [info for info, _ in got], "apps": list(apps.values()),
+            "lost": {k: v[0] for k, v in known.items() if v[1] and v[0] in down and k not in apps}}
 
 
-def _url(r: dict, seen_from: str) -> str:
+def _url(r: dict, seen_from: str, d: dict) -> str:
     """La dirección para el navegador. Si la casa está en esta máquina, es la misma con la que se entró a HMI."""
     if r.get("url"):
         return r["url"]
-    host = urlsplit(load()["url"]).hostname
+    host = urlsplit(d["url"]).hostname
     if host == LOCAL:
         host = urlsplit(f"//{seen_from}").hostname or "localhost"
     return f"https://{f'[{host}]' if ':' in host else host}:{r['puerto']}"
 
 
 def open_url(slug: str, seen_from: str) -> str:
-    r = _ask("POST", f"/api/apps/{slug}/pase")
-    return f"{_url(r, seen_from)}/?casa_pase={r['pase']}"
+    d = _of(slug)
+    r = _ask("POST", f"/api/apps/{slug}/pase", d)
+    return f"{_url(r, seen_from, d)}/?casa_pase={r['pase']}"
 
 
 def share(slug: str, seen_from: str) -> dict:
-    r = _ask("POST", f"/api/apps/{slug}/compartir")
-    base = _url(r, seen_from)
+    d = _of(slug)
+    r = _ask("POST", f"/api/apps/{slug}/compartir", d)
+    base = _url(r, seen_from, d)
     link = f"{base}/?casa_pase={r['pase']}"
     return {"url": base, "link": link, "code": f"{r['codigo'][:4]} {r['codigo'][4:]}", "until": r["vence"], "qr": twofactor.qr(link)}
 
 
+def _find(slug: str, d: dict, timeout: float = 20) -> dict | None:
+    return next((a for a in _ask("GET", "/api/apps", d, timeout=timeout)["apps"] if a["slug"] == slug), None)
+
+
 def purge(slug: str, aware: bool, keep: bool) -> str:
-    """Antes de eliminar un proyecto: apaga y borra lo suyo en la casa, y espera a que esté hecho. Devuelve qué pasó, para contarlo.
+    """Antes de eliminar un proyecto: apaga y borra lo suyo en cada casa, y espera a que esté hecho. Devuelve qué pasó, para contarlo.
 
     `aware`: la persona vio el aviso de que está en uso. `keep`: dejar una última copia de los datos."""
-    if not load():
-        return ""
+    todo = []
+    for d in houses():                              # primero se mira en todas: o se puede limpiar todo, o no se toca nada
+        try:
+            app = _find(slug, d, 8)
+        except CasaError:
+            if _known().get(slug) == (d["id"], True):
+                raise CasaError(T("Está en uso, y la casa de las aplicaciones no responde: no se borró nada. Probá cuando esté prendida.")) from None
+            continue
+        used = bool(app and app["versiones"])
+        if used and not aware:
+            raise CasaError(T("Está en uso: no se borró nada. Volvé a tocar Eliminar para ver el aviso completo."))
+        todo.append((d, used))
+    for d, used in todo:
+        _purge_one(slug, d, used, keep)
+    return "used" if any(used for _, used in todo) else ""
+
+
+def _purge_one(slug: str, d: dict, used: bool, keep: bool) -> None:
     try:
-        app = next((a for a in _ask("GET", "/api/apps", timeout=8)["apps"] if a["slug"] == slug), None)
-    except CasaError:
-        if slug in _known():
-            raise CasaError(T("Está en uso, y la casa de las aplicaciones no responde: no se borró nada. Probá cuando esté prendida.")) from None
-        return ""
-    used = bool(app and app["versiones"])
-    if used and not aware:
-        raise CasaError(T("Está en uso: no se borró nada. Volvé a tocar Eliminar para ver el aviso completo."))
-    try:
-        _ask("POST", f"/api/apps/{slug}/quitar", json={"copias": "ultima" if keep else "ninguna"}, timeout=60)
+        _ask("POST", f"/api/apps/{slug}/quitar", d, json={"copias": "ultima" if keep else "ninguna"}, timeout=60)
     except CasaError:
         if used:
             raise
-        return ""                               # no estaba en uso: lo único que podía haber son copias viejas
+        return                                      # no estaba en uso: lo único que podía haber son copias viejas
     end = time.monotonic() + 600
     while time.monotonic() < end:
-        app = next((a for a in _ask("GET", "/api/apps", timeout=20)["apps"] if a["slug"] == slug), None)
+        app = _find(slug, d)
         if not app or not app.get("trabajo") and not app["versiones"]:
-            _known(_known() - {slug})
-            return "used" if used else ""
+            with _lock:
+                if (now := _known()).get(slug, ("",))[0] == d["id"]:
+                    now.pop(slug)
+                    _known_path().write_text(json.dumps(now))
+            return
         if why := (app.get("trabajo") or {}).get("error"):
             raise CasaError(T("No se pudo quitar la aplicación, así que no se borró nada: {0}", message(why)))
         time.sleep(0.5)
@@ -421,16 +537,19 @@ ACTIONS = {"off": "apagar", "on": "prender", "remove": "quitar", "backup": "resp
 
 
 def act(slug: str, action: str, msg: dict) -> dict:
+    which = str(msg.get("casa") or "")[:10]
     if action == "publish":
-        publish(slug)
-    elif action == "back":
-        _ask("POST", f"/api/apps/{slug}/volver", json={"n": int(msg.get("n") or 0), "datos": str(msg.get("backup") or "")[:80]})
+        publish(slug, which)
+        return {}
+    d = _of(slug, which)
+    if action == "back":
+        _ask("POST", f"/api/apps/{slug}/volver", d, json={"n": int(msg.get("n") or 0), "datos": str(msg.get("backup") or "")[:80]})
     elif action == "access":
-        _ask("POST", f"/api/apps/{slug}/acceso", json={"acceso": "red" if msg.get("open") else "pase"})
+        _ask("POST", f"/api/apps/{slug}/acceso", d, json={"acceso": "red" if msg.get("open") else "pase"})
     elif action == "log":
-        return {"log": _ask("POST", f"/api/apps/{slug}/registro")["registro"]}
+        return {"log": _ask("POST", f"/api/apps/{slug}/registro", d)["registro"]}
     elif action in ACTIONS:
-        _ask("POST", f"/api/apps/{slug}/{ACTIONS[action]}", timeout=60)
+        _ask("POST", f"/api/apps/{slug}/{ACTIONS[action]}", d, timeout=60)
     else:
         raise CasaError(T("acción desconocida"))
     return {}

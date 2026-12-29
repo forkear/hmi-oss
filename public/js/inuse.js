@@ -41,14 +41,17 @@ export function installInUse(TeamView, k) {
     if (fresh || !this._csAsked) { this._csAsked = Date.now(); this.d.send({ type: "casa" }); }
     return this._casa || null;
   };
+  /** Puede haber varias casas; cada aplicación dice en cuál vive (`casa`). */
+  P._csHouse = function (id) { return this._casa?.casas.find((c) => c.id === id) || null; };
+  P.houseName = (c) => (!c ? "" : c.name || (c.local ? T("La máquina de HMI") : host(c.address)));
   P._csApp = function (slug) { return this._casa?.apps.find((a) => a.slug === slug) || null; };
   P._csDo = function (slug, action, extra = {}) {
     const a = this._csApp(slug);
     if (["close", "remove"].includes(action)) this._csShare = null;          // esos códigos ya no sirven
     if (["publish", "back", "off", "on", "remove", "backup"].includes(action)) {
       const job = { step: "empezar", since: Date.now() / 1000, mine: true };
-      if (a) a.job = job; else this._casa?.apps.push({ slug, name: slug, state: "nueva", versions: [], backups: [], devices: [], job });
-      (this._csWait ??= new Map()).set(slug, action);
+      if (a) a.job = job; else this._casa?.apps.push({ slug, name: slug, state: "nueva", versions: [], backups: [], devices: [], job, casa: extra.casa || this._casa.casas[0]?.id });
+      (this._csWait ??= new Map()).set(slug, { action, at: this._csApp(slug)?.casa });
     }
     this.d.send({ type: "casa_do", slug, action, ...extra });
     this.render();
@@ -57,12 +60,11 @@ export function installInUse(TeamView, k) {
   P.onInUse = function (m) {
     if (m.casa) {
       this._casa = m.casa;
-      if (m.casa.error && m.type === "casa_do") this._csWait?.clear();
-      for (const [slug, action] of this._csWait || []) {
+      for (const [slug, { action, at }] of this._csWait || []) {
         const a = this._csApp(slug);
         if (running(a)) continue;
         this._csWait.delete(slug);
-        if (m.error || a?.job?.error || m.casa.error) continue;
+        if (m.error || a?.job?.error || this._csHouse(at)?.error) continue;
         const name = a?.name || slug;
         this.d.toast({ publish: T`${name} ya está en uso.`, back: T`${name} volvió a esa versión.`, off: T`${name} se apagó.`, on: T`${name} está prendida.`,
           backup: T("Copia guardada."), remove: T("Ya no está en uso.") }[action], 4500);
@@ -82,10 +84,11 @@ export function installInUse(TeamView, k) {
     if (m.type === "casa_do" && m.log != null) this._csLog = { slug: m.slug, text: m.log };
     if (m.type === "casa_connect") {
       this._csBusy = false;
-      if (m.done && this.screen.kind === "inuseset") { this.d.toast(m.casa.connected ? T("Conectada. Ya podés dejar aplicaciones andando.") : T("Desconectada."), 4000); this.stack.pop(); if (this.screen.kind === "serveradd") this.stack.pop(); return this.render(); }
-      if (m.done && this.screen.kind === "server") { this.d.toast(T("Desconectada."), 4000); this.stack.pop(); return this.render(); }
+      if (m.done && this.screen.kind === "inuseset") { this._csForm = null; this.d.toast(m.casa.connected ? T("Conectada. Ya podés dejar aplicaciones andando.") : T("Desconectada."), 4000); this.stack.pop(); if (this.screen.kind === "serveradd") this.stack.pop(); return this.render(); }
+      if (m.done && this.screen.kind === "server" && !this._csHouse(this.screen.id)) { this.d.toast(T("Desconectada."), 4000); this.stack.pop(); return this.render(); }
+      if (m.done && this.screen.kind === "server") { this.houseForm = null; this.d.toast(T("Guardado."), 2500); }
     }
-    if (["projects", "project", "inuse", "inushare", "inuseset", "server", "serveradd", "settings"].includes(this.screen.kind)) this._soft();
+    if (["projects", "project", "inuse", "inushare", "inuseset", "inusewhere", "server", "serveradd", "settings"].includes(this.screen.kind)) this._soft();
     if (m.casa) this.d.overview?.();
   };
 
@@ -98,7 +101,7 @@ export function installInUse(TeamView, k) {
   /** Por dónde va, o por qué no se pudo. */
   P._csJob = function (a) {
     if (running(a)) {
-      const at = ORDER[a.job.step] ?? 0, isPublish = (this._csWait?.get(a.slug) || "publish") === "publish";
+      const at = ORDER[a.job.step] ?? 0, isPublish = (this._csWait?.get(a.slug)?.action || "publish") === "publish";
       if (!isPublish) return h("p.tv-hint.iu-wait", h("span.iu-spin"), T("Un momento…"));
       const steps = h("ol.iu-steps", STEPS.map(([id, label], i) => h(`li${i < at ? ".is-done" : i === at ? ".is-now" : ""}`, h("span.iu-steps__i", i < at ? "✓" : ""), label)));
       return a.versions.length || a.kind === "sitio" ? steps : [steps, h("p.tv-hint", T("Empieza sin datos: los que cargaste para probar quedan en el taller."))];
@@ -118,6 +121,25 @@ export function installInUse(TeamView, k) {
 
   const state = (a) => (a.state === "apagada" ? T("Apagada") : a.state === "caida" ? T("Se cayó: vuelve sola en un momento") : T("Siempre prendida"));
 
+  /** La primera vez: con una sola casa va ahí; con varias, se elige. */
+  P._csPublish = function (slug) {
+    const up = this._casa.casas;
+    if (!up.length) return this.push({ kind: "inuseset", project: slug });
+    if (up.length === 1) return this._csDo(slug, "publish", { casa: up[0].id });
+    if (can("machine")) this._mcAsk();
+    this.push({ kind: "inusewhere", id: slug });
+  };
+  P.vInUseWhere = function (s) {
+    const c = this._casa, ms = this._machines || [];
+    if (!c) return { title: T("¿Dónde la dejamos?"), body: skeleton("cards", 2) };
+    return { title: T("¿Dónde la dejamos?"), sub: s.id, body: [h("p.tv-hint", T("Queda siempre prendida ahí, con sus datos. Para mudarla después hay que dejar de usarla y volver a ponerla.")),
+      h("div.tv-pick.tv-pick--col", c.casas.map((x) => {
+        const m = can("machine") ? ms.find((y) => y.id === (x.local ? "hmi" : x.id)) : null, n = c.apps.filter((a) => a.casa === x.id && a.versions.length).length;
+        return h("button.tv-option", { type: "button", disabled: !!x.error, on: { click: () => { this.stack.pop(); this._csDo(s.id, "publish", { casa: x.id }); } } }, h("b", this.houseName(x)),
+          h("small", x.error ? T("No responde") : [T`${n} en uso`, m && !m.error ? T`${gb(m.libre)} libres` : ""].filter(Boolean).join(" · ")));
+      }))] };
+  };
+
   /** En la ficha del proyecto. */
   P.inUseCard = function (slug, p) {
     const kind = p.preview?.kind;
@@ -125,10 +147,10 @@ export function installInUse(TeamView, k) {
     const c = this._cs();
     if (!c || (!c.connected && !can("casa_connect"))) return null;
     const a = this._csApp(slug);
-    if (c.connected && !a && c.error) return null;
+    if (!a && c.lost[slug]) return h("div.tv-card.iu-fail", h("p", T`Está en uso en ${this.houseName(this._csHouse(c.lost[slug]))}, que ahora no responde.`));
     if (!a) {
       if (!can("casa_do")) return null;
-      return h("div.tv-actions.iu-row", this.btn(h("span", { html: HOUSE }, T("Usar todos los días")), "", () => (c.connected ? this._csDo(slug, "publish") : this.push({ kind: "inuseset", project: slug })),
+      return h("div.tv-actions.iu-row", this.btn(h("span", { html: HOUSE }, T("Usar todos los días")), "", () => this._csPublish(slug),
         { title: T("Queda siempre prendida, con su dirección y sus propios datos") }));
     }
     const cur = a.versions.find((v) => v.n === a.current), last = p.history?.[0]?.hash;
@@ -161,13 +183,15 @@ export function installInUse(TeamView, k) {
       h("span.iu-tile__i", { style: `--h:${hue(a.slug)}` }, running(a) ? h("span.iu-spin") : [...a.name.trim()][0]?.toUpperCase() || "?"),
       h("span.iu-tile__n", a.name), off || a.state === "caida" ? h("small", off ? T("Apagada") : T("Vuelve en un momento")) : null);
     };
-    return [c.error ? h("div.tv-card.iu-fail", h("p", c.error)) : null,
+    const down = c.casas.filter((x) => x.error), several = c.casas.length > 1;
+    return [down.map((x) => h("div.tv-card.iu-fail", several ? h("p", h("b", this.houseName(x))) : null, h("p", x.error))),
       apps.length ? h("div.iu-tiles", apps.map(tile))
-        : c.error ? null : this.empty(T("Todavía no hay ninguna. Entrá a un proyecto que te guste y tocá «Usar todos los días».")),
+        : down.length ? null : this.empty(T("Todavía no hay ninguna. Entrá a un proyecto que te guste y tocá «Usar todos los días».")),
       lost.length ? this.section(T("Sin proyecto"), h("ul.iu-list", lost.map((a) => h("li", h("span", h("b", a.name), h("small", a.job?.error || T("Su proyecto ya no está en HMI."))),
         this.btn(T("Ajustes"), "tv-btn--sm", () => this.push({ kind: "inuse", id: a.slug })))))) : null,
       this.machineRow(),
-      can("casa_connect") ? h("button.tv-link.iu-where", { type: "button", on: { click: () => this.push({ kind: "server", id: "casa" }) } }, c.local ? T("Viven en esta máquina") : T`Viven en ${new URL(c.address).hostname}`) : null];
+      can("casa_connect") ? h("button.tv-link.iu-where", { type: "button", on: { click: () => (several ? this.d.openPage("servers") : this.push({ kind: "server", id: c.casas[0].id })) } },
+        several ? T`Viven en ${c.casas.length} servidores` : c.casas[0].local ? T("Viven en esta máquina") : T`Viven en ${this.houseName(c.casas[0])}`) : null];
   };
 
   // ------------------------------------------------------------ una aplicación
@@ -175,7 +199,7 @@ export function installInUse(TeamView, k) {
     if (!s.asked) { s.asked = true; this._csLog = null; this._cs(true); }
     const a = this._csApp(s.id), c = this._casa;
     if (!c) return { title: T("En uso"), body: skeleton("cards", 3) };
-    if (!a) return { title: T("En uso"), body: this.empty(c.error || T("Esa aplicación no está publicada.")) };
+    if (!a) return { title: T("En uso"), body: this.empty(c.lost[s.id] ? T`${this.houseName(this._csHouse(c.lost[s.id]))} no responde.` : T("Esa aplicación no está publicada.")) };
     const lead = can("casa_do"), off = a.state === "apagada", log = this._csLog?.slug === a.slug ? this._csLog.text : null;
     const cur = a.versions.find((v) => v.n === a.current), blocked = running(a);
     const people = !lead ? null : this.section(T("Quién entra"),
@@ -196,8 +220,14 @@ export function installInUse(TeamView, k) {
         h("p.tv-hint", T("Se hace una por día y una antes de cada cambio. Al volver a una, lo de ahora también queda guardado.")),
         lead ? this.btn(T("Hacer una copia ahora"), "tv-btn--sm", () => this._csDo(a.slug, "backup"), { disabled: blocked }) : null) : null) : null;
     return {
-      title: a.name, sub: cur ? T`Ajustes · ${state(a).toLowerCase()}` : T("Ajustes"),
-      body: [this._csJob(a) ? h("div.tv-card", this._csJob(a)) : null,
+      title: a.name, sub: [T("Ajustes"), cur ? state(a).toLowerCase() : "", c.casas.length > 1 ? this.houseName(this._csHouse(a.casa)) : ""].filter(Boolean).join(" · "),
+      body: [(a.also || []).map((id) => h("div.tv-card.iu-home", h("p", h("b", T`También está en ${this.houseName(this._csHouse(id))}`)), h("p.tv-hint", T("Es otra instalación, con sus propios datos. Acá se maneja una sola: conviene quitar la que no uses.")),
+        lead ? twice(this, T("Quitar la otra"), "tv-btn--sm", () => {
+          this.d.send({ type: "casa_do", slug: a.slug, action: "remove", casa: id });
+          this.d.toast(T("Quitándola. Se guarda una última copia de sus datos."), 4500);
+          setTimeout(() => this._cs(true), 5000);
+        }, { disabled: blocked }) : null)),
+        this._csJob(a) ? h("div.tv-card", this._csJob(a)) : null,
         people, versions,
         lead && cur ? this.section(T("Si algo anda mal"),
           log != null ? h("pre.tv-code.tv-code--log", log || T("No dijo nada todavía.")) : null,
@@ -289,7 +319,7 @@ export function installInUse(TeamView, k) {
   };
   /** En Actualizaciones: el sistema de cada máquina. */
   P.machineUpdates = function (m, several = false) {
-    const where = m.id === "casa" ? m.address : several ? "HMI" : "", title = where ? T`Sistema de ${where}` : T("Sistema de la máquina");
+    const where = m.id !== "hmi" ? m.name || m.address : several ? "HMI" : "", title = where ? T`Sistema de ${where}` : T("Sistema de la máquina");
     if (m.error) return this.section(title, h("div.tv-card.iu-fail", h("p", m.error)));
     const now = busy(m), n = m.pendientes, off = { disabled: now }, run = (order) => this._mcRun(m, order);
     return this.section(title, waiting(m),
@@ -306,33 +336,36 @@ export function installInUse(TeamView, k) {
         !m.apt ? null : m.automaticas ? h("p.tv-hint", T("✓ Las actualizaciones de seguridad del sistema se instalan solas.")) : h("div.iu-home", h("p", T("Las actualizaciones de seguridad no se instalan solas en esta máquina.")), this.btn(T("Que se instalen solas"), "tv-btn--sm", run("automaticas"), off))) : null);
   };
 
-  /** Dónde está conectada la casa, y soltarla. */
-  P.casaLink = function () {
-    const c = this._casa;
-    if (!c?.connected) return this.btn(T("Elegir dónde"), "tv-btn--primary", () => this.push({ kind: "inuseset" }));
-    return this.section(T("Conexión"), h("div.tv-card.iu-home", h("p", h("b", c.local ? T("En esta máquina") : host(c.address))), h("p.tv-hint", c.error || T("Conectada y funcionando.")),
-      twice(this, T("Desconectar"), "tv-btn--sm", () => this.d.send({ type: "casa_connect", forget: true })), h("p.tv-hint", T("Desconectarla no apaga nada: lo publicado sigue andando."))));
+  /** Cómo se llama esa casa, dónde está, y soltarla. */
+  P.casaLink = function (c) {
+    const st = (this.houseForm ??= { id: c.id, name: c.name });
+    if (st.id !== c.id) Object.assign(st, { id: c.id, name: c.name });
+    return this.section(T("Conexión"), h("div.tv-card.iu-home", h("p", h("b", c.local ? T("En la misma máquina que HMI") : host(c.address))), h("p.tv-hint", c.error || T("Conectada y funcionando.")),
+      field(T("Nombre"), h("input.tv-input", { value: st.name, maxLength: 40, placeholder: this.houseName({ ...c, name: "" }), autocomplete: "off", on: { input: (e) => { st.name = e.target.value; } } })),
+      h("div.tv-actions", this.btn(T("Guardar"), "tv-btn--sm", () => this.d.send({ type: "casa_connect", id: c.id, name: st.name })),
+        twice(this, T("Desconectar"), "tv-btn--sm", () => this.d.send({ type: "casa_connect", forget: true, id: c.id }))), h("p.tv-hint", T("Desconectarla no apaga nada: lo publicado sigue andando."))));
   };
 
   // ------------------------------------------------------------ dónde viven
   P.vInUseSetup = function (s) {
-    const c = this._casa, st = (this._csForm ??= { address: "", key: "" }), cmd = (x) => h("pre.tv-code.iu-cmd", h("code", x));
+    const c = this._casa, st = (this._csForm ??= { address: "", key: "", name: "" }), cmd = (x) => h("pre.tv-code.iu-cmd", h("code", x));
     const send = () => {
       if (!st.address.trim() || !st.key.trim()) return this.d.toast(T("Faltan la dirección y la clave."));
       this._csBusy = true;
-      this.d.send({ type: "casa_connect", address: st.address, key: st.key });
+      this.d.send({ type: "casa_connect", address: st.address, key: st.key, name: st.name });
       this.render();
     };
     return {
-      title: T("Dónde viven tus aplicaciones"),
+      title: c?.connected ? T("Servidor de aplicaciones") : T("Dónde viven tus aplicaciones"),
       body: [
-        c?.connected ? h("div.tv-card.iu-home", h("p", h("b", T`Hoy viven en ${c.local ? T("esta máquina") : host(c.address)}.`)), h("p.tv-hint", T("HMI maneja un solo lugar por vez. Si conectás otro, las que ya están siguen andando allá, pero dejás de verlas acá.")))
-          : h("p.tv-hint", T("HMI es el taller. Lo que te gusta y querés usar todos los días se muda a un lugar aparte, que sigue andando aunque HMI esté apagada o actualizándose.")),
-        this.section(T("En la misma máquina que HMI"), h("p.tv-hint", T("Lo más simple. En la carpeta de HMI, una sola vez:")), cmd(T("./hmictl casa instalar")), h("p.tv-hint", T("Se conecta sola."))),
+        h("p.tv-hint", c?.connected ? T`Hoy viven en: ${c.casas.map((x) => this.houseName(x)).join(", ")}. Si sumás otro lugar, al poner algo en uso elegís en cuál queda.`
+          : T("HMI es el taller. Lo que te gusta y querés usar todos los días se muda a un lugar aparte, que sigue andando aunque HMI esté apagada o actualizándose.")),
+        c?.casas.some((x) => x.local) ? null : this.section(T("En la misma máquina que HMI"), h("p.tv-hint", T("Lo más simple. En la carpeta de HMI, una sola vez:")), cmd(T("./hmictl casa instalar")), h("p.tv-hint", T("Se conecta sola."))),
         this.section(T("En otra máquina"), h("p.tv-hint", T("Una con Linux que quede siempre prendida; no necesita placa de video. Bajá HMI ahí y corré:")), cmd(T("./instalar --aplicaciones")),
           h("p.tv-hint", T("Al terminar muestra una dirección y una clave: escribilas acá.")),
           field(T("Dirección"), h("input.tv-input", { value: st.address, placeholder: "https://192.168.1.50:8490", autocomplete: "off", autocapitalize: "off", spellcheck: "false", inputmode: "url", on: { input: (e) => { st.address = e.target.value; } } })),
           field(T("Clave"), h("input.tv-input", { value: st.key, autocomplete: "off", autocapitalize: "off", spellcheck: "false", on: { input: (e) => { st.key = e.target.value; } } })),
+          field(T("Nombre"), h("input.tv-input", { value: st.name, maxLength: 40, placeholder: T("Opcional. Ej.: la del garaje"), autocomplete: "off", on: { input: (e) => { st.name = e.target.value; } } })),
           this.btn(this._csBusy ? T("Conectando…") : T("Conectar"), "tv-btn--primary", send, { disabled: !!this._csBusy })),
       ],
     };

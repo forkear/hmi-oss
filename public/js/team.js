@@ -644,7 +644,7 @@ export class TeamView {
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
       doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
-      inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), server: () => this.vServer(s), serveradd: () => this.vServerAdd(s), inushare: () => this.vInUseShare(s),
+      inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), inusewhere: () => this.vInUseWhere(s), server: () => this.vServer(s), serveradd: () => this.vServerAdd(s), inushare: () => this.vInUseShare(s),
       minutes: () => this.vMinutes(s), minute: () => this.vMinute(s),
     }[s.kind];
     const out = fn ? fn() : { title: T("Equipo"), body: [] };

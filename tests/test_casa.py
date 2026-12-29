@@ -127,16 +127,22 @@ def test_la_clave_no_viaja_si_no_es_la_casa(server):
     address, _, seen = server
     with pytest.raises(casa.CasaError):
         casa.connect(address, "s" * 43 + "." + "0" * 32)
-    assert not seen and not casa.load()
+    assert not seen and not casa.houses()
 
 
 def test_se_conecta_y_queda_guardada_en_privado(server):
     address, fp, seen = server
     casa.connect(address, "s" * 43 + "." + fp)
-    assert seen == ["Bearer " + "s" * 43] and casa.listing() == {"connected": True, "address": f"https://{address}", "local": False, "apps": []}
+    assert seen == ["Bearer " + "s" * 43] and casa.listing() == {"connected": True, "apps": [], "lost": {},
+                                                             "casas": [{"id": "casa", "name": "", "address": f"https://{address}", "local": False}]}
     assert (settings.data_dir / "casa.json").stat().st_mode & 0o777 == 0o600
-    casa.forget()
-    assert casa.listing() == {"connected": False, "apps": []}
+    casa.connect(address, "s" * 43 + "." + fp, "La del garaje")            # la misma otra vez: no se repite
+    assert [x["name"] for x in casa.listing()["casas"]] == ["La del garaje"]
+    casa.rename("casa", "Garaje")
+    casa.connect(address, "s" * 43 + "." + fp)
+    assert casa.houses()[0]["name"] == "Garaje"
+    casa.forget("casa")
+    assert casa.listing() == {"connected": False, "apps": [], "casas": [], "lost": {}}
 
 
 def test_la_clave_nueva_entra_sola_solo_si_es_la_misma_casa(server):
@@ -146,9 +152,9 @@ def test_la_clave_nueva_entra_sola_solo_si_es_la_misma_casa(server):
     casa.connect(address, "s" * 43 + "." + fp)
     with pytest.raises(casa.CasaError):
         casa.rekey("n" * 43 + "." + "0" * 32)            # la clave de otra casa
-    assert casa.load()["key"] == "s" * 43
+    assert casa.houses()[0]["key"] == "s" * 43
     casa.rekey("n" * 43 + "." + fp)
-    assert casa.load()["key"] == "n" * 43 and casa.load()["url"] == f"https://{address}" and seen[-1] == "Bearer " + "n" * 43
+    assert casa.houses()[0]["key"] == "n" * 43 and casa.houses()[0]["url"] == f"https://{address}" and seen[-1] == "Bearer " + "n" * 43
 
 
 def test_eliminar_un_proyecto_en_uso_avisa_y_limpia(home, monkeypatch):
@@ -161,7 +167,7 @@ def test_eliminar_un_proyecto_en_uso_avisa_y_limpia(home, monkeypatch):
         return {"apps": list(apps)}
     monkeypatch.setattr(casa, "_ask", ask)
     assert casa.purge("gastos", False, False) == "" and not pedidos           # sin casa conectada no hay nada que limpiar
-    monkeypatch.setattr(casa, "load", lambda: {"url": "https://x:8490"})
+    monkeypatch.setattr(casa, "houses", lambda: [{"id": "casa", "url": "https://x:8490"}])
     with pytest.raises(casa.CasaError, match="en uso"):
         casa.purge("gastos", False, False)                                   # sin haber visto el aviso, no
     assert apps
@@ -173,11 +179,11 @@ def test_si_la_casa_no_contesta_no_se_borra_lo_que_esta_en_uso(home, monkeypatch
     def ask(*a, **k):
         raise casa.CasaError("apagada")
     monkeypatch.setattr(casa, "_ask", ask)
-    monkeypatch.setattr(casa, "load", lambda: {"url": "https://x:8490"})
-    casa._known({"gastos"})
+    monkeypatch.setattr(casa, "houses", lambda: [{"id": "casa", "url": "https://x:8490"}])
+    casa._note("casa", {"gastos": True, "fallida": False})
     with pytest.raises(casa.CasaError, match="no se borró nada"):
         casa.purge("gastos", True, False)
-    assert casa.purge("nunca-publicado", True, False) == ""
+    assert casa.purge("nunca-publicado", True, False) == "" and casa.purge("fallida", True, False) == ""
 
 
 @pytest.mark.parametrize("a", ["http://192.168.1.5:8490", "https://u:p@x:8490", "", "https://x:99999", "ftp://x"])
@@ -192,9 +198,87 @@ def test_quien_puede():
     assert not users.allowed("lider", "casa_connect") and users.allowed("dueno", "casa_connect")
 
 
-def test_la_direccion_es_la_misma_con_la_que_se_entro(monkeypatch):
-    monkeypatch.setattr(casa, "load", lambda: {"url": f"https://{casa.LOCAL}:8490"})
-    assert casa._url({"puerto": 8471}, "192.168.1.9:8443") == "https://192.168.1.9:8471"
-    monkeypatch.setattr(casa, "load", lambda: {"url": "https://10.0.0.7:8490"})
-    assert casa._url({"puerto": 8471}, "hmi.lan") == "https://10.0.0.7:8471"
-    assert casa._url({"url": "https://app-x.lan"}, "hmi.lan") == "https://app-x.lan"
+def test_la_direccion_es_la_misma_con_la_que_se_entro():
+    here, there = {"url": f"https://{casa.LOCAL}:8490"}, {"url": "https://10.0.0.7:8490"}
+    assert casa._url({"puerto": 8471}, "192.168.1.9:8443", here) == "https://192.168.1.9:8471"
+    assert casa._url({"puerto": 8471}, "hmi.lan", there) == "https://10.0.0.7:8471"
+    assert casa._url({"url": "https://app-x.lan"}, "hmi.lan", here) == "https://app-x.lan"
+
+
+# ---------------------------------------------------------------- más de una casa
+
+def app(slug, n=1):
+    return {"slug": slug, "nombre": slug, "estado": "bien", "versiones": [{"n": i + 1, "version": "a", "cambio": "", "cuando": 1} for i in range(n)], "respaldos": []}
+
+
+@pytest.fixture
+def two(home, monkeypatch):
+    """Dos casas de mentira. `down`: las que no contestan. `asked`: a cuál se le pidió qué."""
+    casa._save([{"id": i, "url": f"https://{i}:8490", "key": "k", "cert": "c", "fp": i} for i in ("casa", "casa-2")])
+
+    class W:
+        apps, down, asked = {"casa": [], "casa-2": []}, set(), []
+
+    def ask(method, path, d, **k):
+        if d["id"] in W.down:
+            raise casa.CasaError("no responde")
+        if method == "POST":
+            W.asked.append((d["id"], path.removeprefix("/api/apps/")))
+            if path.endswith("/quitar"):
+                W.apps[d["id"]] = [a for a in W.apps[d["id"]] if a["slug"] != path.split("/")[3]]
+        return {"apps": list(W.apps[d["id"]]), "pase": "p", "puerto": 1, "maquina": {"libre": 1}}
+    monkeypatch.setattr(casa, "_ask", ask)
+    return W
+
+
+def test_cada_pedido_va_a_la_casa_donde_vive(two):
+    two.apps["casa"], two.apps["casa-2"] = [app("a")], [app("b")]
+    assert {a["slug"]: a["casa"] for a in casa.listing()["apps"]} == {"a": "casa", "b": "casa-2"}
+    casa.act("b", "off", {})
+    casa.act("a", "backup", {})
+    assert casa.open_url("b", "hmi.lan").startswith("https://casa-2:1/")
+    assert two.asked == [("casa-2", "b/apagar"), ("casa", "a/respaldar"), ("casa-2", "b/pase")]
+    with pytest.raises(casa.CasaError):
+        casa.act("nueva", "off", {})                     # no se adivina
+    casa.machine_do("casa-2", "mirar")
+    assert two.asked[-1][0] == "casa-2"
+
+
+def test_si_una_se_apaga_la_otra_sigue(two):
+    two.apps["casa"], two.apps["casa-2"] = [app("a")], [app("b")]
+    casa.listing()
+    two.down.add("casa-2")
+    x = casa.listing()
+    assert [a["slug"] for a in x["apps"]] == ["a"] and x["lost"] == {"b": "casa-2"} and [("error" in c) for c in x["casas"]] == [False, True]
+    with pytest.raises(casa.CasaError, match="no se borró nada"):
+        casa.purge("b", True, False)
+    assert casa.purge("a", True, False) == "used"
+
+
+def test_publicar_pide_elegir_y_no_la_duplica(two, home, monkeypatch):
+    project(home, "web", {"index.html": "<h1>x</h1>"})
+    with pytest.raises(casa.CasaError, match="Elegí"):
+        casa.publish("web")
+    casa.publish("web", "casa-2")
+    assert two.asked == [("casa-2", "web/version")] and casa._known()["web"] == ("casa-2", False)
+    two.apps["casa-2"] = [app("web")]
+    casa.listing()
+    casa.publish("web")                                  # la próxima ya sabe
+    assert two.asked[-1] == ("casa-2", "web/version")
+    with pytest.raises(casa.CasaError, match="Ya está en uso"):
+        casa.publish("web", "casa")
+
+
+def test_en_dos_a_la_vez_se_ve_una_y_se_limpian_las_dos(two):
+    two.apps["casa-2"] = [app("a")]
+    casa.listing()
+    two.apps["casa"] = [app("a", 3)]
+    x = casa.listing()["apps"]
+    assert len(x) == 1 and x[0]["casa"] == "casa-2" and x[0]["also"] == ["casa"]
+    assert casa.purge("a", True, False) == "used" and not two.apps["casa"] and not two.apps["casa-2"] and casa._known() == {}
+
+
+def test_lo_guardado_cuando_habia_una_sola_sigue_valiendo(home):
+    (settings.data_dir / "casa.json").write_text(json.dumps({"url": "https://x:8490", "key": "k", "cert": "c", "fp": "f"}))
+    (settings.data_dir / "casa-en-uso.json").write_text('["a"]')
+    assert [x["id"] for x in casa.houses()] == ["casa"] and casa._known() == {"a": ("casa", True)}

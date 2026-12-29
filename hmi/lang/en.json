@@ -1,4 +1,8 @@
 {
+ "Esa casa ya no está conectada.": "That applications' home is no longer connected.",
+ "la máquina de HMI": "HMI's machine",
+ "Ya está en uso en {0}. Para mudarla, primero dejá de usarla ahí.": "It's already in use on {0}. To move it, stop using it there first.",
+ "Elegí en qué servidor va a quedar.": "Choose which server it goes on.",
  "Carpeta de la HMI": "HMI folder",
  "{0}: no se puede escribir ({1})": "{0}: can't be written to ({1})",
  "Revisá que la carpeta sea de tu usuario (HMI_UID/HMI_GID en deploy/.env).": "Check that the folder belongs to your user (HMI_UID/HMI_GID in deploy/.env).",

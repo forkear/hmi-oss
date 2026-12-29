@@ -49,6 +49,9 @@ export function installConfig(TeamView, k) {
   /** Las máquinas, si el rol puede verlas. */
   P._mcMine = function () { return (can("machine") && this._machines) || []; };
 
+  /** Con una sola casa alcanza con «Aplicaciones»; con varias, cada una con su nombre. */
+  P.houseTitle = function (c) { return c.name || (this._casa.casas.length > 1 ? this.houseName(c) : T("Aplicaciones")); };
+
   // ------------------------------------------------------------ cómo está cada cosa
   /** Cada caja: { id, icon, name, sub, state: [texto, tono], bad: qué anda mal, meters }. */
   P.boxes = function () {
@@ -57,11 +60,12 @@ export function installConfig(TeamView, k) {
     out.push({ id: "hmi", icon: "hmi", name: "HMI", sub: T("Tus agentes y tus proyectos"), meters: sys?.meters() || [],
       state: !st ? null : st.kind === "bad" || low ? [T("Para revisar"), "bad"] : st.kind === "wait" ? [T("Atención"), "new"] : [T("Funciona"), "ok"],
       bad: st && st.kind !== "ok" ? st.title : low });
-    const c = this._casa;
-    if (c?.connected) {
-      const far = ms.find((m) => m.id === "casa"), n = c.apps.filter((a) => a.versions.length).length, down = c.apps.filter((a) => a.state === "caida").map((a) => a.name);
-      const wrong = c.error ? T("Las aplicaciones no responden") : down.length ? T`No arranca: ${down.join(", ")}` : far?.error || (far && this.machineLow(far)) ? T("La máquina de las aplicaciones necesita atención") : "";
-      out.push({ id: "casa", icon: "casa", name: T("Aplicaciones"), sub: [c.local ? T("En la misma máquina que HMI") : host(c.address), T`${n} en uso`].join(" · "),
+    const all = this._casa?.casas || [];
+    for (const c of all) {
+      const far = ms.find((m) => m.id === c.id), mine = this._casa.apps.filter((a) => a.casa === c.id), n = mine.filter((a) => a.versions.length).length, down = mine.filter((a) => a.state === "caida").map((a) => a.name);
+      const where = c.local ? T("En la misma máquina que HMI") : host(c.address), name = this.houseTitle(c);
+      const wrong = c.error ? (all.length > 1 ? T`${name} no responde` : T("Las aplicaciones no responden")) : down.length ? T`No arranca: ${down.join(", ")}` : far?.error || (far && this.machineLow(far)) ? T("La máquina de las aplicaciones necesita atención") : "";
+      out.push({ id: c.id, icon: "casa", name, sub: [name === T("Aplicaciones") || c.name ? where : T("Aplicaciones"), c.error ? "" : T`${n} en uso`].filter(Boolean).join(" · "),
         meters: far && !far.error ? this.machineMeters(far) : [], state: wrong ? [T("Para revisar"), "bad"] : [T("Funciona"), "ok"], bad: wrong });
     }
     for (const n of this.nodes || []) {
@@ -78,7 +82,7 @@ export function installConfig(TeamView, k) {
     if (v.update?.status === "hay") out.push("HMI");
     if (v.opencode?.new) out.push("OpenCode");
     if (v.hermes?.new) out.push("Hermes");
-    for (const m of this._mcMine()) if (!m.error && (m.pendientes || m.reiniciar)) out.push(m.id === "casa" ? T`el sistema de ${m.address}` : T("el sistema de la máquina"));
+    for (const m of this._mcMine()) if (!m.error && (m.pendientes || m.reiniciar)) out.push(m.id !== "hmi" ? T`el sistema de ${m.name || m.address}` : T("el sistema de la máquina"));
     return out;
   };
 
@@ -123,22 +127,23 @@ export function installConfig(TeamView, k) {
 
   P.vServer = function (s) {
     if (!s.asked) { s.asked = true; this.cfgAsk(); }
-    const box = this.d.system?.box || {}, ms = this._mcMine(), c = this._casa;
+    const box = this.d.system?.box || {}, ms = this._mcMine(), all = this._casa;
     if (s.id === "hmi") {
       const m = ms.find((x) => x.id === "hmi");
       return { title: "HMI", sub: T("Tus agentes y tus proyectos"), body: [box.hero, m ? this.machineCare(m) : null, box.care] };
     }
     if (s.id === "net") return { title: T("Modelos de internet"), body: [this.oc ? this._internet(this.oc) : skeleton("rows", 3)].flat() };
-    if (s.id === "casa") {
-      if (!c) return { title: T("Aplicaciones"), body: skeleton("cards", 2) };
-      const far = ms.find((x) => x.id === "casa"), apps = c.apps.filter((a) => a.versions.length);
-      return { title: T("Aplicaciones"), sub: c.connected ? (c.local ? T("En la misma máquina que HMI") : host(c.address)) : "", body: [
+    if (/^casa/.test(s.id)) {
+      const c = all?.casas.find((x) => x.id === s.id);
+      if (!c) return { title: T("Aplicaciones"), body: all ? this.empty(T("Ese servidor ya no está.")) : skeleton("cards", 2) };
+      const far = ms.find((x) => x.id === c.id), apps = all.apps.filter((a) => a.casa === c.id && a.versions.length);
+      return { title: this.houseTitle(c), sub: c.local ? T("En la misma máquina que HMI") : host(c.address), body: [
         c.error ? h("div.tv-card.iu-fail", h("p", c.error)) : null,
-        far ? this.machineCard(far) : null, far ? this.machineCare(far) : null,
+        far && !(far.error && c.error) ? this.machineCard(far) : null, far ? this.machineCare(far) : null,
         c.local ? grp("", tap("hmi", T("La máquina"), T("Es la de HMI: disco, memoria y reinicio están ahí"), () => this.push({ kind: "server", id: "hmi" }))) : null,
         apps.length ? grp(T`En uso · ${apps.length}`, apps.map((a) => tap("casa", a.name, a.state === "apagada" ? T("Apagada") : a.state === "caida" ? T("No arranca") : T("Siempre prendida"),
           () => (can("casa_do") ? this.push({ kind: "inuse", id: a.slug }) : this._csOpen(a.slug))))) : null,
-        can("casa_connect") ? this.casaLink() : null] };
+        can("casa_connect") ? this.casaLink(c) : null] };
     }
     const n = this.nodes?.find((x) => `node:${x.url}` === s.id);
     if (!n) return { title: T("Servidor"), body: this.nodes ? this.empty(T("Ese servidor ya no está.")) : skeleton("rows", 3) };
@@ -151,7 +156,7 @@ export function installConfig(TeamView, k) {
     const c = this._casa;
     return { title: T("Agregar un servidor"), body: [h("p.tv-hint", T("¿Para qué es?")), grp("",
       can("node_add") ? tap("chip", T("Para modelos"), T("Una computadora con llama.cpp, Ollama, LM Studio o similar"), () => { s.what = "models"; this.nodeForm = {}; this.render(); }) : null,
-      can("casa_connect") ? tap("casa", T("Para aplicaciones"), c?.connected ? T("Cambiar el lugar donde quedan andando") : T("Donde quedan andando las que usás todos los días"), () => this.push({ kind: "inuseset" })) : null)] };
+      can("casa_connect") ? tap("casa", T("Para aplicaciones"), c?.connected ? T("Sumar otra máquina donde queden andando") : T("Donde quedan andando las que usás todos los días"), () => this.push({ kind: "inuseset" })) : null)] };
   };
 
   // ------------------------------------------------------------ Agentes
