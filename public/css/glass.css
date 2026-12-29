@@ -39,6 +39,7 @@ body, .app, .tv, .page, .memview, .login, html[data-sub="sys"] #sys, .pulse[data
   background: linear-gradient(var(--veil), var(--veil)), var(--wall) 56% 50% / cover no-repeat, var(--bg);
 }
 .tv:not([data-root="1"]) { --veil: rgba(2, 6, 12, 0.76); }          /* adentro hay formularios y párrafos sueltos */
+.tv[data-cfg="1"] { --veil: rgba(2, 6, 12, 0.7); }
 .tv:has(> .tv-body > .pj) { --veil: rgba(2, 6, 12, 0.5); }
 .tv:has(.tv-chart, .org-perf) { --veil: rgba(2, 6, 12, 0.8); }          /* los gráficos se leen sin la imagen compitiendo */
 html[data-bg="nada"] :is(.tv, .memview, .login) { --veil: transparent; }
@@ -86,6 +87,8 @@ body.is-locked :is(.chat, .dock, .tabs, .term, .hud) { visibility: hidden; }
 /* la memoria adentro de Ajustes: sin las franjas de su cabecera */
 .cfg-mem .memview__head { background: none; }
 .memview__search { background: rgba(10, 21, 38, 0.8); border-color: var(--edge); }
+/* los botones sueltos sobre la imagen llevan su propio fondo oscuro */
+:is(.tv-body, .tv-sec, .tv-tabpanel) > .tv-btn:not(.tv-btn--add) { background-image: linear-gradient(rgba(5, 12, 24, 0.6), rgba(5, 12, 24, 0.6)); }
 .mt-card__ic { border-color: transparent; background: none; }
 .tv-chain { padding: 0; border: 0; }
 .pj__act, .org-lead .tv-kpi, .tv-kpi { border-color: rgba(150, 220, 255, 0.13); background: rgba(150, 220, 255, 0.06); }
