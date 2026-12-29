@@ -635,7 +635,7 @@ export class TeamView {
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
       doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
-      inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), machine: () => this.vMachine(s),
+      inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), machine: () => this.vMachine(s), inushare: () => this.vInUseShare(s),
       minutes: () => this.vMinutes(s), minute: () => this.vMinute(s),
     }[s.kind];
     const out = fn ? fn() : { title: T("Equipo"), body: [] };
@@ -1074,15 +1074,19 @@ export class TeamView {
     const archSec = this.section(archived ? T("Archivado") : T("Archivar"),
       h("p.tv-hint", archived ? T("Está en Archivados: no aparece entre los activos. Sus archivos siguen intactos.")
         : T("Lo saca de la lista de activos (para proyectos terminados o en pausa). No se borra nada.")),
+      !archived && this._csApp(slug)?.versions.length ? h("p.tv-hint", T("La aplicación sigue en uso.")) : null,
       this.btn(h("span", { html: `${svg("box")} ${archived ? T("Volver a activos") : T("Archivar proyecto")}` }), "tv-btn--wide", () => act(archived ? "unarchive" : "archive"), { disabled: !!busy }));
-    const confirm = this.prjConfirm === slug;
+    const confirm = this.prjConfirm === slug, inUse = this._csApp(slug)?.versions.length ? this._csApp(slug) : null;
     const delSec = h("section.tv-sec.tv-danger", h("h3.tv-label", T("Zona peligrosa")),
       confirm ? [
+        inUse ? h("div.iu-warnbox", h("b", T`${p.name || slug} está en uso.`),
+          h("p", inUse.kind === "sitio" ? T("Se va a apagar y nadie más va a poder abrirla. Se elimina junto con el proyecto.") : T("Se va a apagar y nadie más va a poder abrirla. Se eliminan también los datos que cargaste y sus copias.")),
+          inUse.kind === "sitio" ? null : h("label.tv-check", h("input", { type: "checkbox", checked: !!this._delKeep, on: { change: (e) => { this._delKeep = e.target.checked; } } }), T(" Guardar una última copia de los datos"))) : null,
         h("p", T`Se borra la carpeta ~/equipo/proyectos/${slug} entera: código, notas e historial de git. Sus tareas se archivan. No se puede deshacer${repo.url ? T(" (lo que ya se subió al repositorio remoto queda allá)") : ""}.`),
         h("div.tv-actions",
-          this.btn(busy === "delete" ? T("Eliminando…") : T("Sí, eliminar para siempre"), "tv-btn--danger", () => act("delete"), { disabled: !!busy }),
+          this.btn(busy === "delete" ? T("Eliminando…") : inUse ? T("Sí, apagarla y eliminar todo") : T("Sí, eliminar para siempre"), "tv-btn--danger", () => act("delete", { in_use: !!inUse, keep: !!this._delKeep }), { disabled: !!busy }),
           this.btn(T("Cancelar"), "", () => { this.prjConfirm = null; this.render(); }))]
-        : this.btn(h("span", { html: T`${svg("trash")} Eliminar proyecto` }), "tv-btn--danger tv-btn--wide", () => { this.prjConfirm = slug; this.render(); }));
+        : this.btn(h("span", { html: T`${svg("trash")} Eliminar proyecto` }), "tv-btn--danger tv-btn--wide", () => { this.prjConfirm = slug; this._delKeep = false; this._cs(true); this.render(); }));
     // Cuatro bloques plegados, cada uno con su resumen en una línea: se abre solo lo que se va a tocar.
     const r = p.rumbo || {};
     const flowSum = fl.review ? T`revisa ${display(this.person(fl.review) || { id: fl.review })}` : T("sin revisión");

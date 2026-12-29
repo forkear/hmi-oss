@@ -1,8 +1,8 @@
 /* ============================================================
    EN USO — lo que se dejó andando para todos los días (hmi/casa.py, casa/)
-   · En cada proyecto, una tarjeta: «Usar todos los días», y después abrirla, compartirla o ponerle lo nuevo.
-   · En Proyectos, la pestaña «En uso» con todas.
-   · La pantalla de cada una: quién entra, versiones, copias de los datos, apagarla y quitarla.
+   · En Proyectos, la pestaña «En uso» es para usarlas: cada una es un ícono, y tocarlo la abre. Nada más.
+   · Se manejan desde su proyecto, en una tarjeta: Abrir, Compartir (el código y el QR) y Ajustes (quién entra, versiones,
+     copias, apagarla y dejar de usarla).
    Mientras algo está en marcha se pregunta cada segundo y medio; si no, solo al abrir la pantalla.
    ============================================================ */
 
@@ -43,6 +43,7 @@ export function installInUse(TeamView, k) {
   P._csApp = function (slug) { return this._casa?.apps.find((a) => a.slug === slug) || null; };
   P._csDo = function (slug, action, extra = {}) {
     const a = this._csApp(slug);
+    if (["close", "remove"].includes(action)) this._csShare = null;          // esos códigos ya no sirven
     if (["publish", "back", "off", "on", "remove", "backup"].includes(action)) {
       const job = { step: "empezar", since: Date.now() / 1000, mine: true };
       if (a) a.job = job; else this._casa?.apps.push({ slug, name: slug, state: "nueva", versions: [], backups: [], devices: [], job });
@@ -63,7 +64,7 @@ export function installInUse(TeamView, k) {
         if (m.error || a?.job?.error || m.casa.error) continue;
         const name = a?.name || slug;
         this.d.toast({ publish: T`${name} ya está en uso.`, back: T`${name} volvió a esa versión.`, off: T`${name} se apagó.`, on: T`${name} está prendida.`,
-          backup: T("Copia guardada."), remove: T("La quité. Queda una última copia de sus datos.") }[action], 4500);
+          backup: T("Copia guardada."), remove: T("Ya no está en uso.") }[action], 4500);
         if (action === "remove" && this.screen.kind === "inuse" && this.screen.id === slug) { this.stack.pop(); this.render(); }
       }
       clearTimeout(this._csTimer);
@@ -82,7 +83,7 @@ export function installInUse(TeamView, k) {
       this._csBusy = false;
       if (m.done && this.screen.kind === "inuseset") { this.d.toast(m.casa.connected ? T("Conectada. Ya podés dejar aplicaciones andando.") : T("Desconectada."), 4000); this.stack.pop(); return this.render(); }
     }
-    if (["projects", "project", "inuse", "inuseset"].includes(this.screen.kind)) this._soft();
+    if (["projects", "project", "inuse", "inushare", "inuseset"].includes(this.screen.kind)) this._soft();
   };
 
   P._csOpen = function (slug) {
@@ -133,11 +134,11 @@ export function installInUse(TeamView, k) {
     return h(`div.tv-card.tv-pv.iu-card${a.state === "bien" ? ".is-on" : ""}`,
       h("div.tv-pv__head", h(`span.tv-pv__dot${a.state === "bien" ? ".is-on" : ""}`), h("b", T("En uso")), h("small", cur ? state(a) : "")),
       job,
-      !running(a) && cur ? h("div.tv-actions.tv-actions--wide",
+      !running(a) && cur ? h("div.tv-actions.iu-three",
         a.state !== "apagada" ? this.btn(h("span", { html: svg("ext") }, T("Abrir")), "tv-btn--primary", () => this._csOpen(slug)) : null,
-        fresh ? this.btn(T("Poner lo nuevo"), "", () => this._csDo(slug, "publish"), { needs: "casa_do" }) : null,
-        this.btn(T("Más"), "", () => this.push({ kind: "inuse", id: slug }))) : null,
-      !running(a) && fresh && !job ? h("p.tv-hint", T("El equipo hizo cambios que todavía no están en la que usás.")) : null,
+        a.state !== "apagada" ? this.btn(h("span", { html: SHARE }, T("Compartir")), "", () => this.push({ kind: "inushare", id: slug }), { needs: "casa_share" }) : null,
+        this.btn(h("span", { html: svg("gear") }, T("Ajustes")), "", () => this.push({ kind: "inuse", id: slug }), { needs: "casa_do" })) : null,
+      !running(a) && fresh && !job ? h("div.iu-fresh", h("p.tv-hint", T("El equipo hizo cambios que todavía no están en la que usás.")), this.btn(T("Poner lo nuevo"), "tv-btn--sm", () => this._csDo(slug, "publish"), { needs: "casa_do" })) : null,
       !running(a) && !cur && a.job?.error ? this.btn(T("Probar de nuevo"), "tv-btn--sm", () => this._csDo(slug, "publish"), { needs: "casa_do" }) : null);
   };
 
@@ -148,39 +149,37 @@ export function installInUse(TeamView, k) {
     if (!c) return [skeleton("cards", 3)];
     if (!c.connected) return [this.empty(T("Acá quedan las aplicaciones que usás todos los días: siempre prendidas, con su dirección fija y sus datos guardados. Falta decirle a HMI dónde van a vivir."),
       can("casa_connect") ? this.btn(T("Elegir dónde"), "tv-btn--primary", () => this.push({ kind: "inuseset" })) : null)];
-    const apps = c.apps.filter((a) => a.versions.length || a.job);
+    const apps = c.apps.filter((a) => a.versions.length), lost = can("casa_do") ? c.apps.filter((a) => !a.project && (a.versions.length || a.job)) : [];
+    const hue = (t) => [...t].reduce((n, x) => (n * 31 + x.codePointAt(0)) % 360, 7);
+    const tile = (a) => {
+      const off = a.state === "apagada";
+      return h(`button.iu-tile${off ? ".is-off" : ""}`, { type: "button", "aria-label": off ? T`${a.name}, apagada` : T`Abrir ${a.name}`,
+        on: { click: () => (off ? this.d.toast(T("Está apagada. Se prende desde su proyecto, en Ajustes."), 4500) : this._csOpen(a.slug)) } },
+      h("span.iu-tile__i", { style: `--h:${hue(a.slug)}` }, running(a) ? h("span.iu-spin") : [...a.name.trim()][0]?.toUpperCase() || "?"),
+      h("span.iu-tile__n", a.name), off || a.state === "caida" ? h("small", off ? T("Apagada") : T("Vuelve en un momento")) : null);
+    };
     return [c.error ? h("div.tv-card.iu-fail", h("p", c.error)) : null,
-      apps.length ? h("div.tv-list.tv-prjs", apps.map((a) => h("div.tv-prj.iu-app",
-        h("button.tv-prj__tap", { type: "button", on: { click: () => this.push({ kind: "inuse", id: a.slug }) } },
-          h("span.tv-prj__top", h(`span.tv-pv__dot${a.state === "bien" ? ".is-on" : ""}`), h("span.tv-prj__name", a.name),
-            running(a) ? h("span.tv-chip.tv-chip--run", T("en marcha")) : a.job?.error ? h("span.tv-chip.tv-chip--wait", T("no se pudo")) : null),
-          h("span.tv-prj__meta", a.versions[0] ? `${state(a)} · ${T`versión ${a.current}`}` : a.job?.error || "")),
-        a.versions.length && a.state !== "apagada" ? this.btn(T("Abrir"), "tv-btn--sm", () => this._csOpen(a.slug)) : null)))
+      apps.length ? h("div.iu-tiles", apps.map(tile))
         : c.error ? null : this.empty(T("Todavía no hay ninguna. Entrá a un proyecto que te guste y tocá «Usar todos los días».")),
+      lost.length ? this.section(T("Sin proyecto"), h("ul.iu-list", lost.map((a) => h("li", h("span", h("b", a.name), h("small", a.job?.error || T("Su proyecto ya no está en HMI."))),
+        this.btn(T("Ajustes"), "tv-btn--sm", () => this.push({ kind: "inuse", id: a.slug })))))) : null,
       this.machineRow(),
       can("casa_connect") ? h("button.tv-link.iu-where", { type: "button", on: { click: () => this.push({ kind: "inuseset" }) } }, c.local ? T("Viven en esta máquina") : T`Viven en ${new URL(c.address).hostname}`) : null];
   };
 
   // ------------------------------------------------------------ una aplicación
   P.vInUse = function (s) {
-    if (!s.asked) { s.asked = true; this._csShare = this._csLog = null; this._cs(true); }
+    if (!s.asked) { s.asked = true; this._csLog = null; this._cs(true); }
     const a = this._csApp(s.id), c = this._casa;
     if (!c) return { title: T("En uso"), body: skeleton("cards", 3) };
     if (!a) return { title: T("En uso"), body: this.empty(c.error || T("Esa aplicación no está publicada.")) };
-    const lead = can("casa_do"), off = a.state === "apagada", sh = this._csShare?.slug === a.slug ? this._csShare : null, log = this._csLog?.slug === a.slug ? this._csLog.text : null;
+    const lead = can("casa_do"), off = a.state === "apagada", log = this._csLog?.slug === a.slug ? this._csLog.text : null;
     const cur = a.versions.find((v) => v.n === a.current), blocked = running(a);
-    const copy = (text, done) => async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = done; } catch { this.d.toast(T("Seleccionala y copiala a mano.")); } };
     const people = !lead ? null : this.section(T("Quién entra"),
       h("div.tv-pick.tv-pick--col", [["pase", T("Con permiso"), T("Cada teléfono o computadora entra una vez con un enlace o un código, y queda.")],
         ["red", T("Cualquiera en tu red"), T("Sin pedir nada, a quien esté en tu wifi o tu VPN.")]].map(([id, label, desc]) => h("button.tv-option", { type: "button", "aria-pressed": String(a.access === id),
           on: { click: () => { if (a.access !== id) { a.access = id; this._csDo(a.slug, "access", { open: id === "red" }); } } } }, h("b", label), h("small", desc)))),
-      sh ? h("div.tv-card.iu-share",
-        sh.qr?.path ? h("div.iu-qr", { html: `<svg viewBox="-3 -3 ${sh.qr.size + 6} ${sh.qr.size + 6}" role="img" aria-label="QR"><path fill="#fff" d="M-3-3h${sh.qr.size + 6}v${sh.qr.size + 6}h-${sh.qr.size + 6}z"/><path d="${sh.qr.path}"/></svg>` }) : null,
-        h("p", T("Que lea este QR con la cámara, o pasale el enlace. Vale 24 horas.")),
-        h("div.tv-actions", navigator.share ? this.btn(T("Mandar el enlace"), "tv-btn--sm tv-btn--primary", () => navigator.share({ title: a.name, url: sh.link }).catch(() => {})) : null,
-          this.btn(T("Copiar el enlace"), "tv-btn--sm", copy(sh.link, T("¡Copiado!")))),
-        h("p.tv-hint", T("Si al guardarla como ícono vuelve a pedir permiso, el código es:"), " ", h("b.iu-code", sh.code)))
-        : a.access === "pase" ? this.btn(h("span", { html: SHARE }, T("Compartir con otro dispositivo")), "tv-btn--wide", () => this.d.send({ type: "casa_share", slug: a.slug })) : null,
+      a.access === "pase" && !off ? this.btn(h("span", { html: SHARE }, T("Compartir")), "tv-btn--wide", () => this.push({ kind: "inushare", id: a.slug }), { needs: "casa_share" }) : null,
       a.access === "pase" && a.devices.length ? h("details.tv-more", h("summary", a.devices.length === 1 ? T("1 dispositivo puede entrar") : T`${a.devices.length} dispositivos pueden entrar`),
         h("ul.iu-list", a.devices.slice(0, 30).map((d) => h("li", h("b", d.name), h("small", T`última vez ${ago(d.seen)}`)))),
         twice(this, T("Que todos vuelvan a pedir permiso"), "tv-btn--sm", () => this._csDo(a.slug, "close"))) : null);
@@ -194,18 +193,44 @@ export function installInUse(TeamView, k) {
         h("p.tv-hint", T("Se hace una por día y una antes de cada cambio. Al volver a una, lo de ahora también queda guardado.")),
         lead ? this.btn(T("Hacer una copia ahora"), "tv-btn--sm", () => this._csDo(a.slug, "backup"), { disabled: blocked }) : null) : null) : null;
     return {
-      title: a.name, sub: cur ? state(a) : T("En uso"),
+      title: a.name, sub: cur ? T`Ajustes · ${state(a).toLowerCase()}` : T("Ajustes"),
       body: [this._csJob(a) ? h("div.tv-card", this._csJob(a)) : null,
-        cur ? h("div.tv-actions.tv-actions--wide",
-          off ? null : this.btn(h("span", { html: svg("ext") }, T("Abrir")), "tv-btn--primary", () => this._csOpen(a.slug), { disabled: blocked }),
-          a.project ? this.btn(h("span", { html: svg("folder") }, T("Ir al proyecto")), "", () => this.push({ kind: "project", id: a.slug })) : null) : null,
-        cur ? h("p.tv-hint", T("Para tenerla a mano: abrila en el teléfono y, en el menú del navegador, «Agregar a inicio».")) : null,
         people, versions,
         lead && cur ? this.section(T("Si algo anda mal"),
-          a.kind === "web" ? (log != null ? h("pre.tv-code.tv-code--log", log || T("No dijo nada todavía.")) : this.btn(T("Ver qué dice el programa"), "tv-btn--sm", () => this._csDo(a.slug, "log"))) : null,
-          h("div.tv-actions", this.btn(h("span", { html: svg("power") }, off ? T("Prender") : T("Apagar")), "tv-btn--sm", () => this._csDo(a.slug, off ? "on" : "off"), { disabled: blocked }),
-            twice(this, T("Quitarla"), "tv-btn--sm", () => this._csDo(a.slug, "remove"), { disabled: blocked })),
-          h("p.tv-hint", T("Quitarla no borra el proyecto. Queda guardada una última copia de sus datos."))) : null],
+          log != null ? h("pre.tv-code.tv-code--log", log || T("No dijo nada todavía.")) : null,
+          h("div.tv-actions", a.kind === "web" && log == null ? this.btn(T("Ver qué dice el programa"), "tv-btn--sm", () => this._csDo(a.slug, "log")) : null,
+            this.btn(h("span", { html: svg("power") }, off ? T("Prender") : T("Apagar")), "tv-btn--sm", () => this._csDo(a.slug, off ? "on" : "off"), { disabled: blocked }))) : null,
+        lead && cur ? this.section(T("Dejar de usarla"),
+          h("p.tv-hint", [T("Se apaga y sale de «En uso»."), a.project ? T("El proyecto queda como está y lo podés seguir programando.") : "", a.kind === "web" ? T("Se guarda una última copia de sus datos, pero si la volvés a poner en uso empieza vacía.") : ""].filter(Boolean).join(" ")),
+          twice(this, T("Dejar de usarla"), "tv-btn--sm", () => this._csDo(a.slug, "remove"), { disabled: blocked })) : null],
+    };
+  };
+
+  // ------------------------------------------------------------ compartirla
+  P.vInUseShare = function (s) {
+    if (!s.asked) {
+      s.asked = true;
+      const old = this._csShare;                 // el que ya se pidió sigue valiendo: no hace falta otro cada vez que se entra
+      if (old?.slug !== s.id || old.until * 1000 < Date.now() + 3600e3) { this._csShare = null; this.d.send({ type: "casa_share", slug: s.id }); }
+    }
+    const a = this._csApp(s.id), sh = this._csShare?.slug === s.id ? this._csShare : null;
+    const copy = (text, done) => async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(text); b.textContent = done; } catch { this.d.toast(T("Seleccionala y copiala a mano.")); } };
+    if (!a || !sh) return { title: T("Compartir"), body: skeleton("cards", 2) };
+    const open = a.access === "red", link = open ? sh.url : sh.link;
+    return {
+      title: T("Compartir"), sub: a.name,
+      body: [
+        h("div.tv-card.iu-share",
+          h("p", T("En el otro dispositivo, abrí esta dirección:")), h("b.iu-addr", sh.url.replace("https://", "")),
+          open ? h("p.tv-hint", T("Entra cualquiera que esté en tu wifi o tu VPN, sin código."))
+            : [h("p", T("Código para entrar")), h("b.iu-code", sh.code), h("p.tv-hint", T("Se escribe una sola vez, dentro de las próximas 24 horas. Después ese dispositivo queda habilitado y no lo pide más."))]),
+        h("div.tv-card.iu-share",
+          sh.qr?.path ? h("div.iu-qr", { html: `<svg viewBox="-3 -3 ${sh.qr.size + 6} ${sh.qr.size + 6}" role="img" aria-label="QR"><path fill="#fff" d="M-3-3h${sh.qr.size + 6}v${sh.qr.size + 6}h-${sh.qr.size + 6}z"/><path d="${sh.qr.path}"/></svg>` }) : null,
+          h("p", T("O más fácil: que lea este QR con la cámara, y entra directo.")),
+          h("div.tv-actions", navigator.share ? this.btn(T("Mandar el enlace"), "tv-btn--sm tv-btn--primary", () => navigator.share({ title: a.name, url: link }).catch(() => {})) : null,
+            this.btn(T("Copiar el enlace"), "tv-btn--sm", copy(link, T("¡Copiado!"))))),
+        h("p.tv-hint", T("Para tenerla a mano: abrila en el teléfono y, en el menú del navegador, «Agregar a inicio»."), " ", open ? "" : T("El ícono puede pedir el código una vez más.")),
+      ],
     };
   };
 

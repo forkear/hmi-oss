@@ -151,6 +151,35 @@ def test_la_clave_nueva_entra_sola_solo_si_es_la_misma_casa(server):
     assert casa.load()["key"] == "n" * 43 and casa.load()["url"] == f"https://{address}" and seen[-1] == "Bearer " + "n" * 43
 
 
+def test_eliminar_un_proyecto_en_uso_avisa_y_limpia(home, monkeypatch):
+    pedidos, apps = [], [{"slug": "gastos", "versiones": [{"n": 1}]}]
+
+    def ask(method, path, d=None, **k):
+        pedidos.append((path, k.get("json")))
+        if path.endswith("/quitar"):
+            apps.clear()
+        return {"apps": list(apps)}
+    monkeypatch.setattr(casa, "_ask", ask)
+    assert casa.purge("gastos", False, False) == "" and not pedidos           # sin casa conectada no hay nada que limpiar
+    monkeypatch.setattr(casa, "load", lambda: {"url": "https://x:8490"})
+    with pytest.raises(casa.CasaError, match="en uso"):
+        casa.purge("gastos", False, False)                                   # sin haber visto el aviso, no
+    assert apps
+    assert casa.purge("gastos", True, True) == "used" and ("/api/apps/gastos/quitar", {"copias": "ultima"}) in pedidos
+    assert casa.purge("otro", False, False) == ""
+
+
+def test_si_la_casa_no_contesta_no_se_borra_lo_que_esta_en_uso(home, monkeypatch):
+    def ask(*a, **k):
+        raise casa.CasaError("apagada")
+    monkeypatch.setattr(casa, "_ask", ask)
+    monkeypatch.setattr(casa, "load", lambda: {"url": "https://x:8490"})
+    casa._known({"gastos"})
+    with pytest.raises(casa.CasaError, match="no se borró nada"):
+        casa.purge("gastos", True, False)
+    assert casa.purge("nunca-publicado", True, False) == ""
+
+
 @pytest.mark.parametrize("a", ["http://192.168.1.5:8490", "https://u:p@x:8490", "", "https://x:99999", "ftp://x"])
 def test_direcciones_que_no_van(a):
     with pytest.raises(casa.CasaError):

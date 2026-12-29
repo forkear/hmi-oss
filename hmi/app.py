@@ -1084,6 +1084,10 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
             busy = [t for t in mine if t["status"] in ("running", "claimed")]
             if busy:
                 raise team_actions.TeamError(T("hay {0} tarea(s) trabajando en este proyecto: esperá a que terminen", len(busy)))
+            try:                                # primero lo que está en uso: si no se puede quitar, el proyecto queda
+                used = await asyncio.to_thread(casa.purge, slug, bool(msg.get("in_use")), bool(msg.get("keep")))
+            except casa.CasaError as e:
+                raise team_actions.TeamError(str(e)) from None
             await preview.runner.stop(slug)
             await terminal.close_project(slug)
             name = projects.name_of(slug)
@@ -1095,7 +1099,7 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
                         await team_actions.run_hermes("kanban", "archive", t["id"])
                     except team_actions.TeamError:
                         log.warning("equipo: no pude archivar %s", t["id"])
-            extra = [T("{0} tareas archivadas", len(mine)) if mine else "", T("{0} recuerdos borrados de la memoria de {1}", forgot, identity.main_label()) if forgot else ""]
+            extra = [T("se quitó de «En uso»") if used else "", T("{0} tareas archivadas", len(mine)) if mine else "", T("{0} recuerdos borrados de la memoria de {1}", forgot, identity.main_label()) if forgot else ""]
             extra = ", ".join(x for x in extra if x)
             return T("Proyecto eliminado{0}.", f" ({extra})" if extra else "")
         if action == "rename":

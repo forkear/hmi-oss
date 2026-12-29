@@ -120,7 +120,9 @@ class Pases:
     def compartir(self, slug: str) -> dict:
         """Para otra persona u otro teléfono: un enlace y un código de 8 números, por 24 horas."""
         t, c, vence = secrets.token_urlsafe(24), f"{secrets.randbelow(10**8):08d}", time.time() + 86400
-        self.d["codigos"] = {h: x for h, x in self.d["codigos"].items() if x["slug"] != slug}      # uno por aplicación
+        # los cinco últimos de cada aplicación: pedir otro no le corta el paso a quien todavía no usó el suyo
+        for h, _ in sorted(((h, x["vence"]) for h, x in self.d["codigos"].items() if x["slug"] == slug), key=lambda x: -x[1])[4:]:
+            del self.d["codigos"][h]
         self.d["pases"][huella(t)] = {"slug": slug, "vence": vence, "usos": 20}
         self.d["codigos"][huella(f"{slug}:{c}")] = {"slug": slug, "vence": vence}
         self.guardar()
@@ -355,7 +357,7 @@ async def api(request: Request) -> Response:
         return _r({"ok": True, **_direccion(a), **({"pase": pases.abrir(slug)} if que == "pase" else pases.compartir(slug))})
     if que not in ("volver", "quitar", "apagar", "prender", "respaldar", "acceso", "registro", "visto"):
         return JSONResponse({"ok": False, "error": "pedido"}, 404)
-    d = await encargado(op=que, slug=slug, **{k: cuerpo.get(k) for k in ("n", "datos", "acceso") if k in cuerpo})
+    d = await encargado(op=que, slug=slug, **{k: cuerpo.get(k) for k in ("n", "datos", "acceso", "copias") if k in cuerpo})
     if que == "quitar" and d.get("ok"):
         pases.cerrar(slug)
     return _r(d)
@@ -401,8 +403,8 @@ def pagina(titulo: str, texto: str, status: int, extra: str = "") -> HTMLRespons
 
 
 def pedir_codigo(app: dict, error: str = "", status: int = 401) -> HTMLResponse:
-    return pagina(app["nombre"], error or L("Para entrar desde este dispositivo, abrila desde HMI o escribí el código que te pasaron.",
-                                            "To get in from this device, open it from HMI or type the code you were given."), status,
+    return pagina(app["nombre"], error or L("Escribí el código de 8 números, una sola vez en este dispositivo. Está en HMI: entrá al proyecto y tocá Compartir. Si no usás HMI, pedíselo a quien te pasó esta dirección.",
+                                            "Type the 8-digit code, just once on this device. It's in HMI: open the project and tap Share. If you don't use HMI, ask whoever gave you this address."), status,
                   "<form method=post action='/.casa/entrar'><input name=codigo inputmode=numeric autocomplete=one-time-code maxlength=9 required "
                   f"aria-label='{L('Código', 'Code')}'><button>{L('Entrar', 'Enter')}</button></form>")
 

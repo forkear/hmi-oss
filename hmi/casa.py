@@ -89,6 +89,22 @@ def _save(d: dict) -> None:
 
 def forget() -> None:
     _path().unlink(missing_ok=True)
+    _known_path().unlink(missing_ok=True)
+
+
+def _known_path() -> Path:
+    return settings.data_dir / "casa-en-uso.json"
+
+
+def _known(slugs: set[str] | None = None) -> set[str]:
+    """Las que estaban en uso la última vez que la casa contestó: para no borrar un proyecto en uso si ahora no contesta."""
+    try:
+        old = {str(x) for x in json.loads(_known_path().read_text())}
+    except (OSError, ValueError, TypeError):
+        old = set()
+    if slugs is not None and slugs != old:
+        _known_path().write_text(json.dumps(sorted(slugs)))
+    return old if slugs is None else slugs
 
 
 def _address(text: str) -> tuple[str, int]:
@@ -337,6 +353,7 @@ def listing() -> dict:
         apps = _ask("GET", "/api/apps", d, timeout=8)["apps"]
     except CasaError as e:
         return {**out, "error": str(e), "apps": []}
+    _known({a["slug"] for a in apps if a["versiones"]})
     out["apps"] = [{"slug": a["slug"], "name": a["nombre"], "state": a["estado"], "access": a.get("acceso"), "kind": a.get("tipo"), "current": a.get("actual"),
                     "versions": [{"n": v["n"], "hash": v["version"], "subject": v["cambio"], "at": v["cuando"]} for v in a["versiones"]],
                     "backups": [{"id": b["id"], "why": b["motivo"], "at": b["cuando"], "bytes": b["bytes"], "version": b["version"]} for b in a["respaldos"]],
@@ -365,6 +382,39 @@ def share(slug: str, seen_from: str) -> dict:
     base = _url(r, seen_from)
     link = f"{base}/?casa_pase={r['pase']}"
     return {"url": base, "link": link, "code": f"{r['codigo'][:4]} {r['codigo'][4:]}", "until": r["vence"], "qr": twofactor.qr(link)}
+
+
+def purge(slug: str, aware: bool, keep: bool) -> str:
+    """Antes de eliminar un proyecto: apaga y borra lo suyo en la casa, y espera a que esté hecho. Devuelve qué pasó, para contarlo.
+
+    `aware`: la persona vio el aviso de que está en uso. `keep`: dejar una última copia de los datos."""
+    if not load():
+        return ""
+    try:
+        app = next((a for a in _ask("GET", "/api/apps", timeout=8)["apps"] if a["slug"] == slug), None)
+    except CasaError:
+        if slug in _known():
+            raise CasaError(T("Está en uso, y la casa de las aplicaciones no responde: no se borró nada. Probá cuando esté prendida.")) from None
+        return ""
+    used = bool(app and app["versiones"])
+    if used and not aware:
+        raise CasaError(T("Está en uso: no se borró nada. Volvé a tocar Eliminar para ver el aviso completo."))
+    try:
+        _ask("POST", f"/api/apps/{slug}/quitar", json={"copias": "ultima" if keep else "ninguna"}, timeout=60)
+    except CasaError:
+        if used:
+            raise
+        return ""                               # no estaba en uso: lo único que podía haber son copias viejas
+    end = time.monotonic() + 600
+    while time.monotonic() < end:
+        app = next((a for a in _ask("GET", "/api/apps", timeout=20)["apps"] if a["slug"] == slug), None)
+        if not app or not app.get("trabajo") and not app["versiones"]:
+            _known(_known() - {slug})
+            return "used" if used else ""
+        if why := (app.get("trabajo") or {}).get("error"):
+            raise CasaError(T("No se pudo quitar la aplicación, así que no se borró nada: {0}", message(why)))
+        time.sleep(0.5)
+    raise CasaError(T("Quitar la aplicación tarda demasiado: el proyecto no se borró. Probá de nuevo en unos minutos."))
 
 
 ACTIONS = {"off": "apagar", "on": "prender", "remove": "quitar", "backup": "respaldar", "close": "cerrar", "seen": "visto"}

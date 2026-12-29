@@ -554,7 +554,8 @@ def _app(slug: str) -> App:
     return app
 
 
-def _desarmar(app: App) -> None:
+def _desarmar(app: App, a_fondo: bool = False) -> None:
+    """`a_fondo`: si la base no se pudo borrar, avisa y deja la ficha, para poder intentarlo de nuevo."""
     for x in ("", "-prueba", "-preparar"):
         docker("rm", "-f", contenedor(app.slug) + x)
     red = contenedor(app.slug)
@@ -562,21 +563,39 @@ def _desarmar(app: App) -> None:
         docker("network", "disconnect", "-f", red, quien)
     docker("network", "rm", red)
     if any(v["ficha"].get("base") for v in app.d.get("versiones", [])):
-        with contextlib.suppress(Falla):
+        try:
             borrar_base(base_de(app.slug))
             psql(f"DROP ROLE IF EXISTS {base_de(app.slug)};")
+        except Falla:
+            if a_fondo:
+                raise
     borrar(app.dir)
     borrar(HOME / "sitios" / app.slug)
 
 
-def quitar(slug: str) -> None:
-    """La saca de la casa. Queda una última copia de los datos en respaldos/."""
-    app = _app(slug)
-    v = app.version()
-    if v and v["ficha"]["tipo"] == "web":
-        docker("stop", "-t", "10", contenedor(slug), timeout=40)
-        respaldar(app, "final")
-    _desarmar(app)
+def quitar(slug: str, copias: str = "todas") -> None:
+    """La saca de la casa. De sus copias quedan todas y una última de ahora; solo esa (`ultima`); o nada (`ninguna`).
+    Las dos últimas son para cuando se elimina el proyecto: ahí también se limpia lo que quedó de una que ya se había quitado."""
+    app, final = App(slug), ""
+    if app.existe:
+        v = app.version()
+        if v and v["ficha"]["tipo"] == "web":
+            docker("stop", "-t", "10", contenedor(slug), timeout=40)
+            if copias != "ninguna":
+                final = respaldar(app, "final")
+        _desarmar(app, copias != "todas")
+    elif copias == "todas":
+        raise Falla("no_existe")
+    raiz = HOME / "respaldos" / app.slug
+    if copias == "todas" or not raiz.is_dir():
+        return
+    if copias == "ultima" and not final:
+        final = max((p.name for p in raiz.iterdir() if not p.name.startswith(".")), default="")
+    for p in list(raiz.iterdir()):
+        if p.name != final:
+            borrar(p)
+    if not final:
+        borrar(raiz)
 
 
 def apagar(slug: str, si: bool) -> None:
@@ -758,8 +777,12 @@ def atender(p: dict) -> dict:
     elif op == "volver":
         trabajar(slug, volver, slug, int(p.get("n") or 0), str(p.get("datos") or ""))
     elif op == "quitar":
-        _app(slug)
-        trabajar(slug, _con_paso(quitar), slug)
+        copias = str(p.get("copias") or "todas")
+        if copias not in ("todas", "ultima", "ninguna"):
+            raise Falla("pedido")
+        if copias == "todas":
+            _app(slug)
+        trabajar(slug, _con_paso(quitar), slug, copias)
     elif op in ("apagar", "prender"):
         trabajar(slug, _con_paso(apagar), slug, op == "apagar")
     elif op == "respaldar":

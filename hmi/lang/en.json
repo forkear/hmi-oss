@@ -1249,5 +1249,10 @@
  "Todavía no hay una casa conectada.": "There's no applications' home connected yet.",
  "Ya hay algo en marcha con esa aplicación.": "Something is already in progress with that application.",
  "En esa máquina falta el servicio que la cuida: corré ahí sudo deploy/instalar-servidor.sh": "That machine is missing the service that looks after it: run sudo deploy/instalar-servidor.sh there",
- "La máquina ya está con otro pedido.": "The machine is already busy with another request."
+ "La máquina ya está con otro pedido.": "The machine is already busy with another request.",
+ "Está en uso, y la casa de las aplicaciones no responde: no se borró nada. Probá cuando esté prendida.": "It's in use, and the applications' home isn't responding: nothing was deleted. Try again when it's on.",
+ "Está en uso: no se borró nada. Volvé a tocar Eliminar para ver el aviso completo.": "It's in use: nothing was deleted. Tap Delete again to see the full warning.",
+ "No se pudo quitar la aplicación, así que no se borró nada: {0}": "The application couldn't be removed, so nothing was deleted: {0}",
+ "Quitar la aplicación tarda demasiado: el proyecto no se borró. Probá de nuevo en unos minutos.": "Removing the application is taking too long: the project wasn't deleted. Try again in a few minutes.",
+ "se quitó de «En uso»": "removed from “In use”"
 }
