@@ -108,9 +108,10 @@ def same_model(a: str, b: str) -> bool:
 
 
 def reachable(url: str) -> bool | None:
-    """¿Los contenedores de trabajo llegan a ese servidor? Los de la red local, solo si estaban al instalar o
-    actualizar (HMI_MODEL_HOSTS, lo escribe ./instalar). None = no se sabe."""
-    allowed = os.environ.get("HMI_MODEL_HOSTS", "").split()
+    """¿Los contenedores de trabajo llegan a ese servidor? Los de la red local, solo si están en la lista del proxy: los que
+    había al instalar (HMI_MODEL_HOSTS) y los que se sumaron desde la app (model_access.py). None = no se sabe."""
+    from . import model_access
+    allowed = os.environ.get("HMI_MODEL_HOSTS", "").split() + model_access.listed()
     p = urlparse(url)
     if not allowed or not p.hostname:
         return None
@@ -358,6 +359,8 @@ def _discovered() -> list[Node]:
         try:
             m = yamlfile.load(home / "config.yaml").get("model") or {}
         except (OSError, yaml.YAMLError):
+            continue
+        if m.get("default") == "modelo" and "//modelo:" in str(m.get("base_url")):      # instalada sin elegir modelo (main_model.NONE)
             continue
         if str(m.get("base_url") or "").startswith("http"):
             try:

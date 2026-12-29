@@ -139,7 +139,8 @@ class UserStore:
         except UserError:
             return None
         return {"username": username, "name": u.get("name") or username, "role": u.get("role", "observador"),
-                "lang": u.get("lang") or "", "ui_lang": u.get("ui_lang") or ""} if u else None
+                "lang": u.get("lang") or "", "ui_lang": u.get("ui_lang") or "",
+                **({"temporary": True} if u.get("temporary") else {})} if u else None
 
     def listing(self) -> list[dict]:
         return [{"username": k, "name": v.get("name") or k, "role": v.get("role"), "role_label": ROLES.get(v.get("role"), "?"),
@@ -180,7 +181,15 @@ class UserStore:
         if username not in data:
             raise UserError(T("no existe ese usuario"))
         data[username].update(self._hash(password))
+        data[username].pop("temporary", None)
         self._save(data)
+
+    def mark_temporary(self, username: str) -> None:
+        """La puso el instalador y se vio en la pantalla de la máquina: la app pide cambiarla."""
+        with self._lock:
+            data = self._load()
+            data[username]["temporary"] = True
+            self._save(data)
 
     def set_lang(self, username: str, lang: str, key: str = "lang") -> None:
         """En qué idioma habla ("" = el de la instalación, "auto" = detectarlo); con key="ui_lang", en cuál ve la app."""

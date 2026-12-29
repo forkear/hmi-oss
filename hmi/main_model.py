@@ -20,6 +20,10 @@ log = logging.getLogger("hmi.main_model")
 MIN_CONTEXT = 64_000            # Hermes no arranca una charla con menos
 
 
+LOCAL_URL = "http://modelo:8080/v1"      # el que HMI puede poner en esta misma máquina (deploy/modelo.sh)
+NONE = "modelo"                          # lo que queda escrito cuando se instala sin elegir ninguno
+
+
 class MainModelError(Exception):
     pass
 
@@ -30,6 +34,29 @@ def current() -> dict:
         return {"url": nodes.norm_url(m.get("url") or ""), "model": m.get("model") or ""}
     except nodes.NodeError:
         return {"url": "", "model": m.get("model") or ""}
+
+
+def missing() -> bool:
+    """¿Todavía no se eligió ninguno? (instalada sin servidor de modelos)"""
+    try:
+        cfg = yaml.safe_load((settings.hermes_home / "config.yaml").read_text())
+    except (OSError, yaml.YAMLError):
+        return False                         # no se pudo leer: no se sabe, y no hay que cambiar nada
+    return isinstance(cfg, dict) and str((cfg.get("model") or {}).get("default") or NONE) == NONE
+
+
+def pick(found: list[nodes.Node]) -> tuple[list[tuple[nodes.Node, str]], str]:
+    """Los que servirían para empezar, el de más contexto primero, y si no hay ninguno por qué no."""
+    good, why = [], ""
+    for n in found:
+        for m in n.models if n.ok else ():
+            bad = unfit(n, m)
+            if bad:
+                why = why or T("{0}: {1}", nodes.short_model(m), bad)
+            else:
+                good.append((n, m))
+    good.sort(key=lambda x: -((x[0].info.get(x[1]) or {}).get("context") or x[0].context or 0))
+    return good, "" if good else why
 
 
 def unfit(node: nodes.Node, model: str) -> str:

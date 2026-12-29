@@ -8,7 +8,8 @@
 # 3. Abre el asistente con menús (nombre del agente, servidor de modelos, certificado, contraseña).
 # 4. Arranca el stack y corre ./hmictl doctor.
 #
-# No instala ni configura servidores de modelos: la HMI se conecta al que ya tengas (http://IP:puerto/v1).
+# La HMI se conecta al servidor de modelos que ya tengas (http://IP:puerto/v1). Si esta máquina tiene una placa que alcance,
+# también puede bajar uno: ./hmictl modelo instalar, o desde la app.
 # In English: ./install (the same installer; every option works in both languages).
 # Opciones: --carpeta DIR (HMI_HOME; por defecto la ya instalada o ~/hmi)  --puerto N (ídem, 8443)  --si (no preguntar)
 #           --idioma es|en (--lang)
@@ -168,7 +169,7 @@ fi
 
 # ---------------------------------------------------------------- 2. carpeta e imágenes
 paso "$(L "Carpeta de la HMI" "HMI folder")"
-mkdir -p "$HMI_HOME" "$HMI_HOME/importar"
+mkdir -p "$HMI_HOME" "$HMI_HOME/importar" "$HMI_HOME/sandbox/proxy"
 chmod go-rwx "$HMI_HOME"          # charlas, claves y proyectos: solo para tu usuario
 HMI_HOME="$(cd "$HMI_HOME" && pwd)"
 ok "$HMI_HOME"
@@ -234,6 +235,7 @@ if [ "$OS" = Linux ] && [ "${HMI_ACTUALIZADOR:-}" != 1 ] && command -v systemctl
   aviso "$(L "Para ver y actualizar esta máquina desde la app falta un servicio (instala las actualizaciones del sistema y reinicia, solo si lo pedís)." "To see and update this machine from the app, it needs a service (it installs system updates and restarts, only when you ask).")"
   ( correr $SUDO deploy/instalar-servidor.sh ) || aviso "$(L "sin el servicio, la app solo muestra el disco y la memoria. Más tarde: sudo deploy/instalar-servidor.sh" "without the service, the app only shows disk and memory. Later: sudo deploy/instalar-servidor.sh")"
 fi
+deploy/modelo.sh mirar || true            # si la placa de esta máquina alcanza para un modelo, la app lo ofrece
 # Opcional: detrás de tu nginx, con tu dominio y tu certificado (en vez del certificado propio de la HMI)
 if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
   ok "$(L "detrás de nginx (ya configurado)" "behind nginx (already configured)")"

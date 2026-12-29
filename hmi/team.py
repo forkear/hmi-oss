@@ -702,6 +702,20 @@ async def add_server(name: str, url: str, key: str = "", models: list[str] | Non
 from .nodes import NOT_CHAT as _NOT_CHAT, short_model          # noqa: E402 — modelos que no conversan: no programan
 
 
+async def code_with(url: str, model: str) -> None:
+    """El modelo predeterminado para programar, si todavía no hay uno: el de ese servidor."""
+    cfg = json.loads(opencode_path().read_text())
+    if cfg.get("model"):
+        return
+    from .nodes import norm_url
+    global _models_cache
+    _models_cache = (0.0, [])
+    for pid, p in (cfg.get("provider") or {}).items():
+        if norm_url(str(((p or {}).get("options") or {}).get("baseURL") or "http://x")) == url:
+            await set_opencode_model(f"{pid}/{model.rsplit('/', 1)[-1]}")
+            return
+
+
 def _model_ok(m: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9._:@+-]{1,120}", m or "")) and not _NOT_CHAT.search(m)
 

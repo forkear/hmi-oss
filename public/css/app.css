@@ -1246,6 +1246,11 @@ html[data-vp-short] { --safe-bottom: 0px; }
 .team-req__title { margin: 0 0 6px; font-weight: 700; color: var(--yel); font-size: 15px; }
 .team-req--baja .team-req__title { color: var(--mag-2); }
 .team-req__desc { margin: 0 0 6px; color: var(--muted); font-size: 14px; }
+#setupCards { max-height: 70%; padding-bottom: 20px; }
+.setup-bar { display: block; width: 100%; height: 6px; margin: 2px 0 10px; border: 0; border-radius: 3px; overflow: hidden; accent-color: var(--yel); background: var(--line); }
+.setup-bar::-webkit-progress-bar { background: var(--line); }
+.setup-bar::-webkit-progress-value { background: var(--yel); transition: width 1s linear; }
+.setup-bar::-moz-progress-bar { background: var(--yel); }
 .team-req__more { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
 .team-req__more summary { cursor: pointer; color: var(--cyan); }
 .team-req__more p { white-space: pre-wrap; margin: 6px 0 0; }

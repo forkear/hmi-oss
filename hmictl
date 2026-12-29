@@ -13,7 +13,7 @@ en_castellano() {
     help|-h|--help) echo ayuda ;;   status) echo estado ;;        start) echo arrancar ;;     stop) echo parar ;;
     restart) echo reiniciar ;;      update|upgrade) echo actualizar ;; rollback) echo volver ;; versions) echo versiones ;;
     backup) echo respaldar ;;       backups) echo respaldos ;;    restore) echo restaurar ;;  clean) echo limpiar ;;
-    password|contraseña) echo contrasena ;;  import-from) echo importar-desde ;;  two-factor|2fa) echo doble-factor ;;  apps) echo casa ;;  *) echo "$1" ;;
+    password|contraseña) echo contrasena ;;  import-from) echo importar-desde ;;  two-factor|2fa) echo doble-factor ;;  apps) echo casa ;;  model) echo modelo ;;  *) echo "$1" ;;
   esac
 }
 
@@ -73,6 +73,11 @@ ayuda() {
   else
     cmd "$(L "casa instalar" "apps install")" "$(L "dónde quedan andando las que usás todos los días" "where the ones you use every day keep running")"
   fi
+  grupo "$(L "Un modelo en esta máquina (con placa de video)" "A model on this machine (with a graphics card)")"
+  cmd "$(L "modelo instalar" "model install")" "$(L "elige el que le entra, lo baja y HMI lo usa" "pick the one that fits, download it, and HMI uses it")"
+  cmd "$(L "modelo estado" "model status")" "$(L "cómo va la descarga, o si anda" "how the download is going, or whether it's running")"
+  cmd "$(L "modelo parar | arrancar" "model stop | start")" "$(L "libera la placa, o vuelve a usarla" "free the graphics card, or use it again")"
+  cmd "$(L "modelo quitar" "model remove")" "$(L "lo borra" "delete it")"
   grupo "$(L "Versiones" "Versions")"
   cmd "$(L "versiones" "versions")" "$(L "qué hay puesto y qué salió" "what's installed and what's new")"
   cmd "$(L "actualizar" "update")" "$(L "la HMI (tus datos quedan)" "update HMI (your data stays)")"
@@ -107,6 +112,7 @@ case "$(en_castellano "${1:-ayuda}")" in
   reiniciar)  "${DC[@]}" restart ${2:-} ;;
   logs)       "${DC[@]}" logs --tail 200 -f ${2:-} ;;
   casa)       exec deploy/casa.sh "${@:2}" ;;
+  modelo)     exec deploy/modelo.sh "${@:2}" ;;
   doctor)     if [ -t 1 ]; then docker exec -it hmi-app /opt/hmi/deploy/entry.sh doctor; else docker exec hmi-app /opt/hmi/deploy/entry.sh doctor; fi ;;
   contrasena)          # con la app parada: si no, pisaría las sesiones que se cierran
     "${DC[@]}" stop hmi >/dev/null 2>&1

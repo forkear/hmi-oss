@@ -42,7 +42,7 @@ from .runtime import (Client, codes, context_info, current_user, forgetter, heal
                       pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
+from . import agents, app_update, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import languages, project_draft, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
@@ -101,6 +101,8 @@ async def lifespan(_app: FastAPI):
         log.error("Sin STT: ni el servidor remoto ni Whisper local están disponibles")
     watcher = asyncio.create_task(watch_health())
     asyncio.create_task(renew_casa())
+    if settings.stack:
+        asyncio.create_task(first_model())
     name_watcher = asyncio.create_task(watch_identity())
     # HMI_TEAM_WATCH=0: sin vigía del equipo (instancias de prueba: no commitean ni avisan al agente real)
     team_watcher = asyncio.create_task(watch_team()) if os.environ.get("HMI_TEAM_WATCH", "1") != "0" else None
@@ -573,6 +575,7 @@ async def ws_endpoint(ws: WebSocket):
                 if users_allowed(client.role, "app_update"):
                     await client.send({"type": "app_update", **await asyncio.to_thread(app_update.state),
                                        "hermes": await asyncio.to_thread(app_update.hermes)})
+                await client.send(await setup_state(client))
                 reqs = await requests_payload()
                 await client.send(reqs)
                 await client.send(team_summary(await asyncio.to_thread(team.tasks),
@@ -681,6 +684,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(send_versions(client, bool(msg.get("check"))))
             elif kind == "app_update":
                 asyncio.create_task(update_app(client))
+            elif kind == "model_get":
+                asyncio.create_task(get_model(client))
             elif kind in ("hermes_update", "hermes_revert"):
                 asyncio.create_task(update_app(client, "hermes" if kind == "hermes_update" else "hermes-volver"))
             elif kind in ("opencode_update", "opencode_revert"):
@@ -918,17 +923,109 @@ async def test_model(client: Client, url: str, model: str) -> None:
         await send_result(client, {"type": "model_test", "url": url, "model": model, "error": T("la prueba falló")})
 
 
+async def restart_hermes() -> bool:
+    await hub.broadcast({"type": "gateway", "state": "restarting"})
+    ok, _ = await system.restart_gateway()
+    for _ in range(60 if ok else 0):
+        await asyncio.sleep(1)
+        if await hermes.health():
+            break
+    up = ok and await hermes.health()
+    await hub.broadcast({"type": "gateway", "state": "up" if up else "down"})
+    return up
+
+
+# ---- recién instalada, sin modelo: el primero que sirva queda puesto solo, para hablar y para programar
+
+_first = {"why": "", "said": None}
+_tried: dict[tuple[str, str], float] = {}
+
+
+async def setup_state(client: Client) -> dict:
+    """Si falta un modelo y cómo va el de esta máquina. Lo que se puede hacer al respecto lo ve quien puede hacerlo."""
+    u = users.get(client.user) or {}
+    out = {"type": "setup", "missing": settings.stack and await asyncio.to_thread(main_model.missing), "temporary": bool(u.get("temporary"))}
+    if users_allowed(client.role, "node_add"):
+        out.update(why=_first["why"], local=await asyncio.to_thread(local_model.state))
+    return out
+
+
+async def tell_setup() -> None:
+    async def one(client: Client) -> None:                 # en su propia tarea: cada quien en su idioma
+        i18n.use(ui_lang(client.user))
+        await client.send(await setup_state(client))
+    await asyncio.gather(*(asyncio.create_task(one(c)) for room in hub.rooms.values() for c in list(room.clients)))
+
+
+async def adopt_model(again: bool = False) -> None:
+    """Prueba los servidores que hay y se queda con el primero que sirva. `again`: también los que ya fallaron."""
+    if _main_model.locked() or not await asyncio.to_thread(main_model.missing):
+        return
+    async with _main_model:
+        found, why = main_model.pick(await asyncio.to_thread(nodes.listing, again))
+        for node, model in found:
+            if not again and time.time() - _tried.get((node.url, model), 0) < 600:
+                continue
+            _tried[(node.url, model)] = time.time()
+            try:
+                m = await main_model.use(node.url, model, restart_hermes)
+            except (main_model.MainModelError, bench.BenchError, OSError) as e:
+                why = f"{nodes_short(model)}: {e}"
+                continue
+            _first["why"] = ""
+            try:
+                await team.code_with(m["url"], m["model"])
+            except (team.OpenCodeError, OSError) as e:
+                log.warning("modelo para programar: %s", e)
+            await tell_setup()
+            await hub.broadcast_all({"type": "toast", "message": T("Listo: {0} piensa con {1}.", identity.main_label(), nodes_short(m["model"]))})
+            await hub.broadcast_all(await asyncio.to_thread(team.message))
+            return
+        news = bool(why) and why != _first["why"]
+        _first["why"] = why or _first["why"]
+    if news or again:
+        await tell_setup()
+
+
+async def first_model() -> None:
+    """Mira cada tanto: si terminó de bajarse el de esta máquina, lo suma; y si todavía no hay ninguno elegido, prueba."""
+    while True:
+        try:
+            await asyncio.to_thread(model_access.sync)
+            local = await asyncio.to_thread(local_model.state)
+            if local["status"] != "listo" and local["status"] != "cargando":
+                if state.data.get("local_model"):
+                    state.update(local_model=False)
+            elif local["status"] == "listo" and not state.data.get("local_model"):        # una vez: si después lo quitan de la lista, no vuelve
+                await asyncio.to_thread(nodes.add, main_model.LOCAL_URL, T("Esta máquina"))
+                state.update(local_model=True)
+                await asyncio.to_thread(team.sync_servers, await asyncio.to_thread(nodes.listing, True))
+                await asyncio.to_thread(model_access.sync)
+            missing = await asyncio.to_thread(main_model.missing)
+            if missing:
+                await adopt_model()
+            now = (missing, local)
+            if now != _first["said"]:
+                _first["said"] = now
+                await tell_setup()
+        except Exception:  # noqa: BLE001 — se vuelve a mirar en un rato
+            log.exception("buscando un modelo para empezar")
+        busy = _first["said"] and (_first["said"][0] or _first["said"][1]["status"] not in ("", "listo", "disponible", "falta"))
+        await asyncio.sleep(5 if busy else 60)
+
+
+async def get_model(client: Client) -> None:
+    """Bajar uno para la placa de esta máquina: lo hace el servicio de la máquina (deploy/modelo.sh)."""
+    try:
+        if (await asyncio.to_thread(local_model.state))["status"] not in ("disponible", "fallo"):
+            raise app_update.UpdateError(T("esta máquina no tiene una placa lista para eso"))
+        await asyncio.to_thread(app_update.ask, "modelo")
+        await client.send({"type": "toast", "message": T("Empiezo a bajarlo. Podés cerrar la app: sigue solo.")})
+    except (app_update.UpdateError, OSError) as e:
+        await client.send({"type": "error", "message": str(e)})
+
+
 async def set_main_model(client: Client, url: str, model: str) -> None:
-    async def restart() -> bool:
-        await hub.broadcast({"type": "gateway", "state": "restarting"})
-        ok, _ = await system.restart_gateway()
-        for _ in range(60 if ok else 0):
-            await asyncio.sleep(1)
-            if await hermes.health():
-                break
-        up = ok and await hermes.health()
-        await hub.broadcast({"type": "gateway", "state": "up" if up else "down"})
-        return up
     if any(r.turn for r in hub.rooms.values()):
         await client.send({"type": "main_model", "ok": False, "message": T("{0} está respondiendo: probá cuando termine", identity.main_label())})
         return
@@ -936,7 +1033,7 @@ async def set_main_model(client: Client, url: str, model: str) -> None:
         return
     async with _main_model:
         try:
-            m = await main_model.use(url, model, restart)
+            m = await main_model.use(url, model, restart_hermes)
         except (main_model.MainModelError, bench.BenchError, OSError) as e:
             await client.send({"type": "main_model", "ok": False, "message": str(e)})
             return
@@ -946,6 +1043,7 @@ async def set_main_model(client: Client, url: str, model: str) -> None:
             return
     await client.send({"type": "main_model", "ok": True, "message": T("Listo: {0} piensa con {1}.", identity.main_label(), nodes_short(m["model"]))})
     await nodes_action(client, "nodes", {})
+    await tell_setup()
     await hub.broadcast(await asyncio.to_thread(team.message))
 
 
@@ -1338,6 +1436,7 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
             await asyncio.to_thread(users.set_password, client.user, s("password", 256))
             sessions.revoke_user(client.user, keep=client.ws.cookies.get(COOKIE_NAME))
             note = T("Contraseña cambiada: se cerraron tus otras sesiones.")
+            await client.send(await setup_state(client))
         elif kind in ("tfa_begin", "tfa_on", "tfa_off"):
             if not users.any():
                 raise UserError(T("primero creá tu cuenta de Dueño"))
@@ -1434,6 +1533,9 @@ async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> 
             note = await asyncio.to_thread(nodes.assign_eyes, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
         items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind != "nodes")
         synced = await asyncio.to_thread(team.sync_servers, items)      # una sola lista: también para programar
+        await asyncio.to_thread(model_access.sync)                     # que los agentes también lleguen
+        if kind == "node_add":
+            asyncio.create_task(adopt_model(again=True))
         cap = {**await asyncio.to_thread(nodes.capacity), "plan": await asyncio.to_thread(nodes.spread)}
         main = await asyncio.to_thread(main_model.current)
         listed = [{**n.public(), "unfit": {m: {"main": main_model.unfit(n, m), "code": nodes.cannot_code(n, m)} for m in n.models}} for n in items]

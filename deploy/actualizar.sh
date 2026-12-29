@@ -61,6 +61,7 @@ if [ -f casa/.env ]; then        # lo publicado sigue andando mientras tanto; si
   paso "$(L "Actualizo la casa de las aplicaciones" "Updating the applications' home")"
   deploy/casa.sh actualizar || printf '%s!%s %s\n' "$G" "$O" "$(L "no se pudo: probá con ./hmictl casa actualizar" "it didn't work: try ./hmictl apps update")"
 fi
+deploy/modelo.sh renovar || true            # si esta máquina tiene su modelo: lo ya bajado queda
 estado_app listo "$(L "HMI actualizada." "HMI updated.")"
 printf '%s✓%s %s\n' "$C" "$O" "$(L "Actualizada en $(duracion $SECONDS)." "Updated in $(duracion $SECONDS).")"
 printf '  %s\n' "$(L "Respaldo de antes de actualizar: $RESPALDO_HECHO (./hmictl respaldos)" "Backup from before the update: $RESPALDO_HECHO (./hmictl backups)")"

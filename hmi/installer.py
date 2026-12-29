@@ -113,20 +113,21 @@ def model_server() -> tuple[str, str, str, str]:
 
 
 ANSWERS_EN = {"name": "nombre", "models": "modelos", "key": "clave", "model": "modelo", "hosts": "entrar_por", "username": "usuario",
-              "your_name": "tu_nombre", "password": "contrasena"}
+              "your_name": "tu_nombre", "password": "contrasena", "temporary": "provisoria"}
 
 
 def from_answers(home: Path, path: Path) -> int:
     """Modo sin preguntas (./instalar --respuestas archivo.yaml), por ejemplo para que instale un agente de IA:
 
         nombre: Aurora
-        modelos: http://192.168.1.30:8080/v1     # tu servidor de modelos (no se instala ninguno)
+        modelos: http://192.168.1.30:8080/v1     # tu servidor de modelos; sin este renglón, se elige después en la app
         clave: ""                                 # si el servidor la pide
         modelo: ""                                # vacío: el primero que ofrezca
         entrar_por: [miservidor.lan, 192.168.1.10]
         usuario: ana
         tu_nombre: Ana
         contrasena: "..."                         # el archivo se puede borrar después
+        provisoria: false                         # true: la app pide cambiarla al entrar
 
     Cada clave anda también en inglés: name, models, key, model, hosts, username, your_name, password.
     """
@@ -136,18 +137,22 @@ def from_answers(home: Path, path: Path) -> int:
     a = {ANSWERS_EN.get(k, k): v for k, v in a.items()}
     url = str(a.get("modelos") or "")
     key = str(a.get("clave") or "")
-    n = nodes.probe(nodes.Node(id="x", url=nodes.norm_url(url), key=key))
-    if not n.ok:
-        bad(T("el servidor de modelos {0} {1}", n.url, n.error))
-        return 1
-    model = str(a.get("modelo") or (n.models[0] if n.models else ""))
-    if model not in n.models:
-        bad(T("el servidor no tiene el modelo «{0}» (tiene: {1})", model, ', '.join(n.models[:5])))
-        return 1
-    stack_init.init(home, name=str(a.get("nombre") or "Aurora"), url=n.url, model=model, key=key,
+    if not url:
+        from . import main_model
+        url, model = main_model.LOCAL_URL, main_model.NONE
+    else:
+        n = nodes.probe(nodes.Node(id="x", url=nodes.norm_url(url), key=key))
+        if not n.ok:
+            bad(T("el servidor de modelos {0} {1}", n.url, n.error))
+            return 1
+        url, model = n.url, str(a.get("modelo") or (n.models[0] if n.models else ""))
+        if model not in n.models:
+            bad(T("el servidor no tiene el modelo «{0}» (tiene: {1})", model, ', '.join(n.models[:5])))
+            return 1
+    stack_init.init(home, name=str(a.get("nombre") or "Aurora"), url=url, model=model, key=key,
                     hosts=[str(h) for h in a.get("entrar_por") or ["localhost"]], pw=str(a.get("contrasena") or ""),
-                    owner=str(a.get("usuario") or "dueno"), owner_name=str(a.get("tu_nombre") or ""))
-    ok(T("preparada en {0} (modelo {1})", home, nodes.short_model(model)))
+                    owner=str(a.get("usuario") or "dueno"), owner_name=str(a.get("tu_nombre") or ""), temporary=bool(a.get("provisoria")))
+    ok(T("preparada en {0} (modelo {1})", home, nodes.short_model(model)) if a.get("modelos") else T("preparada en {0} (el modelo se elige en la app)", home))
     return 0
 
 

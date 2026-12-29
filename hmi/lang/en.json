@@ -1258,5 +1258,17 @@
  "Está en uso: no se borró nada. Volvé a tocar Eliminar para ver el aviso completo.": "It's in use: nothing was deleted. Tap Delete again to see the full warning.",
  "No se pudo quitar la aplicación, así que no se borró nada: {0}": "The application couldn't be removed, so nothing was deleted: {0}",
  "Quitar la aplicación tarda demasiado: el proyecto no se borró. Probá de nuevo en unos minutos.": "Removing the application is taking too long: the project wasn't deleted. Try again in a few minutes.",
- "se quitó de «En uso»": "removed from “In use”"
+ "se quitó de «En uso»": "removed from “In use”",
+ "preparada en {0} (el modelo se elige en la app)": "ready in {0} (choose the model in the app)",
+ "Esta máquina": "This machine",
+ "Empiezo a bajarlo. Podés cerrar la app: sigue solo.": "Starting the download. You can close the app: it keeps going.",
+ "esta máquina no tiene una placa lista para eso": "this machine doesn't have a graphics card ready for that",
+ "La instalación del modelo quedó a mitad de camino.": "The model's installation stopped halfway.",
+ "Se cortó internet: sigue solo cuando vuelva.": "The internet connection dropped: it continues by itself when it's back.",
+ "Falta el controlador de la placa. En la máquina: {0}": "The graphics card's driver is missing. On the machine: {0}",
+ "No hay lugar en el disco: hacen falta {0} GB y hay {1}.": "Not enough disk space: {0} GB needed, {1} available.",
+ "El sitio de donde se baja el modelo no lo entregó ({0}).": "The site the model is downloaded from didn't provide it ({0}).",
+ "El modelo se bajó pero no arranca. El detalle: ./hmictl modelo logs": "The model was downloaded but doesn't start. Details: ./hmictl model logs",
+ "No se pudo instalar el modelo.": "The model couldn't be installed.",
+ "{0}: {1}": "{0}: {1}"
 }

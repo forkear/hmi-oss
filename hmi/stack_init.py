@@ -48,6 +48,7 @@ def layout(home: Path) -> dict[str, Path]:
     d["opencode"] = home / ".config" / "opencode"
     for p in d.values():
         p.mkdir(parents=True, exist_ok=True)
+    (home / "sandbox" / "proxy").mkdir(exist_ok=True)          # la monta el proxy: si no está, Docker la crearía como root
     for k in ("data", "certs", "sandbox", "hermes"):
         d[k].chmod(0o700)
     return d
@@ -219,6 +220,8 @@ def opencode(home: Path, *, url: str, model: str, key: str = "") -> None:
     """OpenCode del equipo apuntando al mismo servidor de modelos (después se suman otros desde la app)."""
     path = home / ".config" / "opencode" / "opencode.json"
     cfg = json.loads(path.read_text()) if path.exists() else {"$schema": "https://opencode.ai/config.json"}
+    if model == "modelo":                                      # todavía sin elegir (main_model.NONE): lo suma la app
+        return None if path.exists() else _write(path, json.dumps(cfg, indent=2, ensure_ascii=False))
     prov = {"npm": "@ai-sdk/openai-compatible", "name": "Modelos", "options": {"baseURL": url},
             "models": {model: {"name": model}}}
     if key:
@@ -274,7 +277,7 @@ def certs(home: Path, hosts: list[str]) -> Path:
     return c / "ca.crt"
 
 
-def password(home: Path, pw: str, username: str = "dueno", name: str = "") -> None:
+def password(home: Path, pw: str, username: str = "dueno", name: str = "", temporary: bool = False) -> None:
     """La cuenta del Dueño (si ya hay cuentas, no toca nada)."""
     if len(pw) < 8:
         raise InitError(T("la contraseña tiene que tener al menos 8 caracteres"))
@@ -284,6 +287,8 @@ def password(home: Path, pw: str, username: str = "dueno", name: str = "") -> No
         return
     try:
         store.add(username, pw, "dueno", name or username)
+        if temporary:
+            store.mark_temporary(username)
     except UserError as e:
         raise InitError(str(e)) from None
 
@@ -298,7 +303,7 @@ def compose_env(deploy_dir: Path, home: Path, *, port: int = 8443, image: str = 
 
 
 def init(home: Path, *, name: str, url: str, model: str, key: str = "", hosts: list[str] | None = None,
-         pw: str | None = None, owner: str = "dueno", owner_name: str = "") -> dict:
+         pw: str | None = None, owner: str = "dueno", owner_name: str = "", temporary: bool = False) -> dict:
     """Todo lo de arriba, en orden. Se puede correr de nuevo: no pisa claves ni certificados existentes."""
     from .nodes import norm_url
     url = norm_url(url)
@@ -310,5 +315,5 @@ def init(home: Path, *, name: str, url: str, model: str, key: str = "", hosts: l
     postgres_secret(home)
     ca = certs(home, hosts or ["localhost"])
     if pw:
-        password(home, pw, owner, owner_name)
+        password(home, pw, owner, owner_name, temporary)
     return {"skills": sk, "ca": str(ca)}

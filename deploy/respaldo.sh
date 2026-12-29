@@ -20,7 +20,7 @@ paso()  { printf '%s▸ %s%s\n' "$C" "$1" "$O"; }
 CASA="$(env_de HMI_HOME)"
 [ -n "$CASA" ] && [ -d "$CASA/data" ] || falla "$(L "no encuentro los datos de la HMI" "I can't find the HMI's data")"
 RESP="${HMI_RESPALDOS:-$(env_de HMI_RESPALDOS)}"; RESP="${RESP:-$CASA-respaldos}"
-SIN=(--exclude=./.cache --exclude=./respaldos --exclude=./actualizador --exclude=./voices
+SIN=(--exclude=./.cache --exclude=./respaldos --exclude=./actualizador --exclude=./modelo --exclude=./voices
      --exclude=./sandbox/cache --exclude=./sandbox/opencode-cache --exclude=./sandbox/scratch
      --exclude='./equipo/*/.venv' --exclude='./equipo/*/node_modules')
 GUARDAR=3
@@ -51,7 +51,7 @@ elegir_rapido() {
   local x
   QUE=()
   while IFS= read -r x; do
-    case "$x" in ./equipo|./voices|./sandbox|./.cache|./respaldos|./actualizador|./importar) ;; *) QUE+=("$x") ;; esac
+    case "$x" in ./equipo|./voices|./sandbox|./.cache|./respaldos|./actualizador|./modelo|./importar) ;; *) QUE+=("$x") ;; esac
   done < <(cd "$CASA" && find . -mindepth 1 -maxdepth 1)
   while IFS= read -r x; do QUE+=("$x"); done < <(cd "$CASA" && find ./sandbox -mindepth 1 -maxdepth 1 -type f 2>/dev/null)     # la clave de Postgres
   if [ -d "$CASA/sandbox/opencode" ] && cambia_opencode; then QUE+=(./sandbox/opencode); fi
@@ -141,12 +141,12 @@ restaurar() {
   "${DC[@]}" stop hmi hermes >/dev/null 2>&1 || true
   mv "$CASA" "$vieja"; mv "$nueva" "$CASA"
   chmod 700 "$CASA"                       # el respaldo trae los permisos de entonces
-  local siguen=(.cache voices sandbox/cache sandbox/opencode-cache actualizador)     # lo que no está en la copia sigue siendo lo de ahora
+  local siguen=(.cache voices sandbox/cache sandbox/opencode-cache actualizador modelo)     # lo que no está en la copia sigue siendo lo de ahora
   if [ -n "$rapido" ]; then
     siguen=(); while IFS= read -r r; do siguen+=("$r"); done < <(cd "$vieja" && find . -mindepth 1 -maxdepth 1; cd "$vieja" && find ./sandbox -mindepth 1 -maxdepth 1 2>/dev/null)
   fi
   for r in "${siguen[@]}"; do [ ! -e "$vieja/$r" ] || [ -e "$CASA/$r" ] || { mkdir -p "$(dirname "$CASA/$r")"; mv "$vieja/$r" "$CASA/$r"; }; done
-  mkdir -p "$CASA/importar"
+  mkdir -p "$CASA/importar" "$CASA/sandbox/proxy"
   imagen="${HMI_VOLVER_IMAGEN:-$(env_de HMI_IMAGE)}"
   puesta="$([ -n "${HMI_VOLVER_IMAGEN:-}" ] || env_de HMI_COMMIT)"      # se cambian los datos, no el programa
   cp "$d/env" deploy/.env; chmod 600 deploy/.env; poner_env HMI_IMAGE "$imagen"

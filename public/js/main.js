@@ -2244,6 +2244,48 @@ function renderRequests(items) {
   teamView.setRequests(items);
   if (pending.length) scrollToBottom(true);
 }
+/* Recién instalada: falta un modelo, o la contraseña es la que mostró el instalador. */
+const GB = (n) => (n / 1e9).toFixed(n < 1e10 ? 1 : 0);
+function setupCard(title, text, buttons = [], extra = null) {
+  const card = document.createElement("article"), head = document.createElement("p"), desc = document.createElement("p"), row = document.createElement("div");
+  card.className = "team-req"; head.className = "team-req__title"; desc.className = "team-req__desc"; row.className = "team-req__actions";
+  head.textContent = title; desc.textContent = text;
+  buttons.forEach(([label, run], i) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.textContent = label; if (!i) b.className = "is-yes";
+    b.addEventListener("click", () => { if (run(b) !== false) return; b.disabled = true; });
+    row.append(b);
+  });
+  card.append(head, desc, ...(extra ? [extra] : []), ...(buttons.length ? [row] : []));
+  return card;
+}
+handlers.setup = (m) => {
+  const out = [], l = m.local || {}, box = $("setupCards");
+  const add = [T("Conectar un servidor"), () => { openPage("servers"); teamView.nodeForm = {}; teamView.push({ kind: "serveradd", what: "models" }); }];
+  const get = [T("Bajarlo a esta máquina"), () => { send({ type: "model_get" }); return false; }];
+  const going = ["preparando", "bajando", "comprobando", "esperando", "cargando"].includes(l.status);
+  if (going || (m.missing && l.status === "listo" && !m.why)) {
+    const bar = document.createElement("progress");
+    bar.className = "setup-bar"; bar.max = l.total || 1;
+    if (l.status === "bajando" || l.status === "esperando") bar.value = l.done;
+    const text = { preparando: T("Preparo lo que hace falta para usar la placa de video."), bajando: T`Bajando ${l.model}: ${GB(l.done)} de ${GB(l.total)} GB. Podés cerrar la app: sigue solo.`,
+      comprobando: T("Compruebo que haya llegado bien."), esperando: l.message, cargando: T("Ya está en el disco. Lo cargo en la placa de video."), listo: T("Lo pruebo antes de usarlo.") }[l.status];
+    out.push(setupCard(T("Preparando el modelo de IA de esta máquina"), text, m.missing ? [add] : [], bar));
+  } else if (m.missing && !can("node_add")) {
+    out.push(setupCard(T("Falta un modelo de IA"), T("Sin uno no puedo contestar. Lo conecta quien administra esta HMI.")));
+  } else if (m.missing && l.status === "disponible") {
+    out.push(setupCard(T("Falta un modelo de IA"), T`Sin uno no puedo contestar. A la placa de esta máquina le entra ${l.model} (${GB(l.total)} GB de descarga). También podés usar el de otra máquina.`, [get, add]));
+  } else if (m.missing && l.status === "fallo") {
+    out.push(setupCard(T("No se pudo poner el modelo"), l.message, [[T("Probar de nuevo"), get[1]], add]));
+  } else if (m.missing) {
+    out.push(setupCard(T("Falta un modelo de IA"), [T("Sin uno no puedo contestar. Conectá el de una máquina con placa de video, o un servicio de internet: el primero que sirva queda puesto solo."),
+      l.message, m.why && T`Lo que encontré no alcanza: ${m.why}.`].filter(Boolean).join(" "), [add]));
+  }
+  if (m.temporary) out.push(setupCard(T("Cambiá tu contraseña"), T("La que usaste se vio en la pantalla de la máquina al instalar."), [[T("Cambiarla"), () => { openPage("users"); teamView.openAccount("password"); }]]));
+  box.hidden = !out.length;
+  box.replaceChildren(...out);
+};
+handlers.toast = (m) => toast(m.message, 7000);
 handlers.team_requests = (m) => {
   const before = new Set(state.teamReqs || []);
   state.teamReqs = (m.items || []).filter((r) => r.status === "pending").map((r) => r.id);

@@ -2888,5 +2888,22 @@ export default {
  "Fondo, vidrio, cómo se ve Estado y avisos": "Background, glass, how Status looks, and notifications",
  "Para consultar": "Look things up",
  "La imagen de atrás": "The picture behind",
- "Dos animaciones o un tablero": "Two animations or a dashboard"
+ "Dos animaciones o un tablero": "Two animations or a dashboard",
+  "Bajando {0}: {1} de {2} GB. Podés cerrar la app: sigue solo.": "Downloading {0}: {1} of {2} GB. You can close the app: it keeps going.",
+  "Bajarlo a esta máquina": "Download it to this machine",
+  "Cambiarla": "Change it",
+  "Cambiá tu contraseña": "Change your password",
+  "Compruebo que haya llegado bien.": "Checking that it arrived intact.",
+  "Conectar un servidor": "Connect a server",
+  "Falta un modelo de IA": "An AI model is missing",
+  "La que usaste se vio en la pantalla de la máquina al instalar.": "The one you used was shown on the machine’s screen during installation.",
+  "Lo pruebo antes de usarlo.": "Testing it before using it.",
+  "Lo que encontré no alcanza: {0}.": "What I found isn’t enough: {0}.",
+  "No se pudo poner el modelo": "The model couldn’t be set up",
+  "Preparando el modelo de IA de esta máquina": "Getting this machine’s AI model ready",
+  "Preparo lo que hace falta para usar la placa de video.": "Preparing what’s needed to use the graphics card.",
+  "Sin uno no puedo contestar. A la placa de esta máquina le entra {0} ({1} GB de descarga). También podés usar el de otra máquina.": "Without one I can’t answer. This machine’s graphics card can run {0} ({1} GB download). You can also use one on another machine.",
+  "Sin uno no puedo contestar. Conectá el de una máquina con placa de video, o un servicio de internet: el primero que sirva queda puesto solo.": "Without one I can’t answer. Connect one from a machine with a graphics card, or an internet service: the first one that works is set up automatically.",
+  "Sin uno no puedo contestar. Lo conecta quien administra esta HMI.": "Without one I can’t answer. Whoever manages this HMI has to connect it.",
+  "Ya está en el disco. Lo cargo en la placa de video.": "It’s on the disk. Loading it into the graphics card."
 };

@@ -131,6 +131,9 @@ services:
     restart: unless-stopped
     environment:
       MODEL_HOSTS: ${MODEL_HOSTS:-}
+    volumes:
+      - ${HMI_HOME}/sandbox/proxy:/servidores:ro        # los que se suman desde la app (hmi/model_access.py)
+    extra_hosts: ["host.docker.internal:host-gateway"]
     networks:
       sandbox: { aliases: [proxy] }
       egress: {}

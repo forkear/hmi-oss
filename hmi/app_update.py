@@ -1,7 +1,7 @@
 """Actualizar la HMI desde la app.
 
 La app corre en un contenedor sin manejo de la máquina, y así tiene que seguir. Lo que hace es dejar una palabra
-(«mirar», «actualizar», «hermes» o «hermes-volver») en HMI_HOME/actualizador/pedido; un servicio de la máquina (deploy/actualizador.sh, con el
+(«mirar», «actualizar», «hermes», «hermes-volver» o «modelo») en HMI_HOME/actualizador/pedido; un servicio de la máquina (deploy/actualizador.sh, con el
 usuario que instaló) la ve, hace lo suyo y cuenta cómo va en HMI_HOME/actualizador/estado (lo de Hermes, en estado-hermes).
 """
 
@@ -22,7 +22,7 @@ SITUATIONS = ("al_dia", "hay", "sin_datos", "actualizando", "listo", "fallo")
 STALE = 3 * 86400            # el servicio mira una vez por día: si hace más que no escribe, no está
 PICKUP = 45                  # lo que puede tardar en tomar un pedido
 MAX_RUN = 5400
-WORDS = ("mirar", "actualizar", "hermes", "hermes-volver")
+WORDS = ("mirar", "actualizar", "hermes", "hermes-volver", "modelo")
 
 
 VERSION = re.compile(r"v\d{1,4}\.\d{1,4}\.\d{1,4}")

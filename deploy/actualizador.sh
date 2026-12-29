@@ -4,7 +4,7 @@
 #   - cuando la app deja un pedido en HMI_HOME/actualizador/pedido.
 #
 # La app no maneja Docker ni esta máquina: lo único que puede pedir es una de estas palabras: «mirar»,
-# «actualizar», «hermes» (la última publicada) o «hermes-volver» (la que tenías). No elige qué versión, de dónde ni qué comando: sale siempre del git de esta carpeta y del de Hermes.
+# «actualizar», «hermes» (la última publicada), «hermes-volver» (la que tenías) o «modelo» (bajar uno para la placa de esta máquina). No elige qué versión, de dónde ni qué comando: sale siempre del git de esta carpeta y del de Hermes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . deploy/lib.sh
@@ -17,7 +17,7 @@ export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTim
 QUE=mirar
 if [ -f "$D/pedido" ] && [ ! -L "$D/pedido" ]; then QUE="$(head -c 32 "$D/pedido" | tr -d '\000')"; fi
 rm -rf "$D/pedido"
-case "$QUE" in mirar|actualizar|hermes|hermes-volver) ;; *) exit 0 ;; esac
+case "$QUE" in mirar|actualizar|hermes|hermes-volver|modelo) ;; *) exit 0 ;; esac
 
 mirar() {       # deja en SITUACION, MENSAJE y CAMBIOS qué hay de nuevo
   local puesta destino
@@ -34,7 +34,8 @@ mirar() {       # deja en SITUACION, MENSAJE y CAMBIOS qué hay de nuevo
   if [ -n "$CAMBIOS" ]; then SITUACION=hay; else SITUACION=al_dia; fi
 }
 
-if [ "$QUE" = mirar ]; then deploy/respaldo.sh anotar || true; mirar; estado_app "$SITUACION" "$MENSAJE"; exit 0; fi
+if [ "$QUE" = modelo ]; then exec deploy/modelo.sh instalar; fi          # solo lo deja bajando: sigue en su contenedor
+if [ "$QUE" = mirar ]; then deploy/respaldo.sh anotar || true; deploy/modelo.sh mirar || true; mirar; estado_app "$SITUACION" "$MENSAJE"; exit 0; fi
 
 # Después se anota de nuevo qué hay, porque cambió a qué Hermes se puede volver
 case "$QUE" in hermes|hermes-volver)

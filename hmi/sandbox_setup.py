@@ -1,6 +1,6 @@
 """`python -m hmi.sandbox_setup `: lo que sandbox/setup.sh necesita de Python.
 
-  - MODEL_HOSTS: los servidores de modelos (host:puerto) de OpenCode y de los perfiles de Hermes que están en la red
+  - MODEL_HOSTS: (en el stack, además, la app lo mantiene al día: model_access.py) los servidores de modelos (host:puerto) de OpenCode y de los perfiles de Hermes que están en la red
     local: el proxy del entorno aislado los deja pasar (todo lo demás de la red local queda cortado).
 """
 
@@ -10,7 +10,6 @@ import ipaddress
 import json
 import socket
 import sys
-from pathlib import Path
 from urllib.parse import urlparse
 
 from .config import settings
@@ -24,10 +23,12 @@ def _private(host: str) -> bool:
     return ip.is_private or ip.is_loopback
 
 
-def model_hosts() -> list[str]:
+def model_hosts(keep: list[str] | tuple = ()) -> list[str]:
+    """`keep`: los que ya estaban. Si siguen configurados quedan, aunque ahora mismo su nombre no se resuelva."""
     urls = []
     try:
-        cfg = json.loads((Path.home() / ".config" / "opencode" / "opencode.json").read_text())
+        from .team import opencode_path
+        cfg = json.loads(opencode_path().read_text())
         for prov in (cfg.get("provider") or {}).values():
             urls.append(((prov.get("options") or {}).get("baseURL") or ""))
     except (OSError, ValueError):
@@ -47,7 +48,7 @@ def model_hosts() -> list[str]:
         if p.hostname in ("localhost", "127.0.0.1", "::1"):
             continue                       # el contenedor no ve el localhost de la máquina
         hp = f"{p.hostname}:{p.port or (443 if p.scheme == 'https' else 80)}"
-        if _private(p.hostname) and hp not in out:
+        if hp not in out and (hp in keep or _private(p.hostname)):
             out.append(hp)
     return out
 
