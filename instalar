@@ -186,7 +186,7 @@ IPS=""
 if [ "$OS" = Darwin ]; then
   IPS="$(ifconfig 2>/dev/null | awk '/inet / && $2 != "127.0.0.1" {print $2}' | tr '\n' ' ')"
 else
-  IPS="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^(10|172|192)\.' | grep -v '^172\.(1[7-9]|2[0-9]|3[01])\.' | tr '\n' ' ' || true)"
+  IPS="$(hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^(10|172|192)\.' | grep -vE '^172\.(1[7-9]|2[0-9]|3[01])\.' | tr '\n' ' ' || true)"
 fi
 # deploy/.env: se actualizan estas claves y se conserva lo demás (por ejemplo, lo que dejó instalar-nginx.sh)
 touch deploy/.env; chmod 600 deploy/.env
@@ -214,7 +214,8 @@ set_env MODEL_HOSTS "$MODEL_HOSTS"
 
 # ---------------------------------------------------------------- 4. arrancar
 paso "$(L "Arrancando" "Starting")"
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build >/dev/null
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build >/dev/null 2>&1 \
+  || docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build >/dev/null      # de nuevo, mostrando qué pasa
 # el servicio de los agentes de antes ya no existe
 if [ "$(docker inspect -f '{{index .Config.Labels "hmi.stack"}}' hmi-equipo 2>/dev/null)" = 1 ]; then docker rm -f hmi-equipo >/dev/null 2>&1 || true; docker volume rm hmi-run >/dev/null 2>&1 || true; fi
 ok "$(L "stack en marcha" "stack running")"
