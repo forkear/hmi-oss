@@ -300,6 +300,7 @@ Todo el sistema, en vivo. Se elige cómo verlo en **Más → Cómo se ve Estado*
 | **Avisos** | cuándo enterarte de las tareas |
 | **Cuentas y permisos** | quién entra, tu idioma, tu contraseña, el doble factor, quién usa la terminal y las claves para otros asistentes |
 | **Sistema** | si todo funciona, temperatura, espacio en disco, versiones y tareas programadas |
+| **Fondo** y **Vidrio** | la imagen de atrás (Tron, Código, Ciudad o ninguna) y cuánto se transparentan los paneles, en cada dispositivo. En Automático, si el teléfono anda lento pasa solo al vidrio simple |
 | **Estadísticas** | cuánto gasta cada agente y qué modelo resuelve mejor |
 | **Ayuda y guías** | estas guías, con buscador |
 

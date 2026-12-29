@@ -300,6 +300,7 @@ The whole system, live. Choose how you see it in **More → How Status looks**: 
 | **Notifications** | when to hear about tasks |
 | **Accounts and permissions** | who gets in, your language, your password, two-factor, who uses the terminal and the keys for other assistants |
 | **System** | whether everything works, temperature, disk space, versions and scheduled tasks |
+| **Background** and **Glass** | the picture behind the app (Tron, Code, City or none) and how see-through the panels are, on each device. On Automatic, a slow phone switches to simple glass by itself |
 | **Statistics** | how much each agent uses and which model does better |
 | **Help and guides** | these guides, with search |
 
