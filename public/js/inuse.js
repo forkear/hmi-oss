@@ -132,7 +132,7 @@ export function installInUse(TeamView, k) {
   P.vInUseWhere = function (s) {
     const c = this._casa, ms = this._machines || [];
     if (!c) return { title: T("¿Dónde la dejamos?"), body: skeleton("cards", 2) };
-    return { title: T("¿Dónde la dejamos?"), sub: s.id, body: [h("p.tv-hint", T("Queda siempre prendida ahí, con sus datos. Para mudarla después hay que dejar de usarla y volver a ponerla.")),
+    return { title: T("¿Dónde la dejamos?"), sub: this.projectName(s.id), body: [h("p.tv-hint", T("Queda siempre prendida ahí, con sus datos. Para mudarla después hay que dejar de usarla y volver a ponerla.")),
       h("div.tv-pick.tv-pick--col", c.casas.map((x) => {
         const m = can("machine") ? ms.find((y) => y.id === (x.local ? "hmi" : x.id)) : null, n = c.apps.filter((a) => a.casa === x.id && a.versions.length).length;
         return h("button.tv-option", { type: "button", disabled: !!x.error, on: { click: () => { this.stack.pop(); this._csDo(s.id, "publish", { casa: x.id }); } } }, h("b", this.houseName(x)),
