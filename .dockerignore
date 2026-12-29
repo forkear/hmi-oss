@@ -10,3 +10,5 @@ docs/manual/*
 !docs/manual/*.pdf
 deploy/.env
 deploy/.env.*
+casa/.env
+casa/.env.*

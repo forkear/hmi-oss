@@ -13,3 +13,5 @@ certs/*.csr
 .pytest_cache/
 deploy/.env
 deploy/.env.*
+casa/.env
+casa/.env.*

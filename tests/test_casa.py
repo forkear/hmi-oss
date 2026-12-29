@@ -1,0 +1,159 @@
+"""«Usar todos los días»: la ficha de cada proyecto, la conexión con la casa y quién puede publicar."""
+
+import hashlib
+import json
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+
+from casa.ficha import FichaError, revisar
+from hmi import casa, preview, projects, sandbox, users
+from hmi.config import settings
+
+
+def git(d, *a):
+    subprocess.run(["git", "-C", str(d), "-c", "user.name=x", "-c", "user.email=x@x", *a], check=True, capture_output=True)
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    for k, v in {"data_dir": tmp_path / "data", "cert_file": tmp_path / "certs" / "server.crt"}.items():
+        object.__setattr__(settings, k, v) if hasattr(type(settings), "__slots__") else monkeypatch.setitem(settings.__dict__, k, v)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "certs").mkdir()
+    monkeypatch.setattr(projects, "root", lambda: tmp_path / "proyectos")
+    return tmp_path
+
+
+def project(home, slug, files, ignore=""):
+    d = home / "proyectos" / slug
+    d.mkdir(parents=True)
+    for n, t in {**files, ".gitignore": ignore}.items():
+        (d / n).parent.mkdir(parents=True, exist_ok=True)
+        (d / n).write_text(t)
+    git(d, "init", "-q", "-b", "main")
+    git(d, "add", "-A")
+    git(d, "commit", "-qm", "t_ab12: Primera versión (nova, hecha)")
+    return d
+
+
+def test_una_pagina_se_publica_como_sitio(home):
+    project(home, "juego", {"index.html": "<h1>hola</h1>"})
+    f = casa.sheet("juego")
+    assert f["tipo"] == "sitio" and f["cambio"] == "Primera versión" and f["version"]
+
+
+def test_una_aplicacion_lleva_su_comando_y_lo_que_guarda(home, monkeypatch):
+    d = project(home, "notas", {"app.py": "x"}, "*.db\nuploads/\n.env\nnode_modules/\n")
+    for n in ("mis.db", "uploads/a/foto.jpg", "node_modules/x/cache.db", ".env"):
+        (d / n).parent.mkdir(parents=True, exist_ok=True)
+        (d / n).write_text("x")
+    monkeypatch.setattr(preview, "config", lambda s: {"command": ["python", "app.py", "--port", "{port}"], "setup": "pip install x"})
+    monkeypatch.setattr(preview, "describe", lambda s: {"kind": "server"})
+    f = casa.sheet("notas")
+    assert f["comando"] == "python app.py --port $PORT" and f["preparar"] == "pip install x" and not f["base"]
+    assert set(f["guarda"]) == {"db.sqlite3", "media/", "mis.db", "uploads/"}
+    monkeypatch.setattr(sandbox, "env_file_vars", lambda b: {"DATABASE_URL": "postgres://x"})
+    assert casa.sheet("notas")["base"]
+
+
+def test_django_no_queda_mirando_el_codigo(home, monkeypatch):
+    project(home, "dj", {"manage.py": "x"})
+    monkeypatch.setattr(preview, "config", lambda s: {"command": "python manage.py runserver 127.0.0.1:$PORT"})
+    monkeypatch.setattr(preview, "describe", lambda s: {"kind": "server"})
+    assert casa.sheet("dj")["comando"].endswith("--noreload")
+
+
+def test_un_programa_de_terminal_no_se_publica(home, monkeypatch):
+    project(home, "hola", {"main.c": "x"})
+    monkeypatch.setattr(preview, "describe", lambda s: {"kind": "console"})
+    with pytest.raises(casa.CasaError):
+        casa.sheet("hola")
+
+
+@pytest.mark.parametrize("mal", [{"slug": "../x"}, {"guarda": ["../otra"]}, {"guarda": ["/etc"]}, {"tipo": "otro"}, {"v": 9}])
+def test_la_ficha_no_acepta_cualquier_cosa(mal):
+    with pytest.raises(FichaError):
+        revisar({"v": 1, "slug": "a", "nombre": "A", "tipo": "web", "comando": "x", **mal})
+
+
+def ca(home, limits=""):
+    c = home / "certs"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", str(c / "ca.key"), "-out", str(c / "ca.crt"),
+                    "-subj", "/CN=x", *(["-addext", f"nameConstraints=critical,{limits}"] if limits else [])], check=True, capture_output=True)
+    return c / "ca.crt"
+
+
+def test_el_certificado_solo_lleva_nombres_que_la_autoridad_admite(home):
+    cert = ca(home, "permitted;DNS:lan,permitted;DNS:localhost,permitted;IP:192.168.0.0/255.255.0.0,permitted;IP:127.0.0.0/255.0.0.0")
+    names = casa._signable(["192.168.1.5", "100.64.0.9", "juegos.lan", "host.docker.internal", "malan", "x\nDNS:banco.com"], cert)
+    assert names == ["IP:192.168.1.5", "DNS:juegos.lan", "IP:127.0.0.1", "DNS:localhost"]
+
+
+@pytest.fixture
+def server(home):
+    """Una casa de mentira que anota qué clave le mandaron."""
+    import ssl
+    k, c = home / "k", home / "c"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", str(k), "-out", str(c), "-subj", "/CN=casa"], check=True, capture_output=True)
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.headers.get("Authorization"))
+            b = json.dumps({"ok": True, "nombres": [], "csr": "", "apps": []}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(b)))
+            self.end_headers()
+            self.wfile.write(b)
+
+        def log_message(self, *a):
+            pass
+    s = HTTPServer(("127.0.0.1", 0), H)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(c, k)
+    s.socket = ctx.wrap_socket(s.socket, server_side=True)
+    s.handle_error = lambda *a: None
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    pub = subprocess.run(["openssl", "x509", "-in", str(c), "-pubkey", "-noout"], check=True, capture_output=True).stdout
+    der = subprocess.run(["openssl", "pkey", "-pubin", "-outform", "DER"], input=pub, check=True, capture_output=True).stdout
+    yield f"127.0.0.1:{s.server_port}", hashlib.sha256(der).hexdigest()[:32], seen
+    s.shutdown()
+
+
+def test_la_clave_no_viaja_si_no_es_la_casa(server):
+    address, _, seen = server
+    with pytest.raises(casa.CasaError):
+        casa.connect(address, "s" * 43 + "." + "0" * 32)
+    assert not seen and not casa.load()
+
+
+def test_se_conecta_y_queda_guardada_en_privado(server):
+    address, fp, seen = server
+    casa.connect(address, "s" * 43 + "." + fp)
+    assert seen == ["Bearer " + "s" * 43] and casa.listing() == {"connected": True, "address": f"https://{address}", "local": False, "apps": []}
+    assert (settings.data_dir / "casa.json").stat().st_mode & 0o777 == 0o600
+    casa.forget()
+    assert casa.listing() == {"connected": False, "apps": []}
+
+
+@pytest.mark.parametrize("a", ["http://192.168.1.5:8490", "https://u:p@x:8490", "", "https://x:99999", "ftp://x"])
+def test_direcciones_que_no_van(a):
+    with pytest.raises(casa.CasaError):
+        casa._address(a)
+
+
+def test_quien_puede():
+    assert users.allowed("observador", "casa_open")
+    assert not users.allowed("dev", "casa_do", "publish") and users.allowed("lider", "casa_do", "publish")
+    assert not users.allowed("lider", "casa_connect") and users.allowed("dueno", "casa_connect")
+
+
+def test_la_direccion_es_la_misma_con_la_que_se_entro(monkeypatch):
+    monkeypatch.setattr(casa, "load", lambda: {"url": f"https://{casa.LOCAL}:8490"})
+    assert casa._url({"puerto": 8471}, "192.168.1.9:8443") == "https://192.168.1.9:8471"
+    monkeypatch.setattr(casa, "load", lambda: {"url": "https://10.0.0.7:8490"})
+    assert casa._url({"puerto": 8471}, "hmi.lan") == "https://10.0.0.7:8471"
+    assert casa._url({"url": "https://app-x.lan"}, "hmi.lan") == "https://app-x.lan"

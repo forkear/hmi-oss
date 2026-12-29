@@ -1,0 +1,98 @@
+# La casa de las aplicaciones: lo que se publica desde HMI vive acá, aunque HMI esté apagada o en otra máquina.
+# La instala deploy/casa.sh, que escribe casa/.env. Ver TECNICO.md.
+name: ${CASA_PREFIJO:-casa}
+
+x-comun: &comun
+  image: ${CASA_IMAGE:-hmi-casa:latest}
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+  security_opt: [no-new-privileges]
+  cap_drop: [ALL]
+  labels: { hmi.casa: "1" }
+
+services:
+  # Lo único que da a la red. No tiene Docker ni ve los datos de las aplicaciones
+  puerta:
+    <<: *comun
+    container_name: ${CASA_PREFIJO:-casa}-puerta
+    command: ["casa.puerta"]
+    user: "${CASA_UID}:${CASA_GID}"
+    environment: &env
+      CASA_HOME: ${CASA_HOME}
+      CASA_PREFIJO: ${CASA_PREFIJO:-casa}
+      CASA_PUERTOS: ${CASA_PUERTOS:-8470-8489}
+      CASA_API: ${CASA_API:-8490}
+      CASA_DOMINIO: ${CASA_DOMINIO:-}
+      CASA_NOMBRES: ${CASA_NOMBRES:-app-}
+      CASA_HOSTS: ${CASA_HOSTS:-}
+      CASA_VERSION: ${CASA_VERSION:-}
+      HMI_LANG: ${HMI_LANG:-es}
+      TZ: ${CASA_TZ:-UTC}
+    volumes:
+      - ${CASA_HOME}/puerta:${CASA_HOME}/puerta
+      - ${CASA_HOME}/entrada:${CASA_HOME}/entrada
+      - ${CASA_HOME}/publico:${CASA_HOME}/publico:ro
+      - ${CASA_HOME}/sitios:${CASA_HOME}/sitios:ro
+    ports:
+      - "${CASA_BIND:-0.0.0.0}:${CASA_API:-8490}:${CASA_API:-8490}"
+      - "${CASA_BIND:-0.0.0.0}:${CASA_PUERTOS:-8470-8489}:${CASA_PUERTOS:-8470-8489}"
+      - "127.0.0.1:${CASA_PUERTO_NGINX:-8212}:8200"
+    networks: [afuera]
+    depends_on: [encargado]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    mem_limit: 256m
+
+  # El único con el Docker de la máquina, y sin red: solo le habla la Puerta, por un socket
+  encargado:
+    <<: *comun
+    container_name: ${CASA_PREFIJO:-casa}-encargado
+    command: ["casa.encargado"]
+    user: "0:0"
+    environment:
+      <<: *env
+      CASA_UID: ${CASA_UID}
+      CASA_GID: ${CASA_GID}
+      CASA_APP_IMAGE: ${CASA_APP_IMAGE:-hmi-casa-app:latest}
+      CASA_SUBNET: ${CASA_SUBNET:-10.213.0.0/16}
+      CASA_MEMORIA: ${CASA_MEMORIA:-1g}
+      CASA_CPUS: ${CASA_CPUS:-2}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${CASA_HOME}:${CASA_HOME}
+    network_mode: none
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    mem_limit: 256m
+
+  # La salida a internet de las aplicaciones: http y https, nunca la red de la casa
+  proxy:
+    <<: *comun
+    build: ../sandbox/proxy
+    image: hmi-sandbox-proxy:1
+    container_name: ${CASA_PREFIJO:-casa}-proxy
+    networks: [afuera]
+    mem_limit: 128m
+    ulimits: { nofile: 4096 }
+    cap_add: [SETUID, SETGID]
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: ${CASA_PREFIJO:-casa}-postgres
+    restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+    environment: { POSTGRES_PASSWORD_FILE: /run/secrets/pg }
+    secrets: [pg]
+    volumes: [datos:/var/lib/postgresql/data]
+    networks: [base]
+    labels: { hmi.casa: "1" }
+    mem_limit: 512m
+
+secrets:
+  pg: { file: "${CASA_HOME}/puerta-pg" }
+
+networks:
+  afuera: { name: "${CASA_PREFIJO:-casa}-afuera" }
+  base: { name: "${CASA_PREFIJO:-casa}-base", internal: true }
+
+volumes:
+  datos: { name: "${CASA_PREFIJO:-casa}-pgdata" }

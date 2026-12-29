@@ -42,7 +42,7 @@ from .runtime import (Client, codes, context_info, current_user, forgetter, heal
                       pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, bench, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
+from . import agents, app_update, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, members, meeting_live, meeting_schedule, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import languages, project_draft, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
@@ -100,6 +100,7 @@ async def lifespan(_app: FastAPI):
     if not status["stt_remote"] and not status["stt_local"]:
         log.error("Sin STT: ni el servidor remoto ni Whisper local están disponibles")
     watcher = asyncio.create_task(watch_health())
+    asyncio.create_task(renew_casa())
     name_watcher = asyncio.create_task(watch_identity())
     # HMI_TEAM_WATCH=0: sin vigía del equipo (instancias de prueba: no commitean ni avisan al agente real)
     team_watcher = asyncio.create_task(watch_team()) if os.environ.get("HMI_TEAM_WATCH", "1") != "0" else None
@@ -771,6 +772,8 @@ async def ws_endpoint(ws: WebSocket):
             elif kind in ("preview_open", "preview_start", "preview_stop", "preview_logs",
                           "project_tree", "project_file", "project_diff", "project_photo"):
                 asyncio.create_task(project_view(client, kind, msg))
+            elif kind in ("casa", "casa_open", "casa_share", "casa_do", "casa_connect"):
+                asyncio.create_task(casa_view(client, kind, msg))
             elif kind == "term_who":
                 asyncio.create_task(terminal_who(client, str(msg.get("who") or "")[:10]))
             elif kind in ("term_in", "term_leave", "term_size"):       # en orden: son teclas
@@ -2254,6 +2257,39 @@ async def project_view(client: Client, kind: str, msg: dict) -> None:
         if kind == "preview_start":
             out["log"] = await asyncio.to_thread(preview.runner.tail, slug, 60)
             out["preview"] = await asyncio.to_thread(preview.describe, slug)
+    await client.send(out)
+
+
+async def renew_casa() -> None:
+    try:
+        await asyncio.to_thread(casa.renew)
+    except Exception as e:  # noqa: BLE001 — la casa puede estar apagada: se prueba en el próximo arranque
+        log.warning("casa: no pude renovar su certificado: %s", e)
+
+
+async def casa_view(client: Client, kind: str, msg: dict) -> None:
+    """Lo publicado: verlo, abrirlo, compartirlo, publicar una versión y conectar la casa (hmi/casa.py)."""
+    slug = str(msg.get("slug") or "")[:60]
+    out = {"type": kind, "slug": slug}
+    host = client.ws.headers.get("host", "")
+    try:
+        if slug and not projects.SLUG.match(slug):
+            raise casa.CasaError(T("nombre de proyecto inválido"))
+        if kind == "casa_open":
+            out["url"] = await asyncio.to_thread(casa.open_url, slug, host)
+        elif kind == "casa_share":
+            out["share"] = await asyncio.to_thread(casa.share, slug, host)
+        elif kind == "casa_do":
+            out["action"] = str(msg.get("action") or "")[:20]
+            log.info("casa: %s pidió %s en %s", client.user, out["action"], slug)
+            out.update(await asyncio.to_thread(casa.act, slug, out["action"], msg))
+        elif kind == "casa_connect":
+            await asyncio.to_thread(casa.forget if msg.get("forget") else casa.connect, *(() if msg.get("forget") else (str(msg.get("address") or "")[:300], str(msg.get("key") or "")[:200])))
+            out["done"] = True
+    except (casa.CasaError, projects.ProjectError, subprocess.SubprocessError, OSError, ValueError) as e:
+        out["error"] = str(e)
+    if kind not in ("casa_open", "casa_share"):
+        out["casa"] = await asyncio.to_thread(casa.listing)
     await client.send(out)
 
 

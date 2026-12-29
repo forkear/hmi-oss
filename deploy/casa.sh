@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# La casa de las aplicaciones: donde queda andando lo que se publica desde HMI. En la misma máquina o en otra.
+#   ./hmictl casa …                 (en una máquina con HMI)
+#   ./instalar --aplicaciones       (en una máquina que solo va a tener las aplicaciones)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. deploy/lib.sh
+CENV="${CASA_ENV:-casa/.env}"
+de()    { [ ! -f "$CENV" ] || sed -n "s/^$1=//p" "$CENV" | tail -1; }
+poner() { local t; t="$(mktemp "$CENV.XXXXXX")"; chmod 600 "$t"; { grep -v "^$1=" "$CENV" 2>/dev/null || true; echo "$1=$2"; } > "$t" && mv "$t" "$CENV"; }
+falta() { [ -n "$(de "$1")" ] || poner "$1" "$2"; }
+[ -n "$IDIOMA" ] || IDIOMA="$(de HMI_LANG)"
+ok()    { printf '   %s✓%s %s\n' "$C" "$O" "$1"; }
+falla() { printf '   %s✗%s %s\n' "$M" "$O" "$1" >&2; exit 1; }
+DC=(docker compose -f casa/compose.yaml --env-file "$CENV")
+instalada() { [ -f "$CENV" ] || falla "$(L "las aplicaciones todavía no tienen dónde vivir en esta máquina: ./hmictl casa instalar" "this machine has no place for the applications yet: ./hmictl apps install")"; }
+
+ips() {          # las de esta máquina, sin las redes internas de Docker; la de la VPN, al final
+  ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(br-|docker|veth|virbr|podman)/ {split($4,a,"/"); print (a[1] ~ /^100\./ ? 1 : 0), a[1]}' | sort -s -k1,1 | cut -d' ' -f2 || true
+}
+
+armar() {
+  local tag; tag="$(cat VERSION)"
+  docker build -q -f casa/app/Dockerfile -t "hmi-casa-app:$tag" casa/app >/dev/null
+  docker build -q -f casa/Dockerfile -t "hmi-casa:$tag" casa >/dev/null
+  poner CASA_IMAGE "hmi-casa:$tag"; poner CASA_APP_IMAGE "hmi-casa-app:$tag"; poner CASA_VERSION "$tag"
+}
+levantar() {
+  "${DC[@]}" up -d --build >/dev/null 2>&1 || "${DC[@]}" up -d --build
+  local i p; p="$(de CASA_PREFIJO)"
+  for i in $(seq 1 40); do
+    docker exec "$p-puerta" python -c "import socket; socket.create_connection(('127.0.0.1', $(de CASA_API)), 2)" >/dev/null 2>&1 \
+      && [ -S "$(de CASA_HOME)/puerta/encargado.sock" ] && return 0
+    sleep 1
+  done
+  "${DC[@]}" logs --tail 20 >&2; falla "$(L "no arrancó" "it didn't start")"
+}
+clave() { docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta clave; }
+mostrar_clave() {
+  local h; h="$(de CASA_HOSTS | tr ' ' '\n' | head -1)"
+  printf '\n   %s%s%s\n' "$C$B" "$(L "Para conectarla: en HMI, Proyectos → En uso → Conectar" "To connect it: in HMI, Projects → In use → Connect")" "$O"
+  printf '   %-11s %shttps://%s:%s%s\n' "$(L Dirección Address)" "$B" "${h:-$(hostname)}" "$(de CASA_API)" "$O"
+  printf '   %-11s %s%s%s\n\n' "$(L Clave Key)" "$B" "$(clave)" "$O"
+}
+
+case "${1:-estado}" in
+  instalar|install)
+    shift
+    CARPETA="" DOMINIO="" NOMBRES=""
+    while [ $# -gt 0 ]; do case "$1" in
+      --carpeta|--folder) CARPETA="$2"; shift 2 ;;
+      --dominio|--domain) DOMINIO="$2"; shift 2 ;;
+      --nombres|--names) NOMBRES="$2"; shift 2 ;;
+      *) falla "$(L "opción desconocida: $1" "unknown option: $1")" ;;
+    esac; done
+    docker compose version >/dev/null 2>&1 || falla "$(L "falta Docker con Compose" "Docker with Compose is missing")"
+    [ -z "$DOMINIO" ] || [[ "$DOMINIO" =~ ^[a-z0-9.-]+$ ]] || falla "$(L "dominio inválido" "invalid domain")"
+    [ -z "$NOMBRES" ] || [[ "$NOMBRES" =~ ^[a-z0-9-]*$ ]] || falla "$(L "nombre inválido" "invalid name")"
+    touch "$CENV"; chmod 600 "$CENV"
+    CARPETA="${CARPETA:-$(de CASA_HOME)}"; CARPETA="${CARPETA:-$HOME/hmi-casa}"
+    mkdir -p "$CARPETA"/{puerta,entrada,publico,sitios,apps,respaldos}; CARPETA="$(cd "$CARPETA" && pwd -P)"
+    case "$CARPETA" in *[\$\"\'\#:\`\ ]*) falla "$(L "la carpeta tiene caracteres que no se pueden usar" "the folder has characters that can't be used")" ;; esac
+    [ -s "$CARPETA/puerta-pg" ] || { (umask 077; openssl rand -hex 24 > "$CARPETA/puerta-pg"); }
+    falta CASA_PREFIJO casa; poner CASA_HOME "$CARPETA"; poner CASA_UID "$(id -u)"; poner CASA_GID "$(id -g)"
+    falta CASA_PUERTOS 8470-8489; falta CASA_API 8490; falta CASA_PUERTO_NGINX 8212; falta CASA_SUBNET 10.213.0.0/16
+    falta CASA_TZ "$(zona_horaria)"; poner HMI_LANG "${IDIOMA:-es}"
+    falta CASA_HOSTS "$(echo $(ips) "$(hostname -s)" "$(hostname -s).local" host.docker.internal)"
+    [ -z "$DOMINIO" ] || poner CASA_DOMINIO "$DOMINIO"
+    [ -z "$NOMBRES" ] || poner CASA_NOMBRES "$NOMBRES"
+    echo "   $(L "Armo las imágenes (la primera vez tarda unos minutos)…" "Building the images (the first time takes a few minutes)…")"
+    armar; levantar
+    ok "$(L "la casa de las aplicaciones está en marcha, en $CARPETA" "the applications' home is running, in $CARPETA")"
+    # con HMI en esta misma máquina, se conecta sola
+    if [ "$CENV" = casa/.env ] && [ -f deploy/.env ] \
+       && docker exec hmi-app /opt/hmi/deploy/entry.sh python -m hmi.casa "https://host.docker.internal:$(de CASA_API)" "$(clave)" >/dev/null 2>&1; then
+      ok "$(L "conectada a esta HMI: ya podés tocar «Usar todos los días» en un proyecto" "connected to this HMI: you can now tap “Use every day” in a project")"
+    else mostrar_clave; fi ;;
+  actualizar|update)
+    instalada; armar; levantar; ok "$(L "actualizada; las aplicaciones siguieron andando" "updated; the applications kept running")" ;;
+  clave|key)          instalada; mostrar_clave ;;
+  estado|status)      instalada; "${DC[@]}" ps --format 'table {{.Name}}\t{{.Status}}'
+                      docker ps -a --filter "label=casa=$(de CASA_PREFIJO)" --format '{{.Names}}\t{{.Status}}' ;;
+  arrancar|start)     instalada; levantar ;;
+  # también las aplicaciones: son contenedores aparte, que por eso no se cortan al actualizar la casa
+  parar|stop)         instalada; "${DC[@]}" stop -t 5; docker ps -q --filter "label=casa=$(de CASA_PREFIJO)" | xargs -r docker stop >/dev/null ;;
+  logs)               instalada; "${DC[@]}" logs --tail 100 -f "${@:2}" ;;
+  *) echo "$(L "Uso: ./hmictl casa [instalar | estado | clave | actualizar | arrancar | parar | logs]" "Usage: ./hmictl apps [install | status | key | update | start | stop | logs]")" >&2; exit 2 ;;
+esac

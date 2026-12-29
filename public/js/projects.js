@@ -24,13 +24,15 @@ export function installProjects(TeamView, k) {
   P.vProjects = function () {
     if (!this.data) return { title: T("Proyectos"), body: skeleton("tabs", 1, "cards", 5) };
     const all = this.data.projects || [], archived = all.filter((p) => p.archived), active = all.filter((p) => !p.archived);
-    const tabs = [["active", T`Activos ${active.length}`], ["archived", T`Archivados${archived.length ? ` ${archived.length}` : ""}`]];
+    const tabs = [["active", T`Activos ${active.length}`], can("casa") ? ["inuse", T("En uso")] : null, ["archived", T`Archivados${archived.length ? ` ${archived.length}` : ""}`]].filter(Boolean);
     if (can("import_clone")) tabs.push(["import", T("Importar")]);
     let tab = this.projTab || "active";
     if (!tabs.some(([id]) => id === tab)) tab = "active";
     const seg = h("div.tv-seg", { role: "tablist" }, tabs.map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id),
       on: { click: () => { this.projTab = id; this.projFind = ""; this.renderTab(); } } }, label)));
     const head = { title: T("Proyectos"), sub: all.length ? T`${all.length} en ~/equipo/proyectos` : null };
+    if (tab !== "inuse") this._csTabAt = null;                    // al volver, se pregunta de nuevo
+    if (tab === "inuse") return { ...head, body: [seg, ...this.inUseTab()] };
     if (tab === "import") return { ...head, body: [seg, ...this.importStart()], action: this.helpBtn("equipo", "7-importar-un-proyecto-que-ya-existe") };
 
     const stats = new Map(all.map((p) => [p.slug, { ...this.projectStats(p.slug), wait: this.projectTasks(p.slug).filter(needsYou).length }]));

@@ -14,6 +14,7 @@ import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
 import { installMinutes } from "./minutes.js";
 import { IDEAS, installIdeas } from "./ideas.js";
+import { installInUse } from "./inuse.js";
 import { installSkills } from "./skills.js";
 import { installVoices } from "./voices.js";
 import { installUsage } from "./usage.js";
@@ -634,6 +635,7 @@ export class TeamView {
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
       doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
+      inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s),
       minutes: () => this.vMinutes(s), minute: () => this.vMinute(s),
     }[s.kind];
     const out = fn ? fn() : { title: T("Equipo"), body: [] };
@@ -1256,7 +1258,7 @@ export class TeamView {
           h("p.tv-hint", T("No hay reuniones automáticas mientras esté terminado. Para seguir, pedile algo nuevo (una tarea o un cambio de rumbo) y se reabre solo.")),
           h("div.tv-actions", this.btn(T("Ver el balance"), "tv-btn--sm", () => { this.projectTab.set(s.id, "usage"); this.renderTab(".tv-seg", true); }),
             this.btn(T("Reabrir"), "tv-btn--sm", () => this.d.send({ type: "team_project_action", slug: s.id, action: "reopen" }), { needs: "team_project_action" }))) : null,
-        this.previewCard(s.id, p),
+        ...(p.archived ? [this.previewCard(s.id, p)] : this._csApp(s.id) ? [this.inUseCard(s.id, p), this.previewCard(s.id, p)] : [this.previewCard(s.id, p), this.inUseCard(s.id, p)]),
         seg, h("div.tv-tabpanel", content),
       ],
       bar: tab === "settings" || p.archived ? null : this.newTaskBtn({ project: s.id, lockProject: true }),
@@ -2752,6 +2754,7 @@ function size(n) {
 
 installMeeting(TeamView, { h, svg, display, hue, mainName });
 installMinutes(TeamView, { h, svg, display });
+installInUse(TeamView, { h, svg, ago, field });
 installIdeas(TeamView, { h, svg, display, mainName, grow });
 installVoices(TeamView, { h, svg, display, mainName, field });
 installUsage(TeamView, { h, svg, display });

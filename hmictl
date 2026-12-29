@@ -7,18 +7,28 @@ cd "$(dirname "$0")"
 . deploy/lib.sh
 VERSION="$(cat VERSION 2>/dev/null || echo dev)"
 [ -n "$IDIOMA" ] || case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in es*) ;; *) IDIOMA=en ;; esac      # sin instalar: el del sistema
-[ -f deploy/.env ] || { cartel dormida "$(L "HMI $VERSION · todavía no está instalada: corré ./instalar" "HMI $VERSION · not installed yet: run ./install")"; exit 1; }
-DC=(docker compose -f deploy/compose.yaml --env-file deploy/.env)
-
 # El nombre en castellano de un comando, escrito en cualquiera de los dos idiomas
 en_castellano() {
   case "$1" in
     help|-h|--help) echo ayuda ;;   status) echo estado ;;        start) echo arrancar ;;     stop) echo parar ;;
     restart) echo reiniciar ;;      update|upgrade) echo actualizar ;; rollback) echo volver ;; versions) echo versiones ;;
     backup) echo respaldar ;;       backups) echo respaldos ;;    restore) echo restaurar ;;  clean) echo limpiar ;;
-    password|contraseña) echo contrasena ;;  import-from) echo importar-desde ;;  two-factor|2fa) echo doble-factor ;;  *) echo "$1" ;;
+    password|contraseña) echo contrasena ;;  import-from) echo importar-desde ;;  two-factor|2fa) echo doble-factor ;;  apps) echo casa ;;  *) echo "$1" ;;
   esac
 }
+
+QUE="$(en_castellano "${1:-ayuda}")"
+# En una máquina que solo tiene las aplicaciones, los comandos de siempre son los de ellas
+if [ ! -f deploy/.env ] && [ -f casa/.env ]; then
+  case "$QUE" in
+    casa) shift ;;
+    actualizar) git pull --ff-only ;;
+    ayuda) set -- estado ;;
+  esac
+  exec deploy/casa.sh "$@"
+fi
+[ -f deploy/.env ] || [ "$QUE" = casa ] || { cartel dormida "$(L "HMI $VERSION · todavía no está instalada: corré ./instalar" "HMI $VERSION · not installed yet: run ./install")"; exit 1; }
+DC=(docker compose -f deploy/compose.yaml --env-file deploy/.env)
 
 # Una línea por servicio: nombre|estado|desde cuándo
 servicios() { "${DC[@]}" ps -a --format '{{.Service}}|{{.State}}|{{.Status}}'; }
@@ -49,6 +59,9 @@ ayuda() {
   cmd "$(L "logs [servicio]" "logs [service]")" "$(L "los mensajes, en vivo" "the messages, live")"
   cmd "$(L "arrancar | parar" "start | stop")" "$(L "prende o apaga la HMI" "start or stop HMI")"
   cmd "$(L "reiniciar [servicio]" "restart [service]")" "$(L "todo, o uno solo" "restart everything, or just one")"
+  grupo "$(L "Tus aplicaciones" "Your applications")"
+  cmd "$(L "casa instalar" "apps install")" "$(L "dónde quedan andando las que usás todos los días" "where the ones you use every day keep running")"
+  cmd "$(L "casa estado" "apps status")" "$(L "cómo están (y con «casa clave», cómo conectarla desde otra HMI)" "how they are (and with “apps key”, how to connect from another HMI)")"
   grupo "$(L "Versiones" "Versions")"
   cmd "$(L "versiones" "versions")" "$(L "qué hay puesto y qué salió" "what's installed and what's new")"
   cmd "$(L "actualizar" "update")" "$(L "la HMI (tus datos quedan)" "update HMI (your data stays)")"
@@ -82,6 +95,7 @@ case "$(en_castellano "${1:-ayuda}")" in
   parar)      "${DC[@]}" stop ;;
   reiniciar)  "${DC[@]}" restart ${2:-} ;;
   logs)       "${DC[@]}" logs --tail 200 -f ${2:-} ;;
+  casa)       exec deploy/casa.sh "${@:2}" ;;
   doctor)     if [ -t 1 ]; then docker exec -it hmi-app /opt/hmi/deploy/entry.sh doctor; else docker exec hmi-app /opt/hmi/deploy/entry.sh doctor; fi ;;
   contrasena)          # con la app parada: si no, pisaría las sesiones que se cierran
     "${DC[@]}" stop hmi >/dev/null 2>&1
