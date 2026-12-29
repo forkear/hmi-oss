@@ -1,0 +1,159 @@
+/* ============================================================
+   VIDRIO Y FONDO (2026-12-28)
+   Una imagen a pantalla completa detrás de todo y las superficies como vidrio encima. Va al final: pisa colores y
+   bordes, no tamaños, para que entre lo mismo que antes. El fondo y el vidrio se eligen en Más (look.js, theme.js).
+   Cada pantalla pinta la imagen ella misma: así, al volver deslizando, la que se va tapa a la de abajo.
+   La luz es solo para lo que está pasando: celeste trabaja, verde prendido, dorado quien lidera.
+   ============================================================ */
+:root {
+  --muted: #a9bad6; --faint: #7488aa; --text: #eef5ff;
+  --blur: blur(16px) saturate(1.35);
+  --g: rgba(7, 16, 30, 0.6);                    /* vidrio */
+  --g-bar: rgba(4, 10, 20, 0.62);               /* cabecera, barra de abajo y menú */
+  --g-solid: rgba(6, 13, 25, 0.94);             /* lo que se abre encima de otra cosa */
+  --edge: rgba(150, 220, 255, 0.17);
+  --edge-hi: rgba(150, 225, 255, 0.36);
+  --shine: linear-gradient(180deg, rgba(160, 220, 255, 0.07), rgba(160, 220, 255, 0.015));
+  --lit: inset 0 1px 0 rgba(210, 240, 255, 0.12);
+  --wall: none;
+  --veil: rgba(2, 6, 12, 0.34);
+  --panel-2: rgba(16, 29, 50, 0.72);
+  --li-surface: var(--shine), var(--g); --li-surface-hi: linear-gradient(180deg, rgba(160, 220, 255, 0.13), rgba(160, 220, 255, 0.05)), var(--g);
+  --li-stroke: var(--edge); --li-stroke-hi: var(--edge-hi);
+}
+.tv { --surface: var(--li-surface); --surface-hi: var(--li-surface-hi); --stroke: var(--edge); --stroke-hi: var(--edge-hi); }
+html[data-bg="tron"] { --wall: url("/img/fondos/tron.webp"); }
+html[data-bg="codigo"] { --wall: url("/img/fondos/codigo.webp"); }
+html[data-bg="ciudad"] { --wall: url("/img/fondos/ciudad.webp"); }
+@media (max-aspect-ratio: 3/4) {
+  html[data-bg="tron"] { --wall: url("/img/fondos/tron-tel.webp"); }
+  html[data-bg="codigo"] { --wall: url("/img/fondos/codigo-tel.webp"); }
+  html[data-bg="ciudad"] { --wall: url("/img/fondos/ciudad-tel.webp"); }
+}
+html[data-bg="nada"] { --blur: none; --veil: transparent; }
+html[data-glass="simple"] { --blur: none; --g: rgba(8, 19, 35, 0.9); --g-bar: rgba(4, 10, 20, 0.92); --panel-2: rgba(16, 29, 50, 0.92); }
+@media (prefers-reduced-transparency: reduce) { html[data-bg] { --blur: none; --g: #0a1524; --g-bar: #050b15; --g-solid: #070e1a; --panel-2: #101d32; } }
+
+/* ---------- el fondo, pantalla por pantalla ---------- */
+body, .app, .tv, .page, .memview, .login, html[data-sub="sys"] #sys, .pulse[data-view="dash"] {
+  background: linear-gradient(var(--veil), var(--veil)), var(--wall) 56% 50% / cover no-repeat, var(--bg);
+}
+.tv:not([data-root="1"]) { --veil: rgba(2, 6, 12, 0.76); }          /* adentro hay formularios y párrafos sueltos */
+.tv:has(> .tv-body > .pj) { --veil: rgba(2, 6, 12, 0.5); }
+.tv:has(.tv-chart, .org-perf) { --veil: rgba(2, 6, 12, 0.8); }          /* los gráficos se leen sin la imagen compitiendo */
+html[data-bg="nada"] :is(.tv, .memview, .login) { --veil: transparent; }
+.memview { --veil: rgba(2, 6, 12, 0.72); }
+.pulse[data-view="dash"] { --veil: rgba(2, 6, 12, 0.5); }
+/* lo que se lee largo: código, terminal, guías */
+.tv:has(.tv-md--doc, .tv-help__toc) { --veil: rgba(2, 5, 10, 0.86); }
+.tv:has(.tv-code, .tm, .tv-dl) { --veil: rgba(2, 5, 10, 0.93); }
+/* el ingreso deja ver al agente y la imagen arriba, y se cierra abajo, donde se escribe */
+.login { background: linear-gradient(180deg, rgba(2, 6, 12, 0.05) 0%, rgba(2, 6, 12, 0.72) 58%, rgba(2, 6, 12, 0.94) 86%); }
+body.is-locked :is(.chat, .dock, .tabs, .term, .hud) { visibility: hidden; }
+.login:has(.login__step:not([hidden])) { background: rgba(2, 6, 12, 0.9); }
+
+/* ---------- barras ---------- */
+.hud, .tv-head, .pv-head, .nav, .tv-bar, .tv-tabs, .tabs, .dock, .drawer__head {
+  background: var(--g-bar); border-color: var(--edge); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+}
+/* estas quedan fijas con cosas que les pasan por debajo */
+.page__head, html[data-sub] #sys .sheet__head, .memview__head, .memview--list .memview__head {
+  background: var(--g-solid); border-color: var(--edge);
+}
+.sheet, .drawer, .gallery__window {
+  background: var(--g-solid); border-color: var(--edge-hi); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+}
+.sheet__head { background: rgb(6, 13, 25); border-color: var(--edge); }
+.sheet option, .tv option, option, optgroup { background: #0b1526; color: #eef5ff; }
+
+/* ---------- vidrio ---------- */
+.tv-card, .tv-row, .tv-prj, .tv-prow, .tv-meta, .tv-stats, .tv-files, .tv-live__bar, .tv-strip__item, .tv-queuebar, .tv-filter, .tv-seg--fit,
+.org-lead, .ag, .more__group, .conv, .pd-p, .pf, .mt-prop, .cfg-mem .memlist__item, .skl__card, .team-req {
+  border-color: var(--edge); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+}
+.tv-card, .tv-row, .tv-prj, .tv-prow, .tv-meta, .tv-stats, .tv-live__bar, .tv-queuebar, .ag, .more__group, .pd-p, .pf, .mt-prop, .tv-strip__item, .tv-files {
+  background: var(--li-surface); box-shadow: var(--lit);
+}
+.tv-seg:not(.tv-body > .tv-seg:not(.tv-seg--fit)), .tv-filter { background: rgba(5, 12, 24, 0.6); }
+/* vidrio adentro de vidrio: sin otro desenfoque, que no se ve y cuesta */
+:is(.tv-card, .more__group, .org-lead, .pd-p, .pf, .mt-prop, .skl__card) :is(.tv-card, .tv-row, .tv-meta, .tv-stats, .tv-files, .tv-filter, .ag, .pf) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.tv-body > .tv-seg:not(.tv-seg--fit) { position: static; background: none; border-color: var(--edge); }
+.tv-body > .tv-seg--fit { position: static; border: 1px solid var(--edge); border-radius: var(--r); }
+.tv-input, .pd-ag, .pd-srv { background: rgba(10, 21, 38, 0.74); border-color: var(--edge); box-shadow: var(--lit); }
+.tv-input::placeholder { color: var(--muted); opacity: 0.85; }
+.tv-input:focus { border-color: var(--cyan); }
+.cfg-face { border-color: var(--edge); background: radial-gradient(ellipse at 50% 60%, rgba(0, 220, 255, 0.12), transparent 70%), rgba(4, 10, 20, 0.45); }
+/* la memoria adentro de Ajustes: sin las franjas de su cabecera */
+.cfg-mem .memview__head { background: none; }
+.memview__search { background: rgba(10, 21, 38, 0.8); border-color: var(--edge); }
+.mt-card__ic { border-color: transparent; background: none; }
+.tv-chain { padding: 0; border: 0; }
+.pj__act, .org-lead .tv-kpi, .tv-kpi { border-color: rgba(150, 220, 255, 0.13); background: rgba(150, 220, 255, 0.06); }
+.pj__act b { color: #fff; }
+
+/* los textos que quedan sueltos sobre la imagen */
+.tv-label, .tv-body .tv-hint, .org-perf, .tv-body > p, .more__label, .org-h, .org-g__h em, .tv-inprj, .tv-body > .tv-seg button { text-shadow: 0 0 8px rgba(2, 6, 12, 0.95), 0 1px 3px rgba(2, 6, 12, 0.9); }
+
+/* ---------- la luz: solo donde pasa algo ---------- */
+.tv-prj.is-working, .tv-row--run, .ag.is-work {
+  border-color: rgba(70, 230, 255, 0.42); box-shadow: 0 0 26px rgba(0, 215, 255, 0.15), var(--lit);
+  background: linear-gradient(90deg, rgba(0, 220, 255, 0.2), rgba(0, 220, 255, 0.03) 65%), var(--g);
+}
+.tv-row--review { box-shadow: inset 3px 0 0 var(--gold), var(--lit); }
+.tv-row--bad { box-shadow: inset 3px 0 0 var(--mag), var(--lit); }
+.tv-pv.is-on { border-color: rgba(80, 255, 160, 0.32); background: linear-gradient(90deg, rgba(57, 255, 136, 0.14), rgba(57, 255, 136, 0.02) 65%), var(--g); }
+.org-lead { border-color: rgba(255, 205, 110, 0.34); background: linear-gradient(100deg, rgba(255, 190, 80, 0.2), rgba(255, 190, 80, 0.02) 60%), var(--g); box-shadow: var(--lit); }
+.mt-card.is-live { background: linear-gradient(90deg, rgba(252, 238, 10, 0.14), rgba(252, 238, 10, 0.02) 65%), var(--g); }
+
+/* una sola acción llena por pantalla */
+.tv-bar :is(.tv-btn--add, .tv-btn--primary) { border-color: #f7e61a; background: #f7e61a; color: #15130a; box-shadow: 0 0 26px rgba(252, 238, 10, 0.18); }
+.tv-bar :is(.tv-btn--add, .tv-btn--primary) * { color: inherit; }
+.tv-bar :is(.tv-btn--add, .tv-btn--primary):hover { background: #fff04a; }
+.tv-pv .tv-btn--primary { border-color: rgba(70, 230, 255, 0.45); background: rgba(0, 225, 255, 0.18); color: #fff; }
+.tv-bar :is(.tv-btn--add, .tv-btn--primary):disabled { background: rgba(252, 238, 10, 0.25); border-color: transparent; color: var(--text); box-shadow: none; }
+
+/* ---------- la charla ---------- */
+.app { --veil: rgba(2, 6, 12, 0.2); }
+html[data-bg="nada"] .app { --veil: transparent; }
+.stage { background: none; }
+html:not([data-bg="nada"]) .stage__grid { display: none; }      /* el piso ya está en la imagen */
+.chat { background: rgba(2, 6, 12, 0.72); }
+.dock { background: rgba(3, 8, 16, 0.86); }
+.app[data-stage="full"] .dock { background: rgba(3, 8, 16, 0.6); }
+.term { background: rgba(2, 6, 12, 0.93); }
+.app[data-stage="mini"] .stage { background: var(--g-bar); border-color: var(--edge); }
+.msg--agent { padding: 10px 14px; border: 1px solid var(--edge); border-left: 2px solid var(--cyan); border-radius: 0 12px 12px 0; background: rgba(6, 15, 28, 0.88); }
+.msg--error { border-left-color: var(--mag); }
+.msg--user { background: linear-gradient(180deg, rgba(255, 60, 120, 0.14), rgba(255, 60, 120, 0.06)), rgba(14, 8, 20, 0.88); }
+
+/* ---------- código y terminal: casi negro ---------- */
+.tv-code, .tv-md pre, .tm, .tm-screen { background: rgba(2, 5, 10, 0.9); }
+.tv-code { border-color: var(--edge); }
+
+/* ---------- elegir el fondo ---------- */
+.more__pick button { border-color: var(--edge); background: rgba(5, 12, 24, 0.6); }
+.more__pick--bg button { display: grid; gap: 6px; padding: 6px; }
+.more__pick--bg i { height: 64px; border: 1px solid var(--edge); border-radius: 5px; background: var(--bg) center / cover no-repeat; }
+.more__pick--bg [data-style="tron"] i { background-image: url("/img/fondos/tron-mini.webp"); }
+.more__pick--bg [data-style="codigo"] i { background-image: url("/img/fondos/codigo-mini.webp"); }
+.more__pick--bg [data-style="ciudad"] i { background-image: url("/img/fondos/ciudad-mini.webp"); }
+.more__pick--glass { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.more__pick--glass button { min-height: 44px; }
+@media (min-width: 600px) { .more__pick--bg { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+/* ---------- pantallas anchas: aprovechar el lugar en las portadas y en el proyecto ---------- */
+@media (min-width: 1100px) {
+  .tv[data-root="1"]:not([data-cfg="1"]) :is(.tv-body, .tv-bar) > *, .tv:has(> .tv-body > .pj) :is(.tv-body, .tv-bar) > * { max-width: 1168px; }
+  .tv-prjs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tv .tv-body:has(> .tv-find + .mt-card), .tv .tv-body:has(> .pj + .tv-card) {
+    display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 12px; align-content: start;
+    padding-left: max(16px, calc((100% - 1168px) / 2)); padding-right: max(16px, calc((100% - 1168px) / 2));
+  }
+  .tv .tv-body:has(> .tv-find + .mt-card) > *, .tv .tv-body:has(> .pj + .tv-card) > * { grid-column: 1 / -1; width: 100%; max-width: none; min-width: 0; margin: 0; }
+  .tv .tv-body > .tv-find:has(+ .mt-card), .tv .tv-body > .pj:has(+ .tv-card) { grid-column: 1; }
+  .tv .tv-body > .tv-find + .mt-card, .tv .tv-body > .pj + .tv-card { grid-column: 2; }
+  .tv-tabpanel > .tv-list:has(> .tv-chain + .tv-chain), .tv-tabpanel .tv-paged > .tv-list:has(> .tv-row + .tv-row) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; align-items: start; }
+  .org-tree { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; align-items: start; padding-left: 0; }
+  .org-tree > .org-g { margin-top: 0; }
+  .org-tree::before, .org-tree > .org-g::before, .org-tree > .org-g::after { display: none; }
+}

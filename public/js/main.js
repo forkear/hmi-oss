@@ -2,6 +2,7 @@
    HMI — app
    ============================================================ */
 
+import { initLook } from "./look.js";
 import { backupsView, codeAttrs, setupView } from "./twofactor.js";
 import { T, LANG, LOCALE, translateMessage, translatePage } from "./i18n.js";
 import { Avatar, STYLES } from "./avatar.js";
@@ -2152,6 +2153,7 @@ $("pulseStyles").addEventListener("click", (e) => {
   syncPulseStyle();
 });
 syncPulseStyle();
+initLook(store);
 handlers.pulse = (m) => pulseView?.setData(m);
 handlers.team_task_detail = (m) => teamView.setTask(m.id, m.task);
 handlers.team_live = (m) => teamView.onLive(m);

@@ -6,7 +6,7 @@
   --bg: #05060b; --bg-2: #090c15; --panel-2: #111729;
   --line: rgba(0, 240, 255, 0.14); --line-2: rgba(0, 240, 255, 0.36);
   --cyan: #00f0ff; --cyan-2: #8cfbff; --mag: #ff2a6d; --mag-2: #ff7aa2; --yel: #fcee0a;
-  --text: #e4efff; --muted: #8796b0; --faint: #4b5873;
+  --text: #e4efff; --muted: #a9bad6; --faint: #7488aa;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --display: "Cinzel", "Trajan Pro", Georgia, serif;
@@ -16,9 +16,12 @@ html[lang="es"] [lang="en"], html[lang="en"] [lang="es"] { display: none; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--bg); }
 body {
   margin: 0; color: var(--text); font: 16px/1.55 var(--font);
-  background: radial-gradient(120% 60% at 85% -10%, rgba(0, 240, 255, 0.10), transparent 60%),
-              radial-gradient(90% 50% at -10% 110%, rgba(255, 42, 109, 0.10), transparent 60%), var(--bg);
   min-height: 100vh;
+}
+/* la misma imagen de la app, oscurecida: acá hay que leer */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: -1;
+  background: linear-gradient(rgba(2, 6, 12, 0.78), rgba(2, 6, 12, 0.78)), url("/img/fondos/tron.webp") 56% 50% / cover no-repeat, var(--bg);
 }
 main { max-width: 760px; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 20px 56px; }
 h1 { margin: 18px 0 14px; font: 700 30px/1.15 var(--display); letter-spacing: 0.05em; color: #fff;

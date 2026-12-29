@@ -80,3 +80,19 @@ def test_many_logins_at_once_do_not_buy_more_tries(monkeypatch):
         return await asyncio.gather(*ask, A.login(Ask(b"x" * 5000)))
     out = [r.status_code for r in asyncio.run(many())]
     assert len(tried) == LoginLimiter.FREE_ATTEMPTS and out.count(429) >= 25 and 200 not in out
+
+
+def test_every_background_to_choose_has_its_pictures():
+    """Un fondo nuevo se agrega en cuatro lugares: el botón, theme.js (que lo acepta), glass.css y las imágenes."""
+    html, theme, css = ((PUBLIC / f).read_text() for f in ("index.html", "js/theme.js", "css/glass.css"))
+    picks = re.search(r'id="bgStyles".*?</div>', html, re.S)[0]
+    ids = re.findall(r'data-style="(\w+)"', picks)
+    known = re.search(r"\[([^\]]+)\]\.indexOf\(bg\)", theme)[1]
+    assert ids == re.findall(r'"(\w+)"', known) and "nada" in ids
+    for i in ids:
+        assert f'html[data-bg="{i}"]' in css
+        for size in () if i == "nada" else ("", "-tel", "-mini"):
+            assert f"/img/fondos/{i}{size}.webp" in css and (PUBLIC / f"img/fondos/{i}{size}.webp").is_file()
+    head = html.split("</head>")[0]
+    assert '<script src="/js/theme.js"></script>' in head       # antes de dibujar: sin módulo ni defer
+    assert head.index("glass.css") > head.index("team.css")      # va último: pisa colores de los otros

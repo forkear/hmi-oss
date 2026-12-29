@@ -18,6 +18,8 @@
   <link rel="preload" href="/fonts/cinzel-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/app.css">
   <link rel="stylesheet" href="/css/team.css">
+  <link rel="stylesheet" href="/css/glass.css">
+  <script src="/js/theme.js"></script>
   <!-- lo que main.js importa, pedido de una vez y no de a tandas (tests/test_static.py cuida la lista) -->
   <link rel="modulepreload" href="/js/audio.js">
   <link rel="modulepreload" href="/js/avatar-lite.js">
@@ -27,6 +29,7 @@
   <link rel="modulepreload" href="/js/conversation.js">
   <link rel="modulepreload" href="/js/gallery.js">
   <link rel="modulepreload" href="/js/i18n.js">
+  <link rel="modulepreload" href="/js/look.js">
   <link rel="modulepreload" href="/js/markdown.js">
   <link rel="modulepreload" href="/js/meeting.js">
   <link rel="modulepreload" href="/js/minutes.js">
@@ -303,6 +306,25 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4M7 12l3-3 2 2 4-4" fill="none"/></svg>
         <span class="more__main"><b>Sistema</b><small>Estado, temperatura, versiones y actualizaciones</small></span>
       </button>
+      <div class="more__item more__item--pick">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" fill="none"/><path d="M3 16l5-5 4 4 3-3 6 6" fill="none"/><circle cx="16" cy="9" r="1.6" fill="none"/></svg>
+        <span class="more__main"><b id="bgTitle">Fondo</b><small>La imagen de atrás, en este dispositivo</small></span>
+        <div class="more__pick more__pick--bg" id="bgStyles" role="group" aria-labelledby="bgTitle">
+          <button type="button" data-style="tron"><i aria-hidden="true"></i>Tron</button>
+          <button type="button" data-style="codigo"><i aria-hidden="true"></i>Código</button>
+          <button type="button" data-style="ciudad"><i aria-hidden="true"></i>Ciudad</button>
+          <button type="button" data-style="nada"><i aria-hidden="true"></i>Sin fondo</button>
+        </div>
+      </div>
+      <div class="more__item more__item--pick">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="11" height="11" rx="2" fill="none"/><rect x="9" y="9" width="11" height="11" rx="2" fill="none"/></svg>
+        <span class="more__main"><b id="glassTitle">Vidrio</b><small>Automático pasa al simple si el dispositivo anda lento</small></span>
+        <div class="more__pick more__pick--glass" id="glassStyles" role="group" aria-labelledby="glassTitle">
+          <button type="button" data-style="auto">Automático</button>
+          <button type="button" data-style="full">Completo</button>
+          <button type="button" data-style="simple">Simple</button>
+        </div>
+      </div>
       <div class="more__item more__item--pick">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12h4l2.5-6 4 12 2.5-6h6" fill="none"/></svg>
         <span class="more__main"><b id="pulseStyleTitle">Cómo se ve Estado</b><small>Dos animaciones o un tablero, en este dispositivo</small></span>
