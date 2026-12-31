@@ -226,7 +226,7 @@ def test_not_on_top_of_an_agent_that_is_working(servers, monkeypatch):
         ran.append(d)
     monkeypatch.setattr(terminal.Session, "run", run)
     monkeypatch.setattr(terminal.Session, "write", write)
-    monkeypatch.setitem(terminal.sessions, ("p", "ana"), s)
+    monkeypatch.setitem(terminal.sessions, ("p", "ana", ""), s)
     monkeypatch.setattr(projects, "exists", lambda x: True)
     monkeypatch.setattr(projects, "path_of", lambda x: servers)
     monkeypatch.setattr(worker, "_kanban", lambda: None)
@@ -263,3 +263,61 @@ def test_syndicoder_values_follow_the_context_and_can_be_chosen(servers, monkeyp
     assert S.tuning("casa/qwen")["now"] == {"read": 1600, "remember": 32768, "steps": 300, "think": False}
     S.tune("casa/qwen", None)
     assert S._tuned() == {}
+
+
+def test_each_tool_stays_open_until_someone_closes_it(servers, monkeypatch):
+    """Como en tmux: al salir de la pantalla o de la aplicación sigue abierta, y cada herramienta tiene la suya."""
+    from hmi import projects, terminal
+    told = []
+
+    class Client:
+        user, role = "ana", "dueno"
+
+        async def send(self, m):
+            told.append(m)
+
+    async def start(self, cols, rows, role=""):
+        pass
+
+    async def run(self, command):
+        self.running = True
+    monkeypatch.setattr(terminal.Session, "alive", property(lambda self: not self.closed))
+    monkeypatch.setattr(terminal.Session, "start", start)
+    monkeypatch.setattr(terminal.Session, "run", run)
+    monkeypatch.setattr(terminal, "sessions", {})
+    monkeypatch.setattr(terminal, "_locks", {})
+    monkeypatch.setattr(projects, "exists", lambda x: True)
+    monkeypatch.setattr(projects, "path_of", lambda x: servers)
+    monkeypatch.setattr(terminal, "_someone_working", lambda *a: asyncio.sleep(0, False))
+    c = Client()
+
+    async def go(kind, **m):
+        await terminal.handle(c, kind, {"slug": "p", **m})
+        await asyncio.sleep(0.01)
+    have = lambda: [(x["tool"], x["running"]) for x in terminal.listing("ana")]          # noqa: E731
+
+    async def all_():
+        await go("term_open", tool="opencode")
+        await go("term_run", tool="opencode", command="opencode")
+        await go("term_leave", tool="opencode")
+        await go("term_open", keep=True)
+        await go("term_leave")
+        assert have() == [("opencode", True), ("", False)] and told[-1]["type"] == "term_list" and len(told[-1]["items"]) == 2
+        assert len({s.name for s in terminal.sessions.values()}) == 2 and terminal.listing("beto") == []
+        await go("term_open", tool="syn-coder")                       # no llegó a arrancar nada: no queda
+        await go("term_leave", tool="syn-coder")
+        await go("term_open", tool="pepito")                          # no existe: es la terminal
+        terminal.leave(c)                                             # se cerró la aplicación
+        for s in terminal.sessions.values():
+            s.used -= 11 * 3600
+        await terminal.reap()
+        assert have() == [("opencode", True), ("", False)]
+        await go("term_reset", tool="")
+        assert have() == [("opencode", True)]
+        for s in terminal.sessions.values():
+            s.used -= 2 * 3600
+        await terminal.reap()
+        assert have() == []
+        if terminal._reaper:
+            terminal._reaper.cancel()
+    asyncio.run(all_())

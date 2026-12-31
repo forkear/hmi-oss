@@ -342,11 +342,12 @@ export class TeamView {
       this.stack = back;
       if (this.term?.tab === tab && !back.some((x) => x.kind === "terminal")) this._closeTerm();
       if (this.screen.kind === "terminal") {
-        if (this.term?.slug === this.screen.id) this._termBack(); else { again = this.screen.id; this.stack.pop(); }    // se abrió otra mientras tanto: se vuelve a esta
+        if (this.term?.slug === this.screen.id && this.term.tool === this.screen.tool) this._termBack(); else again = this.stack.pop();    // se abrió otra mientras tanto: se vuelve a esta
       }
     }
     this.d.send({ type: "team", have: this.data?.sig || "" });
     this.d.send({ type: "opencode" });
+    if (can("term_list")) this.d.send({ type: "term_list" });
     if (this.tab === "settings") {                       // lo de cada pantalla, al día
       this.mainAsk = this.spreadAsk = false;
       this.d.send({ type: "team_context" });
@@ -357,7 +358,7 @@ export class TeamView {
     clearInterval(this.timer);
     this.timer = setInterval(() => this.isOpen && this.d.send({ type: "team", have: this.data?.sig || "" }), 8000);
     this.render();
-    if (again) this.openTerminal(again);
+    if (again) this.openTool(again.id, again.tool);
   }
 
   /** Se va a otra sección: esta queda como está, y la terminal sigue recibiendo lo que muestra el programa. */
@@ -396,7 +397,7 @@ export class TeamView {
     this.reassign = null;
     this.stack.push(screen);
     if (screen.kind === "task") this.d.send({ type: "team_task_detail", id: screen.id });
-    if (screen.kind === "project") this.d.send({ type: "team_project_detail", slug: screen.id });
+    if (screen.kind === "project") { this.d.send({ type: "team_project_detail", slug: screen.id }); if (can("term_list")) this.d.send({ type: "term_list" }); }
     if (screen.kind === "preview") this.d.send({ type: "preview_open", slug: screen.id, version: screen.version || "" });
     if (screen.kind === "file") this.d.send({ type: "project_file", slug: screen.id, path: screen.path, version: screen.version || "" });
     if (screen.kind === "diff") this.d.send({ type: "project_diff", slug: screen.id, hash: screen.hash });
@@ -1285,6 +1286,7 @@ export class TeamView {
       action: h("div.tv-head__two", p.archived ? null : this.toolsButton(s), can("team_project_action") && !this.drafts.has(`name:${s.id}`) ? h("button.tv-icon", { type: "button", "aria-label": T("Cambiar el nombre"), title: T("Cambiar el nombre"), html: svg("pencil"),
         on: { click: () => { this.drafts.set(`name:${s.id}`, p.name); this.render(); this.body.scrollTo({ top: 0 }); const i = this.body.querySelector(".pj-name input"); i?.focus(); i?.select(); } } }) : null),
       body: [
+        p.archived ? null : this.openTools(s.id),
         p.archived ? null : this.toolsMenu(s),
         this.renameBox(s.id, p),
         this.meetingCard(s.id),

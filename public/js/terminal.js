@@ -288,20 +288,37 @@ export function installTerminal(TeamView, { h, svg }) {
       on: { click: () => { s.tools = !s.tools; this.chatAsk = null; this.render(); if (s.tools) this.body.scrollTo({ top: 0 }); } } });
   };
 
+  /** Las herramientas para escribir en ese proyecto: las de programar y la terminal sola (""). */
+  P._tools = function () { return [...(this.data?.coders || []).filter((c) => c.ok && c.command).map((c) => ({ id: c.command, label: c.label })), { id: "", label: T("Terminal") }]; };
+  P._openTerms = function (slug) { return (this.terms || []).filter((x) => x.slug === slug); };
+
+  /** Las que quedaron abiertas en el proyecto, para volver a ellas: siguen ahí aunque se salga de la pantalla o de la aplicación. */
+  P.openTools = function (slug) {
+    const names = new Map(this._tools().map((x) => [x.id, x.label])), list = this._openTerms(slug).filter((x) => names.has(x.tool));
+    if (!list.length || !can("term_open") || !canType()) return null;
+    return h("div.tv-card.tv-pv.tm-open", h("div.tv-pv__head", h("b", T("Quedó abierto"))), list.map((x) => h("div.tm-open__row",
+      h("button.tm-try", { type: "button", on: { click: () => this.openTool(slug, x.tool) } }, h("b", names.get(x.tool)), h("span.tv-hint", T`Abierta desde ${new Date(x.at * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })}`)),
+      this.termEnd === `${slug}:${x.tool}` ? this.btn(T("¿Cerrar?"), "tv-btn--danger tv-btn--sm", () => { this.termEnd = null; this.terms = this.terms.filter((y) => y !== x); this.d.send({ type: "term_reset", slug, tool: x.tool }); this.render(); })
+        : h("button.tv-icon", { type: "button", "aria-label": T`Cerrar ${names.get(x.tool)}`, title: T`Cerrar ${names.get(x.tool)}`, html: svg("close"), on: { click: () => { this.termEnd = `${slug}:${x.tool}`; this.render(); } } }))));
+  };
+
+  /** Abre una herramienta (su comando) o la terminal sola (""). Si estaba abierta, se retoma. */
+  P.openTool = function (slug, tool = "", anyway = false) { return this.openTerminal(slug, tool ? { command: tool, chat: true, anyway } : null, tool); };
+
   /** Lo que despliega: hablar directo con la herramienta que programa, en la carpeta del proyecto y sin pasar por las tareas, o la terminal sola. */
   P.toolsMenu = function (s) {
     if (!s.tools || !can("term_open") || !canType()) return null;
     const slug = s.id, list = (this.data?.coders || []).filter((c) => c.ok && c.command), busy = this._working(slug), ask = busy && this.chatAsk === slug;
-    const go = (start) => { s.tools = false; this.chatAsk = null; this.openTerminal(slug, start); };
-    const chat = (c) => go({ command: c.command, chat: true, anyway: !!busy });
+    const go = (tool, anyway) => { s.tools = false; this.chatAsk = null; this.openTool(slug, tool, anyway); };
+    const chat = (c) => go(c.command, !!busy), has = (tool) => this._openTerms(slug).some((x) => x.tool === tool), back = T("Está abierta: seguís donde estabas");
     if (ask) return h("div.tv-card.tv-pv.tm-chat", h("div.tv-pv__head", h("b", T`¿Abrir mientras trabaja ${busy}?`)),
       h("p.tv-hint", T("Los dos pueden cambiar el mismo archivo a la vez, y se puede perder lo que hizo uno. Lo más seguro es esperar.")),
       h("div.tv-actions", this.btn(T("Esperar"), "tv-btn--primary", () => { this.chatAsk = null; this.render(); }), list.map((c) => this.btn(T`Abrir ${c.label} igual`, "tv-btn--danger", () => chat(c)))));
     const row = (name, sub, fn, off) => h("button.tm-try", { type: "button", disabled: !!off, on: { click: fn } }, h("b", name), h("span.tv-hint", sub));
     return h("div.tv-card.tv-pv.tm-chat", h("div.tv-pv__head", h("b", T("Programar vos en la terminal"))),
       busy && list.length ? h("p.tv-hint", T`${busy} está trabajando en este proyecto. Para que no se pisen los cambios, se habilita cuando termine.`) : null,
-      h("div.tm-tries", list.map((c) => row(c.label, T("Le escribís lo que querés y cambia los archivos"), () => chat(c), busy)),
-        row(T("Terminal"), T("Sola, en la carpeta del proyecto"), () => go(null))),
+      h("div.tm-tries", list.map((c) => has(c.command) ? row(c.label, back, () => go(c.command)) : row(c.label, T("Le escribís lo que querés y cambia los archivos"), () => chat(c), busy)),
+        row(T("Terminal"), has("") ? back : T("Sola, en la carpeta del proyecto"), () => go(""))),
       busy && list.length ? h("button.tv-link", { type: "button", on: { click: () => { this.chatAsk = slug; this.render(); } } }, T("Abrir igual…")) : null);
   };
 
@@ -342,19 +359,20 @@ export function installTerminal(TeamView, { h, svg }) {
   };
 
   /** Abre la terminal y, si se pide, ejecuta algo apenas esté lista. */
-  P.openTerminal = async function (slug, start = null) {
+  P.openTerminal = async function (slug, start = null, tool = "") {
     if (this._termOpening) return;
     this._termOpening = true;
     try {
       const { Terminal } = await import("/vendor/xterm/xterm-headless.js");
       this._closeTerm();
-      const send = (type, more) => this.d.send({ type, slug, ...more });
-      const t = this.term = { slug, tab: this.tab, start, answers: [], state: {}, args: "", send };
+      const send = (type, more) => this.d.send({ type, slug, tool, ...more });
+      const t = this.term = { slug, tool, keep: !start, tab: this.tab, start, answers: [], state: {}, args: "", send };
       t.screen = new Screen(Terminal, (data) => send("term_in", { data }), (cols, rows) => (t.asked ? send("term_size", { cols, rows }) : t.ask()));
       if (start?.chat) t.screen.least = CHAT_COLS;
-      t.ask = () => { clearTimeout(t.late); t.asked = true; send("term_open", { cols: t.screen.term.cols, rows: t.screen.term.rows }); };
+      t.ask = () => { clearTimeout(t.late); t.asked = true; send("term_open", { cols: t.screen.term.cols, rows: t.screen.term.rows, keep: t.keep }); };
       t.late = setTimeout(() => { if (!t.asked) t.ask(); }, 400);
-      this.push({ kind: "terminal", id: slug });
+      if (this.screen.kind === "terminal") this.stack.pop();
+      this.push({ kind: "terminal", id: slug, tool });
     } catch { this.d.toast(T("No pude abrir la terminal. Probá de nuevo.")); }
     finally { this._termOpening = false; }
   };
@@ -408,13 +426,21 @@ export function installTerminal(TeamView, { h, svg }) {
 
   P.onTerm = function (m) {
     const t = this.term;
-    if (!t || t.slug !== m.slug) return;
+    if (m.type === "term_list") {
+      const was = JSON.stringify(this.terms || []);
+      this.terms = m.items;
+      if (JSON.stringify(m.items) === was) return;
+      if (this.screen.kind === "project") this._soft();
+      return this._termPaint();
+    }
+    if (!t || t.slug !== m.slug || t.tool !== (m.tool || "")) return;
     if (m.type === "term_out") return t.screen.write(m.data);
     if (m.type === "term_open") { t.error = ""; t.ready = true; t.state = { ...t.state, open: true }; t.screen.reset(m.data); }
     if (m.type === "term_busy") { t.busy = m; t.input.value = ""; }
     if (m.type === "term_error") { t.error = m.message; if (!t.ready) t.state = { open: false }; }
     if (m.type === "term_state") {
       const began = m.running && !t.state.running;
+      if (!!m.running !== !!t.state.running || m.open !== t.state.open) t.send("term_list");
       t.state = m;
       if (!m.open) t.ready = false;
       if (m.running) { t.error = ""; t.busy = null; }
@@ -441,6 +467,9 @@ export function installTerminal(TeamView, { h, svg }) {
         t.busy ? h("button.tv-link", { type: "button", on: { click: () => { t.chat = true; this._termRun(t.busy.command, "", true); } } }, T("Abrir igual")) : null,
         t.busy ? h("button.tv-link", { type: "button", on: { click: () => { t.busy = null; this._termPaint(); } } }, T("Esperar")) : null,
         bad && !t.busy && can("team_assign") ? h("button.tv-link", { type: "button", on: { click: () => this._termFix() } }, T("Pedir que lo arreglen")) : null].filter(Boolean));
+    t.tabs.replaceChildren(...this._tools().map((x) => h("button.tm-tab", { type: "button", "aria-pressed": String(x.id === t.tool), on: { click: () => { if (x.id !== t.tool) this.openTool(t.slug, x.id); } } },
+      this._openTerms(t.slug).some((o) => o.tool === x.id) ? h("i.tm-dot", { title: T("Abierta"), "aria-label": T("Abierta") }) : null, x.label)));
+    t.tabs.hidden = !canType();
     t.go.hidden = !!running;
     t.stop.hidden = !running;
     t.go.disabled = !t.ready;
@@ -467,7 +496,7 @@ export function installTerminal(TeamView, { h, svg }) {
   P.vTerminal = function (s) {
     const p = this.projects.get(s.id) || (this.data?.projects || []).find((x) => x.slug === s.id) || { name: s.id }, t = this.term;
     const head = { title: p.name, sub: T("terminal"), full: "frame" };
-    if (!t || t.slug !== s.id) return { ...head, full: "", body: this.btn(T("Abrir la terminal"), "tv-btn--primary", () => { this.stack.pop(); this.openTerminal(s.id); }) };
+    if (!t || t.slug !== s.id || t.tool !== (s.tool || "")) return { ...head, full: "", body: this.btn(T("Abrir la terminal"), "tv-btn--primary", () => this.openTool(s.id, s.tool)) };
     if (t.node) { this._termPaint(); return { ...head, body: t.node, keep: true }; }
     const pv = p.preview?.kind === "console" ? p.preview : { run: "", examples: [], args: "" };
     const enter = () => {
@@ -490,6 +519,7 @@ export function installTerminal(TeamView, { h, svg }) {
     t.stop = this.btn(h("span", { html: svg("stop") }, T("Detener")), "tv-btn--sm tv-btn--danger", () => t.send("term_stop"));
     t.stop.hidden = true;
     t.status = h("div.tm-status");
+    t.tabs = h("div.tm-tabs", { role: "group", "aria-label": T("Cambiar de herramienta") });
     // Responden al apoyar el dedo y se repiten si se dejan apretadas. Cortar el `touchstart` evita que dos toques seguidos agranden la página.
     const key = (label, name, fn, { repeat = false, cls = "" } = {}) => {
       let timer = 0, at = 0;
@@ -529,6 +559,7 @@ export function installTerminal(TeamView, { h, svg }) {
     t.node = h("div.tm",
       h("div.tm-bar", small(icon("M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"), T("Salir de pantalla completa"), () => this._termBig(false)), h("b", p.name),
         small("A−", T("Letra más chica"), () => this._termSize(-1)), small("A+", T("Letra más grande"), () => this._termSize(1))),
+      t.tabs,
       h("div.tm-top", pv.run ? [h("code.tm-run", { title: join(pv.build, pv.run) }, pv.run), args, t.go] : h("span.tv-hint", T("Escribí un comando abajo.")), t.stop,
         small(icon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"), T("Pantalla completa"), () => this._termBig(true, !sc.alternate), ".tm-max")),
       pv.examples.length ? h("div.tm-chips", { role: "group", "aria-label": T("Para probar:") }, pv.examples.map((x) => h("button.tm-chip", { type: "button", title: x.command, on: { click: () => { if (t.ready) this._termRun(join(pv.build, x.command), x.input); } } }, x.name))) : null,

@@ -43,7 +43,7 @@ DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",
     "summarize_session", "clear_session", "delete_inactive", "task_draft", "team_task", "job",
     "voice_demo", "speech_lang", "approve", "approved", "retry", "preview_start", "preview_stop", "project_photo", "opencode_test", "opencode_probe", "team_notify",
-    "model_test", "term_open", "term_in", "term_run", "term_stop", "term_size", "term_leave", "term_reset",
+    "model_test", "term_open", "term_in", "term_run", "term_stop", "term_size", "term_leave", "term_reset", "term_list",
 }
 LEAD = {
     "skill_project", "skill_analyze",

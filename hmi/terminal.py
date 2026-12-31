@@ -1,13 +1,13 @@
 """La terminal de un proyecto: la persona ejecuta el programa, ve lo que imprime y le escribe.
 
-Cada persona tiene la suya por proyecto: un `bash` en un contenedor de trabajo (sandbox.py), con la carpeta del proyecto y sin
+Cada persona tiene las suyas por proyecto: una sola y una por cada herramienta de programar. Cada una es un `bash` en un contenedor de trabajo (sandbox.py), con la carpeta del proyecto y sin
 nada más de la máquina. El historial (`.git`) se monta de solo lectura: un programa que borra archivos no se lleva las versiones.
 Es una terminal de verdad (pty), así que andan igual un `scanf`, los colores o un juego que usa toda la pantalla.
 
 El bash avisa cuándo empieza y termina cada comando con una secuencia que la pantalla no muestra (OSC 777).
 
-Queda abierta si se corta la conexión (el teléfono se bloquea) y se retoma con lo último que mostró. Al salir de la pantalla se
-cierra, salvo que haya un programa andando; y sola, sin uso.
+Como en tmux, queda abierta al salir de la pantalla o de la aplicación, y se retoma con lo último que mostró. Se cierra a mano, al
+cerrar la herramienta, después de KEPT sin que nadie la toque, o al reiniciar la HMI.
 
 El Dueño elige quién escribe comandos (`set_who`). Los demás igual ejecutan el programa y le contestan, pero sin un bash detrás:
 cada ejecución es un contenedor que corre solo ese comando, y solo los que el proyecto declara (console.py).
@@ -41,7 +41,7 @@ log = logging.getLogger("hmi.terminal")
 
 KEEP = 200_000                        # lo que se vuelve a mostrar al entrar de nuevo
 CHUNK, PAUSE = 32_768, 0.03           # tope de lo que se manda: un programa que imprime sin parar no ahoga al teléfono
-ALONE, QUIET, LONGEST = 600, 1800, 4 * 3600
+ALONE, KEPT = 600, 12 * 3600          # sin nada que conservar / abierta, sin que nadie la toque
 MOST = 8
 MARK = re.compile(r"\x1b\]777;hmi;(run|idle;(\d+)(?:;(\d))?)\x07")
 
@@ -119,11 +119,12 @@ def chat_env(role: str) -> dict:
 
 
 class Session:
-    def __init__(self, slug: str, user: str, free: bool = True):
-        self.slug, self.user, self.free = slug, user, free
+    def __init__(self, slug: str, user: str, free: bool = True, tool: str = ""):
+        self.slug, self.user, self.free, self.tool = slug, user, free, tool        # tool: el comando de la herramienta de programar, o vacío
+        self.kept = False                         # la persona abrió la terminal, o escribió en ella: no se cierra al salir
         self.closed = False
         self.away = self.moving = False           # no está en la carpeta del proyecto / volviendo a ella
-        self.name = f"hmi-term-{sandbox.safe_name(slug)}-{sandbox.safe_name(user)}"[:120]
+        self.name = f"hmi-term-{sandbox.safe_name(slug)}-{sandbox.safe_name(user)}"[:100] + (f".{tool}" if tool else "")
         self.viewers: set = set()
         self.proc: asyncio.subprocess.Process | None = None
         self.fd = -1
@@ -135,7 +136,7 @@ class Session:
         self.ran = False                          # hubo un comando desde el último aviso
         self.code: int | None = None
         self.secs = 0.0
-        self.began = self.opened = self.last = time.time()
+        self.began = self.opened = self.used = time.time()        # used: la última vez que alguien la abrió o escribió
         self.size = (80, 24)
         self.mounts: list[str] = []
         self.task: asyncio.Task | None = None
@@ -144,8 +145,17 @@ class Session:
     def alive(self) -> bool:
         return not self.closed and (not self.free or bool(self.proc and self.proc.returncode is None))
 
+    @property
+    def key(self) -> tuple[str, str, str]:
+        return self.slug, self.user, self.tool
+
+    @property
+    def worth(self) -> bool:
+        """Hay algo para retomar: la herramienta sigue abierta, o la terminal es de la persona."""
+        return self.alive and (self.running or (self.kept and self.free and not self.tool))
+
     def state(self) -> dict:
-        return {"type": "term_state", "slug": self.slug, "open": self.alive, "free": self.free, "running": self.running, "code": self.code, "secs": round(self.secs, 1)}
+        return {"type": "term_state", "slug": self.slug, "tool": self.tool, "open": self.alive, "free": self.free, "running": self.running, "code": self.code, "secs": round(self.secs, 1)}
 
     async def tell(self, msg: dict) -> None:
         for v in list(self.viewers):
@@ -215,7 +225,6 @@ class Session:
                 data = b""
             if not data:
                 break
-            self.last = time.time()
             seen = self.pending + text.decode(data)
             if self.skipping:
                 end = next((m for m in MARK.finditer(seen) if m[1] != "run"), None)
@@ -233,13 +242,13 @@ class Session:
             self.code, self.secs = self.proc.returncode, time.time() - self.began
             if self.pending:
                 await self._out(self.pending)
-        self.pending, self.skipping, self.running, self.last = "", False, False, time.time()
+        self.pending, self.skipping, self.running = "", False, False
         self.ready.set()
-        if (self.free or self.closed) and sessions.get((self.slug, self.user)) is self:
-            del sessions[(self.slug, self.user)]
+        if (self.free or self.closed) and sessions.get(self.key) is self:
+            del sessions[self.key]
         await self.tell(self.state())
         if why := disk_guard.stopped.pop(self.name, ""):
-            await self.tell({"type": "term_error", "slug": self.slug, "message": f"{why[0].upper()}{why[1:]}."})
+            await self.tell({"type": "term_error", "slug": self.slug, "tool": self.tool, "message": f"{why[0].upper()}{why[1:]}."})
 
     async def _show(self, text: str) -> None:
         # un aviso cortado al medio espera a la próxima lectura
@@ -269,10 +278,10 @@ class Session:
     async def _out(self, text: str) -> None:
         if text:
             self.buffer = (self.buffer + text)[-KEEP:]
-            await self.tell({"type": "term_out", "slug": self.slug, "data": text})
+            await self.tell({"type": "term_out", "slug": self.slug, "tool": self.tool, "data": text})
 
     async def write(self, data: str) -> None:
-        self.last = time.time()
+        self.used = time.time()
         if not self.free:
             if not self.running:
                 return
@@ -352,8 +361,8 @@ class Session:
     async def close(self) -> None:
         self.closed = True
         if self.fd < 0:                           # nada andando
-            if sessions.get((self.slug, self.user)) is self:
-                del sessions[(self.slug, self.user)]
+            if sessions.get(self.key) is self:
+                del sessions[self.key]
             await self.tell(self.state())
             return
         await asyncio.to_thread(sandbox.kill, self.name)
@@ -365,8 +374,8 @@ class Session:
             await asyncio.wait({self.task}, timeout=5)
 
 
-sessions: dict[tuple[str, str], Session] = {}
-_locks: dict[tuple[str, str], asyncio.Lock] = {}
+sessions: dict[tuple[str, str, str], Session] = {}
+_locks: dict[tuple[str, str, str], asyncio.Lock] = {}
 _reaper: asyncio.Task | None = None
 
 
@@ -374,9 +383,9 @@ def _plain(text: str) -> str:
     return re.sub(r"\x1b(\[[0-9;?]*[A-Za-z]|\][^\x07]*\x07)|\r", "", text).strip()
 
 
-async def open_(client, slug: str, cols: int, rows: int) -> None:
+async def open_(client, slug: str, cols: int, rows: int, tool: str = "", keep: bool = False) -> None:
     global _reaper
-    key = (slug, client.user)
+    key = (slug, client.user, tool)
     async with _locks.setdefault(key, asyncio.Lock()):
         s = sessions.get(key)
         may = free(client.role)
@@ -384,11 +393,12 @@ async def open_(client, slug: str, cols: int, rows: int) -> None:
             await s.close()
         if not s or not s.alive:
             if len(sessions) >= MOST:
-                old = min((x for x in sessions.values() if not x.viewers), key=lambda x: x.last, default=None)
-                if not old:
-                    raise TerminalError(T("hay demasiadas terminales abiertas: cerrá alguna"))
+                old = min((x for x in sessions.values() if not x.viewers and not x.running), key=lambda x: x.used, default=None)
+                if not old:                       # con algo andando no se cierra ninguna sin que la persona lo pida
+                    mine = ", ".join(sorted({projects.name_of(x.slug) for x in sessions.values() if x.user == client.user}))
+                    raise TerminalError(T("hay demasiadas terminales abiertas: cerrá alguna") + (f" ({mine})" if mine else ""))
                 await old.close()
-            s = sessions[key] = Session(slug, client.user, may)
+            s = sessions[key] = Session(slug, client.user, may, tool)
             try:
                 await s.start(cols, rows, client.role)
             except BaseException:
@@ -398,28 +408,38 @@ async def open_(client, slug: str, cols: int, rows: int) -> None:
             s.resize(cols, rows)
         if not _reaper or _reaper.done():
             _reaper = asyncio.create_task(_watch())
+        s.used, s.kept = time.time(), s.kept or keep
         s.viewers = {v for v in s.viewers if v is not client}
-        await client.send({"type": "term_open", "slug": slug, "data": s.buffer})
+        await client.send({"type": "term_open", "slug": slug, "tool": tool, "data": s.buffer})
         await client.send(s.state())
         s.viewers.add(client)
 
 
-def leave(client, slug: str = "") -> None:
+def listing(user: str) -> list[dict]:
+    """Las que esa persona tiene abiertas y puede retomar."""
+    return [{"slug": s.slug, "tool": s.tool, "running": s.running, "at": int(s.opened)} for s in sorted(sessions.values(), key=lambda s: s.opened) if s.user == user and s.worth]
+
+
+async def tell_list(client) -> None:
+    await client.send({"type": "term_list", "items": listing(client.user)})
+
+
+def leave(client, key: tuple | None = None) -> None:
     for s in sessions.values():
-        if not slug or s.slug == slug:
-            if client in s.viewers:
-                s.viewers.discard(client)
-                s.last = time.time()
+        if (not key or s.key == key) and client in s.viewers:
+            s.viewers.discard(client)
+            s.used = time.time()
 
 
-async def leave_screen(client, slug: str) -> None:
-    """Salió de la pantalla a propósito: si no hay nada andando, la próxima empieza limpia."""
-    leave(client, slug)
-    key = (slug, client.user)
+async def leave_screen(client, slug: str, tool: str = "") -> None:
+    """Salió de la pantalla: queda abierta si hay algo para retomar; si no, la próxima empieza limpia."""
+    key = (slug, client.user, tool)
+    leave(client, key)
     async with _locks.setdefault(key, asyncio.Lock()):
         s = sessions.get(key)
-        if s and not s.viewers and not s.running:
+        if s and not s.viewers and not s.worth:
             await s.close()
+    await tell_list(client)
 
 
 async def close_project(slug: str) -> None:
@@ -453,7 +473,7 @@ async def _watch() -> None:
 async def reap() -> None:
     now = time.time()
     for s in list(sessions.values()):
-        if (not s.viewers and not s.running and now - s.last > ALONE) or now - s.last > QUIET or now - s.opened > LONGEST:
+        if now - s.used > KEPT or (not s.viewers and not s.worth and now - s.used > ALONE):
             log.info("terminal: la de %s en %s se cierra sin uso", s.user, s.slug)
             await s.close()
 
@@ -465,43 +485,48 @@ def _chat(line: str) -> str:
     return first if first in {c.command for c in coders.listing() if c.command} else ""
 
 
-async def _someone_working(client, slug: str, line: str) -> bool:
+async def _someone_working(client, slug: str, line: str, tool: str = "") -> bool:
     """Un agente está trabajando en el proyecto: no se abre otro programador encima, salvo que la persona insista."""
     from . import worker
     if not (command := _chat(line)):
         return False
     who = await asyncio.to_thread(worker.working_in, projects.path_of(slug))
     if who:
-        await client.send({"type": "term_busy", "slug": slug, "who": who, "command": command})
+        await client.send({"type": "term_busy", "slug": slug, "tool": tool, "who": who, "command": command})
     return bool(who)
 
 
 async def handle(client, kind: str, msg: dict) -> None:
-    slug = str(msg.get("slug") or "")[:60]
+    slug, tool = str(msg.get("slug") or "")[:60], ""
     try:
+        if kind == "term_list":
+            return await tell_list(client)
+        if msg.get("tool") and free(client.role):
+            tool = _chat(str(msg["tool"])[:40])
         if not projects.exists(slug):
             raise TerminalError(T("ese proyecto no existe"))
         if kind in ("term_open", "term_size"):
             cols, rows = (int(msg[k]) if isinstance(msg.get(k), int) else d for k, d in (("cols", 80), ("rows", 24)))
         if kind == "term_open":
-            await open_(client, slug, cols, rows)
-            return
-        s = sessions.get((slug, client.user))
+            await open_(client, slug, cols, rows, tool, msg.get("keep") is True)
+            return await tell_list(client)
+        s = sessions.get((slug, client.user, tool))
         if kind == "term_leave":
-            asyncio.create_task(leave_screen(client, slug))
+            asyncio.create_task(leave_screen(client, slug, tool))
         elif not s or not s.alive:
-            await client.send({"type": "term_state", "slug": slug, "open": False, "running": False, "code": None, "secs": 0})
+            await client.send({"type": "term_state", "slug": slug, "tool": tool, "open": False, "running": False, "code": None, "secs": 0})
         elif kind == "term_in":
             data = str(msg.get("data") or "")[:8000]
+            s.kept = True
             if data == "\x03" and s.running:
                 asyncio.create_task(s.interrupt())
-            elif len(data) > 1 and data.endswith("\r") and s.free and not s.running and await _someone_working(client, slug, data):
+            elif len(data) > 1 and data.endswith("\r") and s.free and not s.running and await _someone_working(client, slug, data, tool):
                 pass
             else:
                 await s.write(data)
         elif kind == "term_run":
             command = str(msg.get("command") or "")
-            if not s.free or msg.get("anyway") is True or not await _someone_working(client, slug, command):
+            if not s.free or msg.get("anyway") is True or not await _someone_working(client, slug, command, tool):
                 await s.run(command)
         elif kind == "term_stop":
             await s.interrupt()
@@ -509,5 +534,6 @@ async def handle(client, kind: str, msg: dict) -> None:
             s.resize(cols, rows)
         elif kind == "term_reset":
             await s.close()
+            await tell_list(client)
     except (TerminalError, sandbox.SandboxError, projects.ProjectError, OSError) as e:
-        await client.send({"type": "term_error", "slug": slug, "message": str(e)})
+        await client.send({"type": "term_error", "slug": slug, "tool": tool, "message": str(e)})
