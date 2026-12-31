@@ -67,7 +67,8 @@ def _errors() -> dict[str, str]:
         "guarda": T("No se puede guardar ese archivo de la aplicación."), "base": T("Falló la base de datos."), "datos": T("No se pudieron copiar los datos."),
         "respaldo": T("No se pudo hacer la copia de los datos."), "paquete": T("El paquete del proyecto no se pudo abrir."),
         "sin_servicio": T("En esa máquina falta el servicio que la cuida: corré ahí sudo deploy/instalar-servidor.sh"), "ocupado": T("La máquina ya está con otro pedido."),
-        "no_existe": T("Esa aplicación no está publicada."), "version": T("Esa versión ya no está guardada."), "ficha": T("Infra no entiende este proyecto: puede que haya que actualizarla.")}
+        "no_existe": T("Esa aplicación no está publicada."), "pedido": T("Infra no entiende este pedido: puede que haya que actualizarla."),
+        "mirar_tabla": T("Esa tabla ya no está."), "mirar_consulta": T("No se pudo leer: tardó demasiado o la base no contesta."), "version": T("Esa versión ya no está guardada."), "ficha": T("Infra no entiende este proyecto: puede que haya que actualizarla.")}
 
 
 def message(code: str) -> str:

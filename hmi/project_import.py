@@ -860,6 +860,8 @@ def for_branch(base: Path, wt: Path) -> None:
     """La copia de una tarea en paralelo (git worktree) no trae lo que git ignora: la guía de la HMI y los .env."""
     own = projects.meta(base)
     if own == base:
+        if projects._cfg(base, "db") and (base / ".env").is_file() and not (base / ".env").is_symlink() and not os.path.lexists(wt / ".env"):
+            shutil.copy2(base / ".env", wt / ".env")          # la dirección de su base
         return
     shutil.copytree(own, wt / projects.META, ignore=shutil.ignore_patterns(".git"), dirs_exist_ok=True)
     for n in env_names(base):

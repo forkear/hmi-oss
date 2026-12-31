@@ -114,3 +114,82 @@ def test_the_type_does_not_change_under_a_working_task(tmp_path, monkeypatch):
     state["status"] = "done"
     asyncio.run(A.project_action("casa", "kind", {"kind": "house"}))
     assert done == [("casa", "house")]
+
+
+# ---- aplicaciones con su base de datos
+
+def test_the_technology_is_chosen_when_nobody_names_it():
+    for text in ("Un inventario para el taller", "seguimiento de mis camiones en un mapa", "turnos de una peluquería", "app with login", "algo con Postgres"):
+        assert projects.guess_kind(text) == "app", text
+    for text in ("una página para mi banda", "un juego de naves", "calculadora de propinas", "mapa de sitio de mi web"):
+        assert projects.guess_kind(text) == "static", text
+    assert projects.guess_kind("inventario en Django") == "django" and projects.guess_kind("un script que ordena clientes") == "console"
+
+
+def test_an_application_starts_with_something_that_works(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    projects.create("Taller <b>", "inventario", "app")
+    base = projects.path_of("taller-b")
+    assert {"package.json", "tsconfig.json", "src", "public", "test", "migrations", "hmi-preview.json"} <= {p.name for p in base.iterdir()}
+    assert not (base / "requirements.txt").exists() and projects._cfg(base, "db") == "postgres"
+    page = (base / "public" / "index.html").read_text()
+    assert "Taller &lt;b&gt;" in page and "{lang}" not in page and "{name}" not in page
+    guide = (base / "AGENTS.md").read_text()
+    assert "DATABASE_URL_TEST" in guide and "PostGIS" in guide and "No hay Redis" in guide
+    assert json.loads((base / "hmi-preview.json").read_text())["command"] == "node src/server.ts"
+    assert preview.describe("taller-b")["kind"] == "server" and not projects._git(base, "status", "--porcelain").strip()
+
+
+def test_a_page_that_becomes_an_application_keeps_its_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    projects.create("Lista")
+    base = projects.path_of("lista")
+    _write(base, index_html="mía")
+    (base / "public").mkdir()
+    (base / "public" / "app.js").write_text("lo mío")
+    assert not projects._cfg(base, "db")
+    projects.set_kind("lista", "app")
+    assert (base / "public" / "app.js").read_text() == "lo mío" and (base / "index.html").read_text() == "mía"
+    assert (base / "src" / "server.ts").is_file() and projects._cfg(base, "db") == "postgres"
+    assert projects._git(base, "ls-files", "src").split() == ["src/app.ts", "src/db.ts", "src/server.ts"]
+    projects.set_kind("lista", "static")
+    assert not projects._cfg(base, "db")
+
+
+def test_each_project_gets_its_database_once(tmp_path, monkeypatch):
+    from hmi import sandbox
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path))
+    there, made, sql = set(), [], []
+
+    def ensure(slug):
+        n = sandbox.db_name(slug)
+        made.append(slug)
+        there.update({n, sandbox.test_name(n)})
+        return f"postgres://{n}:clave{len(made)}@postgres:5432/{n}"
+    monkeypatch.setattr(sandbox, "enabled", lambda: True)
+    monkeypatch.setattr(sandbox, "ensure_database", ensure)
+    monkeypatch.setattr(sandbox, "_database_exists", lambda n: n in there)
+    projects.create("Mi Taller", "", "app")
+    projects.create("Mi Taller prueba", "", "app")
+    projects.create("Página")
+    base = projects.path_of("mi-taller")
+    sandbox.provide("mi-taller")
+    sandbox.provide("mi-taller")
+    sandbox.provide("pagina")
+    assert made == ["mi-taller"] and not (projects.path_of("pagina") / ".env").exists()
+    env = sandbox.env_file_vars(base, ("DATABASE_URL", "DATABASE_URL_TEST"))
+    assert env == {"DATABASE_URL": "postgres://p_mi_taller:clave1@postgres:5432/p_mi_taller", "DATABASE_URL_TEST": "postgres://p_mi_taller:clave1@postgres:5432/t_mi_taller"}
+    assert not projects._git(base, "status", "--porcelain").strip()                    # el .env no va a git
+    assert sandbox.test_name(sandbox.db_name("mi-taller")) != sandbox.db_name("mi-taller-prueba")
+    from hmi import worker
+    copy = worker.open_branch(base, "t_1")
+    assert (copy / ".env").read_text() == (base / ".env").read_text()
+    there.clear()                                                                      # se perdió la base: se hace otra
+    sandbox.provide("mi-taller")
+    assert made == ["mi-taller"] * 2 and "clave2" in (base / ".env").read_text()
+    monkeypatch.setattr(sandbox, "_psql", lambda q, **k: sql.append(q) or __import__("subprocess").CompletedProcess([], 0, "", ""))
+    projects.delete("mi-taller")
+    assert "DROP DATABASE IF EXISTS p_mi_taller WITH" in sql[0] and "t_mi_taller " in sql[0]
+    projects.delete("pagina")
+    assert len(sql) == 1

@@ -2142,3 +2142,28 @@ a.tv-btn { text-decoration: none; }
 }
 @media (prefers-reduced-motion: reduce) { .pd *, .pd-w.is-on { animation: none !important; transition: none !important; } }
 .cfg-check { margin: 10px 0 0; }
+
+/* Bases de datos (data.js) */
+.db-none { padding: 14px; margin: 0; }
+.db-find { display: flex; gap: 8px; }
+.db-find .tv-input { flex: 1; min-width: 0; }
+.db-find .tv-btn { flex: none; }
+.db-scroll { width: 100%; min-width: 0; max-width: calc(100vw - 24px); box-sizing: border-box; overflow-x: auto; border: 1px solid var(--line); background: #060c18; transition: opacity .15s; }
+.db-scroll.is-busy { opacity: .5; }
+.db-t { border-collapse: collapse; min-width: 100%; font-size: 13.5px; }
+.db-t th, .db-t > tbody > tr > td { padding: 0; text-align: left; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.db-t > tbody > tr > td, .db-t th { padding: 0 12px; height: 44px; }
+.db-t th { color: var(--muted); font: 600 12px/1.2 var(--mono); position: sticky; top: 0; }
+.db-t button { all: unset; cursor: pointer; display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; }
+.db-t button:focus-visible { outline: 2px solid var(--accent, #00f0ff); outline-offset: 2px; }
+.db-t tbody tr { cursor: pointer; }
+.db-t tr.is-open > td { background: rgba(0, 240, 255, .08); }
+.db-t .db-full { cursor: auto; }
+.db-t > tbody > .db-full > td { white-space: normal; max-width: none; padding: 0; }
+.db-null { color: var(--muted); font-style: italic; opacity: .75; }
+.db-row { margin: 0; padding: 12px; display: grid; gap: 10px; position: sticky; left: 0; width: min(100%, calc(100vw - 28px)); box-sizing: border-box; }
+.db-row dt { color: var(--muted); font: 600 12px/1.4 var(--mono); }
+.db-row dt small { margin-left: 8px; font-weight: 400; opacity: .8; }
+.db-row dt { margin-bottom: -8px; }
+.db-row dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
+.db-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 14px; }

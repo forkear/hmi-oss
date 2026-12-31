@@ -171,7 +171,7 @@ def test_project_kinds(home):
     assert "manage.py migrate" in cfg["setup"] and "$PORT" in cfg["command"]
     assert "db.sqlite3" in (base / ".gitignore").read_text() and "Django" in (base / "requirements.txt").read_text()
     agents = (base / "AGENTS.md").read_text()
-    assert "Django + SQLite" in agents and "CSRF_TRUSTED_ORIGINS" in agents and "{domain}" not in agents
+    assert "Django + Postgres" in agents and "PostGIS" in agents and "CSRF_TRUSTED_ORIGINS" in agents and "{domain}" not in agents
     assert not git(base, "status", "--porcelain").strip()                     # todo commiteado
     P.create("Pagina")
     assert not (P.path_of("pagina") / "hmi-preview.json").exists() and "localStorage" in (P.path_of("pagina") / "AGENTS.md").read_text()

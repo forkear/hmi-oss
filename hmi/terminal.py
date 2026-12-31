@@ -191,9 +191,13 @@ class Session:
 
     async def _launch(self, cmd: list[str], extra: dict, mounts: list[str] | None = None) -> None:
         base = projects.path_of(self.slug)
+        try:
+            await asyncio.to_thread(sandbox.provide, self.slug)
+        except sandbox.SandboxError as e:                # la terminal sirve igual
+            log.warning("terminal: %s sin su base: %s", self.slug, e)
         await asyncio.to_thread(sandbox.kill, self.name)
         safe = [p for p in (base / ".git", base / projects.META) if p.is_dir() and not p.is_symlink()]
-        env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "PYTHONUNBUFFERED": "1", "HMI_BASE": str(base.resolve()), **sandbox.env_file_vars(base), **extra}      # lo nuestro manda sobre el .env del proyecto
+        env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "PYTHONUNBUFFERED": "1", "HMI_BASE": str(base.resolve()), **sandbox.env_file_vars(base, ("DATABASE_URL", "DATABASE_URL_TEST")), **extra}      # lo nuestro manda sobre el .env del proyecto
         mounts = list(mounts or [])
         if self.free:                             # `git commit` funciona: lo guarda la HMI, desde afuera
             self.box = hand.Box(self.slug, self.user, self.name)

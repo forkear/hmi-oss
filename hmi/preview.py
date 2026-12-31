@@ -390,6 +390,7 @@ class Runner:
                 raise RuntimeError(T("el proyecto no tiene {0} con \"command\"", CONFIG))
             argv = shlex.split(cmd) if isinstance(cmd, str) else [str(x) for x in cmd]
             base = projects.path_of(slug)
+            await asyncio.to_thread(sandbox.provide, slug)
             port = self._free_port()
             argv = [a.replace("$PORT", str(port)).replace("${PORT}", str(port)).replace("{port}", str(port)) for a in argv]
             env = {"PORT": str(port), "HOST": "127.0.0.1", "FLASK_RUN_PORT": str(port),
@@ -471,7 +472,7 @@ class Runner:
 
     async def _setup(self, slug: str, base: Path, setup: str, env: dict, lf: Path, timeout: float) -> None:
         """Corre el "setup" del proyecto si cambió algo desde la última vez (o nunca se corrió)."""
-        fp = self.fingerprint(base, setup)
+        fp = self.fingerprint(base, setup + env.get("DATABASE_URL", ""))      # con otra base, hay que volver a crear las tablas
         try:
             state = json.loads(self._state().read_text())
         except (OSError, ValueError):

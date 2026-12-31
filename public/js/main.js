@@ -2168,6 +2168,7 @@ for (const t of ["meeting", "meeting_line", "meeting_phase", "meeting_proposals"
 }
 for (const t of ["meeting_view", "meeting_clip", "meeting_changed"]) handlers[t] = (m) => teamView.onMinutes(m);
 for (const t of ["casa", "casa_open", "casa_share", "casa_do", "casa_connect"]) handlers[t] = (m) => teamView.onInUse(m);
+for (const t of ["bases", "base_look"]) handlers[t] = (m) => teamView.onBases(m);
 for (const t of ["machine", "machine_do"]) handlers[t] = (m) => teamView.onMachine(m);
 handlers.guideline = (m) => teamView.onGuideline(m);
 handlers.meeting_schedule = (m) => teamView.onProjectAuto(m);

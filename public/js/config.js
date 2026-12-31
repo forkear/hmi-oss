@@ -18,6 +18,7 @@ const ICON = {
   casa: I('<rect x="4" y="4.5" width="16" height="6.5" rx="1.6"/><rect x="4" y="13" width="16" height="6.5" rx="1.6"/><path d="M7.5 7.8h.01M7.5 16.2h.01M11 7.8h5.5M11 16.2h5.5"/>'),
   chip: I('<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>'),
   net: I('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>'),
+  base: I('<ellipse cx="12" cy="6" rx="7.5" ry="3"/><path d="M4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3"/>'),
   up: I('<path d="M12 19V6M6.5 11.5 12 6l5.5 5.5M5 21h14"/>'),
   face: I('<circle cx="12" cy="9" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>'),
   book: I('<path d="M12 6.5C10 5 7 4.5 3.5 4.5v13c3.5 0 6.5.5 8.5 2 2-1.5 5-2 8.5-2v-13C17 4.5 14 5 12 6.5zM12 6.5v13"/>'),
@@ -144,6 +145,7 @@ export function installConfig(TeamView, k) {
         c.local ? grp("", tap("hmi", T("La máquina"), T("Es la de HMI: disco, memoria y reinicio están ahí"), () => this.push({ kind: "server", id: "hmi" }))) : null,
         apps.length ? grp(T`En uso · ${apps.length}`, apps.map((a) => tap("casa", a.name, a.state === "apagada" ? T("Apagada") : a.state === "caida" ? T("No arranca") : T("Siempre prendida"),
           () => (can("casa_do") ? this.push({ kind: "inuse", id: a.slug }) : this._csOpen(a.slug))))) : null,
+        can("bases") && !c.error ? grp("", tap("base", T("Bases de datos"), T("Lo que guardan tus aplicaciones: sus tablas y sus datos"), () => this.push({ kind: "bases", id: c.id }))) : null,
         can("casa_connect") ? this.casaLink(c) : null] };
     }
     const n = this.nodes?.find((x) => `node:${x.url}` === s.id);

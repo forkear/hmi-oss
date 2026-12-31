@@ -700,8 +700,8 @@ def parser() -> argparse.ArgumentParser:
     p = sub.add_parser("proyecto-nuevo", help="crear un proyecto (carpeta con git y AGENTS.md)")
     p.add_argument("nombre")
     p.add_argument("--descripcion")
-    p.add_argument("--tipo", choices=["static", "django", "flask", "fastapi", "console", "docs", "cad", "house"],
-                   help="static (web sin servidor), console (programas de terminal: C, Python, Bash, Rust, Go…), django, flask o fastapi (con servidor y base SQLite), docs (investigación e informes), cad (piezas 3D) o house (planos de casas)")
+    p.add_argument("--tipo", choices=["static", "app", "django", "flask", "fastapi", "console", "docs", "cad", "house"],
+                   help="static (web sin servidor), console (programas de terminal: C, Python, Bash, Rust, Go…), app (aplicación que guarda datos: TypeScript + Postgres), django, flask o fastapi (lo mismo en Python), docs (investigación e informes), cad (piezas 3D) o house (planos de casas)")
     p.add_argument("--prioridades", help="rumbo: en qué conviene avanzar")
     p.add_argument("--fuera", help="rumbo: qué NO hacer")
     p.add_argument("--terminado", help="rumbo: cuándo está listo")

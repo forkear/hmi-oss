@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends docker-cli tini
 WORKDIR /opt
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY __init__.py ficha.py maquina.py medir.py encargado.py puerta.py vinculo.py casa/
+COPY __init__.py ficha.py maquina.py medir.py mirar.py encargado.py puerta.py vinculo.py casa/
 RUN chmod -R a+rX /opt/casa
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 ENTRYPOINT ["/usr/bin/tini", "--", "python", "-m"]

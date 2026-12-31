@@ -18,6 +18,7 @@ previa) y la terminal de los subagentes (Hermes con `terminal.backend: docker`, 
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 import shutil
@@ -31,6 +32,8 @@ from pathlib import Path
 
 from .i18n import T
 from .config import settings
+
+log = logging.getLogger("hmi.sandbox")
 
 MEMORY = "2g"
 CPUS = "2"
@@ -222,6 +225,7 @@ def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict 
         except subprocess.TimeoutExpired as e:
             return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
     check()
+    env = {**env_file_vars(Path(workdir), ("DATABASE_URL", "DATABASE_URL_TEST")), **(env or {})}
     name = name or f"hmi-run-{os.getpid()}-{int(time.time() * 1000) % 10**9}"
     full = run_args(workdir, name=name, env=env, opencode=opencode, read=read, mounts=mounts) + list(cmd)
     if give_up:
@@ -416,6 +420,58 @@ def db_name(slug: str) -> str:
     return "p_" + re.sub(r"[^a-z0-9_]", "_", slug.lower())[:40]
 
 
+_providing = threading.Lock()
+
+
+def test_name(name: str) -> str:
+    """La base de las pruebas de un proyecto: así nunca tocan lo que cargó la persona. Con otro principio, y no con un final,
+    para que no sea la de un proyecto que se llame parecido."""
+    return "t_" + name[2:]
+
+
+def _database_exists(name: str) -> bool:
+    return _psql(f"SELECT 1 FROM pg_database WHERE datname = '{name}'").stdout.strip() == "1"
+
+
+def database(slug: str, *also: Path) -> None:
+    """La base del proyecto, lista y anotada en su .env (y en `also`: la copia de una tarea en paralelo). Si ya la tiene, no
+    cambia la contraseña: puede haber algo andando con esa."""
+    from . import projects
+    base, keys = projects.path_of(slug), ("DATABASE_URL", "DATABASE_URL_TEST")
+    with _providing:
+        name = db_name(slug)
+        have = env_file_vars(base, keys)
+        if not (len(have) == 2 and [v.rpartition("/")[2] for v in have.values()] == [name, test_name(name)] and _database_exists(name) and _database_exists(test_name(name))):
+            url = ensure_database(slug)
+            have = {keys[0]: url, keys[1]: url.removesuffix(name) + test_name(name)}
+        for folder in (base, *also):
+            now = env_file_vars(folder, keys)
+            for k, v in have.items():
+                if now.get(k) != v:
+                    write_env_var(folder, k, v)
+
+
+def provide(slug: str) -> None:
+    """Antes de trabajar en un proyecto o de prenderlo: si es de los que llevan base, que la tenga."""
+    from . import projects
+    if enabled() and projects.exists(slug) and projects._cfg(projects.path_of(slug), "db") == "postgres":
+        database(slug)
+
+
+def drop_database(slug: str) -> None:
+    """La de un proyecto eliminado. Si Postgres no está, no es motivo para no poder eliminarlo."""
+    if not enabled():
+        return
+    name = db_name(slug)
+    try:
+        r = _psql(f"DROP DATABASE IF EXISTS {name} WITH (FORCE);\nDROP DATABASE IF EXISTS {test_name(name)} WITH (FORCE);\nDROP ROLE IF EXISTS {name};\n", tries=3)
+        problem = r.stderr.strip()[-200:] if r.returncode else ""
+    except (SandboxError, OSError, subprocess.SubprocessError) as e:
+        problem = str(e)
+    if problem:
+        log.warning("bases: no pude borrar la de %s: %s", slug, problem)
+
+
 def ensure_database(slug: str) -> str:
     """Base y usuario propios del proyecto (nadie más puede entrar). Devuelve DATABASE_URL (red del equipo).
     Cada llamada le pone una contraseña nueva al usuario: la URL vigente es la última que se escribió en .env."""
@@ -430,11 +486,11 @@ def ensure_database(slug: str) -> str:
     r = _psql(sql)
     if r.returncode != 0:
         raise SandboxError(T("no pude crear el usuario de la base: {0}", r.stderr.strip()[-300:]))
-    exists = _psql(f"SELECT 1 FROM pg_database WHERE datname = '{name}'").stdout.strip() == "1"
-    if not exists:
-        r = _psql(f"CREATE DATABASE {name} OWNER {name};\nREVOKE CONNECT, TEMPORARY ON DATABASE {name} FROM PUBLIC;\n")
-        if r.returncode != 0:
-            raise SandboxError(T("no pude crear la base: {0}", r.stderr.strip()[-300:]))
+    for db in (name, test_name(name)):
+        if not _database_exists(db):
+            r = _psql(f"CREATE DATABASE {db} OWNER {name};\nREVOKE CONNECT, TEMPORARY ON DATABASE {db} FROM PUBLIC;\n")
+            if r.returncode != 0:
+                raise SandboxError(T("no pude crear la base: {0}", r.stderr.strip()[-300:]))
     return f"postgres://{name}:{pw}@postgres:5432/{name}"
 
 

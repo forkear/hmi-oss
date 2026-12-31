@@ -627,10 +627,11 @@ TOOLS: list[Tool] = [
     Tool("proyecto_crear", "Crea un proyecto (carpeta con git) con su rumbo y su equipo. Antes preguntá en UNA frase qué no "
          "quiere que hagan y cuándo está listo, si no lo dijo.",
          _obj({"nombre": S, "descripcion": {**S, "description": "objetivo en una o dos frases"},
-               "tipo": {"type": "string", "enum": ["static", "flask", "django", "fastapi", "console", "docs", "cad", "house"],
+               "tipo": {"type": "string", "enum": ["static", "app", "flask", "django", "fastapi", "console", "docs", "cad", "house"],
                         "description": "console: programas, comandos, scripts y ejercicios que se ejecutan en una terminal (C, Python, Bash, Rust, Go…); docs: investigar o escribir informes y documentación; cad: piezas 3D (STL) y planos de piezas; "
                                        "house: planos de una casa o vivienda, con su maqueta 3D; "
-                                       "static: web sin servidor; flask, django y fastapi: con servidor y base SQLite"},
+                                       "static: web sin servidor (una página, un juego, una calculadora); app: aplicación que guarda datos, con cuentas o compartida, en TypeScript con Postgres (es la que va si la persona "
+                                       "no nombró una tecnología; con mapas, también); flask, django y fastapi: lo mismo en Python, solo si lo pidió"},
                "equipo": {"type": "array", "items": S, "description": "agentes que trabajan en él (de equipo_estado)"},
                "prioridades": S, "fuera": {**S, "description": "qué NO hacer"}, "terminado": {**S, "description": "cuándo está listo"}},
               ["nombre", "descripcion", "equipo"]), "team_project", t_proyecto_crear, soft=("equipo",)),
@@ -858,15 +859,14 @@ async def a_base(a: dict, key: dict) -> str:
     if not slug:
         raise ToolError("la base de datos es por proyecto: esta tarea no trabaja en la carpeta de un proyecto")
     try:
-        url = await asyncio.to_thread(sandbox.ensure_database, slug)
+        # con otra tarea en el mismo proyecto se trabaja en una copia: que la tengan las dos
+        await asyncio.to_thread(sandbox.database, slug, *{Path(key.get("workspace") or projects.path_of(slug))} - {projects.path_of(slug)})
     except sandbox.SandboxError as e:
         raise ToolError(str(e)) from None
-    # con otra tarea en el mismo proyecto se trabaja en una copia: que la tengan las dos
-    for folder in {projects.path_of(slug), Path(key.get("workspace") or projects.path_of(slug))}:
-        await asyncio.to_thread(sandbox.write_env_var, folder, "DATABASE_URL", url)
     return ("Listo: el proyecto tiene su base PostgreSQL propia (nadie más puede entrar).\n"
             "- La dirección está en .env como DATABASE_URL (el .env no va a git). Leela de la variable de entorno "
-            "DATABASE_URL, con un valor por defecto para SQLite si no está.\n"
+            "DATABASE_URL. DATABASE_URL_TEST es otra, solo para las pruebas.\n"
+            "- Tiene PostGIS (mapas) y pgvector: se activan con create extension if not exists postgis (o vector).\n"
             "- El servidor se llama «postgres» (puerto 5432) y solo existe dentro del entorno del equipo: la vista "
             "previa también la recibe.\n"
             "- Para Django: dj-database-url; para SQLAlchemy: la URL tal cual (cambiá postgres:// por postgresql+psycopg://).")

@@ -20,6 +20,8 @@ if [ "$QUE" != trabajo ]; then
   echo "hmi:$TAG (app + Hermes $HERMES_REF)"
 fi
 if [ "$QUE" != app ]; then
+  # con PostGIS y pgvector: la primera vez se compilan (unos minutos); después sale de la caché
+  [ -n "${SYNDICODER_ELEGIDO:-}" ] || docker build -q -t hmi-postgres:17 sandbox/postgres >/dev/null
   CASA="${HMI_HOME:-$(env_de HMI_HOME)}"
   [ -n "$CASA" ] || { echo "$(L "falta HMI_HOME" "HMI_HOME is missing")" >&2; exit 1; }
   trabajo() {

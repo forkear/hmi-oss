@@ -70,46 +70,76 @@ GITIGNORE = "node_modules/\n__pycache__/\n*.pyc\n.venv/\n.env\n.DS_Store\n"
 # Datos locales que nunca van a git (base de datos, archivos subidos, estáticos generados).
 GITIGNORE_BACKEND = "db.sqlite3\n*.sqlite3\n*.sqlite3-journal\nmedia/\nstaticfiles/\n"
 
+# Lo que hay en la instalación para una aplicación que guarda datos. Va en la guía de cada proyecto con servidor: así los agentes lo
+# saben sin que nadie se lo diga, y no suman un servicio que acá no existe.
+SERVICES = """- Los datos van en PostgreSQL 17: este proyecto ya tiene su base, propia y vacía. La dirección llega en la variable de entorno `DATABASE_URL` (también está en `.env`, que no va a git). Nunca la escribas en el código ni crees otra base. Al publicar el proyecto, Infra le da la suya con esa misma variable.
+- `DATABASE_URL_TEST` es otra base, solo para las pruebas: no uses la de los datos para probar, que borrarías lo que cargó la persona.
+- Usá lo que Postgres ya trae antes de sumar otra cosa: claves foráneas, `unique` y `check` para que no entre un dato malo; transacciones; `numeric` para plata; `timestamptz` para fechas; `jsonb`; búsqueda de texto (`tsvector`, `pg_trgm`, `unaccent`). No hay Redis, MongoDB, MySQL ni otro servicio, y no hacen falta: una cola se hace con una tabla y `for update skip locked`.
+- Mapas y ubicaciones: PostGIS. Se activa en una migración con `create extension if not exists postgis;`. Guardá los puntos y recorridos como `geography(Point, 4326)` (primero la longitud, después la latitud), con un índice `gist`; las distancias salen en metros con `ST_Distance` y `ST_DWithin`, y las zonas son polígonos con `ST_Covers`. En la pantalla, Leaflet con los mapas de OpenStreetMap y su atribución. La ubicación del teléfono solo anda por https y con permiso de la persona.
+- Buscar por significado (con un modelo que da vectores): `create extension if not exists vector;`.
+- Los valores de una consulta van siempre como parámetros, nunca pegados en el texto del SQL.
+- Los archivos que sube la persona van en `media/` (no va a git, y se conserva al publicar una versión nueva).
+"""
+
 # Tipos de proyecto: con qué se construye, cómo se prepara y cómo arranca la vista previa.
-# Los de servidor guardan sus datos en SQLite (persistentes, fuera de git).
+# `db`: la HMI le da su base Postgres (sandbox.provide). `starter`: la carpeta de plantillas/ con la que empieza.
 VENV = "[ -x .venv/bin/python ] || python3 -m venv .venv"
 PIP = "if [ -f requirements.txt ]; then .venv/bin/pip install -q --disable-pip-version-check -r requirements.txt; fi"
 KINDS = {
     "static": {"label": "Web estática", "preview": None, "requirements": "",
                "rules": "- Es una web estática (HTML, CSS y JavaScript), sin servidor: dejá el index.html en la raíz.\n"
-                        "- Si necesita guardar datos entre visitas, usá localStorage o IndexedDB (no hay base de datos)."},
-    "django": {"label": "Django + SQLite", "requirements": "Django>=5.0,<6\n",
+                        "- Si necesita guardar datos entre visitas, usá localStorage o IndexedDB (no hay base de datos). Eso queda en un solo navegador: si "
+                        "hacen falta cuentas o datos compartidos entre personas o dispositivos, no lo simules; decilo en tu respuesta, porque conviene pasar el "
+                        "proyecto a «Aplicación» (Ajustes → Tipo de proyecto)."},
+    "app": {"label": "Aplicación (TypeScript + Postgres)", "requirements": "", "db": True, "starter": "app",
+            "preview": {"setup": "npm install --no-audit --no-fund --loglevel=error", "command": "node src/server.ts", "ready_timeout": 90},
+            "rules": "- Es una aplicación web en TypeScript con Node 22, Express 5 y PostgreSQL. El proyecto ya trae un esqueleto que anda: construí sobre eso, no lo rehagas.\n"
+                     "- `src/app.ts`: las rutas, bajo `/api` (si crecen, un archivo por tema en `src/rutas/`). `src/db.ts`: la conexión `db` y las migraciones. `src/server.ts`: "
+                     "solo arranca. `public/`: la pantalla, en HTML, CSS y JavaScript con módulos, sin paso de compilación; `public/app.js` trae `api()` para pedirle a `/api`.\n"
+                     "- Node ejecuta el TypeScript directo: no uses `enum`, `namespace` ni propiedades en los parámetros de un constructor; importá los archivos con su extensión "
+                     "(`./db.ts`) y los tipos con `import type`.\n"
+                     "- Cada cambio de la base es un archivo nuevo en `migrations/` (`001_tareas.sql`, `002_…`): se aplican solos y en orden al arrancar. Uno ya aplicado no se cambia: se agrega otro.\n"
+                     "- Validá en el servidor todo lo que llega y contestá 400 con un mensaje claro. Express 5 ya manda los errores de una ruta `async` al final: no hace falta try/catch en cada una.\n"
+                     "- Dependencias con `npm install <paquete>` (y sus tipos con `-D`); `package.json` y `package-lock.json` van a git. Pocas y conocidas. Lo que use la pantalla se sirve "
+                     "desde la aplicación, no desde un CDN.\n"
+                     "- Pruebas en `test/*.test.ts`, con `node:test`. `npm test` revisa los tipos y las corre en su propia base; el sistema lo hace al cerrar cada tarea.\n"
+                     + SERVICES +
+                     "- La vista previa del HMI instala las dependencias y arranca `src/server.ts` en el puerto que le da: no cambies hmi-preview.json."},
+    "django": {"label": "Django + Postgres", "requirements": "Django>=5.0,<6\npsycopg[binary]>=3.2\ndj-database-url>=2.2\n", "db": True,
                "preview": {"setup": f"{VENV} && {PIP} && if [ -f manage.py ]; then .venv/bin/python manage.py migrate --noinput; fi",
                            "command": ".venv/bin/python manage.py runserver 127.0.0.1:$PORT", "ready_timeout": 120},
-               "rules": "- Es una app Django con base SQLite. Estructura: proyecto en la raíz (`django-admin startproject config .`, "
+               "rules": "- Es una app Django con PostgreSQL. Estructura: proyecto en la raíz (`django-admin startproject config .`, "
                         "con manage.py en la raíz) y una app por área (`python manage.py startapp …`).\n"
                         "- Entorno: `.venv` en la raíz (`python3 -m venv .venv`) y TODAS las dependencias en requirements.txt.\n"
-                        "- Base de datos: SQLite en `db.sqlite3` (en la raíz, ya está en .gitignore: nunca la commitees). Los datos "
-                        "que carga el usuario se guardan en la base con modelos y migraciones: nada en memoria ni en archivos sueltos.\n"
-                        "- Cada cambio de modelos lleva su migración (`makemigrations`), y las migraciones sí van a git.\n"
+                        "- settings: `DATABASES = {'default': dj_database_url.config()}` y, para las pruebas, `DATABASES['default']['TEST'] = {'NAME': "
+                        "dj_database_url.parse(os.environ['DATABASE_URL_TEST'])['NAME']}` si está esa variable. Se corren con `manage.py test --keepdb`.\n"
+                        "- Los datos que carga el usuario se guardan en la base con modelos y migraciones: nada en memoria ni en archivos sueltos. "
+                        "Cada cambio de modelos lleva su migración (`makemigrations`), y las migraciones sí van a git.\n"
                         "- settings: `ALLOWED_HOSTS = ['127.0.0.1', 'localhost', '.{domain}']` y "
                         "`CSRF_TRUSTED_ORIGINS = ['https://*.{domain}']` (la vista previa del HMI entra por https://p-<proyecto>.{domain}). "
                         "Secretos (SECRET_KEY) desde variables de entorno con un valor de desarrollo por defecto.\n"
+                        + SERVICES +
                         "- La vista previa del HMI prepara sola el entorno (venv, dependencias y migraciones) y arranca "
                         "`manage.py runserver` en el puerto que le da: no cambies hmi-preview.json."},
-    "flask": {"label": "Flask + SQLite", "requirements": "Flask>=3.0,<4\n",
+    "flask": {"label": "Flask + Postgres", "requirements": "Flask>=3.0,<4\npsycopg[binary]>=3.2\npython-dotenv>=1.0\n", "db": True,
               "preview": {"setup": f"{VENV} && {PIP}",
                           "command": ".venv/bin/python -m flask --app app run --host 127.0.0.1 --port $PORT",
                           "ready_timeout": 90},
-              "rules": "- Es una app Flask con base SQLite. Punto de entrada: `app.py` en la raíz, que escucha en "
+              "rules": "- Es una app Flask con PostgreSQL. Punto de entrada: `app.py` en la raíz, que escucha en "
                        "`host='127.0.0.1'` y `port=int(os.environ['PORT'])`.\n"
                        "- Entorno: `.venv` en la raíz y TODAS las dependencias en requirements.txt.\n"
-                       "- Base de datos: SQLite en `db.sqlite3` (ya está en .gitignore: nunca la commitees), creada sola al "
-                       "arrancar si no existe (o con Flask-SQLAlchemy y migraciones). Los datos del usuario se guardan en la base.\n"
+                       "- La base se usa con psycopg 3 (`psycopg.connect(os.environ['DATABASE_URL'])`) o con SQLAlchemy (cambiá `postgres://` por `postgresql+psycopg://`). Las tablas se "
+                       "crean solas al arrancar si no existen, o con migraciones.\n"
+                       + SERVICES +
                        "- La vista previa del HMI prepara sola el entorno e instala las dependencias: no cambies hmi-preview.json."},
-    "fastapi": {"label": "FastAPI + SQLite", "requirements": "fastapi>=0.110\nuvicorn[standard]>=0.29\n",
+    "fastapi": {"label": "FastAPI + Postgres", "requirements": "fastapi>=0.110\nuvicorn[standard]>=0.29\npsycopg[binary]>=3.2\n", "db": True,
                 "preview": {"setup": f"{VENV} && {PIP}", "command": ".venv/bin/uvicorn main:app --host 127.0.0.1 --port $PORT",
                             "ready_timeout": 90},
-                "rules": "- Es una API/app FastAPI con base SQLite. Punto de entrada: `main.py` en la raíz con `app = FastAPI()`; "
+                "rules": "- Es una API/app FastAPI con PostgreSQL. Punto de entrada: `main.py` en la raíz con `app = FastAPI()`; "
                          "si tiene interfaz web, servila desde la misma app.\n"
                          "- Entorno: `.venv` en la raíz y TODAS las dependencias en requirements.txt.\n"
-                         "- Base de datos: SQLite en `db.sqlite3` (ya está en .gitignore: nunca la commitees), con SQLAlchemy o "
-                         "SQLModel; las tablas se crean solas al arrancar. Los datos del usuario se guardan en la base.\n"
+                         "- La base se usa con psycopg 3 (`os.environ['DATABASE_URL']`) o con SQLAlchemy o SQLModel (cambiá `postgres://` por `postgresql+psycopg://`). Las tablas se crean solas al arrancar.\n"
+                         + SERVICES +
                          "- La vista previa del HMI prepara sola el entorno e instala las dependencias: no cambies hmi-preview.json."},
 }
 
@@ -262,8 +292,14 @@ CONSOLE_WORDS = re.compile(r"\b(consola|l[ií]nea de comandos?|command[- ]line|c
 CONSOLE_LANGS = re.compile(r"\b((en|in) (c|go)\b(?![+#])|(en|in) c\+\+|c\+\+|c#|csharp|dotnet|rust|golang|java|bash|perl|lua|ruby|php|python)(?![\w+#])|(?<!\w)\.net\b")
 
 
+# Señas de que hace falta un servidor con base de datos. Solo las claras: si no, una página simple
+APP_WORDS = re.compile(r"\b(typescript|express|postgres\w*|postgis|bases? de datos|database|backend|login|iniciar sesi[oó]n|cuentas? de usuarios?|usuarios|"
+                       r"clientes|inventario|stock|turnos|reservas|facturas|facturaci[oó]n|pedidos|gps|geolocali\w+|geoposici\w+|(seguimiento|rastreo) de|tracking|"
+                       r"users|customers|inventory|bookings?|invoices|orders)\b")
+
+
 def guess_kind(text: str) -> str:
-    """El tipo que pide una descripción ("una app en Flask…"); "static" si no nombra ningún framework."""
+    """El tipo que pide una descripción ("una app en Flask…"); "static" si nada indica otra cosa."""
     t = (text or "").lower()
     for kind in ("django", "fastapi", "flask"):
         if re.search(rf"\b{kind}\b", t):
@@ -274,7 +310,26 @@ def guess_kind(text: str) -> str:
         return "cad"
     if re.search(r"^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b", t):
         return "docs"
-    return "console" if CONSOLE_WORDS.search(t) or (CONSOLE_LANGS.search(t) and not re.search(r"\b(web|p[aá]gina|sitio|website|site)\b", t)) else "static"
+    if CONSOLE_WORDS.search(t) or (CONSOLE_LANGS.search(t) and not re.search(r"\b(web|p[aá]gina|sitio|website|site)\b", t)):
+        return "console"
+    return "app" if APP_WORDS.search(t) else "static"
+
+
+def _starter(path: Path, which: str, name: str) -> None:
+    """El esqueleto con el que arranca un proyecto. Nunca pisa lo que ya hay."""
+    import html
+
+    from . import i18n
+    src = Path(__file__).with_name("plantillas") / which
+    for f in sorted(p for p in src.rglob("*") if p.is_file()):
+        dest = path / f.relative_to(src)
+        if os.path.lexists(dest):
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        text = f.read_text()
+        if f.suffix == ".html":
+            text = text.replace("{name}", html.escape(name)).replace("{lang}", i18n.current())
+        dest.write_text(text)
 
 
 # Lo que se les dice a los agentes cuando un proyecto que empezó como web estática pasa a tener servidor
@@ -362,9 +417,14 @@ def set_kind(slug: str, kind: str) -> tuple[str, str]:
         if extra:
             ignore.write_text(have.rstrip("\n") + ("\n" if have else "") + "\n".join(extra) + "\n")
             changed.append(ignore.name)
-        if not req.exists():
+        if not req.exists() and new["requirements"]:
             req.write_text(new["requirements"])
             changed.append(req.name)
+    if new.get("starter") and not (path / "package.json").exists():
+        before = {p for p in path.rglob("*") if ".git" not in p.relative_to(path).parts}
+        _starter(path, new["starter"], name_of(slug))
+        changed += [str(p.relative_to(path)) for p in path.rglob("*") if p.is_file() and p not in before and ".git" not in p.relative_to(path).parts]
+    _set_cfg(path, "db", "postgres" if new.get("db") else None)
     _set_cfg(path, "kind", kind)
     _git(path, "add", "-A", "--", *changed)
     if _git(path, "status", "--porcelain", "--", *changed, check=False).strip():
@@ -498,6 +558,11 @@ def listing() -> list[dict]:
     return out
 
 
+def _uses_database(path: Path) -> bool:
+    from . import sandbox
+    return "DATABASE_URL" in sandbox.env_file_vars(path)
+
+
 def detail(slug: str) -> dict | None:
     """Un proyecto completo: notas, archivos de primer nivel e historial."""
     if not exists(slug):
@@ -521,7 +586,7 @@ def detail(slug: str) -> dict | None:
     return {"slug": slug, "name": title, "description": desc, "path": str(path),
             "notes": read(guide_names(path)[1]), "agents": read(guide_names(path)[0], 6000), "files": files[:60],
             "history": history(slug, 40), "preview": describe(slug),
-            "archived": is_archived(slug), "finished": finished(slug), "repo": repo_info(slug), "flow": _flow(slug), "kind": _cfg(path, "kind"),
+            "archived": is_archived(slug), "finished": finished(slug), "repo": repo_info(slug), "flow": _flow(slug), "kind": _cfg(path, "kind"), "database": _uses_database(path),
             "outputs": outputs(slug), "photos": photos(slug),
             "git": git_state(slug), "rumbo": _rumbo(path), "rumbo_history": _rumbo_history(slug),
             "members": _members(slug), "imported": _imported(slug)}
@@ -869,11 +934,16 @@ def create(name: str, description: str = "", kind: str = "", lang: str = "") -> 
         (path / ".gitignore").write_text(GITIGNORE + (GITIGNORE_BACKEND if k["preview"] else {"csharp": "bin/\nobj/\n", "rust": "target/\n"}.get(lang, "")))
         if k["preview"]:
             (path / "hmi-preview.json").write_text(json.dumps(k["preview"], indent=2, ensure_ascii=False) + "\n")
-            (path / "requirements.txt").write_text(k["requirements"])
+            if k["requirements"]:
+                (path / "requirements.txt").write_text(k["requirements"])
+        if k.get("starter"):
+            _starter(path, k["starter"], name)
         _git(path, "init", "-q", "-b", "main")
         _git(path, "add", "-A")
         _git(path, "commit", "-q", "-m", "Proyecto creado")
         _set_cfg(path, "kind", kind)
+        if k.get("db"):
+            _set_cfg(path, "db", "postgres")
         if lang:
             _set_cfg(path, "lang", lang)
     except Exception:
@@ -1039,6 +1109,8 @@ def delete(slug: str) -> None:
         raise ProjectError(T("ruta de proyecto inesperada: no se borró nada"))
     from . import sandbox
     sandbox.forget_libs(path)
+    if _cfg(path, "db") or "DATABASE_URL" in sandbox.env_file_vars(path):
+        sandbox.drop_database(slug)                          # que no la herede otro con el mismo nombre
     shutil.rmtree(path)
     shutil.rmtree(keys_dir(slug), ignore_errors=True)        # sus claves y token también
     from .members import forget_project

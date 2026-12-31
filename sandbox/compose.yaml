@@ -39,7 +39,8 @@ services:
   # Una sola base Postgres para todos los proyectos; cada proyecto tiene SU base y SU usuario
   # (`equipo base-de-datos` la crea). Arranca recién cuando un proyecto la pide.
   postgres:
-    image: postgres:17-alpine
+    build: ./postgres
+    image: hmi-postgres:17
     container_name: hmi-postgres
     restart: unless-stopped
     profiles: [db]

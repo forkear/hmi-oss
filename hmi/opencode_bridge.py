@@ -241,10 +241,14 @@ def _project_checks(base: Path, touched_py: bool, touched_js: bool) -> list[tupl
         has_tests = any(base.glob("*/tests.py")) and any(len(t.read_text(errors="ignore")) > 80 for t in base.glob("*/tests.py")) \
             or any(base.glob("*/tests/test*.py"))
         if has_tests:
-            checks.append(_run_check(T("tests de Django"), [py, "manage.py", "test", "--noinput", "-v", "1"], workdir))
+            checks.append(_run_check(T("tests de Django"), [py, "manage.py", "test", "--keepdb" if (base / ".env").is_file() and "DATABASE_URL_TEST" in (base / ".env").read_text(errors="ignore") else "--noinput", "-v", "1"], workdir))
     elif touched_py and (any(base.glob("tests/test_*.py")) or any(base.glob("test_*.py"))):
         checks.append(_run_check("pytest", [py, "-m", "pytest", "-q", "-x"], workdir))
     pkg = base / "package.json"
+    if pkg.is_file() and touched_js and not (base / "node_modules").is_dir() and (base / "src" / "server.ts").is_file():
+        ok, txt = _run_check("npm install", ["npm", "install", "--no-audit", "--no-fund", "--loglevel=error"], workdir)      # quien programó no las instaló: sin eso no se prueba nada
+        if not ok:
+            checks.append((ok, txt))
     if pkg.is_file() and (base / "node_modules").is_dir() and touched_js:
         try:
             if "test" in (json.loads(pkg.read_text()).get("scripts") or {}):

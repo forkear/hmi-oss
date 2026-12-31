@@ -146,7 +146,8 @@ services:
 
   # Una base Postgres para los proyectos que la pidan: cada uno con su base y su usuario
   postgres:
-    image: postgres:17-alpine
+    build: ../sandbox/postgres          # el oficial, más PostGIS y pgvector
+    image: hmi-postgres:17
     container_name: hmi-postgres
     logging: *logs
     restart: unless-stopped

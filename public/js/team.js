@@ -14,6 +14,7 @@ import { mainName } from "./names.js";
 import { installMeeting, installProjectAuto } from "./meeting.js";
 import { installMinutes } from "./minutes.js";
 import { IDEAS, installIdeas } from "./ideas.js";
+import { installData } from "./data.js";
 import { installInUse } from "./inuse.js";
 import { installSkills } from "./skills.js";
 import { installVoices } from "./voices.js";
@@ -47,9 +48,10 @@ const needsYou = (t) => NEEDS_YOU.has(t.status);
 /** Qué pastilla lleva una tarea. */
 const projectKinds = () => [
   ["static", T("Web estática"), T("HTML, CSS y JavaScript, sin servidor. Guarda datos en el navegador.")],
-  ["django", "Django + SQLite", T("App web con servidor, usuarios y base de datos persistente.")],
-  ["flask", "Flask + SQLite", T("App web liviana con servidor y base de datos.")],
-  ["fastapi", "FastAPI + SQLite", T("API (y web) con servidor y base de datos.")],
+  ["app", T("Aplicación"), T("Guarda datos, con cuentas o para varias personas. En TypeScript, con su propia base Postgres; también para mapas.")],
+  ["django", "Django + Postgres", T("App web con servidor, usuarios y base de datos persistente.")],
+  ["flask", "Flask + Postgres", T("App web liviana con servidor y base de datos.")],
+  ["fastapi", "FastAPI + Postgres", T("API (y web) con servidor y base de datos.")],
   ["console", T("Programa de consola"), T("Se ejecuta en una terminal: un comando, un script, un ejercicio o un algoritmo. En C, Python, Bash, Rust, Go…")],
   ["docs", T("Investigación y documentos"), T("Informes con sus fuentes, para leer acá o descargar.")],
   ["cad", T("Piezas 3D y planos"), T("Piezas a medida: las ves en 3D y descargás el STL para imprimir. También planos 2D.")],
@@ -58,13 +60,14 @@ const projectKinds = () => [
 const CONSOLE_WORDS = /\b(consola|l[ií]nea de comandos?|command[- ]line|cli|script|algoritmo|algorithm|hola mundo|hello world|(en|por|desde|para|in|from|for) (la |una |the |a )?terminal)\b/i;
 const CONSOLE_LANGS = /\b((en|in) (c|go)(?![\w+#])|c\+\+|c#|(csharp|dotnet|rust|golang|java|bash|perl|lua|ruby|php|python)(?!\w))|(^|\W)\.net\b/i;
 // Tipo de proyecto: el elegido o, si no se tocó, el que nombra el objetivo ("una app en Flask…").
+const APP_WORDS = /(^|[^\wáéíóú])(typescript|express|postgres\w*|postgis|bases? de datos|database|backend|login|iniciar sesi[oó]n|cuentas? de usuarios?|usuarios|clientes|inventario|stock|turnos|reservas|facturas|facturaci[oó]n|pedidos|gps|geolocali\w+|geoposici\w+|(seguimiento|rastreo) de|tracking|users|customers|inventory|bookings?|invoices|orders)(?![\wáéíóú])/i;
 const kindOf = (st) => st.kind || (/\bdjango\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "django"
   : /\bfastapi\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "fastapi"
   : /\bflask\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "flask"
   : /\b(planos?|planta|plan[oi]metr[ií]a|maqueta|floor ?plans?)\b.{0,40}\b(casas?|viviendas?|departamentos?|caba[nñ]as?|d[uú]plex|houses?|apartments?)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "house"
   : /\b(cad|stl|openscad|dxf|impresi[oó]n 3d|impresora 3d|imprimir en 3d|piezas? 3d|3d print\w*)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "cad"
   : /^\W*(investigar|investigaci[oó]n|informe|documentaci[oó]n|research|report)\b/i.test(`${st.name || ""} ${st.description || ""}`) ? "docs"
-  : CONSOLE_WORDS.test(`${st.name || ""} ${st.description || ""}`) || (CONSOLE_LANGS.test(`${st.name || ""} ${st.description || ""}`) && !/(^|[^\wáéíóú])(web|p[aá]gina|sitio|website|site)(?![\wáéíóú])/i.test(`${st.name || ""} ${st.description || ""}`)) ? "console" : "static");
+  : CONSOLE_WORDS.test(`${st.name || ""} ${st.description || ""}`) || (CONSOLE_LANGS.test(`${st.name || ""} ${st.description || ""}`) && !/(^|[^\wáéíóú])(web|p[aá]gina|sitio|website|site)(?![\wáéíóú])/i.test(`${st.name || ""} ${st.description || ""}`)) ? "console" : APP_WORDS.test(`${st.name || ""} ${st.description || ""}`) ? "app" : "static");
 const IMAGE = /\.(svg|png|jpe?g|webp|gif)$/i;
 const MIME = { pdf: "application/pdf", stl: "model/stl", svg: "image/svg+xml", dxf: "image/vnd.dxf", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
   webp: "image/webp", gif: "image/gif", csv: "text/csv", md: "text/markdown", txt: "text/plain" };
@@ -674,7 +677,7 @@ export class TeamView {
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
       doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
-      inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), inusewhere: () => this.vInUseWhere(s), server: () => this.vServer(s), serveradd: () => this.vServerAdd(s), inushare: () => this.vInUseShare(s),
+      bases: () => this.vBases(s), base: () => this.vBase(s), basetable: () => this.vBaseTable(s), inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), inusewhere: () => this.vInUseWhere(s), server: () => this.vServer(s), serveradd: () => this.vServerAdd(s), inushare: () => this.vInUseShare(s),
       minutes: () => this.vMinutes(s), minute: () => this.vMinute(s),
     }[s.kind];
     const out = fn ? fn() : { title: T("Equipo"), body: [] };
@@ -1356,6 +1359,7 @@ export class TeamView {
     return h("div.tv-list.pj-more", [
       row("note", T("Notas"), T("Lo que el equipo va anotando del proyecto"), go("notes")),
       row("bars", T("Consumo"), T("Cuánto usó cada agente"), go("usage")),
+      p.database && can("bases") ? row("dir", T("Datos"), T("Las tablas de su base y lo que tienen"), () => this.projectBase(slug, p.name)) : null,
       row("chat", T("Reuniones anteriores"), T("Qué se habló y qué se decidió"), () => this.push({ kind: "minutes", id: slug })),
       can("project_file") ? row("download", T("Descargar"), T("Todo el proyecto en un ZIP"), () => this.d.toast(T("Armando el ZIP: la descarga empieza sola.")), "a", { href: `/api/project/${encodeURIComponent(slug)}/zip`, download: `${slug}.zip` }) : null,
       acts ? row("pencil", T("Cambiar el nombre"), p.name, () => { this.drafts.set(`name:${slug}`, p.name); this.render(); this.body.scrollTo({ top: 0 }); const i = this.body.querySelector(".pj-name input"); i?.focus(); i?.select(); }) : null,
@@ -2860,6 +2864,7 @@ function size(n) {
 installMeeting(TeamView, { h, svg, display, hue, mainName });
 installMinutes(TeamView, { h, svg, display });
 installInUse(TeamView, { h, svg, ago, field });
+installData(TeamView, { h, svg });
 installIdeas(TeamView, { h, svg, display, mainName, grow });
 installVoices(TeamView, { h, svg, display, mainName, field });
 installUsage(TeamView, { h, svg, display });

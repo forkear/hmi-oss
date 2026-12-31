@@ -22,6 +22,7 @@ import logging
 import re
 import shutil
 import sqlite3
+import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
@@ -1186,6 +1187,11 @@ async def _work(t: dict) -> None:
                     await asyncio.to_thread(projects.update_kind, base.name)
                 except (projects.ProjectError, OSError) as e:
                     log.warning("trabajador: no pude corregir el tipo de %s: %s", base.name, e)
+            try:
+                from . import sandbox
+                await asyncio.to_thread(sandbox.provide, base.name)
+            except (sandbox.SandboxError, OSError, subprocess.SubprocessError) as e:
+                log.warning("trabajador: %s sin su base de datos: %s", base.name, e)
             left = await asyncio.to_thread(_left_in, base) if old and not old.get("branch") else []
             if left and not any(j is not job and j.folder == str(base) for j in list(jobs.values())):
                 task["had"] = left                       # lo del intento anterior está sin guardar en el proyecto: sigue ahí

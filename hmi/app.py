@@ -784,6 +784,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(project_view(client, kind, msg))
             elif kind in ("casa", "casa_open", "casa_share", "casa_do", "casa_connect"):
                 asyncio.create_task(casa_view(client, kind, msg))
+            elif kind in ("bases", "base_look"):
+                asyncio.create_task(bases_view(client, kind, msg))
             elif kind in ("machine", "machine_do"):
                 asyncio.create_task(machine_view(client, kind, msg))
             elif kind == "term_who":
@@ -2414,6 +2416,24 @@ async def machine_view(client: Client, kind: str, msg: dict) -> None:
     except (casa.CasaError, sandbox.SandboxError, OSError, subprocess.SubprocessError) as e:
         out["error"] = str(e)
     out["machines"] = await asyncio.to_thread(casa.machines)
+    await client.send(out)
+
+
+async def bases_view(client: Client, kind: str, msg: dict) -> None:
+    """Las bases de datos, sus tablas y lo que tienen: solo leer. Solo el Dueño (hmi/databases.py)."""
+    from . import databases
+    out = {"type": kind, "ask": str(msg.get("ask") or "")[:200]}
+    try:
+        if kind == "bases":
+            out["places"] = await asyncio.to_thread(databases.listing)
+        else:
+            slug, num = str(msg.get("slug") or "")[:60], lambda k: int(msg[k]) if msg.get(k) is not None else None
+            if not projects.SLUG.match(slug):
+                raise databases.DatabaseError(T("nombre de proyecto inválido"))
+            out["data"] = await asyncio.to_thread(databases.look, str(msg.get("where") or "")[:10], slug, str(msg.get("file") or "")[:500], num("table"),
+                                                  str(msg.get("find") or "")[:200], num("sort"), bool(msg.get("down")), num("page") or 0)
+    except (databases.DatabaseError, casa.CasaError, projects.ProjectError, ValueError, TypeError) as e:
+        out["error"] = str(e)
     await client.send(out)
 
 

@@ -76,7 +76,8 @@ services:
     cap_add: [SETUID, SETGID]
 
   postgres:
-    image: postgres:17-alpine
+    build: ../sandbox/postgres          # el oficial, más PostGIS y pgvector
+    image: hmi-postgres:17
     container_name: ${CASA_PREFIJO:-casa}-postgres
     restart: unless-stopped
     logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }

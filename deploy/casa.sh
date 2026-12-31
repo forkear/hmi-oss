@@ -88,7 +88,7 @@ case "${1:-estado}" in
     instalada; armar; levantar; ok "$(L "actualizada; las aplicaciones siguieron andando" "updated; the applications kept running")" ;;
   renovar|renew)      # lo mismo, con Python, Node y Postgres al día: las aplicaciones se reinician una por una
     instalada
-    armar --pull; "${DC[@]}" build -q --pull proxy; "${DC[@]}" pull -q postgres; levantar
+    armar --pull; "${DC[@]}" build -q --pull proxy postgres; levantar
     docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta renovar || falla "$(L "no pude renovar las aplicaciones" "I couldn't renew the applications")"
     for i in $(docker images -q --no-trunc -f dangling=true -f label=hmi.image=1 | sort -u); do docker rmi "$i" >/dev/null 2>&1 || true; done
     ok "$(L "contenedores al día" "containers up to date")" ;;

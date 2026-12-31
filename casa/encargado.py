@@ -32,7 +32,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import maquina
+from . import maquina, mirar
 from .ficha import SLUG, FichaError, revisar
 
 log = logging.getLogger("casa.encargado")
@@ -171,7 +171,86 @@ def _psql_de(rol: str, nombre: str) -> list[str]:
 
 
 def _volcar(nombre: str) -> list[str]:
-    return ["docker", "exec", PG, "pg_dump", "-U", "postgres", "--no-owner", "--no-privileges", nombre]
+    return ["docker", "exec", PG, "pg_dump", "-U", "postgres", "--no-owner", "--no-privileges",
+            "--exclude-table-data=*.spatial_ref_sys", nombre]         # de PostGIS: viene con la extensión, y la aplicación no la puede escribir
+
+
+# ---------------------------------------------------------------- mirar los datos (solo leer: casa/mirar.py)
+
+_mirando = threading.BoundedSemaphore(3)                        # que mirar no le saque fuerza a lo que está andando
+
+
+def _correr_en(base: str):
+    def correr(sql: str) -> str:
+        try:
+            r = docker(*mirar.psql(PG, base, base), input=sql, timeout=15)
+        except Falla:
+            raise mirar.NoSePuede("consulta") from None
+        if r.returncode:
+            log.info("mirar %s: %s", base, r.stderr.strip()[-200:])
+            raise mirar.NoSePuede("consulta")
+        return r.stdout
+    return correr
+
+
+def bases() -> list[dict]:
+    """Las de lo publicado: la de Postgres de cada aplicación y los archivos SQLite que guarda."""
+    apps, tam = todas(), {}
+    if any(a.version() and a.version()["ficha"].get("base") for a in apps):
+        tam = {n: int(b) for n, _, b in (x.partition("|") for x in psql("SELECT datname, pg_database_size(datname) FROM pg_database WHERE datname LIKE 'a\\_%'").splitlines())}
+    out = []
+    for a in apps:
+        uno = {"slug": a.slug, "nombre": a.d.get("nombre") or a.slug}
+        if base_de(a.slug) in tam:
+            out.append({**uno, "motor": "postgres", "archivo": "", "bytes": tam[base_de(a.slug)]})
+        if not a.datos.is_dir():
+            continue
+        vistos = 0
+        for base, dirs, files in os.walk(a.datos):
+            dirs[:] = [d for d in dirs if d != "node_modules"]
+            for f in sorted(files):
+                x = Path(base) / f
+                if (vistos := vistos + 1) <= 5000 and not x.is_symlink() and x.is_file() and x.stat().st_size and es_sqlite(x):
+                    out.append({**uno, "motor": "sqlite", "archivo": str(x.relative_to(a.datos)), "bytes": x.stat().st_size})
+    return out[:200]
+
+
+def ver_base(p: dict) -> dict:
+    app, archivo = _app(str(p.get("slug") or "")), str(p.get("archivo") or "")
+    pedido = {"archivo": archivo, "tabla": p.get("tabla"), "buscar": str(p.get("buscar") or "")[:200], "orden": p.get("orden"), "baja": bool(p.get("baja")), "pagina": int(p.get("pagina") or 0)}
+    if pedido["tabla"] is not None:
+        pedido["tabla"] = int(pedido["tabla"])
+    if not isinstance(pedido["orden"], int):
+        pedido["orden"] = None
+    if not _mirando.acquire(timeout=10):
+        raise Falla("ocupada")
+    try:
+        if archivo:                              # en un contenedor que solo ve los datos de esa aplicación
+            if not app.datos.is_dir():
+                raise mirar.NoSePuede("tabla")
+            r = docker("run", "--rm", "-i", "--network", "none", "--user", f"{UID}:{GID}", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--memory", "256m",
+                       "--label", f"casa={PREFIJO}", "-v", f"{app.datos}:/de", IMAGEN, "casa-datos", "mirar", "/de", input=json.dumps(pedido), timeout=30)
+            d = json.loads(r.stdout) if r.returncode == 0 else {"error": "consulta"}
+            if "error" in d:
+                raise mirar.NoSePuede(d["error"])
+            return d
+        base = base_de(app.slug)
+        if psql(f"SELECT 1 FROM pg_database WHERE datname = '{base}'") != "1":
+            raise mirar.NoSePuede("tabla")
+        correr = _correr_en(base)
+        return {"tablas": mirar.tablas(correr)} if pedido["tabla"] is None else mirar.filas(correr, *(pedido[k] for k in ("tabla", "buscar", "orden", "baja", "pagina")))
+    except mirar.NoSePuede as e:
+        raise Falla(f"mirar_{e}") from None
+    finally:
+        _mirando.release()
+
+
+def es_sqlite(p: Path) -> bool:
+    try:
+        with p.open("rb") as f:
+            return f.read(16) == b"SQLite format 3\0"
+    except OSError:
+        return False
 
 
 # ---------------------------------------------------------------- una aplicación
@@ -755,6 +834,10 @@ def atender(p: dict) -> dict:
             raise Falla(porque)
         log.info("pedido para la máquina: %s", p["orden"])
         return {"maquina": maquina.estado(HOME)}
+    if op == "bases":
+        return {"bases": bases()}
+    if op == "ver_base":
+        return ver_base(p)
     if op == "renovar":
         van = atrasadas()
         for s in van:

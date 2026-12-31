@@ -414,6 +414,14 @@ async def api(request: Request) -> Response:
         except (ValueError, KeyError, TypeError):
             return _r({"ok": False, "error": "pedido"})
         return _r(await encargado(op="maquina_pedir", orden=orden))
+    if partes == ["bases"]:                                    # mirar los datos: solo leer
+        if request.method != "POST":
+            return _r(await encargado(op="bases"))
+        try:
+            p = json.loads(await request.body())
+            return _r(await encargado(op="ver_base", **{k: p.get(k) for k in ("slug", "archivo", "tabla", "buscar", "orden", "baja", "pagina")}))
+        except (ValueError, AttributeError):
+            return _r({"ok": False, "error": "pedido"})
     if partes == ["apps"]:
         d = await encargado(op="apps")
         for a in d.get("apps", []):

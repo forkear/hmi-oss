@@ -92,7 +92,7 @@ def test_sin_ejemplos_no_pasa(tmp_path, box):
 @pytest.mark.parametrize("text,kind", [("Un programa que muestre Hola Mundo en C", "console"), ("quiero un script en bash que lea el clima", "console"), ("mi propio grep en Rust", "console"),
                                        ("a command line tool to rename files", "console"), ("ordenamiento por burbuja en c", "console"), ("algoritmo de búsqueda", "console"),
                                        ("una página web en PHP para el club", "static"), ("una web en C++ con wasm", "static"), ("lista de compras para la casa", "static"), ("una app en Flask", "flask"),
-                                       ("un juego en canvas", "static"), ("una agenda en C#", "console"), ("calculadora en .NET", "console"), ("una web en .NET", "static"), ("turnos en consultorio", "static")])
+                                       ("un juego en canvas", "static"), ("una agenda en C#", "console"), ("calculadora en .NET", "console"), ("una web en .NET", "static"), ("turnos en consultorio", "app")])
 def test_tipo_por_lo_que_se_cuenta(text, kind):
     assert projects.guess_kind(text) == kind
 

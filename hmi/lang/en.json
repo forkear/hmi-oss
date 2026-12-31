@@ -1299,5 +1299,8 @@
  "Quien contestó no es tu Infra. Fijate que la dirección esté bien escrita.": "Whoever answered isn't your Infra. Check that the address is typed correctly.",
  "Ese código no está bien escrito: son 8 letras y números, como K7M4-9TXQ.": "That code isn't typed correctly: it's 8 letters and numbers, like K7M4-9TXQ.",
  "{0} responde.": "{0} answers.",
- "ese servidor ya no está": "that server is no longer there"
+ "ese servidor ya no está": "that server is no longer there",
+ "Esa tabla ya no está.": "That table is no longer there.",
+ "No se pudo leer: tardó demasiado o la base no contesta.": "It couldn't be read: it took too long or the database isn't answering.",
+ "Infra no entiende este pedido: puede que haya que actualizarla.": "Infra doesn't understand this request: it may need updating."
 }

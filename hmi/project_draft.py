@@ -31,7 +31,8 @@ Reglas:
 - Usá lo que contó la persona, sin inventarle funciones. Si dio un nombre, usá ese.
 - "console" es para lo que se ejecuta en una terminal: un programa o un comando (como grep o ls), un script, un ejercicio, un algoritmo para aprender, un juego de texto, o si nombra un \
 lenguaje como C, C++, C# (.NET), Rust, Go, Java o Bash sin hablar de una página. No lo conviertas en una web. En "lang" va el lenguaje que nombró; si no nombró ninguno, "python".
-- Para algo con pantallas, botones o para usar desde el celular, una web. La más simple que alcance: si no hacen falta cuentas ni datos compartidos entre personas, "static".
+- Para algo con pantallas, botones o para usar desde el celular, una web. La más simple que alcance: si no hacen falta cuentas ni guardar datos para verlos después o desde otro lado, "static" (una página, un juego, una calculadora).
+- Si guarda datos, tiene cuentas, la usan varias personas, sigue ubicaciones o muestra un mapa con cosas cargadas, "app". "django", "flask" y "fastapi" son solo para cuando la persona nombró esa tecnología o Python.
 - En "team", solo ids de la lista. Si nombra a alguien, va. Si hay que programar, tiene que haber alguien que programe.
 - Escribí la ficha como la escribiría quien lo pide: nunca digas «la persona» ni «el usuario» por quien lo cuenta. En su mismo idioma.
 
@@ -73,7 +74,7 @@ def parse(raw: str, text: str, agents: list[dict]) -> dict:
         kind = guess_kind(f"{name} {text}")
     from . import languages
     lang = languages.clean(d.get("lang")) or "python" if kind == "console" else ""
-    if kind in ("static", "django", "flask", "fastapi", "console") and devs and not set(team) & set(devs):
+    if kind in ("static", "app", "django", "flask", "fastapi", "console") and devs and not set(team) & set(devs):
         team.insert(0, devs[0])                            # sin nadie que programe no arranca
     return {"name": name, "kind": kind, "lang": lang, "description": objective, "prioridades": _text(d.get("prioridades"), 1200),
             "fuera": _text(d.get("fuera"), 1200), "terminado": _text(d.get("terminado"), 800), "members": team[:5] or ids[:1]}
