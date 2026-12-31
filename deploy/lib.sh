@@ -27,6 +27,13 @@ elegir_hermes() {
   fi
 }
 
+# La de Syndicoder: la que se eligió desde la app, hasta que la HMI traiga otra probada.
+es_version() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
+elegir_syndicoder() {
+  local mia; mia="$(env_de SYNDICODER)"
+  if es_version "$mia" && [ "$(env_de SYNDICODER_BASE)" = "$(version_de SYNDICODER)" ]; then printf '%s' "$mia"; else version_de SYNDICODER; fi
+}
+
 # Borra lo que la HMI dejó de usar: sus imágenes sin nombre y los Hermes que no son el actual ni el anterior.
 # Sin forzar: Docker se niega a borrar lo que está en uso. Las imágenes de otros proyectos no se tocan.
 limpiar_imagenes() {
@@ -101,6 +108,7 @@ estado_app() {       # estado_app situación [mensaje]   (los cambios, uno por l
   { echo "situacion=$1"; echo "cuando=$(date +%s)"; echo "mensaje=$(printf '%s' "${2:-}" | tr '\n' ' ' | cut -c1-400)"
     echo "respaldo=${RESPALDO_HECHO:-}"
     [ ! -f "$(env_de HMI_HOME)/respaldos/hermes-antes.tar" ] || echo "hermes_anterior=$(env_de HERMES_ANTERIOR)"
+    echo "syndicoder_anterior=$(env_de SYNDICODER_ANTERIOR)"
     [ -z "${CAMBIOS:-}" ] || printf '%s\n' "$CAMBIOS" | head -20 | cut -c1-160 | sed 's/^/cambio=/'; } > "$t"
   chmod 644 "$t"; f="$d/${ESTADO_EN:-estado}"; [ ! -d "$f" ] || rm -rf "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"
 }

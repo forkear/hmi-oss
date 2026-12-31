@@ -2930,5 +2930,14 @@ export default {
  "donde trabajan los agentes": "where the agents work",
  "donde viven tus aplicaciones": "where your applications live",
  "{0} núcleos": "{0} cores",
- "Fondo, vidrio y avisos": "Background, glass and notifications"
+ "Fondo, vidrio y avisos": "Background, glass and notifications",
+ "{0} · para programar con los modelos de tus servidores": "{0} \u00b7 to code with your servers' models",
+ "No está instalado": "Not installed",
+ "Volver a la anterior": "Go back to the previous one",
+ "./hmictl actualizar syndicoder": "./hmictl update syndicoder",
+ "Se actualiza desde la máquina, en la carpeta de la HMI. El comando lo arma, lo prueba y recién después lo cambia.": "It's updated from the machine, in HMI's folder. The command builds it, tests it and only then switches.",
+ "Tarda varios minutos. Mientras tanto podés seguir usando la HMI.": "It takes several minutes. You can keep using HMI meanwhile.",
+ "Se arma en esta máquina con lo último que publicó su autor y se prueba con una tarea chiquita, que usa tu modelo. Si algo falla, seguís con el que tenés. La HMI no se corta.": "It's built on this machine from the latest its author published and tested with a tiny task that uses your model. If anything fails, you stay on the one you have. HMI keeps running.",
+ "Syndicoder vuelve a la versión anterior. Tus proyectos no se tocan.": "Syndicoder goes back to the previous version. Your projects aren't touched.",
+ "Para programar con los modelos de tus servidores": "To code with your servers' models"
 };

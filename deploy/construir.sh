@@ -23,13 +23,15 @@ if [ "$QUE" != app ]; then
   CASA="${HMI_HOME:-$(env_de HMI_HOME)}"
   [ -n "$CASA" ] || { echo "$(L "falta HMI_HOME" "HMI_HOME is missing")" >&2; exit 1; }
   trabajo() {
-    docker build -q -t hmi-sandbox:1 --build-arg HOST_HOME="$CASA" --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" \
+    docker build -q -t "${HMI_SANDBOX_IMG:-hmi-sandbox:1}" --build-arg HOST_HOME="$CASA" --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" \
       --build-arg OPENCODE_VERSION="$(version_de OPENCODE_VERSION)" --build-arg SYNDICODER="$1" sandbox >/dev/null
   }
-  CON=" + Syndicoder"
+  # deploy/syndicoder.sh está por probar una: se arma aparte, y si no sale no se pone otra en su lugar
+  if [ -n "${SYNDICODER_ELEGIDO:-}" ]; then trabajo "$SYNDICODER_ELEGIDO"; exit; fi
+  CON=" + Syndicoder"; QUIERO="$(elegir_syndicoder)"
   ANTES="$(docker image inspect --format '{{index .Config.Labels "hmi.syndicoder"}}' hmi-sandbox:1 2>/dev/null || true)"
-  if ! trabajo "$(version_de SYNDICODER)"; then           # es opcional: si no se pudo armar, queda la versión que andaba o la HMI sigue sin él
-    if [ -n "$ANTES" ] && [ "$ANTES" != "$(version_de SYNDICODER)" ] && trabajo "$ANTES"; then
+  if ! trabajo "$QUIERO"; then           # es opcional: si no se pudo armar, queda la versión que andaba o la HMI sigue sin él
+    if [ -n "$ANTES" ] && [ "$ANTES" != "$QUIERO" ] && trabajo "$ANTES"; then
       echo "$(L "La versión nueva de Syndicoder no se pudo armar: queda la que ya andaba" "The new Syndicoder version couldn't be built: the one that already worked stays")" >&2
     else
       CON=""; trabajo ""

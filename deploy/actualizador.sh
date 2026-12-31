@@ -4,7 +4,7 @@
 #   - cuando la app deja un pedido en HMI_HOME/actualizador/pedido.
 #
 # La app no maneja Docker ni esta máquina: lo único que puede pedir es una de estas palabras: «mirar»,
-# «actualizar», «hermes» (la última publicada), «hermes-volver» (la que tenías) o «modelo» (bajar uno para la placa de esta máquina). No elige qué versión, de dónde ni qué comando: sale siempre del git de esta carpeta y del de Hermes.
+# «actualizar», «hermes» (la última publicada), «hermes-volver» (la que tenías), «syndicoder» y «syndicoder-volver» (lo mismo) o «modelo» (bajar uno para la placa de esta máquina). No elige qué versión, de dónde ni qué comando: sale siempre del git de esta carpeta, del de Hermes y del de Syndicoder.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . deploy/lib.sh
@@ -17,7 +17,7 @@ export GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTim
 QUE=mirar
 if [ -f "$D/pedido" ] && [ ! -L "$D/pedido" ]; then QUE="$(head -c 32 "$D/pedido" | tr -d '\000')"; fi
 rm -rf "$D/pedido"
-case "$QUE" in mirar|actualizar|hermes|hermes-volver|modelo) ;; *) exit 0 ;; esac
+case "$QUE" in mirar|actualizar|hermes|hermes-volver|syndicoder|syndicoder-volver|modelo) ;; *) exit 0 ;; esac
 
 mirar() {       # deja en SITUACION, MENSAJE y CAMBIOS qué hay de nuevo
   local puesta destino
@@ -40,6 +40,9 @@ if [ "$QUE" = mirar ]; then deploy/respaldo.sh anotar || true; deploy/modelo.sh 
 # Después se anota de nuevo qué hay, porque cambió a qué Hermes se puede volver
 case "$QUE" in hermes|hermes-volver)
   BIEN=0; if [ "$QUE" = hermes ]; then deploy/hermes.sh actualizar || BIEN=$?; else deploy/hermes.sh volver || BIEN=$?; fi
+  mirar; estado_app "$SITUACION" "$MENSAJE"; exit "$BIEN" ;;
+syndicoder|syndicoder-volver)
+  BIEN=0; if [ "$QUE" = syndicoder ]; then deploy/syndicoder.sh actualizar || BIEN=$?; else deploy/syndicoder.sh volver || BIEN=$?; fi
   mirar; estado_app "$SITUACION" "$MENSAJE"; exit "$BIEN" ;;
 esac
 

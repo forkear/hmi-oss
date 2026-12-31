@@ -278,7 +278,8 @@ def image_label(name: str) -> str:
 
 
 def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path] | None = None,
-             give_up: Callable[[str], bool] | None = None, files: dict[str, bytes] | None = None, take: str = "") -> Result:
+             give_up: Callable[[str], bool] | None = None, files: dict[str, bytes] | None = None, take: str = "",
+             env: dict | None = None, image: str = "") -> Result:
     """Corre una herramienta suelta con OpenCode (`opencode models`, una prueba de modelo) en una
     carpeta vacía que se borra al terminar: no toca ningún proyecto. give_up: mira cada línea y dice si ya no vale la
     pena seguir. files: lo que se deja en la carpeta antes de empezar; take: el archivo que se trae al terminar (`data`)."""
@@ -288,7 +289,8 @@ def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path
     args = [_docker(), "run", "--rm", "--init", "--network", settings.sandbox_network,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--memory", MEMORY, "--cpus", CPUS, "--pids-limit", PIDS, *limits(), "--label", LABEL,
-            "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(opencode), "--name", name, settings.sandbox_image,
+            "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(opencode), "--name", name,
+            *[x for k, v in (env or {}).items() for x in ("-e", f"{k}={v}")], image or settings.sandbox_image,
             *[str(c).replace("{dir}", str(d)) for c in cmd]]
     try:
         for rel, data in (files or {}).items():

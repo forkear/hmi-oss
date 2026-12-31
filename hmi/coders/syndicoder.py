@@ -341,6 +341,44 @@ class Syndicoder(Coder):
             return 0.0
 
 
-if __name__ == "__main__":                            # deploy/syn-coder: lo necesario para usarlo desde la computadora
+def try_out(image: str) -> str:
+    """Prueba el Syndicoder de otra imagen con una tarea de verdad, chiquita. Devuelve por qué no sirve, o vacío."""
+    from .. import sandbox
+    from ..versions import TEST_PROMPT
+    env = for_person()
+    if not env:
+        return T("no hay un modelo de tus servidores que conteste para probarlo")
+    why = ""
+    for _ in range(2):                                 # un modelo chico se puede equivocar una vez
+        r = sandbox.run_tool(["sh", "-c", 'syn-coder run --workspace "$1" --permission trusted --session-dir /tmp/prueba --prompt "$2"; c=$?; echo; '
+                              '[ -f "$1/prueba.txt" ] && echo HMI-ARCHIVO; grep -q tool_finished /tmp/prueba/events.jsonl && echo HMI-DIARIO; exit $c',
+                              "sh", "{dir}", TEST_PROMPT], timeout=300, env=env, image=image)
+        said = next((d for ln in r.stdout.splitlines() if (d := _json(ln)) is not None and "ok" in d), {})
+        if r.timed_out:
+            why = T("la tarea de prueba no terminó en 5 minutos")
+        elif r.returncode or not said.get("ok"):
+            why = T("la tarea de prueba falló: {0}", _ANSI.sub("", str(said.get("error") or r.stderr or "")).strip()[-160:] or T("sin motivo"))
+        elif "HMI-ARCHIVO" not in r.stdout:
+            why = T("terminó la tarea de prueba sin crear el archivo pedido")
+        elif "HMI-DIARIO" not in r.stdout:
+            why = T("la HMI no entiende su salida (cambió el formato)")
+        else:
+            return ""
+    return why
+
+
+def _json(line: str) -> dict | None:
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) else None
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:2] == ["probar"]:                   # deploy/syndicoder.sh, antes de poner una versión nueva
+        sys.exit(try_out(sys.argv[2]) or 0)
+    # deploy/syn-coder: lo necesario para usarlo desde la computadora
     for k, v in for_person().items():
         print(f"{k}={v}")

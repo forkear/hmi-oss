@@ -1,5 +1,5 @@
 # Versiones con las que se probó esta HMI. Para usar otra: OpenCode desde la app (Más → Actualizaciones), Hermes con
-# ./hmictl actualizar hermes
+# ./hmictl actualizar hermes, Syndicoder con ./hmictl actualizar syndicoder (los dos, también desde la app)
 OPENCODE_VERSION=1.19.6
 HERMES_REF=v1.0.5
 HERMES_COMMIT=e84079c39520fd83a678a41cbeaab2c01dc4c114

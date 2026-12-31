@@ -1289,5 +1289,8 @@
  "Sin guardar": "Unsaved",
  "Guardado: {0}.": "Saved: {0}.",
  "HMI: desde la terminal se guardan cambios nuevos con git commit -m \"lo que cambiaste\"; {0} no se puede.": "HMI: from the terminal you can save new changes with git commit -m \"what you changed\"; {0} is not available.",
- "Cambios en {0}": "Changes in {0}"
+ "Cambios en {0}": "Changes in {0}",
+ "no hay un modelo de tus servidores que conteste para probarlo": "none of your servers' models answers, so it can't be tested",
+ "la tarea de prueba no terminó en 5 minutos": "the test task didn't finish in 5 minutes",
+ "./hmictl actualizar syndicoder": "./hmictl update syndicoder"
 }

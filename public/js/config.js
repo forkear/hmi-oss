@@ -81,6 +81,7 @@ export function installConfig(TeamView, k) {
     const v = this.d.system?.versions() || {}, out = [];
     if (v.update?.status === "hay") out.push("HMI");
     if (v.opencode?.new) out.push("OpenCode");
+    if (v.syndicoder?.new) out.push("Syndicoder");
     if (v.hermes?.new) out.push("Hermes");
     for (const m of this._mcMine()) if (!m.error && (m.pendientes || m.reiniciar)) out.push(m.id !== "hmi" ? T`el sistema de ${m.name || m.address}` : T("el sistema de la máquina"));
     return out;

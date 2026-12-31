@@ -688,6 +688,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(get_model(client))
             elif kind in ("hermes_update", "hermes_revert"):
                 asyncio.create_task(update_app(client, "hermes" if kind == "hermes_update" else "hermes-volver"))
+            elif kind in ("syndicoder_update", "syndicoder_revert"):
+                asyncio.create_task(update_app(client, "syndicoder" if kind == "syndicoder_update" else "syndicoder-volver"))
             elif kind in ("opencode_update", "opencode_revert"):
                 asyncio.create_task(change_opencode(client, kind))
             elif kind == "system_clean":
@@ -880,12 +882,13 @@ async def send_versions(client: Client, check: bool = False) -> None:
     if mine:
         data["update"] = await asyncio.to_thread(app_update.state)
         data["hermes_update"] = await asyncio.to_thread(app_update.hermes)
+        data["syndicoder_update"] = await asyncio.to_thread(app_update.tool, "syndicoder")
         data["full_backup"] = await asyncio.to_thread(app_update.full_backup)
     await client.send({"type": "versions", **data})
 
 
 async def update_app(client: Client, word: str = "actualizar") -> None:
-    """Actualizar la HMI, o Hermes: lo hace un servicio de la máquina (app_update.py); acá solo se pide."""
+    """Actualizar la HMI, Hermes o Syndicoder: lo hace un servicio de la máquina (app_update.py); acá solo se pide."""
     try:
         if await asyncio.to_thread(versions.running):
             raise app_update.UpdateError(T("hay agentes trabajando: esperá a que terminen o pausalos"))

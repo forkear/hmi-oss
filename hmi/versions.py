@@ -8,6 +8,8 @@ Nada se actualiza solo. La app avisa si hay una versión nueva y:
     una COPIA de sus datos. Volver atrás es dejar de montarlo.
   - Hermes vive en la imagen de la app, y la app no puede construir imágenes (ver docker_guard.py): lo actualiza un
     servicio de la máquina (app_update.py), o `./hmictl actualizar hermes`.
+  - Syndicoder viene en la imagen de trabajo y se arma acá, porque el autor no publica versiones ni el programa armado: su
+    versión es la fecha de su último cambio. Lo cambia el mismo servicio (deploy/syndicoder.sh).
 
 Una versión nueva de OpenCode puede cambiar el formato de su base, y la vieja ya no leerla: antes de activar se guarda
 una copia, que al volver atrás se usa solo si el formato cambió.
@@ -29,6 +31,7 @@ import sqlite3
 import subprocess
 import tarfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 import httpx
@@ -41,9 +44,12 @@ log = logging.getLogger("hmi.versions")
 
 NPM = "https://registry.npmjs.org"
 HERMES_API = "https://api.github.com/repos/NousResearch/hermes-agent/releases/latest"
+SYNDICODER_API = "https://api.github.com/repos/SampleBias/Syndicoder"
+SYNDICODER_WEB = "https://github.com/SampleBias/Syndicoder"
 NOTES = {"opencode": "https://github.com/anomalyco/opencode/releases", "hermes": "https://github.com/NousResearch/hermes-agent/releases"}
 CHECK_EVERY = 12 * 3600
 MAX_DOWNLOAD = 400 * 2**20
+COMMIT = re.compile(r"[0-9a-f]{40}")
 VERSION = re.compile(r"\d{1,4}\.\d{1,4}\.\d{1,4}")
 TEST_PROMPT = "Creá un archivo llamado prueba.txt que contenga solo la palabra listo. No hagas nada más."
 
@@ -152,9 +158,44 @@ async def _latest(force: bool = False) -> dict:
                 out["hermes_latest"] = v[1:]
         except (httpx.HTTPError, ValueError) as e:
             errors.append(f"Hermes ({type(e).__name__})")
+        try:
+            out["syndicoder_latest"], out["syndicoder_latest_at"] = await _commit(c, "HEAD")
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+            errors.append(f"Syndicoder ({type(e).__name__})")
     # si no se pudo mirar, se reintenta en una hora y no se pierde lo que se sabía
     return await asyncio.to_thread(lambda: _save(checked=time.time() - (CHECK_EVERY - 3600 if errors else 0),
                                                  check_error=", ".join(errors), **out))
+
+
+async def _commit(c: httpx.AsyncClient, ref: str) -> tuple[str, float]:
+    """(cuál, cuándo) de un cambio de Syndicoder."""
+    r = await c.get(f"{SYNDICODER_API}/commits/{ref}")
+    r.raise_for_status()
+    d = r.json()
+    if not COMMIT.fullmatch(str(d["sha"])):
+        raise ValueError("commit")
+    return d["sha"], datetime.fromisoformat(str(d["commit"]["committer"]["date"])).timestamp()
+
+
+async def _syndicoder(d: dict) -> dict:
+    """La que está puesta y la última, con sus fechas."""
+    sandbox._labels.pop("hmi.syndicoder", None)              # recién cambiada, que se vea ya
+    now = await asyncio.to_thread(sandbox.image_label, "hmi.syndicoder") if settings.stack else ""
+    now, last = now if COMMIT.fullmatch(now) else "", d.get("syndicoder_latest") or ""
+    at = d.get("syndicoder_latest_at") if now == last else (d.get("syndicoder_dates") or {}).get(now)
+    if now and not at and time.time() - _asked_date.get(now, 0) > 3600:
+        _asked_date[now] = time.time()
+        try:
+            async with httpx.AsyncClient(timeout=8, follow_redirects=True) as c:
+                at = (await _commit(c, now))[1]
+            await asyncio.to_thread(_save, syndicoder_dates={now: at})
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+            log.info("la fecha de Syndicoder: %s", type(e).__name__)
+    return {"now": now, "now_at": at, "latest": last, "latest_at": d.get("syndicoder_latest_at"), "new": bool(now and last and now != last),
+            "notes": f"{SYNDICODER_WEB}/compare/{now}...{last}" if now and last and now != last else f"{SYNDICODER_WEB}/commits"}
+
+
+_asked_date: dict[str, float] = {}
 
 
 def hermes_version() -> str:
@@ -198,6 +239,7 @@ async def report(force: bool = False) -> dict:
             "opencode": {"now": oc, "latest": d.get("opencode_latest") or "", "notes": NOTES["opencode"],
                          "new": bool(oc) and key(d.get("opencode_latest")) > key(oc),
                          "previous": prev if prev and prev != oc and settings.stack else "", "result": d.get("opencode_result")},
+            "syndicoder": await _syndicoder(d),
             "hermes": {"now": _hermes_now, "latest": d.get("hermes_latest") or "", "notes": NOTES["hermes"],
                        "new": bool(_hermes_now) and key(d.get("hermes_latest")) > key(_hermes_now)}}
 
@@ -467,6 +509,11 @@ def main() -> None:
         t = r[name]
         print(f"{label:<9} {t['now'] or '?'}   " + (T("hay una nueva: {0}  ({1})", t['latest'], t['notes']) if t["new"] else
                                                     T("al día") if t["latest"] and t["now"] else T("no pude consultarla")))
+    s, day = r["syndicoder"], lambda at: datetime.fromtimestamp(at).strftime("%Y-%m-%d") if at else "?"
+    print(f"Syndicoder {day(s['now_at']) if s['now'] else '?'}   " + (T("hay una nueva: {0}  ({1})", day(s["latest_at"]), s["notes"]) if s["new"] else
+                                                                    T("al día") if s["latest"] and s["now"] else T("no pude consultarla")))
+    if s["new"]:
+        print("\nSyndicoder: " + T("./hmictl actualizar syndicoder"))
     if r["hermes"]["new"]:
         print("\nHermes:   " + T("./hmictl actualizar hermes"))
     if r["opencode"]["new"]:
