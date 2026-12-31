@@ -28,7 +28,7 @@ from pathlib import Path
 
 import httpx
 
-from . import live
+from . import coders, live
 from .config import settings
 
 log = logging.getLogger("hmi.pulse")
@@ -205,7 +205,7 @@ def board(home: Path | None = None) -> dict:
             rd = {"started": run["started_at"], "heartbeat": run["last_heartbeat_at"] or r["last_heartbeat_at"],
                   "pid": pid, "alive": _alive(pid), "session": bool(info.get("session")),
                   "now": t["now"], **stats}
-            oc = _opencode_last(info.get("workspace") or ws)
+            oc = max(c.last(info.get("workspace") or ws) for c in coders.listing())
             if oc >= (run["started_at"] or 0):
                 rd["last_at"] = max(rd.get("last_at") or 0, oc)
             rd["opencode"] = now - oc < 45

@@ -76,7 +76,7 @@ def _args(raw) -> tuple[str, dict]:
 
 
 def work_folder(task_id: str, workspace: str | None, since: float | None) -> str | None:
-    """Dónde trabaja (o trabajó) OpenCode: la carpeta del proyecto, o la rama aparte de la tarea si le tocó una."""
+    """Dónde trabaja (o trabajó) el que programa: la carpeta del proyecto, o la rama aparte de la tarea si le tocó una."""
     if not workspace:
         return workspace
     from . import worker
@@ -85,16 +85,8 @@ def work_folder(task_id: str, workspace: str | None, since: float | None) -> str
         return job.folder
     p = Path(workspace)
     branch = str(p.parent / worker.BRANCHES / f"{p.name}--{task_id}")
-    con = _ro(opencode_db())
-    if con is None:
-        return workspace
-    try:
-        return branch if con.execute("SELECT 1 FROM session WHERE directory = ? AND time_updated >= ? LIMIT 1",
-                                     (branch, int((since or 0) * 1000) - 5000)).fetchone() else workspace
-    except sqlite3.Error:
-        return workspace
-    finally:
-        con.close()
+    from . import coders
+    return branch if any(c.last(branch) >= max((since or 0) - 5, 1) for c in coders.listing()) else workspace
 
 
 def run_info(task_id: str, home: Path | None = None) -> dict | None:
@@ -247,25 +239,30 @@ def poll(task_id: str, cursor: dict) -> dict:
     if not info:
         return {"found": False, "items": [], "oc": [], "finished": True}
     steps, cursor["msg"] = hermes_steps(info["profile"], info["session"], cursor.get("msg", 0), workspace=info["workspace"])
-    oc, cursor["oc"] = opencode_steps(info["workspace"], info["started"], cursor.get("oc", 0))
-    from . import worker
-    job = worker.jobs.get(task_id)                  # lo que avisa la HMI: cambió de modelo, espera lugar…
+    from . import coders, worker
+    job = worker.jobs.get(task_id)
+    oc: list[dict] = []
+    for c in ([coders.get(job.coder)] if job and job.coder else coders.listing()):       # ya terminó: el que haya sido
+        mark = "oc" if c.id == coders.DEFAULT else f"oc:{c.id}"
+        new, cursor[mark] = c.steps(info["workspace"], info["started"], cursor.get(mark, 0))
+        oc += new
+    # lo que avisa la HMI: cambió de modelo, espera lugar…
     said = job.said[cursor.get("said", 0):] if job else []
     cursor["said"] = cursor.get("said", 0) + len(said)
     oc = [{"id": f"h{at}", "kind": "say", "text": text, "ts": at} for at, text in said] + oc
     finished = info["status"] not in ("running", "claimed")
     return {"found": True, "items": steps, "oc": oc, "finished": finished, "status": info["status"],
-            "agent": info["profile"], "title": info["title"], "has_session": bool(info["session"] or job or cursor["oc"]),
+            "agent": info["profile"], "title": info["title"], "has_session": bool(info["session"] or job or any(v for k, v in cursor.items() if k.startswith("oc"))),
             "now": worker.doing(task_id, info["status"])}
 
 
-def opencode_used(task_id: str) -> bool | None:
-    """¿La última ejecución de la tarea usó OpenCode en su carpeta? None si no se puede saber."""
+def coder_used(task_id: str) -> bool | None:
+    """¿En la última ejecución de la tarea se programó en su carpeta (con OpenCode u otro)? None si no se puede saber."""
     info = run_info(task_id)
     if not info or not info["workspace"] or not info["started"]:
         return None
     if not opencode_db().is_file():
         return None
-    parts, _ = opencode_steps(info["workspace"], info["started"], 0)
-    return bool(parts)
+    from . import coders
+    return any(c.steps(info["workspace"], info["started"], 0)[0] for c in coders.listing())
 

@@ -1884,7 +1884,7 @@ async def watch_team(every: float = 5) -> None:
                     try:
                         files = await asyncio.to_thread(projects.commit_files, t["project"], commit)
                         code = [f for f in files if f.split("/")[-1] not in projects.CODE_FREE]
-                        if code and await asyncio.to_thread(live.opencode_used, t["id"]) is False:
+                        if code and await asyncio.to_thread(live.coder_used, t["id"]) is False:
                             no_oc = True
                     except Exception:  # noqa: BLE001
                         log.exception("equipo: no pude verificar OpenCode en %s", t["id"])

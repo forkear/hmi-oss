@@ -262,6 +262,7 @@ class Job:
     workspace: str = ""
     stop: threading.Event = field(default_factory=threading.Event)
     why_stopped: str = ""
+    coder: str = ""                      # con qué herramienta programa (ver coders/)
     model: str = ""                      # con cuál trabaja ahora (puede cambiar a mitad de la tarea)
     cut: dict | None = None              # su modelo llegó al tope por día mientras trabajaba
     problem: str = ""                    # se quedó sin modelo para seguir: por qué…
@@ -706,8 +707,9 @@ def _alike(problems: list[str]) -> str:
 
 
 def _watch_loops(job: Job, workspace: str) -> None:
-    """Mira los pasos de OpenCode mientras trabaja; si repite la misma acción o no da señales, corta la corrida."""
-    from . import live, mcp_server, sandbox, services
+    """Mira los pasos del que programa mientras trabaja; si repite la misma acción o no da señales, corta la corrida."""
+    from . import coders, mcp_server, sandbox, services
+    coder = coders.get(job.coder)
     after, looks = 0, 0
     calls: list[tuple] = []
     steps: list[tuple[float, tuple]] = []
@@ -723,7 +725,7 @@ def _watch_loops(job: Job, workspace: str) -> None:
             if job.cut and job.container:
                 sandbox.kill(job.container)
         before = after
-        items, after = live.opencode_steps(workspace, job.started, after)
+        items, after = coder.steps(workspace, job.started, after)
         using.update({it["id"]: it.get("status") for it in items if it.get("kind") == "call"})
         if job.waiting or job.step != "work":
             seen = time.time()
@@ -732,7 +734,7 @@ def _watch_loops(job: Job, workspace: str) -> None:
             seen = time.time()
         elif time.time() - seen > SILENT and not job.silent:
             job.silent, seen = True, time.time()
-            log.warning("trabajador: %s %s: OpenCode sin señales hace %d s: lo corto", job.task, job.agent, SILENT)
+            log.warning("trabajador: %s %s: %s sin señales hace %d s: lo corto", job.task, job.agent, coder.label, SILENT)
             if job.container:
                 sandbox.kill(job.container)
         for it in items:
@@ -889,13 +891,15 @@ def _ready_lang(job: Job, slug: str) -> str:
 
 def run_task(job: Job, task: dict) -> dict:
     """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
-    from . import asked, effort, model_down, model_log, nodes, project_import, sandbox, sharing, usage
+    from . import asked, coders, effort, model_down, model_log, nodes, project_import, sandbox, sharing, usage
     from .team_actions import TASK_MODEL
-    from .opencode_bridge import changed_files, known_failures, run_opencode, snapshot
+    from .opencode_bridge import changed_files, known_failures, snapshot
     workspace = task["workspace"]
     card = agent_card(job.agent)
     kind = project_kind(task.get("slug") or "")
     card["writes"] = kind == "docs" and card["role"] == "research"      # ahí el informe es el trabajo, no un comentario
+    coder = coders.get(job.coder) if job.coder else coders.of(job.agent)
+    job.coder = coder.id
     own, wanted = model_for(job.agent), model_for(job.agent, task.get("body") or "")
     job.model = job.model or wanted
     why = model_down.problem(wanted) if job.model != wanted else ""
@@ -922,9 +926,7 @@ def run_task(job: Job, task: dict) -> dict:
     def setup() -> tuple[dict, str]:
         level, thinks, variant = effort.for_run(job.agent, job.model, job.think)            # cuánto piensa (Ajustes del agente)
         usage.set_effort(task["id"], level)
-        if sandbox.enabled():
-            return run_config(workspace, key, {**(thinks or {}), **skilled})[0], variant
-        return {"OPENCODE_CONFIG_CONTENT": json.dumps({**(thinks or {}), **skilled})}, variant
+        return coder.setup(workspace, key, thinks=thinks, skilled=skilled), variant
     env, variant = setup()
     watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
     watcher.start()
@@ -946,10 +948,10 @@ def run_task(job: Job, task: dict) -> dict:
             job.why_stopped = ""
             refused = model_down.Refused(job.model)
             job.step, job.silent, job.late, job.run_at = "work", False, False, time.time()
-            res = run_opencode(workspace, job.model, message, session=session, title=task["title"],
-                               timeout=MAX_RUN if sandbox.enabled() else RUN_TIMEOUT,       # antes corta _watch_loops, si no avanza
-                               agent="plan" if read_only(card) else "", name=job.container, extra_env=env,
-                               variant=variant, give_up=refused, read=skills_at)
+            res = coder.run(coders.Run(workspace, job.model, message, session=session, title=task["title"],
+                                       timeout=MAX_RUN if sandbox.enabled() else RUN_TIMEOUT,       # antes corta _watch_loops, si no avanza
+                                       read_only=read_only(card), name=job.container, env=env, variant=variant,
+                                       give_up=refused, read=skills_at))
             job.late = bool(job.late or res.get("timed_out"))
             res["timed_out"] = job.late
             worked = bool(res.get("text") or res.get("tools"))
