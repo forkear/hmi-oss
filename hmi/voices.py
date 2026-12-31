@@ -379,6 +379,41 @@ async def ensure_starters(ready, waits=(30, 120, 600, 1800, 3600)) -> list[str]:
     return got
 
 
+def follow(before: str, lang: str) -> str:
+    """Cambió el idioma de la HMI: cada agente pasa a la voz que tenía en ese idioma; si nunca tuvo, a una instalada. Una elegida que
+    ya es de ese idioma, o de un servicio (hablan varios), queda. Devuelve la voz que falta bajar para el principal ("" = ninguna)."""
+    data, have = _state().shared, installed()
+    if before == lang:
+        return ""
+
+    def fits(v: dict | None) -> bool:
+        k = (v or {}).get("key") or ""
+        return bool(voice_services.find(k)) or (k in have and k.startswith(lang + "_"))
+    main, team = current("default"), dict(data.get("agent_voices") or {})
+    kept = dict(data.get("voice_by_lang") or {})
+    kept[before] = {"voice": main, "agent_voices": team}
+    was = kept.get(lang) or {}
+    voice, missing = main, ""
+    if not fits(main):
+        first = STARTERS.get(lang, STARTERS["en"])
+        options = [was.get("voice"), *({"key": k, "speaker": None} for k in (*first, *have))]
+        voice = next((v for v in options if fits(v)), None)
+        if voice is None:
+            voice, missing = main, first[0]
+    now = {}
+    for a, v in team.items():               # sin una de ese idioma, suena como el principal
+        v = v if fits(v) else (was.get("agent_voices") or {}).get(a)
+        if fits(v):
+            now[a] = v
+    for a, v in (was.get("agent_voices") or {}).items():
+        if a not in team and fits(v):
+            now[a] = v
+    if voice.get("key", "").startswith("srv:"):
+        voice = data.get("voice") or voice                # con su voz de respaldo
+    _state().update(voice=voice, agent_voices=now, voice_by_lang=kept)
+    return missing
+
+
 def remove(key: str) -> None:
     if key in in_use():
         raise VoiceError(T("es la voz de alguno de los agentes"))

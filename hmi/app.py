@@ -2412,7 +2412,10 @@ async def set_ui_lang(client: Client, lang: str) -> None:
     try:
         await asyncio.to_thread(users.set_lang, client.user, lang, "ui_lang")
         if lang and client.user == owner_name():
+            before = i18n.default()
             await asyncio.to_thread(i18n.set_default, lang)
+            if before != lang:
+                asyncio.create_task(voices_follow(before, lang))
             if settings.stack:
                 from . import stack_init
                 await asyncio.to_thread(stack_init.soul_language, settings.hermes_home.parent)
@@ -2667,6 +2670,35 @@ async def download_voice(client: Client, key: str) -> None:
     else:
         await client.send({"type": "voice_progress", "key": key, "done": True})
     await send_voices(client)
+
+
+async def voices_follow(before: str, lang: str) -> None:
+    """La voz acompaña al idioma. Si no hay ninguna instalada, baja una y sigue con la de antes mientras tanto."""
+    missing = voices.follow(before, lang)
+    for wait in (30, 300, 1800, None) if missing else ():
+        try:
+            await voices.download(missing, _quiet)
+        except (voices.VoiceError, httpx.HTTPError, OSError, ValueError) as e:
+            log.warning("no pude bajar la voz %s: %s", missing, e)
+            if wait is None:
+                return
+            await asyncio.sleep(wait)
+        if i18n.default() != lang or voices.current("default")["key"].startswith(lang + "_"):
+            break                                    # volvió a cambiar, o eligió una a mano
+        if missing in voices.installed():
+            voices.save(agents.MAIN, missing, None)
+            break
+    v = voices.backup(agents.MAIN)
+    path = voices.installed().get(v["key"])
+    if path:
+        tts.use(path, v["speaker"])
+    log.info("voz del agente principal, por el idioma: %s", v["key"])
+    await hub.broadcast_all({"type": "voice_current", "current": voices.current("default")})
+    await hub.broadcast_all(await asyncio.to_thread(team.message))
+
+
+async def _quiet(_pct: int) -> None:
+    return None
 
 
 async def starter_voice_ready(key: str) -> None:

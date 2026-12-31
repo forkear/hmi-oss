@@ -70,7 +70,7 @@ class State:
     sobrevivir reinicios). Cada uno tiene la suya; el agente es el mismo (una sola memoria).
     La voz de cada agente es de todos (`shared`): suena igual para cualquiera y en las reuniones."""
 
-    SHARED = ("voice", "agent_voices")
+    SHARED = ("voice", "agent_voices", "voice_by_lang")
 
     path = settings.data_dir / "state.json"
 

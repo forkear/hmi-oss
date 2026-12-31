@@ -144,3 +144,34 @@ def test_fix_config_normalizes_phoneme_type(tmp_path):
     p.write_text('{"phoneme_type": "espeak"}')
     voices.fix_config(p)
     assert json.loads(p.read_text())["phoneme_type"] == "espeak"
+
+
+def test_the_voice_follows_the_language():
+    st = runtime.state
+    mx, en, da = "es_MX-claude-high", "en_US-norman-medium", "es_AR-daniela-high"
+    for k in (mx, en, da):
+        _install(k)
+    st.update(voice={"key": mx, "speaker": None}, agent_voices={"atlas": {"key": da, "speaker": None}}, voice_by_lang={})
+    try:
+        assert voices.follow("es", "es") == "" and voices.current("default")["key"] == mx
+        assert voices.follow("es", "en") == ""
+        assert voices.current("default")["key"] == en and voices.current("atlas")["key"] == en      # sin una propia en inglés, como el principal
+        _install("en_US-amy-medium")
+        voices.save("default", "en_US-amy-medium", None)
+        assert voices.follow("en", "es") == ""
+        assert voices.current("default")["key"] == mx and voices.current("atlas")["key"] == da        # las que tenía
+        voices.follow("es", "en")
+        assert voices.current("default")["key"] == "en_US-amy-medium"                                 # y la que eligió en inglés
+    finally:
+        st.update(voice=None, agent_voices={}, voice_by_lang={})
+
+
+def test_a_missing_voice_is_asked_for_and_the_old_one_stays():
+    st = runtime.state
+    _install("es_MX-claude-high")
+    st.update(voice={"key": "es_MX-claude-high", "speaker": None}, agent_voices={}, voice_by_lang={})
+    try:
+        assert voices.follow("es", "en") == "en_US-ljspeech-high"
+        assert voices.current("default")["key"] == "es_MX-claude-high"
+    finally:
+        st.update(voice=None, voice_by_lang={})
