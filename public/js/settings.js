@@ -32,7 +32,7 @@ const ABILITY = [["vision", T("Imágenes"), T("Mira fotos y capturas")], ["tools
   ["thinking", T("Piensa"), T("Puede razonar antes de contestar")], ["video", T("Video"), T("Entiende video")], ["audio", T("Audio"), T("Entiende audio")]];
 
 export function installSettings(TeamView, k) {
-  const { h, svg, display, mainName, field, kib } = k;
+  const { h, svg, display, mainName, field, kib, ago } = k;
   const P = TeamView.prototype;
   const icon = (name) => h("span.sy-ic", { "aria-hidden": "true", html: `<svg viewBox="0 0 24 24">${ICON[name]}</svg>` });
   const chip = (text, kind = "") => h(`span.sy-chip${kind ? `.is-${kind}` : ""}`, text);
@@ -248,10 +248,34 @@ export function installSettings(TeamView, k) {
     };
     const shown = this.shownModels?.has(n.url) ? chat : chat.slice(0, 6);
     return [grp(T("Modelos"),
-      n.ok ? shown.map(row) : line("chip", T("No responde"), T("¿Está prendido? Los agentes que lo usan esperan.")),
+      n.ok ? shown.map(row) : this._serverDown(n),
       chat.length > shown.length ? tap("search", T`Ver ${chat.length - shown.length} más`, "", () => { (this.shownModels ??= new Set()).add(n.url); this.render(); }) : null,
       n.ok && other.length ? line("search", other.map(short).join(", "), T("Para buscar en textos: no conversa ni programa")) : null),
+      n.ok ? h("div.sy-acts.cfg-check", this._checkBtn(n)) : null,
       grp(T("Ajustes"), line("gear", T("Dirección"), host(n.url)), this._serverSettings(n))];
+  };
+
+  /** No responde: por qué, qué mirar, cuándo anduvo por última vez y probar de nuevo. */
+  P._serverDown = function (n) {
+    const [title, todo] = {
+      apagada: [T("La máquina no contesta"), T("Puede estar apagada, suspendida, sin red, o con un firewall que no deja entrar. Prendela y probá de nuevo.")],
+      programa: [T("La máquina está prendida, pero el programa de modelos no"), T`En ${host(n.url)} no hay nada escuchando. Abrí ahí ${n.kind ? n.kind_label : T("el programa de modelos")} y poné en marcha su servidor. Si ya está abierto, fijate que acepte conexiones de la red y que el puerto sea ese.`],
+      nombre: [T("No encuentro esa máquina en la red"), T("El nombre no lleva a ninguna dirección. Si cambió, quitá el servidor y agregalo con el nuevo, o con su número (como 192.168.1.30).")],
+      tarda: [T("Contesta, pero tarda demasiado"), T("Puede estar muy ocupado o cargando un modelo. Probá en un rato.")],
+      cargando: [T("Está cargando el modelo"), T("Ya casi: probá en un minuto.")],
+      clave: [T("No acepta la clave"), T("La clave guardada no sirve o falta. Agregá el servidor de nuevo, con la misma dirección y la clave correcta.")],
+    }[n.why] || [T("Contesta, pero no como un servidor de modelos"), T("En esa dirección hay otra cosa, o al programa le falta algo. Revisá la dirección y el puerto.")];
+    const users = [...new Set((n.last || []).flatMap((m) => this._users(n, m)))];
+    return h("div.sy-row", h("div.sy-row__top", icon("chip"), h("div.sy-row__main", h("span.sy-row__t", title), h("span.sy-row__s", todo))),
+      h("div.sy-below",
+        h("p", n.seen ? T`Respondió por última vez: ${ago(n.seen)}.` : T("Todavía no lo vi responder."), n.last?.length ? ` ${T`Tenía: ${n.last.slice(0, 2).map(short).join(", ")}.`}` : ""),
+        users.length ? h("p", T`Lo usan: ${users.join(", ")}. Mientras no responda, esperan o usan otro.`) : null,
+        h("div.sy-acts", this._checkBtn(n, true)), n.tried ? h("p.sy-row__s", { role: "status" }, T`Lo probé ${ago(n.tried)}.`) : null));
+  };
+  P._checkBtn = function (n, go = false) {
+    const now = this.nodeCheck === n.url;
+    return h(`button.sys-btn${go ? ".sys-btn--go" : ""}`, { type: "button", disabled: now, on: { click: () => { this.nodeCheck = n.url; this.d.send({ type: "node_check", url: n.url }); this.render(); } } },
+      now ? T("Probando…") : T("Volver a probar"));
   };
 
   P._serverSettings = function (n) {

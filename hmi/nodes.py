@@ -19,6 +19,7 @@ La lista de nodos junta los guardados con los que ya usan Hermes (agente princip
 from __future__ import annotations
 
 import contextvars
+import errno
 import ipaddress
 import json
 import logging
@@ -63,6 +64,10 @@ class Node:
     # lo que se averigua al consultarlo
     ok: bool = False
     error: str = ""
+    why: str = ""                 # por qué no responde: apagada · programa · nombre · tarda · cargando · clave · otro
+    tried: float = 0              # cuándo se le preguntó
+    seen: float = 0               # cuándo contestó por última vez, y qué modelos tenía (nodes-seen.json)
+    last: list = field(default_factory=list)
     took: float | None = None
     models: list = field(default_factory=list)
     context: int | None = None    # contexto por sesión
@@ -171,6 +176,36 @@ def _get(c: httpx.Client, url: str) -> dict | None:
         return r.json() if r.status_code == 200 else None
     except (httpx.HTTPError, ValueError):
         return None
+
+
+def _why(e: Exception) -> str:
+    """La causa de fondo de que no haya conexión: con eso se sabe dónde mirar."""
+    seen: list[BaseException] = []
+    x: BaseException | None = e
+    while x and x not in seen:
+        seen.append(x)
+        x = x.__cause__ or x.__context__
+    if any(isinstance(x, socket.gaierror) for x in seen):
+        return "nombre"
+    if any(isinstance(x, ConnectionRefusedError) for x in seen):
+        return "programa"                             # la máquina contesta, y ahí no hay nadie escuchando
+    if isinstance(e, httpx.ConnectTimeout) or any(isinstance(x, OSError) and x.errno in (errno.EHOSTUNREACH, errno.ENETUNREACH, errno.EHOSTDOWN) for x in seen):
+        return "apagada"
+    return "tarda" if isinstance(e, httpx.TimeoutException) else "otro"
+
+
+def _models(c: httpx.Client, url: str) -> tuple[dict | None, str]:
+    """(lo que contestó, "") o (None, por qué no)."""
+    try:
+        r = c.get(f"{url}/models")
+        d = r.json() if r.status_code == 200 else None
+    except httpx.HTTPError as e:
+        return None, _why(e)
+    except ValueError:
+        return None, "otro"
+    if isinstance(d, dict):
+        return d, ""
+    return None, {401: "clave", 403: "clave", 503: "cargando"}.get(r.status_code, "otro")      # 503: llama.cpp mientras carga el modelo
 
 
 def _post(c: httpx.Client, url: str, body: dict) -> dict | None:
@@ -295,9 +330,10 @@ def probe(node: Node) -> Node:
     """Consulta el nodo: si responde, qué modelos tiene, de qué tipo es, contexto y sesiones."""
     t0 = time.monotonic()
     with _client(node.key) as c:
-        payload = _get(c, f"{node.url}/models")
+        payload, node.why = _models(c, node.url)
+        node.tried = time.time()
         node.took = round(time.monotonic() - t0, 2)
-        if not isinstance(payload, dict):
+        if payload is None:
             node.ok, node.error = False, T("no responde (o no es una API compatible con OpenAI)")
             return node
         node.ok, node.error = True, ""
@@ -346,6 +382,33 @@ def _save(nodes: list[dict]) -> None:
     tmp.write_text(json.dumps({"nodes": nodes}, ensure_ascii=False, indent=1))
     tmp.chmod(0o600)                                  # puede tener claves
     tmp.replace(p)
+
+
+def _seen_path() -> Path:
+    return _path().with_name("nodes-seen.json")
+
+
+_seen_lock = threading.Lock()
+
+
+def _remember(n: Node) -> None:
+    """Cuándo contestó y con qué modelos: para decirlo cuando no contesta. Se escribe si cambió algo o pasaron diez minutos."""
+    with _seen_lock:
+        try:
+            d = json.loads(_seen_path().read_text())
+            was = d.get(n.url) or {}
+            at, models = float(was.get("at") or 0), [str(x) for x in was.get("models") or []]
+        except (OSError, ValueError, AttributeError, TypeError):
+            d, at, models = {}, 0.0, []
+        if not n.ok:
+            hit = _cache.get(n.url)                  # lo de esta sesión es más exacto que lo escrito
+            n.seen, n.last = (hit[1].seen, hit[1].last) if hit and hit[1].seen > at else (at, models)
+            return
+        n.seen, n.last = n.tried, n.models[:6]
+        if n.last != models or n.tried - at > 600:
+            tmp = _seen_path().with_suffix(".tmp")
+            tmp.write_text(json.dumps({**(d if isinstance(d, dict) else {}), n.url: {"at": n.tried, "models": n.last}}, ensure_ascii=False))
+            tmp.replace(_seen_path())
 
 
 def _discovered() -> list[Node]:
@@ -416,6 +479,7 @@ def listing(refresh: bool = False) -> list[Node]:
         with ThreadPoolExecutor(min(8, len(ask))) as pool:       # a la vez: se espera al más lento, no a la suma
             list(pool.map(lambda x: x[0].run(probe, x[1]), [(contextvars.copy_context(), n) for n in ask]))
     for n in ask:
+        _remember(n)
         _cache[n.url] = (time.time(), n)
     return out
 
@@ -430,8 +494,17 @@ def fresh(url: str, age: float = 15) -> Node | None:
     probe(new)
     if n.ok and not new.ok:                                   # ocupado puede tardar en contestar: una segunda oportunidad
         probe(new)
+    _remember(new)
     _cache[new.url] = (time.time(), new)
     return new
+
+
+def check(url: str) -> Node:
+    """«Volver a probar»: le pregunta ahora, solo a ese."""
+    n = fresh(url, -1)
+    if not n:
+        raise NodeError(T("ese servidor ya no está"))
+    return n
 
 
 _asking: set[str] = set()
@@ -440,6 +513,7 @@ _asking: set[str] = set()
 def _again(n: Node, old: tuple[float, Node]) -> None:
     try:
         probe(n)
+        _remember(n)
         if _cache.get(n.url) is old:                          # si mientras tanto lo cambiaron o sacaron, esto ya no vale
             _cache[n.url] = (time.time(), n)
     finally:

@@ -1297,5 +1297,7 @@
  "Quien contesta en esa dirección no es la Infra del QR. Escaneá el que muestra ahora su pantalla.": "Whoever answers at that address isn't the Infra in the QR code. Scan the one its screen shows now.",
  "Esa Infra es de una versión anterior: usá la clave larga (./hmictl infra clave) o actualizala.": "That Infra is an older version: use the long key (./hmictl infra key) or update it.",
  "Quien contestó no es tu Infra. Fijate que la dirección esté bien escrita.": "Whoever answered isn't your Infra. Check that the address is typed correctly.",
- "Ese código no está bien escrito: son 8 letras y números, como K7M4-9TXQ.": "That code isn't typed correctly: it's 8 letters and numbers, like K7M4-9TXQ."
+ "Ese código no está bien escrito: son 8 letras y números, como K7M4-9TXQ.": "That code isn't typed correctly: it's 8 letters and numbers, like K7M4-9TXQ.",
+ "{0} responde.": "{0} answers.",
+ "ese servidor ya no está": "that server is no longer there"
 }

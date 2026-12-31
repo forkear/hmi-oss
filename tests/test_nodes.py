@@ -336,3 +336,84 @@ def test_each_server_action_does_only_its_own_thing(lms, monkeypatch):
     assert "trabajando" in sent[-1]["error"] and lms["loaded"]["vl"]["context_length"] == 65536
     do("node_remove")
     assert removed == [url] and N._saved() == []
+
+
+# ---- por qué no responde, con conexiones de verdad
+
+@pytest.fixture
+def real(monkeypatch, tmp_path):
+    monkeypatch.setattr(N, "_path", lambda: tmp_path / "nodes.json")
+    monkeypatch.setattr(N, "_discovered", lambda: [])
+    monkeypatch.setattr(N, "_client", lambda key="": httpx.Client(timeout=httpx.Timeout(0.6, connect=0.6), trust_env=False))
+    N._cache.clear()
+
+
+def _listen(answer: bytes | None):
+    """Un servidor que contesta siempre eso (None: acepta y se queda callado)."""
+    import socket
+    import threading
+    s = socket.create_server(("127.0.0.1", 0))
+    kept = []
+
+    def loop():
+        while True:
+            try:
+                c, _ = s.accept()
+            except OSError:
+                return
+            kept.append(c)
+            if answer is not None:
+                c.recv(4096)
+                c.sendall(answer)
+                c.close()
+    threading.Thread(target=loop, daemon=True).start()
+    return s, s.getsockname()[1]
+
+
+def _close(s) -> None:
+    """Con shutdown: si no, el que espera en accept() lo deja escuchando un pedido más."""
+    import socket
+    s.shutdown(socket.SHUT_RDWR)
+    s.close()
+
+
+def _http(status: str, body: str = "{}") -> bytes:
+    return f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n{body}".encode()
+
+
+@pytest.mark.parametrize("answer, why", [(None, "tarda"), (_http("401 No"), "clave"), (_http("503 Loading"), "cargando"), (_http("404 No"), "otro"), (_http("200 OK", "hola"), "otro")])
+def test_why_it_does_not_answer(real, answer, why):
+    s, port = _listen(answer)
+    try:
+        n = N.probe(N.Node(id="a", url=f"http://127.0.0.1:{port}/v1"))
+        assert (n.ok, n.why) == (False, why) and n.tried
+    finally:
+        _close(s)
+
+
+def test_the_program_is_closed_or_the_machine_is_not_there(real):
+    import errno
+    s, port = _listen(None)
+    _close(s)
+    assert N.probe(N.Node(id="a", url=f"http://127.0.0.1:{port}/v1")).why == "programa"
+    assert N.probe(N.Node(id="a", url="http://no-existe.invalid:80/v1")).why == "nombre"
+    e = httpx.ConnectError("x")
+    e.__cause__ = OSError(errno.EHOSTUNREACH, "no route")
+    assert N._why(e) == "apagada" and N._why(httpx.ConnectTimeout("x")) == "apagada"
+
+
+def test_it_remembers_the_last_time_and_tries_only_that_one(real):
+    s, port = _listen(_http("200 OK", json.dumps({"data": [{"id": "qwen-vl"}]})))
+    url = f"http://127.0.0.1:{port}/v1"
+    N._save([{"id": "a", "url": url, "name": "Ojos"}, {"id": "b", "url": "http://127.0.0.1:1/v1", "name": "Otro"}])
+    up = N.check(url)
+    assert up.ok and up.seen == up.tried and up.last == ["qwen-vl"]
+    _close(s)
+    before = N._cache["http://127.0.0.1:1/v1"]
+    N._cache[url] = (0, up)
+    down = N.check(url)
+    assert (down.ok, down.why, down.seen, down.last, down.models) == (False, "programa", up.seen, ["qwen-vl"], [])
+    assert N._cache["http://127.0.0.1:1/v1"] is before
+    assert next(n for n in N.listing() if n.url == url).public()["why"] == "programa"
+    with pytest.raises(N.NodeError):
+        N.check("http://127.0.0.1:2/v1")

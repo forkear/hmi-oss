@@ -769,7 +769,7 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(send_model_log(client, msg))
             elif kind in ("agent_effort", "agent_effort_set"):
                 asyncio.create_task(agent_effort(client, kind, msg))
-            elif kind in ("nodes", "node_add", "node_declare", "node_remove", "node_eyes", "node_rename", "node_load", "node_sharing"):
+            elif kind in ("nodes", "node_check", "node_add", "node_declare", "node_remove", "node_eyes", "node_rename", "node_load", "node_sharing"):
                 asyncio.create_task(nodes_action(client, kind, msg))
             elif kind == "team_task_detail":
                 tid = str(msg.get("id") or "")[:60]
@@ -1540,7 +1540,10 @@ async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> 
             note = T("Guardado.")
         elif kind == "node_eyes":
             note = await asyncio.to_thread(nodes.assign_eyes, str(msg.get("agent") or "")[:40], url, str(msg.get("model") or "")[:300])
-        items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind != "nodes")
+        elif kind == "node_check":
+            n = await asyncio.to_thread(nodes.check, url)
+            note = T("{0} responde.", n.name) if n.ok else ""
+        items = await asyncio.to_thread(nodes.listing, bool(msg.get("refresh")) or kind not in ("nodes", "node_check"))
         synced = await asyncio.to_thread(team.sync_servers, items)      # una sola lista: también para programar
         await asyncio.to_thread(model_access.sync)                     # que los agentes también lleguen
         if kind == "node_add":

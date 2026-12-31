@@ -2141,3 +2141,4 @@ a.tv-btn { text-decoration: none; }
   .pd-ev span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) { .pd *, .pd-w.is-on { animation: none !important; transition: none !important; } }
+.cfg-check { margin: 10px 0 0; }

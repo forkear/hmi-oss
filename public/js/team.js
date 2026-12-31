@@ -477,6 +477,7 @@ export class TeamView {
 
   setNodes(m) {
     this.nodesBusy = false;
+    this.nodeCheck = "";
     const loading = this.loadSt?.busy;
     if (loading && (m.failed === "node_load" || (!m.error && m.message))) this.loadSt = m.error ? { ...this.loadSt, busy: false, error: m.error } : null;
     if (m.error) { this.d.toast?.(T`No se pudo: ${m.error}`); }
@@ -2866,7 +2867,7 @@ installCrew(TeamView, { h, svg, display, ago });
 installProjects(TeamView, { h, svg, display, ago, mainName, field, grow, projectKinds, kindOf, needsYou });
 installModelTrack(TeamView, { h, svg });
 installTerminal(TeamView, { h, svg });
-installSettings(TeamView, { h, svg, display, mainName, field, kib });
+installSettings(TeamView, { h, svg, display, mainName, field, kib, ago });
 installConfig(TeamView, { h, svg, display, mainName });
 installSkills(TeamView, { h, svg, mainName, field, size, grow });
 installProjectAuto(TeamView, { h, svg, display, grow, mainName });
