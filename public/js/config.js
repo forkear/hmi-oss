@@ -118,6 +118,8 @@ export function installConfig(TeamView, k) {
       h("div.cfg-boxes", own.map((b) => this._box(b))),
       c && !c.connected && can("casa_connect") ? grp("", tap("casa", T("Instalar o conectar Infra"), T("Para que las que te gusten queden siempre prendidas"), () => this.push({ kind: "inuseset" }))) : null,
       h("h3.more__label", T("Modelos")),
+      this._lmState?.status && can("local_model") ? grp("", tap("chip", T("Modelo de esta máquina"), ["disponible", "falta"].includes(this._lmState.status) ? T("Tenés una placa de video: elegí uno") : this._lmState.active || this._lmState.model || "",
+        () => this.push({ kind: "localmodel" }))) : null,
       this.nodes ? h("div.cfg-boxes", models.map((b) => this._box(b))) : skeleton("cards", 1),
       m ? grp("", tap("net", T("Modelos de internet"), accounts ? T`Cuentas: ${m.accounts.map((a) => a.name).join(", ")}` : T("Los gratis de OpenCode y tus cuentas con clave"), () => this.push({ kind: "server", id: "net" }))) : null,
       can("node_add") || can("casa_connect") ? h("button.sys-btn.sys-btn--go.cfg-wide", { type: "button", on: { click: () => { this.nodeForm = null; this.push({ kind: "serveradd" }); } } }, T("+ Agregar un servidor")) : null,

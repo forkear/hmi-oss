@@ -1,0 +1,432 @@
+{
+ "modelos": [
+  {
+   "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+   "rev": "e1bd2361e113c6445bcacb4f1f9c8b99e46a2dda",
+   "name": "Qwen4-35B-A3B",
+   "arch": "qwen4exp",
+   "context": 1048576,
+   "kv": 22528,
+   "moe": true,
+   "vision": true,
+   "tools": true,
+   "license": "apache-2.0",
+   "variants": [
+    {
+     "version": "UD-IQ2_S",
+     "files": [
+      {
+       "name": "UD-IQ2_S/Qwen4-35B-A3B-UD-IQ2_S-00001-of-00002.gguf",
+       "size": 14020075616,
+       "sha256": "b3564a9210e118b22a3062d741ab28a8e1038f6a94ae9b8e0ae3217cb368f8c4"
+      },
+      {
+       "name": "UD-IQ2_S/Qwen4-35B-A3B-UD-IQ2_S-00002-of-00002.gguf",
+       "size": 11520258240,
+       "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+     ],
+     "disk": 11520258240
+    },
+    {
+     "version": "UD-IQ3_XXS",
+     "files": [
+      {
+       "name": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf",
+       "size": 17301864544,
+       "sha256": "0a55bfdb706aef740d138c4d1c4c0ac19ca4d715eaf5c37523bb0a028edc20e4"
+      },
+      {
+       "name": "UD-IQ3_XXS/Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf",
+       "size": 11520258240,
+       "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+     ],
+     "disk": 11520258240
+    },
+    {
+     "version": "UD-IQ4_XS",
+     "files": [
+      {
+       "name": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+       "size": 20516282464,
+       "sha256": "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832"
+      },
+      {
+       "name": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf",
+       "size": 11520258240,
+       "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+     ],
+     "disk": 11520258240
+    },
+    {
+     "version": "UD-Q4_K_XL",
+     "files": [
+      {
+       "name": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+       "size": 25096552544,
+       "sha256": "a890a0e126b81d9718d67d35f848c6e92d63d25e34984d4d2d663cedb40fd9ce"
+      },
+      {
+       "name": "UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf",
+       "size": 11520258240,
+       "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+      }
+     ],
+     "disk": 11520258240
+    },
+    {
+     "version": "UD-Q6_K",
+     "files": [
+      {
+       "name": "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00001-of-00002.gguf",
+       "size": 29186981984,
+       "sha256": "803fa804febe849e9a649f688b158fd1aeaf2a47e4a2a73379987f08e8948745"
+      },
+      {
+       "name": "UD-Q6_K/Qwen4-35B-A3B-UD-Q6_K-00002-of-00002.gguf",
+       "size": 21760487616,
+       "sha256": "537fac733dd303202d4d13e517fd27eb0726b4e6452a45ae6540fa5db067ba0e"
+      }
+     ],
+     "disk": 21760487616
+    }
+   ],
+   "eyes": {
+    "name": "mmproj-BF16.gguf",
+    "size": 902822144,
+    "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e"
+   },
+   "recommend": [
+    {
+     "version": "UD-Q6_K",
+     "gpu": 46
+    },
+    {
+     "version": "UD-Q4_K_XL",
+     "gpu": 33
+    },
+    {
+     "version": "UD-IQ4_XS",
+     "room": 25
+    },
+    {
+     "version": "UD-IQ3_XXS",
+     "room": 21.5
+    },
+    {
+     "version": "UD-IQ2_S",
+     "room": 18
+    }
+   ],
+   "min_gpu": 7.5,
+   "options": {
+    "temp": 1.0,
+    "top_p": 0.95,
+    "top_k": 20,
+    "min_p": 0.0
+   },
+   "about": {
+    "es": "El más capaz de la lista: conversa, programa y entiende fotos.",
+    "en": "The most capable on the list: it chats, programs and understands photos."
+   }
+  },
+  {
+   "repo": "unsloth/Qwen3.5-9B-GGUF",
+   "rev": "3885219b6810b007914f3a7950a8d1b469d598a5",
+   "name": "Qwen3.5-9B",
+   "arch": "qwen35",
+   "context": 262144,
+   "kv": 32768,
+   "moe": false,
+   "vision": true,
+   "tools": true,
+   "license": "apache-2.0",
+   "variants": [
+    {
+     "version": "UD-Q4_K_XL",
+     "files": [
+      {
+       "name": "Qwen3.5-9B-UD-Q4_K_XL.gguf",
+       "size": 5966095584,
+       "sha256": "6f5d30666c2d8ae16a306e616d95341dcf3cc46810df84d7e6f5a7d1e4c1b293"
+      }
+     ],
+     "disk": 0
+    },
+    {
+     "version": "UD-Q5_K_XL",
+     "files": [
+      {
+       "name": "Qwen3.5-9B-UD-Q5_K_XL.gguf",
+       "size": 6743680224,
+       "sha256": "96cf42ddb97f9572410a72b9ed6f2299b1e887ee08da4c2a6c01e897cfa9f673"
+      }
+     ],
+     "disk": 0
+    },
+    {
+     "version": "UD-Q6_K_XL",
+     "files": [
+      {
+       "name": "Qwen3.5-9B-UD-Q6_K_XL.gguf",
+       "size": 8756929760,
+       "sha256": "33b0050fb9c19abcf815647a78464dad959a06dadaecb0b96af798669f9074d4"
+      }
+     ],
+     "disk": 0
+    }
+   ],
+   "eyes": {
+    "name": "mmproj-BF16.gguf",
+    "size": 921705024,
+    "sha256": "853698ce7aa6c7ba732478bad280240969ddf7b0fcbf93900046f63903a83383"
+   },
+   "recommend": [
+    {
+     "version": "UD-Q4_K_XL",
+     "gpu": 10.5
+    }
+   ],
+   "about": {
+    "es": "Mediano: conversa bien y entiende fotos. Para programar cosas grandes se queda corto.",
+    "en": "Medium: chats well and understands photos. Falls short for programming big things."
+   }
+  },
+  {
+   "repo": "unsloth/Qwen3.5-4B-GGUF",
+   "rev": "e87f176479d0855a907a41277aca2f8ee7a09523",
+   "name": "Qwen3.5-4B",
+   "arch": "qwen35",
+   "context": 262144,
+   "kv": 32768,
+   "moe": false,
+   "vision": true,
+   "tools": true,
+   "license": "apache-2.0",
+   "variants": [
+    {
+     "version": "UD-Q4_K_XL",
+     "files": [
+      {
+       "name": "Qwen3.5-4B-UD-Q4_K_XL.gguf",
+       "size": 2912109728,
+       "sha256": "b252c5610a42ca82d20fe2a12813e9d069eed89292907e26c783eeb0bc961bc7"
+      }
+     ],
+     "disk": 0
+    },
+    {
+     "version": "UD-Q6_K_XL",
+     "files": [
+      {
+       "name": "Qwen3.5-4B-UD-Q6_K_XL.gguf",
+       "size": 4145548448,
+       "sha256": "87f58d94410b81429268d8389a3d686e6c6bffecf7852772720fbea059cbbb9d"
+      }
+     ],
+     "disk": 0
+    },
+    {
+     "version": "UD-Q8_K_XL",
+     "files": [
+      {
+       "name": "Qwen3.5-4B-UD-Q8_K_XL.gguf",
+       "size": 5952048288,
+       "sha256": "e786a3c6570474c3885199bfb5adc54325aa7521a314e10b0aaefe16a54ba42f"
+      }
+     ],
+     "disk": 0
+    }
+   ],
+   "eyes": {
+    "name": "mmproj-BF16.gguf",
+    "size": 675569344,
+    "sha256": "302b92d565080b9cc0281186979ae75a7429ec23d14f6f7607a035539b21f3a6"
+   },
+   "recommend": [
+    {
+     "version": "UD-Q4_K_XL",
+     "gpu": 6
+    }
+   ],
+   "about": {
+    "es": "Chico y liviano: para conversar y tareas simples. Programa cosas sencillas.",
+    "en": "Small and light: for chatting and simple tasks. Programs simple things."
+   }
+  },
+  {
+   "repo": "S4MPL3BI4S/CogniCore-Qwen3.5-4B-GGUF",
+   "rev": "0523840ad1754650d3b42f9aa305897501ccf44f",
+   "name": "CogniCore-Qwen3.5-4B",
+   "arch": "qwen35",
+   "context": 262144,
+   "kv": 36864,
+   "moe": false,
+   "vision": true,
+   "tools": true,
+   "license": "apache-2.0",
+   "variants": [
+    {
+     "version": "Q4_K_M",
+     "files": [
+      {
+       "name": "CogniCore-Qwen3.5-4B-Q4_K_M.gguf",
+       "size": 2741248992,
+       "sha256": "3725c54014d5312ca88f8b6651e0bd809f006e6378b257a5d9e9115912321ea8"
+      }
+     ],
+     "disk": 0
+    },
+    {
+     "version": "Q8_0",
+     "files": [
+      {
+       "name": "CogniCore-Qwen3.5-4B-Q8_0.gguf",
+       "size": 4482407392,
+       "sha256": "360afdd26800c9cb333cc3dcb0cf5b85d71a67626ba3846e92fc3ec8dc640342"
+      }
+     ],
+     "disk": 0
+    }
+   ],
+   "eyes": {
+    "name": "mmproj-BF16.gguf",
+    "size": 675568672,
+    "sha256": "19b60426c73098149e7b84064a04bfe6b8061244a34db2b1199d7604c0a300f7"
+   },
+   "about": {
+    "es": "CogniCore, del autor de Syndicoder. Chico, entiende fotos.",
+    "en": "CogniCore, by Syndicoder's author. Small, understands photos."
+   }
+  },
+  {
+   "repo": "S4MPL3BI4S/CogniCore-Gemma-4-E4B-GGUF",
+   "rev": "a6cd20aa17f8d2bbd9b36fb826a93516a91b9cca",
+   "name": "CogniCore-Gemma-4-E4B",
+   "arch": "gemma4",
+   "context": 131072,
+   "kv": 16384,
+   "moe": false,
+   "vision": true,
+   "tools": true,
+   "license": "apache-2.0",
+   "variants": [
+    {
+     "version": "Q4_K_M",
+     "files": [
+      {
+       "name": "CogniCore-Gemma-4-E4B-Q4_K_M.gguf",
+       "size": 5302274208,
+       "sha256": "59aa1b48abb44079764a733f79b5ced7b1ad503c82b61837e04d9d3b05fa5a17"
+      }
+     ],
+     "disk": 0
+    },
+    {
+     "version": "Q8_0",
+     "files": [
+      {
+       "name": "CogniCore-Gemma-4-E4B-Q8_0.gguf",
+       "size": 7972726944,
+       "sha256": "ccd85dc6b0f9fb6f8a9e383c2820d79322fb02042168bf8d3a37ac345a8db003"
+      }
+     ],
+     "disk": 0
+    }
+   ],
+   "eyes": {
+    "name": "mmproj-BF16.gguf",
+    "size": 991551840,
+    "sha256": "5f8d58c8bd73bfaa0367e2039edf1d84feaffffb8764e0f8dbb16a28516abc09"
+   },
+   "about": {
+    "es": "CogniCore, del autor de Syndicoder. Sobre Gemma 4, entiende fotos.",
+    "en": "CogniCore, by Syndicoder's author. Based on Gemma 4, understands photos."
+   }
+  },
+  {
+   "repo": "S4MPL3BI4S/CogniCore-Phi-4-Mini-3.8B-GGUF",
+   "rev": "bf51fb434b70faf2ba201ed44f775abf5f37de60",
+   "name": "CogniCore-Phi-4-Mini-3.8B",
+   "arch": "phi3",
+   "context": 131072,
+   "kv": 131072,
+   "moe": false,
+   "vision": false,
+   "tools": true,
+   "license": "mit",
+   "variants": [
+    {
+     "version": "Q4_K_M",
+     "files": [
+      {
+       "name": "CogniCore-Phi-4-Mini-3.8B-Q4_K_M.gguf",
+       "size": 2493845536,
+       "sha256": "df3d95895549eebaf5cdea0ee778679886a91acce35ad4a9fa98434e0420bfd6"
+      }
+     ],
+     "disk": 0
+    },
+    {
+     "version": "Q8_0",
+     "files": [
+      {
+       "name": "CogniCore-Phi-4-Mini-3.8B-Q8_0.gguf",
+       "size": 4084616224,
+       "sha256": "498a500070d7fd540b1d7d2a43000deeb715a4215ad3652ce6a880f6b713e399"
+      }
+     ],
+     "disk": 0
+    }
+   ],
+   "eyes": null,
+   "about": {
+    "es": "CogniCore, del autor de Syndicoder. Sobre Phi 4, solo texto.",
+    "en": "CogniCore, by Syndicoder's author. Based on Phi 4, text only."
+   }
+  },
+  {
+   "repo": "S4MPL3BI4S/CogniCore-Llama-3.2-3B-GGUF",
+   "rev": "d4ebcf507a20bf833b08b850102d864003e99d0f",
+   "name": "CogniCore-Llama-3.2-3B",
+   "arch": "llama",
+   "context": 131072,
+   "kv": 114688,
+   "moe": false,
+   "vision": false,
+   "tools": true,
+   "license": "llama3.2",
+   "variants": [
+    {
+     "version": "Q4_K_M",
+     "files": [
+      {
+       "name": "CogniCore-Llama-3.2-3B-Q4_K_M.gguf",
+       "size": 2019382208,
+       "sha256": "8a013cb4b14d5e10f699508e8e8c106160f5d290c50596b84dfee7130784d8cb"
+      }
+     ],
+     "disk": 0
+    },
+    {
+     "version": "Q8_0",
+     "files": [
+      {
+       "name": "CogniCore-Llama-3.2-3B-Q8_0.gguf",
+       "size": 3421903808,
+       "sha256": "e29d632e71ef3a523e4ce13b2cc6493e2b6e05518bda3e20dd7a289c8dc0f0d6"
+      }
+     ],
+     "disk": 0
+    }
+   ],
+   "eyes": null,
+   "about": {
+    "es": "CogniCore, del autor de Syndicoder. Sobre Llama 3.2, solo texto.",
+    "en": "CogniCore, by Syndicoder's author. Based on Llama 3.2, text only."
+   }
+  }
+ ]
+}

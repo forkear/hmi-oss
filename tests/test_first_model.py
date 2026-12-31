@@ -72,7 +72,8 @@ def test_which_version_fits():
     assert v(24, 32) == "UD-IQ4_XS" and v(24, 8) == "UD-IQ4_XS"
     assert v(32, 32) == "UD-Q4_K_XL" and v(48, 64) == "UD-Q6_K"
     assert v(16, 32) == "UD-IQ4_XS" and v(12, 16) == "UD-IQ2_S"
-    assert v(4, 64) is None and v(8, 8) is None                              # chica: no se promete lo que no anda
+    assert v(4, 64) is None                                                  # chica: no se promete lo que no anda
+    assert F.choose(8 * 1024, 8 * 1024)["model"] == F.choose(6 * 1024, 16 * 1024)["model"] == "Qwen3.5-4B"
     p = F.choose(24 * 1024, 32 * 1024)
     assert int(p["args"][p["args"].index("-c") + 1]) // int(p["args"][p["args"].index("-np") + 1]) >= M.MIN_CONTEXT
     assert "-ot" not in p["args"] and "-ngl" not in p["args"]

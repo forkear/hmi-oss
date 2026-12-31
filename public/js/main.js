@@ -2168,6 +2168,7 @@ for (const t of ["meeting", "meeting_line", "meeting_phase", "meeting_proposals"
 }
 for (const t of ["meeting_view", "meeting_clip", "meeting_changed"]) handlers[t] = (m) => teamView.onMinutes(m);
 for (const t of ["casa", "casa_open", "casa_share", "casa_do", "casa_connect"]) handlers[t] = (m) => teamView.onInUse(m);
+for (const t of ["local_model", "local_found"]) handlers[t] = (m) => teamView.onLocalModel(m);
 handlers.project_ai = (m) => teamView.onProjectAI(m);
 for (const t of ["bases", "base_look"]) handlers[t] = (m) => teamView.onBases(m);
 for (const t of ["machine", "machine_do"]) handlers[t] = (m) => teamView.onMachine(m);
@@ -2249,7 +2250,8 @@ function setupCard(title, text, buttons = [], extra = null) {
 handlers.setup = (m) => {
   const out = [], l = m.local || {}, box = $("setupCards");
   const add = [T("Conectar un servidor"), () => { openPage("servers"); teamView.nodeForm = {}; teamView.push({ kind: "serveradd", what: "models" }); }];
-  const get = [T("Bajarlo a esta máquina"), () => { send({ type: "model_get" }); return false; }];
+  const get = [T("Elegir el modelo"), () => { openPage("servers"); teamView.push({ kind: "localmodel" }); }];
+  teamView._lmState = l; teamView.lmTouch(m.local);
   const going = ["preparando", "bajando", "comprobando", "esperando", "cargando"].includes(l.status);
   if (going || (m.missing && l.status === "listo" && !m.why)) {
     const bar = document.createElement("progress");
@@ -2261,9 +2263,9 @@ handlers.setup = (m) => {
   } else if (m.missing && !can("node_add")) {
     out.push(setupCard(T("Falta un modelo de IA"), T("Sin uno no puedo contestar. Lo conecta quien administra esta HMI.")));
   } else if (m.missing && l.status === "disponible") {
-    out.push(setupCard(T("Falta un modelo de IA"), T`Sin uno no puedo contestar. A la placa de esta máquina le entra ${l.model} (${GB(l.total)} GB de descarga). También podés usar el de otra máquina.`, [get, add]));
+    out.push(setupCard(T("Falta un modelo de IA"), T("Sin uno no puedo contestar. Esta máquina tiene una placa de video: te recomiendo uno que le entra, y lo preparo solo. También podés usar el de otra máquina o uno de internet."), [get, add]));
   } else if (m.missing && l.status === "fallo") {
-    out.push(setupCard(T("No se pudo poner el modelo"), l.message, [[T("Probar de nuevo"), get[1]], add]));
+    out.push(setupCard(T("No se pudo poner el modelo"), l.message, [get, add]));
   } else if (m.missing) {
     out.push(setupCard(T("Falta un modelo de IA"), [T("Sin uno no puedo contestar. Conectá el de una máquina con placa de video, o un servicio de internet: el primero que sirva queda puesto solo."),
       l.message, m.why && T`Lo que encontré no alcanza: ${m.why}.`].filter(Boolean).join(" "), [add]));

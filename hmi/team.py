@@ -726,6 +726,32 @@ async def code_with(url: str, model: str) -> None:
             return
 
 
+async def local_swapped(url: str, model: str) -> None:
+    """Ese servidor ahora corre otro modelo: el predeterminado y los agentes que usaban el de antes pasan a este, y los nombres viejos se van."""
+    from . import crew
+    from .nodes import norm_url
+    from .team_actions import agent_opencode, set_agent_opencode
+    global _models_cache
+    raw = opencode_path().read_text()
+    cfg = json.loads(raw)
+    pid = next((k for k, p in (cfg.get("provider") or {}).items() if norm_url(str(((p or {}).get("options") or {}).get("baseURL") or "http://x")) == url), "")
+    if not pid or model not in (cfg["provider"][pid].get("models") or {}):
+        return
+    _models_cache = (0.0, [])
+    new = f"{pid}/{model}"
+    if str(cfg.get("model") or "").startswith(f"{pid}/") and cfg["model"] != new:
+        await set_opencode_model(new)
+    for name in crew.names():
+        if (now := agent_opencode(name)).startswith(f"{pid}/") and now != new:
+            await set_agent_opencode(name, new)
+    raw = opencode_path().read_text()
+    cfg = json.loads(raw)
+    if set(cfg["provider"][pid]["models"]) != {model}:
+        cfg["provider"][pid]["models"] = {model: cfg["provider"][pid]["models"][model]}
+        _write_opencode(cfg, raw)
+    _models_cache = (0.0, [])
+
+
 def _model_ok(m: str) -> bool:
     return bool(re.fullmatch(r"[A-Za-z0-9._:@+-]{1,120}", m or "")) and not _NOT_CHAT.search(m)
 

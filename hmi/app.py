@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import base64
 import binascii
 import json
@@ -686,8 +687,6 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(send_versions(client, bool(msg.get("check"))))
             elif kind == "app_update":
                 asyncio.create_task(update_app(client))
-            elif kind == "model_get":
-                asyncio.create_task(get_model(client))
             elif kind in ("hermes_update", "hermes_revert"):
                 asyncio.create_task(update_app(client, "hermes" if kind == "hermes_update" else "hermes-volver"))
             elif kind in ("syndicoder_update", "syndicoder_revert"):
@@ -786,6 +785,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(project_view(client, kind, msg))
             elif kind in ("casa", "casa_open", "casa_share", "casa_do", "casa_connect"):
                 asyncio.create_task(casa_view(client, kind, msg))
+            elif kind in ("local_model", "local_find", "local_set", "local_remove"):
+                asyncio.create_task(local_view(client, kind, msg))
             elif kind in ("project_ai", "project_ai_set"):
                 asyncio.create_task(ai_view(client, kind, msg))
             elif kind in ("bases", "base_look"):
@@ -947,6 +948,7 @@ async def restart_hermes() -> bool:
 # ---- recién instalada, sin modelo: el primero que sirva queda puesto solo, para hablar y para programar
 
 _first = {"why": "", "said": None}
+_wake_model = asyncio.Event()                # se pidió un modelo para esta máquina: a mirar más seguido
 _tried: dict[tuple[str, str], float] = {}
 
 
@@ -1007,9 +1009,11 @@ async def first_model() -> None:
             if local["status"] != "listo" and local["status"] != "cargando":
                 if state.data.get("local_model"):
                     state.update(local_model=False)
+            elif local["status"] == "listo" and state.data.get("local_model") and local["active"] and local["active"] != state.data.get("local_model_name"):
+                await swap_model(local["active"])                      # se cambió por otro: los que lo usaban siguen con el nuevo
             elif local["status"] == "listo" and not state.data.get("local_model"):        # una vez: si después lo quitan de la lista, no vuelve
                 await asyncio.to_thread(nodes.add, main_model.LOCAL_URL, T("Esta máquina"))
-                state.update(local_model=True)
+                state.update(local_model=True, local_model_name=local["active"])
                 await asyncio.to_thread(team.sync_servers, await asyncio.to_thread(nodes.listing, True))
                 await asyncio.to_thread(model_access.sync)
             missing = await asyncio.to_thread(main_model.missing)
@@ -1022,18 +1026,27 @@ async def first_model() -> None:
         except Exception:  # noqa: BLE001 — se vuelve a mirar en un rato
             log.exception("buscando un modelo para empezar")
         busy = _first["said"] and (_first["said"][0] or _first["said"][1]["status"] not in ("", "listo", "disponible", "falta"))
-        await asyncio.sleep(5 if busy else 60)
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(_wake_model.wait(), 5 if busy else 60)
+        _wake_model.clear()
 
 
-async def get_model(client: Client) -> None:
-    """Bajar uno para la placa de esta máquina: lo hace el servicio de la máquina (deploy/modelo.sh)."""
-    try:
-        if (await asyncio.to_thread(local_model.state))["status"] not in ("disponible", "fallo"):
-            raise app_update.UpdateError(T("esta máquina no tiene una placa lista para eso"))
-        await asyncio.to_thread(app_update.ask, "modelo")
-        await client.send({"type": "toast", "message": T("Empiezo a bajarlo. Podés cerrar la app: sigue solo.")})
-    except (app_update.UpdateError, OSError) as e:
-        await client.send({"type": "error", "message": str(e)})
+async def swap_model(name: str) -> None:
+    """El modelo de esta máquina cambió: quienes usaban el de antes pasan al nuevo."""
+    found = await asyncio.to_thread(nodes.listing, True)
+    await asyncio.to_thread(team.sync_servers, found)
+    await team.local_swapped(main_model.LOCAL_URL, name)
+    state.update(local_model_name=name)
+    if (await asyncio.to_thread(main_model.current))["url"] != main_model.LOCAL_URL:
+        return
+    async with _main_model:
+        try:
+            await main_model.use(main_model.LOCAL_URL, name, restart_hermes)
+            text = T("Listo: {0} piensa con {1}.", identity.main_label(), name)
+        except (main_model.MainModelError, bench.BenchError, OSError) as e:
+            text = T("{0} ya anda, pero no alcanza para {1}: {2}. Elegí otro en Más → Servidores.", name, identity.main_label(), e)
+    await hub.broadcast_all({"type": "toast", "message": text})
+    await hub.broadcast_all(await asyncio.to_thread(team.message))
 
 
 async def set_main_model(client: Client, url: str, model: str) -> None:
@@ -2421,6 +2434,32 @@ async def machine_view(client: Client, kind: str, msg: dict) -> None:
         out["error"] = str(e)
     out["machines"] = await asyncio.to_thread(casa.machines)
     await client.send(out)
+
+
+async def local_view(client: Client, kind: str, msg: dict) -> None:
+    """El modelo de esta máquina: la lista, buscar uno en Hugging Face, ponerlo con sus opciones o borrarlo (hmi/local_model.py)."""
+    if kind == "local_find":
+        try:
+            await client.send({"type": "local_found", "info": await asyncio.to_thread(local_model.find, str(msg.get("text") or ""))})
+        except local_model.LocalError as e:
+            await client.send({"type": "local_found", "error": str(e)})
+        return
+    out = {"type": "local_model"}
+    try:
+        if kind == "local_set":
+            opts = msg.get("options")
+            if await asyncio.to_thread(local_model.order, str(msg.get("repo") or ""), str(msg.get("version") or ""), opts if isinstance(opts, dict) else None):
+                await asyncio.to_thread(app_update.ask, "modelo")
+            out["ordered"] = True
+            await client.send({"type": "toast", "message": T("Listo: lo preparo. Podés cerrar la app, sigue solo.")})
+            await asyncio.sleep(3)                                    # que el ayudante lo tome, para mostrar ya lo nuevo
+        elif kind == "local_remove":
+            await asyncio.to_thread(local_model.remove, str(msg.get("id") or ""))
+    except (local_model.LocalError, app_update.UpdateError, OSError) as e:
+        out["error"] = str(e)
+    await client.send({**out, **await asyncio.to_thread(local_model.screen)})
+    if kind == "local_set":
+        _wake_model.set()
 
 
 async def ai_view(client: Client, kind: str, msg: dict) -> None:
