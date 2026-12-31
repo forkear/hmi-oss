@@ -2152,7 +2152,8 @@ export class TeamView {
           item("link", T("Conectar un asistente (MCP)"), keys ? `${keys} ${keys === 1 ? T("clave") : T("claves")}` : T("Hermes, Claude, OpenCode…"), go("mcp"))),
         me.username ? h("label.tv-field", h("span.tv-field__label", T("Idioma de la app")),
           h("select.tv-input", { "aria-label": T("Idioma de la app"), on: { change: (e) => this.d.send({ type: "ui_lang", lang: e.target.value }) } },
-            Object.entries(LANGS).map(([k, v]) => h("option", { value: k, selected: k === LANG }, v)))) : null),
+            Object.entries(LANGS).map(([k, v]) => h("option", { value: k, selected: k === LANG }, v))),
+          me.role === "dueno" ? h("p.tv-hint", T("El de quien instaló HMI es también el de los agentes y el de quienes no eligieron otro.")) : null) : null),
     ];
   }
 

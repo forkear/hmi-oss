@@ -134,8 +134,8 @@ class STT:
 
     def _lang(self) -> str | None:
         """El idioma en que habla la persona de este pedido (lo elige en Voz). None: que lo detecte Whisper."""
-        from .runtime import who
-        lang = who().get("lang") or self.language
+        from .runtime import speech_lang
+        lang = speech_lang()
         return None if lang == "auto" else lang
 
     async def transcribe(self, audio: bytes, mime: str) -> str:

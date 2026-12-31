@@ -123,7 +123,7 @@ class Hermes:
             "stream": True,
             "messages": [
                 {"role": "system", "content": i18n.prompt(
-                    identity.prompt_note() + CHANNEL_PROMPT, i18n.current())},
+                    identity.prompt_note() + CHANNEL_PROMPT, i18n.current()) + i18n.reply(i18n.current())},
                 {"role": "user", "content": content},
             ],
         }

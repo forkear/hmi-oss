@@ -3,7 +3,8 @@ y lo que falte se ve en castellano.
 
     T("Listo.")                       T("faltan {0} de {1}", n, total)
 
-El idioma sale de `use(...)` (el de la cuenta que hace el pedido) o, si no, de HMI_LANG (el de la instalación).
+El idioma sale de `use(...)` (el de la cuenta que hace el pedido) o, si no, del de la instalación:
+el que eligió el Dueño en la app (`idioma`, en la carpeta de datos) o, si nunca lo cambió, el del instalador (HMI_LANG).
 """
 
 from __future__ import annotations
@@ -24,8 +25,38 @@ def norm(lang: str | None, default: str = "es") -> str:
     return lang if lang in LANGS else default
 
 
+_chosen: dict[str, str] = {}                # carpeta de datos → el idioma elegido en la app ("" = nunca lo cambió)
+
+
+def _file() -> Path | None:
+    return Path(os.environ["HMI_DATA"]) / "idioma" if os.environ.get("HMI_DATA") else None
+
+
+def chosen() -> str:
+    """El idioma de la instalación si el Dueño lo eligió en la app ("" si sigue el del instalador)."""
+    f = _file()
+    if f is None:
+        return ""
+    if str(f) not in _chosen:
+        try:
+            _chosen[str(f)] = norm(f.read_text(), "")
+        except OSError:
+            _chosen[str(f)] = ""
+    return _chosen[str(f)]
+
+
+def set_default(lang: str) -> None:
+    f = _file()
+    if f is None or lang not in LANGS:
+        return
+    tmp = f.with_name("idioma.tmp")
+    tmp.write_text(lang + "\n")
+    tmp.replace(f)
+    _chosen[str(f)] = lang
+
+
 def default() -> str:
-    return norm(os.environ.get("HMI_LANG"))
+    return chosen() or norm(os.environ.get("HMI_LANG"))
 
 
 def use(lang: str | None) -> None:
@@ -56,6 +87,19 @@ _RULES = {"en": "LANGUAGE: write everything in English: replies, reports, summar
 def rule(lang: str | None = None) -> str:
     """En qué idioma escribir (vacío en castellano). Sin `lang`, el de la instalación."""
     return _RULES.get(lang or default(), "")
+
+
+def reply(lang: str) -> str:
+    """En qué idioma contestarle a esta persona, en cada mensaje: vale más que el que diga la SOUL.md, que es una para todos."""
+    return ("\n\nIDIOMA: contestá en el idioma en que te escribe la persona (si no se nota, en castellano rioplatense, de vos), aunque "
+            "tus instrucciones digan otro o la charla venga en otro." if lang == "es" else
+            "\n\nREPLY LANGUAGE: look at the person's last message and answer in that same language. If it is in Spanish, contestá en "
+            "castellano; if it is in English or it isn't clear, answer in English. This goes above any other language instruction and above "
+            "the language of the conversation so far.")
+
+
+def rules() -> list[str]:
+    return list(_RULES.values())
 
 
 def prompt(text: str, lang: str | None = None) -> str:

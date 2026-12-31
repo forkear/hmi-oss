@@ -151,10 +151,9 @@ def test_las_paginas_sueltas_traen_los_dos_idiomas():
 
 
 def test_sin_la_voz_de_siempre_habla_una_en_el_idioma_de_la_instalacion(monkeypatch):
-    import dataclasses
 
     from hmi import voices
-    monkeypatch.setattr(voices, "settings", dataclasses.replace(voices.settings, lang="en"))
+    monkeypatch.setenv("HMI_LANG", "en")
     monkeypatch.setattr(voices, "installed", lambda: {"es_ES-davefx-medium": 1, "en_US-amy-medium": 1})
     assert voices._first() == "en_US-amy-medium"
     monkeypatch.setattr(voices, "installed", lambda: {"es_ES-davefx-medium": 1})

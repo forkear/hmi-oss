@@ -70,7 +70,8 @@ cartel() {
 }
 
 # Idioma de los mensajes: L "castellano" "english". Lo elige ./instalar y queda en deploy/.env (HMI_LANG).
-IDIOMA="${HMI_LANG:-$(env_de HMI_LANG 2>/dev/null || true)}"
+IDIOMA="${HMI_LANG:-}"                     # el que eligió el Dueño en la app (data/idioma) vale más que el de la instalación
+[ -n "$IDIOMA" ] || IDIOMA="$(cat "$(env_de HMI_HOME 2>/dev/null)/data/idioma" 2>/dev/null || env_de HMI_LANG 2>/dev/null || true)"
 L() { if [ "${IDIOMA:-es}" = en ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 
 # ---- cómo está la HMI (hermes.sh, respaldo.sh y actualizar.sh; cada uno define `falla`)

@@ -216,6 +216,29 @@ def soul(home: Path, name: str, *, force: bool = False) -> bool:
     return True
 
 
+_SPEAKS = re.compile(r"Hablás en (?:castellano rioplatense, de vos|inglés), natural")
+
+
+def soul_language(home: Path) -> bool:
+    """Pasa al idioma de la instalación las instrucciones del agente principal, sin tocar el resto. Las que no son nuestras, quedan."""
+    path = home / "hermes" / "SOUL.md"
+    try:
+        before = path.read_text()
+    except OSError:
+        return False
+    if SOUL_V1_MARK not in before:
+        return False
+    text = before
+    for r in i18n.rules():
+        text = text.replace(r, "").rstrip() + "\n"
+    text = _SPEAKS.sub("Hablás en castellano rioplatense, de vos, natural", text)
+    text = i18n.prompt(text)
+    if text.strip() == before.strip():
+        return False
+    _write(path, text, 0o644)
+    return True
+
+
 def opencode(home: Path, *, url: str, model: str, key: str = "") -> None:
     """OpenCode del equipo apuntando al mismo servidor de modelos (después se suman otros desde la app)."""
     path = home / ".config" / "opencode" / "opencode.json"

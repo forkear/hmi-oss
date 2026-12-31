@@ -82,7 +82,7 @@ export function installVoices(TeamView, k) {
     if (!m) return { title: T("Voz"), body: [skeleton("rows", 5)], action };
     const langs = Object.entries(m.langs).sort((a, b) => a[1].localeCompare(b[1], LOCALE));
     const mine = h("select.tv-input", { "aria-label": T("En qué idioma hablás"), on: { change: (e) => this.d.send({ type: "speech_lang", lang: e.target.value }) } },
-      h("option", { value: "", selected: !m.lang }, T`${m.langs[m.default_lang] || m.default_lang} (el de esta instalación)`),
+      h("option", { value: "", selected: !m.lang }, T`${m.langs[m.default_lang] || m.default_lang} (el de tu app)`),
       h("option", { value: "auto", selected: m.lang === "auto" }, T("Detectarlo solo")),
       langs.filter(([c]) => c !== m.default_lang).map(([c, n]) => h("option", { value: c, selected: m.lang === c }, n)));
     const agents = this.people.map((p) => {

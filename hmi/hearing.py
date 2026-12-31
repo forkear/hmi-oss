@@ -96,9 +96,9 @@ def _as_browser(wav: bytes) -> tuple[bytes, str, str]:
 async def _sample() -> tuple[str, str, bytes]:
     """Una frase dicha por Piper: (la frase, su idioma, el audio)."""
     from . import voices
-    from .runtime import tts
+    from .runtime import speech_lang, tts
     have = voices.installed()
-    keys = [k for k in (voices.current()["key"], *sorted(have, key=lambda k: not k.startswith(f"{settings.stt_language}_")))
+    keys = [k for k in (voices.current()["key"], *sorted(have, key=lambda k: not k.startswith(f"{speech_lang()}_")))
             if k in have and k.split("_")[0] in voices.DEMO]
     for k in keys[:1]:
         lang = k.split("_")[0]

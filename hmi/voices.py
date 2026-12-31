@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 
 from .i18n import T
-from . import hearing, voice_services
+from . import hearing, i18n, voice_services
 from .config import settings
 
 log = logging.getLogger("hmi.voices")
@@ -129,7 +129,7 @@ def _first() -> str:
     have = installed()
     if settings.piper_voice.stem in have or not have:
         return settings.piper_voice.stem
-    return next((k for k in have if k.startswith(settings.lang + "_")), next(iter(have)))
+    return next((k for k in have if k.startswith(i18n.default() + "_")), next(iter(have)))
 
 
 def backup(agent: str | None = None) -> dict:
@@ -362,7 +362,7 @@ async def ensure_starters(ready, waits=(30, 120, 600, 1800, 3600)) -> list[str]:
 
     async def quiet(_pct) -> None:
         return None
-    for key in STARTERS.get(settings.lang, STARTERS["en"]):
+    for key in STARTERS.get(i18n.default(), STARTERS["en"]):
         for wait in (*waits, None):
             if key in installed():
                 break

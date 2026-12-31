@@ -39,7 +39,7 @@ from .forget import ForgetError
 from .llm import LLMError
 from .memory import MemoryUnavailable, start_context
 from .media import serve_headers
-from .runtime import (Client, codes, context_info, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name,
+from .runtime import (Client, codes, context_info, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name, speech_lang,
                       pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
@@ -70,6 +70,10 @@ async def lifespan(_app: FastAPI):
             from . import stack_init
             home = settings.hermes_home.parent
             await asyncio.to_thread(stack_init.skills, home)
+            first = (users.get(owner_name()) or {}).get("ui_lang")
+            if first and not i18n.chosen():             # lo había cambiado cuando eso era solo para sus pantallas
+                await asyncio.to_thread(i18n.set_default, first)
+            await asyncio.to_thread(stack_init.soul_language, home)
             if await asyncio.to_thread(stack_init.soul, home, identity.main_name()):
                 log.info("agente principal: instrucciones de coordinadora escritas en SOUL.md")
             accounts = [u["username"] for u in users.listing()] or [owner_name()]
@@ -252,7 +256,7 @@ async def loose_page(page: str, request: Request):
 
 
 def ui_lang(username: str) -> str:
-    return i18n.norm((users.get(username) or {}).get("ui_lang") if username else "", settings.lang)
+    return i18n.norm((users.get(username) or {}).get("ui_lang") if username else "", i18n.default())
 
 
 @app.get("/api/shot/{name}")
@@ -871,7 +875,7 @@ async def ws_endpoint(ws: WebSocket):
             elif kind == "ui_lang":
                 await set_ui_lang(client, str(msg.get("lang") or "")[:6])
             elif kind == "speech_lang":
-                await speech_lang(client, str(msg.get("lang") or "")[:6])
+                await set_speech_lang(client, str(msg.get("lang") or "")[:6])
             elif kind == "voice_download":
                 asyncio.create_task(download_voice(client, str(msg.get("key") or "")))
             elif kind == "voice_delete":
@@ -1571,7 +1575,7 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
                            "tfa": await asyncio.to_thread(users.two_factor, client.user),
                            "mcp_url": f"https://{client.ws.headers.get('host', '')}/mcp",
                            "users": users.listing() if client.role == "dueno" else [],
-                           "default_lang": settings.lang, "roles": ROLES, "message": note})
+                           "default_lang": i18n.default(), "roles": ROLES, "message": note})
     except UserError as e:
         await client.send({"type": "started" if kind == "me_start" else "users", "error": str(e)})
 
@@ -2296,7 +2300,7 @@ async def opencode_test(client: Client, model: str) -> None:
 
 async def send_voices(client: Client) -> None:
     me = who()
-    await client.send({"type": "voices", **await voices.listing(), "lang": me.get("lang") or "", "default_lang": settings.stt_language,
+    await client.send({"type": "voices", **await voices.listing(), "lang": me.get("lang") or "", "default_lang": me.get("ui_lang") or settings.stt_language or i18n.default(),
                        "langs": voices.LANGS, "agents": {a: {**voices.current(a), "label": voices.label(**voices.current(a))}
                                                          for a in await asyncio.to_thread(agents.names)}})
 
@@ -2321,7 +2325,7 @@ async def voice_demo(client: Client, key: str, speaker=None) -> None:
             if not users_allowed(client.role, "agent_voice", ""):
                 raise voices.VoiceError(T("tu rol no puede probar voces de un servicio"))
             lang = next((x for x in (remote[2].get("info") or "").replace(",", " ").split() if x in voices.DEMO), "") \
-                or (who().get("lang") or settings.stt_language)
+                or speech_lang()
             audio, mime = await voice_services.speak(key, voices.DEMO.get(lang, voices.DEMO["es"])), "audio/mpeg"
         elif path and key.split("_")[0] in voices.DEMO:
             audio = await tts.synth(voices.DEMO[key.split("_")[0]], path, spk)
@@ -2401,18 +2405,25 @@ async def vision_model(client: Client, kind: str, msg: dict) -> None:
 
 
 async def set_ui_lang(client: Client, lang: str) -> None:
-    """En qué idioma ve la app esta persona ("" = el de la instalación). La app se recarga sola."""
+    """En qué idioma ve la app esta persona ("" = el de la instalación). La app se recarga sola. El del Dueño de la instalación es
+    también el de la HMI: el agente principal, los demás agentes y quienes no eligieron otro."""
     if lang and lang not in i18n.LANGS:
         return
     try:
         await asyncio.to_thread(users.set_lang, client.user, lang, "ui_lang")
-    except UserError as e:
+        if lang and client.user == owner_name():
+            await asyncio.to_thread(i18n.set_default, lang)
+            if settings.stack:
+                from . import stack_init
+                await asyncio.to_thread(stack_init.soul_language, settings.hermes_home.parent)
+    except (UserError, OSError) as e:
         await client.send({"type": "error", "message": T("No pude guardarlo: {0}.", e)})
         return
+    i18n.use(ui_lang(client.user))
     await client.send({"type": "ui_lang", "lang": ui_lang(client.user)})
 
 
-async def speech_lang(client: Client, lang: str) -> None:
+async def set_speech_lang(client: Client, lang: str) -> None:
     """En qué idioma habla esta persona: así la escucha Whisper."""
     if lang not in ("", "auto") and lang not in voices.LANGS:
         return

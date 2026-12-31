@@ -15,7 +15,7 @@ MODELS = ["casa/Qwen4-35B-A3B-UD-IQ4_XS", "casa/gemma-4-9b", "opencode/qwen4-fre
 @pytest.fixture(autouse=True)
 def env(tmp_path, monkeypatch):
     s = dataclasses.replace(M.settings, data_dir=tmp_path / "data", hermes_home=tmp_path / "hermes", voices_dir=tmp_path / "voices",
-                            piper_voice=tmp_path / "voices" / "es_MX-claude-high.onnx", lang="es")
+                            piper_voice=tmp_path / "voices" / "es_MX-claude-high.onnx")
     s.hermes_home.mkdir()
     for mod in (M, R, voices):
         monkeypatch.setattr(mod, "settings", s)

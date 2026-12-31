@@ -14,6 +14,7 @@ from fastapi import WebSocket
 import contextvars
 
 from .auth import LoginLimiter, PasswordStore, SessionStore
+from . import i18n
 from .users import UserStore
 from .config import settings
 from .hermes import Hermes
@@ -48,6 +49,14 @@ def who() -> dict:
     if not name:
         return {"username": "", "name": "", "role": "dueno"}
     return users.get(name) or {"username": name, "name": name, "role": "dueno" if name == owner_name() else "observador"}
+
+
+def speech_lang() -> str:
+    """En qué idioma habla quien está usando la app: el que eligió en Voz o, si no, el de su app."""
+    me = who()
+    return me.get("lang") or me.get("ui_lang") or settings.stt_language or i18n.default()
+
+
 hermes = Hermes(settings.hermes_url, settings.hermes_key)
 tts = TTS(settings.piper_voice)
 stt = STT(settings.stt_url, settings.stt_language)
