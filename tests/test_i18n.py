@@ -40,7 +40,7 @@ def js_keys() -> set[str]:
 
 def py_keys() -> set[str]:
     out = set()
-    for f in (ROOT / "hmi").glob("*.py"):
+    for f in (ROOT / "hmi").rglob("*.py"):
         for n in ast.walk(ast.parse(f.read_text())):
             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "T" and n.args and isinstance(n.args[0], ast.Constant):
                 out.add(n.args[0].value)
@@ -191,7 +191,7 @@ def loose(node):
 def test_lo_que_el_servidor_le_dice_a_una_persona_pasa_por_t():
     said = ("message", "error", "note")
     missing = []
-    for f in sorted((ROOT / "hmi").glob("*.py")):
+    for f in sorted((ROOT / "hmi").rglob("*.py")):
         if f.name in NOT_FOR_PEOPLE:
             continue
         for n in ast.walk(ast.parse(f.read_text())):

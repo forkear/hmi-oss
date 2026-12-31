@@ -8,11 +8,16 @@ vivo (live.py), Estado (pulse.py) y la pantalla del agente la toman de acá. Lo 
 
 from __future__ import annotations
 
+import json
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+from ..i18n import T
+
 DEFAULT = "opencode"
+_lock = threading.Lock()
 
 
 @dataclass
@@ -70,7 +75,8 @@ class Coder:
 
 def _all() -> dict[str, Coder]:
     from .opencode import OpenCode
-    return {c.id: c for c in (OpenCode(),)}
+    from .syndicoder import Syndicoder
+    return {c.id: c for c in (OpenCode(), Syndicoder())}
 
 
 def get(which: str = "") -> Coder:
@@ -85,4 +91,46 @@ def listing() -> list[Coder]:
 
 def of(agent: str) -> Coder:
     """Con cuál programa ese agente."""
-    return get(DEFAULT)
+    return get(chosen().get(agent, ""))
+
+
+def _path() -> Path:
+    from ..config import settings
+    return settings.data_dir / "coders.json"
+
+
+def chosen() -> dict[str, str]:
+    """{agente: herramienta} de los que no usan la de siempre."""
+    try:
+        d = json.loads(_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in d.items()} if isinstance(d, dict) else {}
+
+
+def choose(agent: str, which: str) -> Coder:
+    """Elige con cuál programa ese agente. El modelo que tenga elegido no cambia."""
+    from ..auth import _write_private
+    coder = _all().get(which)
+    if not coder:
+        raise ValueError(T("esa herramienta no existe"))
+    if which != DEFAULT and not coder.available():
+        raise ValueError(T("{0} no está instalado: actualizá la HMI", coder.label))
+    with _lock:
+        d = chosen()
+        d.pop(agent, None)
+        if which != DEFAULT:
+            d[agent] = which
+        _write_private(_path(), d)
+    return coder
+
+
+def why_not(coder: Coder, model: str, kind: str = "") -> str:
+    """Por qué esa herramienta no puede con este trabajo, o vacío. Si no puede, lo hace la de siempre."""
+    if coder.id == DEFAULT:
+        return ""
+    if kind == "house" and "tools" not in coder.can:
+        return T("{0} no usa las herramientas de planos", coder.label)
+    if not coder.available():
+        return T("{0} no está instalado", coder.label)
+    return coder.usable(model)

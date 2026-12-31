@@ -164,7 +164,7 @@ _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,60}")
 
 def run_args(workdir: str | Path, *, name: str = "", env: dict | None = None, opencode: bool = False,
              detach: bool = False, memory: str = MEMORY, read: Path | None = None, tty: bool = False,
-             keep: "list[Path] | tuple" = ()) -> list[str]:
+             keep: "list[Path] | tuple" = (), mounts: "list[str] | tuple" = ()) -> list[str]:
     """Argumentos de `docker run` para correr algo en la carpeta de un proyecto, aislado. `read`: otra carpeta, solo de lectura
     (las skills de la tarea). `tty`: con terminal. `keep`: lo de adentro de la carpeta que no se puede cambiar."""
     work = _check_workdir(workdir)
@@ -175,6 +175,7 @@ def run_args(workdir: str | Path, *, name: str = "", env: dict | None = None, op
             "-v", f"{work}:{work}", "-w", str(work), *common_mounts(work)]
     if opencode:
         args += opencode_mounts()
+    args += mounts
     if read:
         args += ["-v", f"{read}:{read}:ro"]
     for p in keep:
@@ -206,7 +207,8 @@ def kill(name: str) -> None:
 
 
 def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict | None = None,
-        opencode: bool = False, name: str = "", give_up: Callable[[str], bool] | None = None, read: Path | None = None) -> Result:
+        opencode: bool = False, name: str = "", give_up: Callable[[str], bool] | None = None, read: Path | None = None,
+        mounts: "list[str] | tuple" = ()) -> Result:
     """Corre `cmd` en la carpeta, aislado, y espera. Con el entorno apagado (HMI_SANDBOX=off) corre acá.
     give_up: mira cada línea de la salida y de los errores, y dice si ya no vale la pena seguir."""
     if not enabled():
@@ -220,7 +222,7 @@ def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict 
             return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
     check()
     name = name or f"hmi-run-{os.getpid()}-{int(time.time() * 1000) % 10**9}"
-    full = run_args(workdir, name=name, env=env, opencode=opencode, read=read) + list(cmd)
+    full = run_args(workdir, name=name, env=env, opencode=opencode, read=read, mounts=mounts) + list(cmd)
     if give_up:
         return _why(name, _watched(full, name, timeout, give_up))
     try:
@@ -254,6 +256,24 @@ def image_ready() -> bool:
         ok = False
     _image_ok = (time.time(), ok)
     return ok
+
+
+_labels: dict[str, tuple[float, str]] = {}
+
+
+def image_label(name: str) -> str:
+    """Una etiqueta de la imagen de trabajo (qué trae adentro). Se mira cada 60 s."""
+    at, value = _labels.get(name, (0.0, ""))
+    if time.time() - at < 60:
+        return value
+    try:
+        r = subprocess.run([_docker(), "image", "inspect", "--format", '{{index .Config.Labels "' + name + '"}}', settings.sandbox_image],
+                           capture_output=True, text=True, timeout=20)
+        value = r.stdout.strip() if r.returncode == 0 else ""
+    except (SandboxError, OSError, subprocess.TimeoutExpired):
+        value = ""
+    _labels[name] = (time.time(), "" if value == "<no value>" else value)
+    return _labels[name][1]
 
 
 def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path] | None = None,

@@ -709,7 +709,6 @@ def _alike(problems: list[str]) -> str:
 def _watch_loops(job: Job, workspace: str) -> None:
     """Mira los pasos del que programa mientras trabaja; si repite la misma acción o no da señales, corta la corrida."""
     from . import coders, mcp_server, sandbox, services
-    coder = coders.get(job.coder)
     after, looks = 0, 0
     calls: list[tuple] = []
     steps: list[tuple[float, tuple]] = []
@@ -724,7 +723,7 @@ def _watch_loops(job: Job, workspace: str) -> None:
                 log.exception("trabajador: no pude mirar el tope")
             if job.cut and job.container:
                 sandbox.kill(job.container)
-        before = after
+        before, coder = after, coders.get(job.coder)        # puede cambiar a mitad de la tarea
         items, after = coder.steps(workspace, job.started, after)
         using.update({it["id"]: it.get("status") for it in items if it.get("kind") == "call"})
         if job.waiting or job.step != "work":
@@ -836,6 +835,11 @@ CARRY_ON = """El modelo que venía haciendo esta tarea dejó de responder y segu
 status, git diff), completá lo que falte del pedido y cerrá con el resumen corto."""
 
 
+MOVED_IN = """
+
+Otro programador ya empezó esta tarea y seguís vos: mirá qué quedó hecho en la carpeta (git status, git diff) antes de tocar nada."""
+
+
 def _last_error(stderr: str) -> str:
     lines = [ln.strip() for ln in stderr.splitlines() if ln.strip() and not ln.startswith(("timestamp=", "See 'docker"))]
     return lines[-1][:300] if lines else T("sin explicación")
@@ -898,8 +902,7 @@ def run_task(job: Job, task: dict) -> dict:
     card = agent_card(job.agent)
     kind = project_kind(task.get("slug") or "")
     card["writes"] = kind == "docs" and card["role"] == "research"      # ahí el informe es el trabajo, no un comentario
-    coder = coders.get(job.coder) if job.coder else coders.of(job.agent)
-    job.coder = coder.id
+    wants, project = coders.get(job.coder) if job.coder else coders.of(job.agent), kind
     own, wanted = model_for(job.agent), model_for(job.agent, task.get("body") or "")
     job.model = job.model or wanted
     why = model_down.problem(wanted) if job.model != wanted else ""
@@ -923,9 +926,17 @@ def run_task(job: Job, task: dict) -> dict:
     from . import skills
     skilled, skills_at = skills.for_task(task.get("slug") or "", Path(workspace), job.container)
 
+    coder = wants
+
     def setup() -> tuple[dict, str]:
+        nonlocal coder
+        cannot = coders.why_not(wants, job.model, project)      # el elegido no puede con esto: lo hace el de siempre
+        now = coders.get() if cannot else wants
+        if cannot and job.coder != now.id:
+            job.say(T("{0}. Programa con {1}.", cannot, now.label))
+        coder, job.coder = now, now.id
         level, thinks, variant = effort.for_run(job.agent, job.model, job.think)            # cuánto piensa (Ajustes del agente)
-        usage.set_effort(task["id"], level)
+        usage.set_effort(task["id"], level if "effort" in coder.can else "")
         return coder.setup(workspace, key, thinks=thinks, skilled=skilled), variant
     env, variant = setup()
     watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
@@ -934,8 +945,12 @@ def run_task(job: Job, task: dict) -> dict:
     session, texts, report, ok, round_, tried, waits, quiet = "", [], [], False, 1, {job.model}, 0, 0
     alike, same = "", 0                      # el último problema, y cuántas vueltas seguidas lleva
     try:
-        message = prompt
+        message, with_ = prompt, coder.id
         while True:
+            if coder.id != with_:                       # cambió el que programa: no conoce lo que se venía hablando
+                if message is not prompt:
+                    message = prompt + MOVED_IN + ("" if message == CARRY_ON else "\n\n" + message)
+                session, with_ = "", coder.id
             if not session and (big := model_down.too_big(job.model, message)):       # se sabe antes de empezar
                 if _change_model(job, {"kind": "context", "why": big, "until": 0, "only_this": True}, tried):
                     env, variant = setup()
@@ -1006,9 +1021,9 @@ def run_task(job: Job, task: dict) -> dict:
             if job.why_stopped:
                 problems.append(T("se cortó porque {0}", job.why_stopped))
             if res.get("errors"):
-                problems.append(T("OpenCode dio error: ") + " | ".join(res["errors"][:2]))
+                problems.append(T("{0} dio error: ", coder.label) + " | ".join(res["errors"][:2]))
             if not problems and not worked and res.get("code") and res.get("stderr"):
-                problems.append(T("OpenCode no llegó a trabajar: {0}", _last_error(res["stderr"])))
+                problems.append(T("{0} no llegó a trabajar: {1}", coder.label, _last_error(res["stderr"])))
             long = not problems and res.get("finish") == "length"      # llegó al largo máximo de una respuesta, casi siempre pensando
             if long:
                 problems.append(T("la respuesta se cortó por larga") + ("" if changed else T(": se le fue en pensar y no escribió ningún archivo")))

@@ -1,0 +1,142 @@
+"""Con qué programa cada agente: la elección, el adaptador de Syndicoder y el cambio al de siempre cuando no puede."""
+import json
+import time
+
+import pytest
+
+from hmi import coders, live, sandbox
+from hmi.coders import syndicoder as S
+from hmi.config import settings
+
+
+@pytest.fixture
+def servers(tmp_path, monkeypatch):
+    cfg = tmp_path / "opencode.json"
+    cfg.write_text(json.dumps({"model": "casa/qwen", "provider": {
+        "casa": {"options": {"baseURL": "http://10.0.0.2:8080/v1/", "apiKey": "k1"}, "models": {"qwen": {"limit": {"context": 65536}}, "org/otro": {}}},
+        "nube": {"models": {"grande": {}}}}}))
+    monkeypatch.setenv("HMI_OPENCODE_CONFIG", str(cfg))
+    monkeypatch.setattr(S, "window", lambda m: 65536)
+    monkeypatch.setitem(settings.__dict__, "sandbox_state", tmp_path / "estado")          # es de solo lectura
+    monkeypatch.setitem(settings.__dict__, "data_dir", tmp_path / "datos")
+    monkeypatch.setattr(sandbox, "enabled", lambda: True)
+    monkeypatch.setattr(sandbox, "image_label", lambda n: "abc")
+    return tmp_path
+
+
+def journal(at, session, events):
+    d = at / session
+    d.mkdir(parents=True, exist_ok=True)
+    with (d / "events.jsonl").open("a") as f:
+        for kind, ms, data in events:
+            f.write(json.dumps({"kind": kind, "time_ms": ms, "data": data}) + "\n")
+    (d / "checkpoint.json").write_text("{}")
+
+
+def test_choice_is_per_agent_and_the_usual_one_is_the_default(servers, monkeypatch):
+    assert coders.of("ana").id == "opencode"
+    coders.choose("ana", "syndicoder")
+    assert (coders.of("ana").id, coders.of("beto").id) == ("syndicoder", "opencode")
+    coders.choose("ana", "opencode")
+    assert coders.chosen() == {}
+    with pytest.raises(ValueError):
+        coders.choose("ana", "pepito")
+    monkeypatch.setattr(sandbox, "image_label", lambda n: "")
+    with pytest.raises(ValueError):
+        coders.choose("ana", "syndicoder")
+    (settings.data_dir / "coders.json").write_text('{"ana": "ya-no-existe"}')
+    assert coders.of("ana").id == "opencode"
+
+
+def test_when_it_cannot(servers):
+    syn = coders.get("syndicoder")
+    assert coders.why_not(syn, "casa/qwen") == ""
+    assert coders.why_not(syn, "casa/org/otro") == ""
+    assert coders.why_not(syn, "nube/grande") and coders.why_not(syn, "opencode/algo-free")
+    assert coders.why_not(syn, "casa/qwen", "house")
+    assert coders.why_not(coders.get(), "nube/grande", "house") == ""
+
+
+def test_run_passes_the_model_and_reads_the_answer(servers, monkeypatch):
+    seen = {}
+
+    def run(cmd, workdir, **k):
+        seen.update(cmd=cmd, **k)
+        at = S.folder("/w/a")
+        journal(at, cmd[cmd.index("--session-dir") + 1].rsplit("/", 1)[1] if "--session-dir" in cmd else cmd[cmd.index("--resume") + 1].rsplit("/", 1)[1],
+                [("tool_finished", time.time() * 1000, {"id": "1", "name": "edit_file", "outcome": {"status": "success", "data": {}}})])
+        return sandbox.Result(0, 'ruido\n' + json.dumps({"ok": True, "answer": "Listo.\n\nSyndicoder verification: behavioral correctness is unverified."}), "")
+    monkeypatch.setattr(sandbox, "run", run)
+    syn = coders.get("syndicoder")
+    r = syn.run(coders.Run("/w/a", "casa/qwen", "hacé esto", timeout=100, env={}))
+    assert r["text"] == ["Listo."] and r["tools"] == [("edit", "completed")] and not r["errors"]
+    assert seen["env"]["SYN_CODER_BASE_URL"] == "http://10.0.0.2:8080/v1" and seen["env"]["SYN_CODER_MODEL"] == "qwen"
+    assert seen["env"]["SYN_CODER_CTX"] == "65536" and seen["cmd"][seen["cmd"].index("--permission") + 1] == "trusted"
+    assert "AGENTS.md" in seen["cmd"][-1]
+    syn.run(coders.Run("/w/a", "casa/qwen", "corregí", session=r["session"], read_only=True))
+    assert "--resume" in seen["cmd"] and "AGENTS.md" not in seen["cmd"][-1]
+    assert seen["cmd"][seen["cmd"].index("--permission") + 1] == "read-only"
+    syn.run(coders.Run("/w/a", "casa/qwen", "x", session="../../etc"))
+    assert "--session-dir" in seen["cmd"] and ".." not in " ".join(seen["cmd"])
+
+
+@pytest.mark.parametrize("error,kind", [
+    ("failed to reach the local model server: error sending request", "down"),
+    ("local model server returned HTTP 503 Service Unavailable: loading", "down"),
+    ("local model server rejected the prompt as too large after retries", "context"),
+    ("verification is failed; see the recorded check results", "")])
+def test_errors_say_whose_fault_it_is(servers, error, kind):
+    from hmi.model_down import kind_of
+    r = coders.get("syndicoder").read(sandbox.Result(1, json.dumps({"ok": False, "error": error}), ""), servers / "s", time.time())
+    assert kind_of(r["errors"][0]) == kind
+
+
+def test_cut_by_length_by_time_or_from_outside(servers):
+    read = lambda out: coders.get("syndicoder").read(sandbox.Result(1, out, ""), servers / "s", time.time())   # noqa: E731
+    assert read('{"ok": false, "error": "response remains truncated after 2 continuations"}')["finish"] == "length"
+    assert read('{"ok": false, "error": "task time budget exhausted"}')["timed_out"] is True
+    r = read("")
+    assert not r["text"] and not r["errors"]
+
+
+def test_a_long_request_goes_in_a_file(servers):
+    at = S.folder("/w/a")
+    at.mkdir(parents=True)
+    long = "ñandú " * 5000 + "FINAL"
+    said = S._fit(long, coders.Run("/w/a", "casa/qwen", long), at)
+    assert len(said.encode()) < 16_000 and next(at.glob("pedido-*.md")).read_text() == long
+    short = S._fit(long, coders.Run("/w/a", "casa/qwen", long, read_only=True), at)
+    assert len(short.encode()) < 16_000 and short.endswith("FINAL")
+
+
+def test_live_steps(servers):
+    at, now = S.folder("/w/a"), time.time()
+    syn = coders.get("syndicoder")
+    ms = int(now * 1000)
+    journal(at, "a" * 32, [("tool_started", ms, {"id": "1", "name": "execute_bash_command", "arguments": '{"command": "pytest -q"}'})])
+    items, after = syn.steps("/w/a", now, 0)
+    assert [(i["tool"], i["args"], i["status"]) for i in items] == [("bash", "pytest -q", "running")]
+    journal(at, "a" * 32, [("tool_finished", ms + 5, {"id": "1", "name": "execute_bash_command", "outcome": {"status": "failed", "data": {"stdout": "1 failed"}}})])
+    more, after = syn.steps("/w/a", now, after)
+    assert more[0]["id"] == items[0]["id"] and more[0]["status"] == "error" and more[0]["args"] == "pytest -q" and "1 failed" in more[0]["text"]
+    assert syn.steps("/w/a", now, after)[0] == [] and syn.steps("/otra", now, 0)[0] == []
+    assert syn.last("/w/a") >= now - 1 and syn.last("/otra") == 0
+
+
+def test_a_task_with_an_online_model_goes_to_the_usual_one(servers, monkeypatch, tmp_path):
+    """El que programa cambia solo, avisa, y el nuevo recibe el pedido entero."""
+    from hmi import opencode_bridge, worker
+    ran = []
+    monkeypatch.setattr(opencode_bridge, "run_opencode", lambda w, m, msg, **k: ran.append((m, msg)) or {
+        "session": "ses", "text": ["hecho"], "tools": [("edit", "completed")], "finish": "stop", "errors": [], "code": 0, "timed_out": False, "seconds": 1, "stderr": ""})
+    monkeypatch.setattr(worker, "model_for", lambda a, b="": "nube/grande")
+    monkeypatch.setattr(worker, "agent_card", lambda n: {"name": n, "description": "", "soul": "", "role": "security"})
+    monkeypatch.setattr(worker, "_watch_loops", lambda *a: None)
+    monkeypatch.setattr(worker, "verify", lambda *a, **k: (True, []))
+    coders.choose("ana", "syndicoder")
+    w = tmp_path / "p"
+    w.mkdir()
+    job = worker.Job(task="t1", agent="ana", node="")
+    r = worker.run_task(job, {"id": "t1", "title": "x", "workspace": str(w), "body": "mirá esto"})
+    assert r["ok"] and job.coder == "opencode" and len(ran) == 1 and "mirá esto" in ran[0][1]
+    assert any("OpenCode" in text for _, text in job.said)
