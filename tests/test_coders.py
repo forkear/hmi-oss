@@ -152,3 +152,33 @@ def test_by_hand_in_the_terminal(servers, monkeypatch):
     assert terminal.chat_env("dueno")["SYN_CODER_MODEL"] == "org/otro"
     monkeypatch.setattr(sandbox, "image_label", lambda n: "")
     assert list(terminal.chat_env("dueno")) == ["HMI_NO_SYN"]
+
+
+def test_the_computer_command_stays_out_of_private_folders(tmp_path):
+    """deploy/syn-coder monta la carpeta donde se lo llama: ni la personal, ni las del sistema, ni las de HMI."""
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+    repo, home, bin_ = tmp_path / "repo", tmp_path / "home", tmp_path / "bin"
+    (repo / "deploy").mkdir(parents=True)
+    for f in ("syn-coder", "lib.sh", "versions"):
+        shutil.copy(Path(__file__).parents[1] / "deploy" / f, repo / "deploy" / f)
+    ok, hmi, bin_dir = home / "proyecto", home / "hmi", bin_
+    for d in (ok, home / ".ssh", hmi / "data", hmi / "equipo" / "proyectos" / "a", bin_dir):
+        d.mkdir(parents=True)
+    (repo / "deploy" / ".env").write_text(f"HMI_LANG=en\nHMI_HOME={hmi}\n")
+    fake = bin_ / "docker"
+    fake.write_text('#!/bin/sh\ncase "$1" in exec) echo SYN_CODER_API_KEY=secreta;; image) echo abc;; run) echo "ARGS $*";; esac\n')
+    fake.chmod(0o755)
+
+    def go(d):
+        return subprocess.run([str(repo / "deploy" / "syn-coder"), "hola"], cwd=d, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                              env={**os.environ, "HOME": str(home), "PATH": f"{bin_}:{os.environ['PATH']}"})
+    for d in ("/", "/etc", home, tmp_path, home / ".ssh", hmi, hmi / "data"):
+        r = go(d)
+        assert r.returncode == 1 and "ARGS" not in r.stdout and r.stderr, d
+    for d in (ok, hmi / "equipo" / "proyectos" / "a"):
+        r = go(d)
+        assert r.returncode == 0 and f"-v {d}:{d}" in r.stdout and r.stdout.strip().endswith("syn-coder hola"), r.stderr
+        assert "secreta" not in r.stdout                   # la clave va por el entorno, no a la vista

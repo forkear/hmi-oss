@@ -70,7 +70,7 @@ ENV HOME=$HOST_HOME \
     http_proxy=http://proxy:3128 https_proxy=http://proxy:3128 \
     NO_PROXY=localhost,127.0.0.1,proxy,postgres no_proxy=localhost,127.0.0.1,proxy,postgres \
     PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1 \
-    HMI_IN_SANDBOX=1 NODE_USE_ENV_PROXY=1 NODE_OPTIONS=--disable-warning=UNDICI-EHPA \
+    HMI_IN_SANDBOX=1 SYN_CODER_STATE_DIR=/tmp/syn-coder NODE_USE_ENV_PROXY=1 NODE_OPTIONS=--disable-warning=UNDICI-EHPA \
     PATH=$PATH:/opt/lang/go/bin:/opt/lang/rust/bin:/opt/lang/java/bin:/opt/lang/csharp \
     GOPATH=$HOST_HOME/.cache/go GOCACHE=$HOST_HOME/.cache/go/build GOTOOLCHAIN=local GOTELEMETRY=off CARGO_HOME=$HOST_HOME/.cache/rust \
     DOTNET_ROOT=/opt/lang/csharp NUGET_PACKAGES=$HOST_HOME/.cache/csharp DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_WORKLOAD_INTEGRITY_CHECK=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false \
