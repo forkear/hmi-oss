@@ -373,6 +373,7 @@ export function installTerminal(TeamView, { h, svg }) {
       t.late = setTimeout(() => { if (!t.asked) t.ask(); }, 400);
       if (this.screen.kind === "terminal") this.stack.pop();
       this.push({ kind: "terminal", id: slug, tool });
+      if (!touch()) t.screen.el.focus({ preventScroll: true });                  // con teclado de verdad se escribe directo
     } catch { this.d.toast(T("No pude abrir la terminal. Probá de nuevo.")); }
     finally { this._termOpening = false; }
   };
@@ -556,14 +557,13 @@ export function installTerminal(TeamView, { h, svg }) {
       if (String(getSelection()) || !(t.big || touch())) return;
       if (t.big) t.typist.el.focus({ preventScroll: true }); else this._termBig(true, !sc.alternate);
     });
-    t.node = h("div.tm",
-      h("div.tm-bar", small(icon("M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"), T("Salir de pantalla completa"), () => this._termBig(false)), h("b", p.name),
-        small("A−", T("Letra más chica"), () => this._termSize(-1)), small("A+", T("Letra más grande"), () => this._termSize(1))),
+    t.node = h(`div.tm${pv.screen ? ".is-game" : ""}`,
+      small(icon("M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"), T("Salir de pantalla completa"), () => this._termBig(false), ".tm-exit"),
       t.tabs,
       h("div.tm-top", pv.run ? [h("code.tm-run", { title: join(pv.build, pv.run) }, pv.run), args, t.go] : h("span.tv-hint", T("Escribí un comando abajo.")), t.stop,
-        small(icon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"), T("Pantalla completa"), () => this._termBig(true, !sc.alternate), ".tm-max")),
+        small(icon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"), T("Pantalla completa"), () => this._termBig(true), ".tm-max")),
       pv.examples.length ? h("div.tm-chips", { role: "group", "aria-label": T("Para probar:") }, pv.examples.map((x) => h("button.tm-chip", { type: "button", title: x.command, on: { click: () => { if (t.ready) this._termRun(join(pv.build, x.command), x.input); } } }, x.name))) : null,
-      sc.el, h("div.tm-foot", t.status, t.hint),
+      sc.el, h("div.tm-foot", t.status, t.hint, small("A−", T("Letra más chica"), () => this._termSize(-1), ".tm-aa"), small("A+", T("Letra más grande"), () => this._termSize(1), ".tm-aa")),
       h("div.tm-in", t.input, t.sendBtn),
       h("div.tm-keys", key("↑", T("Flecha arriba"), arrow("A"), rep), key("↓", T("Flecha abajo"), arrow("B"), rep), key("←", T("Flecha izquierda"), arrow("D"), rep), key("→", T("Flecha derecha"), arrow("C"), rep),
         key("Tab", T("Tabulador"), say("\t")), key("Esc", T("Escape"), say("\x1b")), key("Ctrl+C", T("Cortar el programa (Ctrl+C)"), say("\x03"), { cls: ".is-wide" }), key("Ctrl+D", T("Fin de los datos (Ctrl+D)"), say("\x04"), { cls: ".is-wide" })),

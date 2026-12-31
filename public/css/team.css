@@ -1550,7 +1550,7 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 .tm-screen { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px; background: #05070d; color: #d7deee; font: 13px/1.35 var(--mono); font-variant-ligatures: none; user-select: text; -webkit-user-select: text; touch-action: pan-x pan-y; }
 .tm-screen.is-alt { touch-action: none; }
 .tm-screen.is-alt .tm-rows { pointer-events: none; }          /* se redibuja mientras se desliza: el dedo no puede quedar sobre un renglón que se borra */
-.tm-screen:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.tm-screen:focus-visible { outline: 1px solid rgba(0, 240, 255, 0.22); outline-offset: -1px; }
 .tm-rows > div { white-space: pre; min-height: 1.35em; }
 .tm-rows span { padding: 0.12em 0; }
 .tm-probe { position: absolute; visibility: hidden; white-space: pre; pointer-events: none; display: inline-block; }
@@ -1581,17 +1581,22 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 .tv .tm-type { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; font-size: 16px; pointer-events: none; }
 .tm:has(.tm-type:focus) .tm-cur { background: var(--cyan); color: #05070d; }
 
-/* a pantalla completa: solo la terminal y sus teclas */
-.tm-bar { flex: none; display: flex; align-items: center; gap: 2px; padding: calc(var(--safe-top, 0px) + 2px) 4px 2px; border-bottom: 1px solid var(--line); }
-.tm-bar b { flex: 1; min-width: 0; font: 600 14px var(--font); color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tm-pad { flex: none; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; padding: 0 6px calc(6px + var(--safe-bottom, 0px)); }
+/* a pantalla completa: solo la terminal y un botón para salir. En el teléfono, las teclas aparecen con el teclado (en un juego, siempre) */
+.tm-exit { position: absolute; z-index: 2; top: calc(var(--safe-top, 0px) + 6px); right: 10px; border-radius: 10px; background: rgba(10, 16, 30, 0.72); opacity: 0.55; transition: opacity 0.15s; }
+.tm-exit:is(:hover, :focus-visible, :active) { opacity: 1; }
+.tm-pad { flex: none; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; padding: 6px 6px calc(6px + var(--safe-bottom, 0px)); }
 .tm-pad .tm-key { font-size: clamp(10px, 2.9vw, 13px); }
-html:not([data-term]) :is(.tm-bar, .tm-pad, .tm-hint) { display: none; }
-html[data-term] :is(.tv-head, .tm-tabs, .tm-top, .tm-chips, .tm-in, .tm-keys) { display: none; }
-html[data-term] .tm-screen { padding: 6px 8px; }
+html:not([data-term]) :is(.tm-exit, .tm-pad, .tm-hint) { display: none; }
+html[data-term] :is(.tv-head, .tm-tabs, .tm-top, .tm-chips, .tm-in, .tm-keys, .tm-aa) { display: none; }
+html[data-term] .tm-foot:not(:has(.is-bad, .tm-hint:not([hidden]))) { display: none; }
+html[data-term] .tm-screen { padding: calc(var(--safe-top, 0px) + 6px) 8px calc(var(--safe-bottom, 0px) + 6px); }
+html[data-term] .tm-screen:focus-visible { outline: 0; }
+html[data-term] .tm:not(.is-game):not(:has(.tm-type:focus)) .tm-pad { display: none; }
+html[data-term] .tm:is(.is-game, :has(.tm-type:focus)) .tm-screen { padding-bottom: 6px; }
 html[data-term][data-editing] .tm-pad { padding-bottom: 5px; }
-@media (hover: hover) and (pointer: fine) { .tm-pad { display: none; } }
 @media (max-height: 420px) and (min-width: 600px) { .tm-pad { grid-template-columns: repeat(16, minmax(0, 1fr)); } .tm-pad .tm-key { min-height: 34px; font-size: 11px; } }
+/* con mouse y teclado de verdad, las teclas de la pantalla sobran */
+@media not all and (pointer: coarse) { .tm-keys, html[data-term] .tm .tm-pad { display: none !important; } .tm-in { padding-bottom: 10px; } }
 
 /* En uso (inuse.js) */
 .iu-row { margin-top: 0; }
