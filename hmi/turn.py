@@ -22,7 +22,7 @@ from .monitor import describe, find_call
 from .mood import TagParser
 from .runtime import Client, Turn, context_info, hermes, hub, media, state
 from .team_requests import news_context, take_news
-from . import eyes
+from . import eyes, unblock
 from .vision import VisionError, image_mime, photo_message
 from .voice import SentenceSplitter
 
@@ -187,6 +187,11 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
         guard = LoopGuard()
 
         async def events():
+            # si un corte la dejó frenada, se destraba sola al arrancar Hermes (unblock.py): mandarlo antes lo dejaría en la fila, repetido
+            for _ in range(20 if settings.stack else 0):
+                if state.session_id not in await asyncio.to_thread(unblock.stuck, settings.hermes_home / "state.db"):
+                    break
+                await asyncio.sleep(1)
             async for ev in hermes.stream_chat(state.session_id, user_text):
                 yield ev
             if settings.stack and empty_promise(said, turn.text, acted):
@@ -244,7 +249,8 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
         error = T("No pude ver la foto: {0}.", e)
     except HermesStreamError as e:
         log.error("turno fallido en Hermes: %s", e.message)
-        error = T("{0} no pudo responder: {1}", agents.label(agents.MAIN), e.message)
+        error = (T("Esta conversación quedó a medias por un corte. Empezá una nueva y seguimos ahí.") if e.message == "unknown_execution"
+                 else T("{0} no pudo responder: {1}", agents.label(agents.MAIN), e.message))
     except HermesError as e:
         log.error("%s", e)
         error = (T("Hermes rechazó la clave de la HMI.") if e.status in (401, 403)
@@ -363,6 +369,11 @@ async def start_turn(client: Client, text: str, source: str, image: bytes | None
     if not text and image:
         text = image_prompt()
     if not text:
+        return
+    from . import main_model
+    if settings.stack and await asyncio.to_thread(main_model.missing):      # sin modelo no hay quién conteste: que diga qué falta
+        if source != "notice":
+            await client.send({"type": "need_model", "text": text})
         return
     if hub.turn:
         if source != "notice":

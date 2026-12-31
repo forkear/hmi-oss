@@ -45,7 +45,7 @@ from .runtime import (Client, codes, context_info, current_user, forgetter, heal
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
 from . import agents, app_ai, app_update, backups, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
-from . import languages, project_draft, task_draft, terminal, twofactor
+from . import first_entry, languages, project_draft, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
 from .vision import VisionError
 from .turn import parse_image, shot_id, start_turn
@@ -104,6 +104,10 @@ async def lifespan(_app: FastAPI):
     asyncio.create_task(renew_casa())
     if settings.stack:
         asyncio.create_task(first_model())
+        if settings.tls:
+            from . import to_https
+            with contextlib.suppress(OSError):
+                _servers.append(await to_https.serve(8080, int(os.environ.get("HMI_PORT_OUT") or 8443)))
         asyncio.create_task(backup_clock())
     name_watcher = asyncio.create_task(watch_identity())
     # HMI_TEAM_WATCH=0: sin vigía del equipo (instancias de prueba: no commitean ni avisan al agente real)
@@ -476,6 +480,34 @@ async def login(request: Request):
     return resp
 
 
+@app.post("/api/enter")
+async def enter(request: Request):
+    """El QR de la pantalla de la máquina, la primera vez (first_entry.py)."""
+    ip = _client_ip(request)
+    if wait := limiter.retry_after(ip):
+        return JSONResponse({"error": "locked", "retry_after": wait}, status_code=429)
+    limiter.failure(ip)
+    try:
+        raw = b""
+        async for part in request.stream():
+            raw += part
+            if len(raw) > 1024:
+                return JSONResponse({"error": "bad_request"}, status_code=413)
+        given = str(json.loads(raw).get("token") or "")[:100]
+    except (ValueError, AttributeError):
+        return JSONResponse({"error": "bad_request"}, status_code=400)
+    who = await asyncio.to_thread(first_entry.use, users, given)
+    if not who:
+        log.warning("QR de entrada usado o vencido, desde %s", ip)
+        return JSONResponse({"error": "used"}, status_code=401)
+    limiter.success(ip)
+    resp = JSONResponse({"ok": True, "lang": ui_lang(who)})
+    resp.set_cookie(COOKIE_NAME, sessions.create(request.headers.get("user-agent", ""), who), max_age=settings.session_days * 86400, httponly=True,
+                    secure=True, samesite="strict", path="/")
+    log.info("entró con el QR desde %s", ip)
+    return resp
+
+
 @app.post("/api/logout")
 async def logout(request: Request):
     sessions.revoke(request.cookies.get(COOKIE_NAME))
@@ -553,7 +585,7 @@ async def ws_endpoint(ws: WebSocket):
             if kind in ("push_key", "push_subscribe", "push_unsubscribe"):
                 asyncio.create_task(push_action(client, kind, msg))
                 continue
-            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password", "me_note_forget", "tfa_begin", "tfa_on", "tfa_off",
+            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password", "me_start", "me_note_forget", "tfa_begin", "tfa_on", "tfa_off",
                         "mcp_key_new", "mcp_key_revoke"):
                 asyncio.create_task(users_action(client, kind, msg))
                 continue
@@ -936,6 +968,13 @@ async def test_model(client: Client, url: str, model: str) -> None:
 
 
 async def restart_hermes() -> bool:
+    # lo que esté a medias se corta antes: si no, Hermes deja esa charla frenada (unblock.py)
+    cut = [r.turn.task for r in hub.rooms.values() if r.turn and r.turn.task]
+    for t in cut:
+        t.cancel()
+    if cut:
+        await asyncio.wait(cut, timeout=5)
+        await asyncio.sleep(1)
     await hub.broadcast({"type": "gateway", "state": "restarting"})
     ok, _ = await system.restart_gateway()
     for _ in range(60 if ok else 0):
@@ -949,7 +988,8 @@ async def restart_hermes() -> bool:
 
 # ---- recién instalada, sin modelo: el primero que sirva queda puesto solo, para hablar y para programar
 
-_first = {"why": "", "said": None}
+_first = {"why": "", "said": None, "putting": False}       # putting: el primero ya está escrito, pero Hermes todavía no volvió
+_servers: list = []                          # el del puerto 80 (to_https.py): que no lo junte el recolector
 _wake_model = asyncio.Event()                # se pidió un modelo para esta máquina: a mirar más seguido
 _tried: dict[tuple[str, str], float] = {}
 
@@ -957,7 +997,7 @@ _tried: dict[tuple[str, str], float] = {}
 async def setup_state(client: Client) -> dict:
     """Si falta un modelo y cómo va el de esta máquina. Lo que se puede hacer al respecto lo ve quien puede hacerlo."""
     u = users.get(client.user) or {}
-    out = {"type": "setup", "missing": settings.stack and await asyncio.to_thread(main_model.missing), "temporary": bool(u.get("temporary"))}
+    out = {"type": "setup", "missing": settings.stack and (_first["putting"] or await asyncio.to_thread(main_model.missing)), "temporary": bool(u.get("temporary"))}
     if users_allowed(client.role, "node_add"):
         out.update(why=_first["why"], local=await asyncio.to_thread(local_model.state))
     if settings.stack and users_allowed(client.role, "casa_connect"):
@@ -983,10 +1023,13 @@ async def adopt_model(again: bool = False) -> None:
                 continue
             _tried[(node.url, model)] = time.time()
             try:
+                _first["putting"] = True
                 m = await main_model.use(node.url, model, restart_hermes)
             except (main_model.MainModelError, bench.BenchError, OSError) as e:
                 why = f"{nodes_short(model)}: {e}"
                 continue
+            finally:
+                _first["putting"] = False
             _first["why"] = ""
             try:
                 await team.code_with(m["url"], m["model"])
@@ -1458,6 +1501,13 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
             except (people.PeopleError, ValueError) as e:
                 raise UserError(str(e)) from None
             note = T("Olvidado: «{0}».", gone[:60])
+        elif kind == "me_start":
+            await asyncio.to_thread(users.start, client.user, s("name", 80), s("password", 256))
+            first_entry.forget()
+            sessions.revoke_user(client.user, keep=client.ws.cookies.get(COOKIE_NAME))
+            await client.send({"type": "started", "user": {**users.get(client.user), "role_label": ROLES.get(client.role, "")}})
+            await client.send(await setup_state(client))
+            return
         elif kind == "me_password":
             if not users.any():
                 raise UserError(T("primero creá tu cuenta de Dueño"))
@@ -1523,7 +1573,7 @@ async def users_action(client: Client, kind: str, msg: dict) -> None:
                            "users": users.listing() if client.role == "dueno" else [],
                            "default_lang": settings.lang, "roles": ROLES, "message": note})
     except UserError as e:
-        await client.send({"type": "users", "error": str(e)})
+        await client.send({"type": "started" if kind == "me_start" else "users", "error": str(e)})
 
 
 async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> None:

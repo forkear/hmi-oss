@@ -530,7 +530,7 @@ def find(url: str) -> Node | None:
 
 def add(url: str, name: str = "", key: str = "", declared: dict | None = None) -> Node:
     url = norm_url(url)
-    node = probe(Node(id=node_id(url), url=url, name=(name or "").strip()[:60], key=key, declared=_clean(declared)))
+    node = probe(Node(id=node_id(url), url=url, name=(name or "").strip()[:60] or re.sub(r"^https?://|[:/].*$", "", base_of(url))[:60], key=key, declared=_clean(declared)))
     if not node.ok:
         raise NodeError(T("el servidor {0} {1}", url, node.error))
     saved = [d for d in _saved() if d.get("url") != url]

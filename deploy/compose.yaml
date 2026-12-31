@@ -41,6 +41,7 @@ x-common: &common
     HERMES_URL: http://hermes:8642
     HMI_HERMES_RESTART: docker restart hmi-hermes
     HMI_PORT: "8443"
+    HMI_PORT_OUT: ${HMI_PORT:-8443}
     HMI_PREVIEW_DOMAIN: ${HMI_PREVIEW_DOMAIN:-}
     HMI_PREVIEW_PREFIX: ${HMI_PREVIEW_PREFIX:-p-}
     HMI_TLS: ${HMI_TLS:-1}
@@ -115,7 +116,9 @@ services:
       - ${HMI_IMPORT_DIR:-${HMI_HOME}/importar}:/importar:ro
     depends_on: [hermes, guard]
     # la vista previa usa los mismos números adentro y afuera: la dirección que arma la HMI lleva el puerto
+    # HMI_HTTP=0.0.0.0:80 cuando HMI va en el 443: quien escribe la dirección sin https llega igual (hmi/to_https.py)
     ports: ["${HMI_BIND:-0.0.0.0}:${HMI_PORT:-8443}:8443",
+            "${HMI_HTTP:-127.0.0.1:}:8080",
             "${HMI_BIND:-0.0.0.0}:${HMI_PREVIEW_PORTS:-8450-8469}:${HMI_PREVIEW_PORTS:-8450-8469}",
             "127.0.0.1:${HMI_PREVIEW_PORT_HOST:-8211}:8210"]
     # sandbox: para ver las vistas previas de los proyectos (la app rechaza pedidos que vengan de esa red)

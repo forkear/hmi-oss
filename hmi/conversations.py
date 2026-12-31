@@ -57,7 +57,10 @@ def clean_user_text(text: str) -> str:
 def session_summary(sess: dict) -> dict:
     source = sess.get("source") or ""
     preview = re.sub(r"\s+", " ", strip_tags(clean_user_text(sess.get("preview") or ""))).strip()
-    return {"id": sess["id"], "title": (sess.get("title") or "").strip() or T("Conversación sin título"),
+    title = (sess.get("title") or "").strip()
+    if title.startswith("[Habla "):                  # sin modelo que la titule, Hermes usa el primer renglón: el que le cuenta quién habla
+        title = ""
+    return {"id": sess["id"], "title": title or preview[:60] or T("Conversación sin título"),
             "preview": preview[:120], "source": source, "label": SOURCE_LABELS.get(source, source or "?"),
             "own": source == "api_server", "count": sess.get("message_count") or 0,
             "ended": bool(sess.get("ended_at")), "active": False,

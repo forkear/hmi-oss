@@ -36,7 +36,7 @@ VIEW = {
     "team_project_detail", "team_task_detail", "team_context", "nodes", "node_check", "opencode", "services", "usage", "team_stats", "model_log", "agent_effort",
     "voices", "skills", "skill_view", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
-    "tfa_begin", "tfa_on", "tfa_off", "meeting_get", "meeting_listen", "meeting_quiet", "meeting_minutes", "meeting_view", "meeting_say", "users", "ui_lang", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
+    "tfa_begin", "tfa_on", "tfa_off", "meeting_get", "meeting_listen", "meeting_quiet", "meeting_minutes", "meeting_view", "meeting_say", "users", "ui_lang", "me_password", "me_start", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
     "casa", "casa_open", "project_ai",
 }
 DEV = {
@@ -183,6 +183,16 @@ class UserStore:
         data[username].update(self._hash(password))
         data[username].pop("temporary", None)
         self._save(data)
+
+    def start(self, username: str, name: str, password: str) -> None:
+        """La primera vez: cómo se llama y su contraseña. Solo si todavía tiene la que puso el instalador: con esa ya entró."""
+        with self._lock:
+            data = self._load()
+            if not data.get(username, {}).get("temporary"):
+                raise UserError(T("esta cuenta ya tiene su contraseña: se cambia desde Más → Personas"))
+            data[username].update(self._hash(password), name=" ".join(name.split())[:40] or data[username].get("name") or username)
+            data[username].pop("temporary", None)
+            self._save(data)
 
     def mark_temporary(self, username: str) -> None:
         """La puso el instalador y se vio en la pantalla de la máquina: la app pide cambiarla."""

@@ -14,6 +14,8 @@ case "${1:-hmi}" in
   hermes)
     export HOME="$HERMES_HOME/home"            # la carpeta de la HMI no está en este contenedor
     mkdir -p "$HOME"
+    python -m hmi.unblock antes || true
+    python -m hmi.unblock &                    # si un corte dejó una charla frenada, la destraba
     exec hermes gateway run ;;
   guard)  exec python -m hmi.docker_guard ;;
   setup)  exec python -m hmi.installer ;;

@@ -20,6 +20,7 @@ import { setPerms, can, applyNeeds } from "./perms.js";
 import { Notifier } from "./notify.js";
 import { swipeBack } from "./swipeback.js";
 import { APP_NAME, names, mainName } from "./names.js";
+import { Welcome } from "./welcome.js";
 
 let pulseView = null, pulseLoad = null;        // panel Estado (pulse-dash.js), se carga al abrirlo
 
@@ -1463,6 +1464,7 @@ function setMuted(muted) {
 }
 
 async function enterTalk() {
+  if (state.noModel) { needModel(); return; }
   if (state.talk) return;
   if (!micSupported()) {
     toast(window.isSecureContext ? T("Este navegador no permite grabar audio.") : T("El micrófono necesita HTTPS con certificado confiable."));
@@ -1615,6 +1617,7 @@ function saveDraft() {
 function sendText() {
   const text = el.input.value.trim();
   if ((!text && !state.attach) || state.busy) return;   // foto sola: "¿Qué ves en esta imagen?"
+  if (state.noModel) { needModel(); return; }
   unlockAudio();
   if (send({ type: "chat", text, image: snapshot() })) {
     el.input.value = "";
@@ -1659,6 +1662,7 @@ el.action.addEventListener("click", () => {
     send({ type: "stop" });
     player.stop();
   } else if (mode === "send") sendText();
+  else if (state.noModel) needModel();
   else listen();
 });
 
@@ -2249,8 +2253,21 @@ function setupCard(title, text, buttons = [], extra = null) {
   card.append(head, desc, ...(extra ? [extra] : []), ...(buttons.length ? [row] : []));
   return card;
 }
+const welcome = new Welcome($("welcome"), { send, name: () => mainName(), can, toast, me: () => state.me,
+  onMe: (u) => { state.me = u; }, more: () => { openPage("servers"); teamView.push({ kind: "localmodel" }); } });
+handlers.started = (m) => welcome.onStarted(m);
+handlers.local_model = (m) => { teamView.onLocalModel(m); welcome.onLocal(m); };
+/** Sin modelo no hay quién conteste: en vez de mandarlo, se muestra qué falta. Lo escrito queda donde estaba. */
+function needModel(text = "") {
+  if (text && !el.input.value.trim()) { el.input.value = text; autosize(); updateAction(); }
+  if (can("node_add")) welcome.open("model");
+  else toast(T("Todavía falta un modelo de IA. Lo conecta quien administra esta HMI."), 6000);
+}
+handlers.need_model = (m) => needModel(m.text);
 handlers.setup = (m) => {
   const out = [], l = m.local || {}, box = $("setupCards");
+  state.noModel = !!m.missing;
+  welcome.onSetup(m);
   const add = [T("Conectar un servidor"), () => { openPage("servers"); teamView.nodeForm = {}; teamView.push({ kind: "serveradd", what: "models" }); }];
   const get = [T("Elegir el modelo"), () => { openPage("servers"); teamView.push({ kind: "localmodel" }); }];
   teamView._lmState = l; teamView.lmTouch(m.local);
@@ -2277,6 +2294,7 @@ handlers.setup = (m) => {
     [[T("Conectar Infra"), () => { openPage("servers"); teamView.push({ kind: "inuseset" }); }], [T("Ahora no"), () => { send({ type: "casa_connect", later: true }); return false; }]]));
   box.hidden = !out.length;
   box.replaceChildren(...out);
+  if (out.length && store.get("stageSize", null) === null && el.app.dataset.stage !== "mini") setStage("mini");        // primero, leer lo que falta
 };
 handlers.toast = (m) => toast(m.message, 7000);
 handlers.team_requests = (m) => {
@@ -2319,7 +2337,7 @@ handlers.model_log = (m) => teamView.setModelLog(m);
 handlers.agent_effort = (m) => teamView.setEffort(m);
 handlers.services = (m) => teamView.setServices(m);
 handlers.team_context = (m) => teamView.setContext(m);
-handlers.nodes = (m) => teamView.setNodes(m);
+handlers.nodes = (m) => { if (!(m.error && welcome.busy)) teamView.setNodes(m); welcome.onNodes(m); };     // el error se lee ahí mismo, no dos veces
 handlers.users = (m) => teamView.setUsers(m);
 handlers.opencode_saved = (m) => { toast(T`OpenCode ahora usa ${m.model}.`); send({ type: "opencode" }); };
 handlers.opencode_test = (m) => teamView.ocTested(m);
@@ -2995,8 +3013,17 @@ async function init() {
       $("username").required = true;
       $("usernameHidden").remove();
     }
+    const qr = location.hash.match(/^#entrar=([\w-]{10,100})$/)?.[1];      // el QR de la pantalla de la máquina, la primera vez
+    if (qr) history.replaceState(null, "", location.pathname);
+    let used = false;
+    if (qr && !me.authenticated) {
+      const r2 = await fetch("/api/enter", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: qr }) });
+      if (r2.ok) { location.reload(); return; }
+      used = true;
+    }
     if (me.authenticated) connect();
     else showLogin();
+    if (used) el.loginError.textContent = T("Ese QR ya se usó o venció. En la pantalla de la máquina hay uno nuevo en un momento, o entrá con el usuario y la contraseña que se ven ahí.");
     if (location.hash === "#mas" && me.authenticated) {              // de vuelta de una página suelta (licencias)
       history.replaceState(null, "", location.pathname);
       setSection("more");

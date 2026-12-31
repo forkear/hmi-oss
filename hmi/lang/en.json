@@ -1366,5 +1366,7 @@
  "Hace días que no se puede hacer. Abrí Más → Backups.": "It hasn't been possible for days. Open More → Backups.",
  "Esa clave está incompleta: son 24 letras y números.": "That key is incomplete: it's 24 letters and numbers.",
  "El backup no se pudo hacer": "The backup couldn't be made",
- "se está haciendo un backup: probá en unos minutos": "a backup is being made: try again in a few minutes"
+ "se está haciendo un backup: probá en unos minutos": "a backup is being made: try again in a few minutes",
+ "esta cuenta ya tiene su contraseña: se cambia desde Más → Personas": "this account already has its password: change it from More → People",
+ "Esta conversación quedó a medias por un corte. Empezá una nueva y seguimos ahí.": "This conversation was cut off halfway. Start a new one and we'll continue there."
 }

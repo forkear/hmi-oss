@@ -216,6 +216,11 @@ set_env() { if grep -q "^$1=" deploy/.env; then sed -i.bak "s#^$1=.*#$1=$2#" dep
 set_env HMI_HOME "$HMI_HOME"; set_env HMI_UID "$(id -u)"; set_env HMI_GID "$(id -g)"
 [ -n "$(env_de HMI_TZ)" ] || set_env HMI_TZ "$(zona_horaria)"
 set_env HMI_LANG "$IDIOMA"; set_env HMI_PORT "$PORT"; set_env HMI_IMAGE "hmi:$VERSION"
+# en el puerto de siempre (443) la dirección no lleva número. Y si el 80 está libre, quien la escribe sin «https» llega igual
+if [ "$PORT" = 443 ]; then
+  if [ -z "$(env_de HMI_HTTP)" ] && ! (exec 3<>/dev/tcp/127.0.0.1/80) 2>/dev/null; then set_env HMI_HTTP 0.0.0.0:80; fi
+  DOSPUNTOS=""
+else poner_env HMI_HTTP ""; DOSPUNTOS=":$PORT"; fi
 if [ -n "$ANSWERS" ]; then
   docker run --rm --user "$(id -u):$(id -g)" -e HMI_HOME="$HMI_HOME" -e HMI_LANG="$IDIOMA" -e HMI_SETUP_FILE=/respuestas.yaml \
     -v "$ANSWERS:/respuestas.yaml:ro" -v "$HMI_HOME:$HMI_HOME" \
@@ -298,6 +303,6 @@ FIRST_IP="${IPS%% *}"
 if grep -q "^HMI_BEHIND_PROXY=1" deploy/.env; then
   printf '\n   %s%s%s\n\n' "$C$B" "$(L "Listo. Abrí la HMI en el dominio que configuraste en nginx (https://…)." "Done. Open HMI at the domain you set up in nginx (https://…).")" "$O"
 else
-  printf '\n   %s%s%s %shttps://%s:%s%s\n' "$C$B" "$(L "Listo. Abrí" "Done. Open")" "$O" "$B" "${FIRST_IP:-localhost}" "$PORT" "$O"
-  printf '   %s%s: https://%s:%s/ca.html%s\n\n' "$D" "$(L "Para que el navegador confíe, instalá el certificado" "To make the browser trust it, install the certificate")" "${FIRST_IP:-localhost}" "$PORT" "$O"
+  printf '\n   %s%s%s %shttps://%s%s%s\n' "$C$B" "$(L "Listo. Abrí" "Done. Open")" "$O" "$B" "${FIRST_IP:-localhost}" "$DOSPUNTOS" "$O"
+  printf '   %s%s: https://%s%s/ca.html%s\n\n' "$D" "$(L "Para que el navegador confíe, instalá el certificado" "To make the browser trust it, install the certificate")" "${FIRST_IP:-localhost}" "$DOSPUNTOS" "$O"
 fi
