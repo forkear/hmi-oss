@@ -1282,5 +1282,12 @@
  "Listo. Vale desde la próxima tarea o el próximo chat.": "Done. It applies from the next task or the next chat.",
  "tiene que ser un número": "it has to be a number",
  "tiene que estar entre {0} y {1}": "it has to be between {0} and {1}",
- "{0}: {1}": "{0}: {1}"
+ "{0}: {1}": "{0}: {1}",
+ "A mano": "By hand",
+ "hay un archivo que no es de este proyecto": "one of those files is not part of this project",
+ "no hay nada sin guardar": "there is nothing unsaved",
+ "Sin guardar": "Unsaved",
+ "Guardado: {0}.": "Saved: {0}.",
+ "HMI: desde la terminal se guardan cambios nuevos con git commit -m \"lo que cambiaste\"; {0} no se puede.": "HMI: from the terminal you can save new changes with git commit -m \"what you changed\"; {0} is not available.",
+ "Cambios en {0}": "Changes in {0}"
 }

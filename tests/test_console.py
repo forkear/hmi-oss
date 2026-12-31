@@ -250,3 +250,12 @@ async def test_volver_a_la_carpeta_no_cuenta_como_ejecutar():
     s.moving = True
     await s._show("cd x\x1b]777;hmi;run\x07\x1b]777;hmi;idle;0;0\x07$ ")
     assert not s.away and [m["type"] for m in got] == ["term_out", "term_out"]
+
+
+def test_typescript_lo_ejecuta_node(tmp_path):
+    assert languages.clean("TypeScript") == languages.clean("ts") == "typescript" and languages.installed("typescript")
+    (tmp_path / "main.ts").write_text("const a: number = 2;\nconsole.log(a);\n")
+    (tmp_path / "tipos.d.ts").write_text("export {};\n")
+    (tmp_path / "main.test.ts").write_text("")
+    d = console.detect(tmp_path)
+    assert (d["lang"], d["run"]) == ("typescript", "node main.ts")

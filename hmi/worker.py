@@ -1189,6 +1189,11 @@ async def _work(t: dict) -> None:
             left = await asyncio.to_thread(_left_in, base) if old and not old.get("branch") else []
             if left and not any(j is not job and j.folder == str(base) for j in list(jobs.values())):
                 task["had"] = left                       # lo del intento anterior está sin guardar en el proyecto: sigue ahí
+            elif not any(j is not job and j.folder == str(base) for j in list(jobs.values())):
+                from . import hand                       # lo que alguien dejó a mano, aparte: que no quede a nombre de esta tarea
+                await asyncio.to_thread(hand.set_aside, base.name)
+            if left and not any(j is not job and j.folder == str(base) for j in list(jobs.values())):
+                pass
             elif old.get("branch") or await asyncio.to_thread(shares_project, base, t["id"], job.agent):
                 resume = bool(old.get("branch")) and not old.get("fresh")
                 branch = await asyncio.to_thread(open_branch, base, t["id"], resume)

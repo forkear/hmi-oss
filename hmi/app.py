@@ -1170,7 +1170,7 @@ async def send_team(client: Client, have: str = "") -> None:
 _team_lock = asyncio.Lock()
 
 
-async def project_action(slug: str, action: str, msg: dict) -> str:
+async def project_action(slug: str, action: str, msg: dict, user: str = "") -> str:
     """Archivar, eliminar, repositorio remoto y subir (ficha del proyecto → Ajustes)."""
     try:
         if action == "reopen":
@@ -1245,10 +1245,14 @@ async def project_action(slug: str, action: str, msg: dict) -> str:
         if action == "token":
             await asyncio.to_thread(projects.set_token, slug, str(msg.get("token") or "")[:400])
             return T("Token guardado.") if msg.get("token") else T("Token quitado.")
-        if action in ("pull", "branch", "switch", "import_sync"):
+        if action in ("pull", "branch", "switch", "import_sync", "save"):
             busy = [t for t in await asyncio.to_thread(team.tasks) if t.get("project") == slug and t["status"] in ("running", "claimed")]
             if busy:
                 raise team_actions.TeamError(T("hay una tarea trabajando en este proyecto: esperá a que termine"))
+            if action == "save":
+                from . import hand
+                done = await asyncio.to_thread(hand.save, slug, user)
+                return T("Guardado: {0}.", done["subject"])
             if action == "import_sync":
                 return (await asyncio.to_thread(project_import.sync, slug)).capitalize() + "."
             if action == "pull":
@@ -1747,7 +1751,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                 message = await (team_actions.pause_tasks() if act == "pause" else team_actions.resume_tasks() if act == "resume"
                                  else team_actions.delete_tasks())
             elif kind == "team_project_action":
-                message = await project_action(s("slug", 60), s("action", 20), msg)
+                message = await project_action(s("slug", 60), s("action", 20), msg, client.user)
             elif kind == "team_project":
                 try:
                     r = await asyncio.to_thread(projects.create, s("name", 80), s("description", 1000), s("kind", 20), s("lang", 20))

@@ -65,9 +65,9 @@ def config(base: Path) -> dict | None:
     return out if out["run"] else None
 
 
-_EXT = {".c": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".py": "python", ".js": "node", ".mjs": "node", ".sh": "bash", ".php": "php", ".rb": "ruby",
+_EXT = {".c": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".py": "python", ".js": "node", ".mjs": "node", ".ts": "typescript", ".mts": "typescript", ".sh": "bash", ".php": "php", ".rb": "ruby",
         ".pl": "perl", ".lua": "lua", ".go": "go", ".rs": "rust", ".java": "java", ".cs": "csharp"}
-_RUN = {"python": "python3 {}", "node": "node {}", "bash": "bash {}", "php": "php {}", "ruby": "ruby {}", "perl": "perl {}", "lua": "lua5.4 {}", "java": "java {}", "csharp": "dotnet run {} --"}
+_RUN = {"python": "python3 {}", "node": "node {}", "typescript": "node {}", "bash": "bash {}", "php": "php {}", "ruby": "ruby {}", "perl": "perl {}", "lua": "lua5.4 {}", "java": "java {}", "csharp": "dotnet run {} --"}
 
 
 def _sources(base: Path) -> dict[str, list[Path]]:
@@ -75,7 +75,7 @@ def _sources(base: Path) -> dict[str, list[Path]]:
     for d in (base, base / "src"):
         if d.is_dir() and not d.is_symlink():
             for f in sorted(d.iterdir()):
-                if f.suffix in _EXT and f.is_file() and not f.is_symlink() and not re.match(r"(test_|conftest)", f.name):
+                if f.suffix in _EXT and f.is_file() and not f.is_symlink() and not re.match(r"(test_|conftest)", f.name) and not re.search(r"\.(d|test|spec|config)\.m?ts$", f.name):
                     out.setdefault(_EXT[f.suffix], []).append(f)
     return out
 

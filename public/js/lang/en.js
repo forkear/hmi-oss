@@ -2944,5 +2944,11 @@ export default {
   "Sin uno no puedo contestar. A la placa de esta máquina le entra {0} ({1} GB de descarga). También podés usar el de otra máquina.": "Without one I can’t answer. This machine’s graphics card can run {0} ({1} GB download). You can also use one on another machine.",
   "Sin uno no puedo contestar. Conectá el de una máquina con placa de video, o un servicio de internet: el primero que sirva queda puesto solo.": "Without one I can’t answer. Connect one from a machine with a graphics card, or an internet service: the first one that works is set up automatically.",
   "Sin uno no puedo contestar. Lo conecta quien administra esta HMI.": "Without one I can’t answer. Whoever manages this HMI has to connect it.",
-  "Ya está en el disco. Lo cargo en la placa de video.": "It’s on the disk. Loading it into the graphics card."
+  "Ya está en el disco. Lo cargo en la placa de video.": "It’s on the disk. Loading it into the graphics card.",
+ "Hay un agente trabajando: lo que está cambiando aparece acá cuando termina.": "An agent is working: what it is changing shows up here when it finishes.",
+ "Mirando qué cambió…": "Looking at what changed…",
+ "Guardar cambios": "Save changes",
+ "Ver qué cambió": "See what changed",
+ "Sin guardar": "Unsaved",
+ "todavía sin guardar": "not saved yet"
 };

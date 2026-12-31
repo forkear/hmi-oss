@@ -35,12 +35,12 @@ from .i18n import T
 from .auth import _write_private
 from .config import settings
 from .users import RANK
-from . import disk_guard, projects, sandbox
+from . import disk_guard, hand, projects, sandbox
 
 log = logging.getLogger("hmi.terminal")
 
 KEEP = 200_000                        # lo que se vuelve a mostrar al entrar de nuevo
-CHUNK, PAUSE = 32_768, 0.03           # tope de lo que se manda: un programa que imprime sin parar no ahoga al teléfono
+CHUNK, PAUSE, PACE = 32_768, 0.012, 400_000     # tope de lo que se manda (letras por segundo): un programa que imprime sin parar no ahoga al teléfono
 ALONE, KEPT = 600, 12 * 3600          # sin nada que conservar / abierta, sin que nadie la toque
 MOST = 8
 MARK = re.compile(r"\x1b\]777;hmi;(run|idle;(\d+)(?:;(\d))?)\x07")
@@ -140,6 +140,7 @@ class Session:
         self.size = (80, 24)
         self.mounts: list[str] = []
         self.task: asyncio.Task | None = None
+        self.box: hand.Box | None = None
 
     @property
     def alive(self) -> bool:
@@ -193,7 +194,11 @@ class Session:
         await asyncio.to_thread(sandbox.kill, self.name)
         safe = [p for p in (base / ".git", base / projects.META) if p.is_dir() and not p.is_symlink()]
         env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "PYTHONUNBUFFERED": "1", "HMI_BASE": str(base.resolve()), **sandbox.env_file_vars(base), **extra}      # lo nuestro manda sobre el .env del proyecto
-        args = sandbox.run_args(base, name=self.name, env=env, tty=True, keep=safe, mounts=mounts or []) + cmd
+        mounts = list(mounts or [])
+        if self.free:                             # `git commit` funciona: lo guarda la HMI, desde afuera
+            self.box = hand.Box(self.slug, self.user, self.name)
+            mounts += await asyncio.to_thread(self.box.open)
+        args = sandbox.run_args(base, name=self.name, env=env, tty=True, keep=safe, mounts=mounts) + cmd
         self.fd, inner = pty.openpty()
         self.resize(*self.size)
         try:
@@ -206,6 +211,8 @@ class Session:
             os.close(inner)
         os.set_blocking(self.fd, False)
         self.task = asyncio.create_task(self._pump())
+        if self.box:
+            self.box.task = asyncio.create_task(self.box.watch())
 
     async def _pump(self) -> None:
         loop = asyncio.get_running_loop()
@@ -225,6 +232,9 @@ class Session:
                 data = b""
             if not data:
                 break
+            with contextlib.suppress(OSError):    # lo que ya esté esperando va junto: un cuadro entero, y no en pedazos
+                while len(data) < CHUNK and (more := os.read(self.fd, CHUNK - len(data))):
+                    data += more
             seen = self.pending + text.decode(data)
             if self.skipping:
                 end = next((m for m in MARK.finditer(seen) if m[1] != "run"), None)
@@ -233,11 +243,13 @@ class Session:
                     continue
                 self.skipping, seen = False, "\r\n" + seen[end.start():]
             await self._show(seen)
-            await asyncio.sleep(PAUSE)
+            await asyncio.sleep(max(PAUSE, len(data) / PACE))
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(self.proc.wait(), 10)
         os.close(self.fd)
         self.fd = -1
+        if self.box:
+            await self.box.close()
         if not self.free:
             self.code, self.secs = self.proc.returncode, time.time() - self.began
             if self.pending:

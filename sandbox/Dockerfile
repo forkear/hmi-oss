@@ -70,7 +70,9 @@ RUN printf 'ignore-scripts=true\naudit=true\nfund=false\nupdate-notifier=false\n
  && git config --system safe.directory '*'
 
 COPY forward.py /usr/local/bin/sandbox-forward
-RUN chmod 755 /usr/local/bin/sandbox-forward
+COPY git-hmi /usr/local/bin/git
+COPY git-hmi.py /usr/local/lib/hmi-git.py
+RUN chmod 755 /usr/local/bin/sandbox-forward /usr/local/bin/git
 
 ENV HOME=$HOST_HOME \
     HTTP_PROXY=http://proxy:3128 HTTPS_PROXY=http://proxy:3128 \

@@ -1,0 +1,5 @@
+#!/bin/sh
+# git, tal cual. En la terminal de un proyecto el historial es de solo lectura (así un programa no puede romperlo ni meterle nada):
+# lo preparado con `git add` va a un índice propio y `git commit` se lo pide a la HMI, que lo guarda desde afuera (hmi/hand.py).
+[ -f /run/hmi-git/base ] || exec /usr/bin/git "$@"
+exec python3 -I /usr/local/lib/hmi-git.py "$@"

@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import base64
+import os
 import re
 import subprocess
 import time
@@ -34,7 +35,8 @@ from .i18n import T
 log = logging.getLogger("hmi.team")
 
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
-AUTHOR = ["-c", "user.name=Equipo HMI", "-c", "user.email=equipo@localhost", "-c", "commit.gpgsign=false"]
+OURS = "Equipo HMI"
+AUTHOR = ["-c", f"user.name={OURS}", "-c", "user.email=equipo@localhost", "-c", "commit.gpgsign=false"]
 AGENTS = "AGENTS.md"
 NOTES = "NOTAS.md"
 META = ".hmi"                # lo de la HMI en los proyectos importados (afuera del git del proyecto)
@@ -398,17 +400,17 @@ def guide_names(path: Path) -> tuple[str, str]:
     return pre + AGENTS, pre + NOTES
 
 
-def _gitcmd(path: Path, *args: str) -> list[str]:
+def _gitcmd(path: Path, *args: str, extra: list[str] | None = None) -> list[str]:
     """git seguro sobre un proyecto (ver gitsafe): sin hooks ni nada que el proyecto pueda hacer ejecutar acá."""
     from . import gitsafe
     try:
-        return gitsafe.cmd(path, *args, extra=AUTHOR)
+        return gitsafe.cmd(path, *args, extra=[*AUTHOR, *(extra or [])])
     except gitsafe.UnsafeRepo as e:
         raise ProjectError(str(e)) from None
 
 
-def _git(path: Path, *args: str, check: bool = True) -> str:
-    r = subprocess.run(_gitcmd(path, *args), capture_output=True, text=True, timeout=60)
+def _git(path: Path, *args: str, check: bool = True, extra: list[str] | None = None, give: str | None = None, env: dict | None = None) -> str:
+    r = subprocess.run(_gitcmd(path, *args, extra=extra), capture_output=True, text=True, timeout=60, input=give, env={**os.environ, **env} if env else None)
     if check and r.returncode != 0:
         raise ProjectError((r.stderr or r.stdout).strip().splitlines()[-1][:300] if (r.stderr or r.stdout) else T("git falló"))
     return r.stdout
@@ -463,12 +465,13 @@ def name_of(slug: str) -> str:
 
 def history(slug: str, limit: int = 15) -> list[dict]:
     path = path_of(slug)
-    out = _git(path, "log", f"-{limit}", "--format=%h%x1f%ct%x1f%s", check=False)
+    out = _git(path, "log", f"-{limit}", "--format=%h%x1f%ct%x1f%an%x1f%s", check=False)
     items = []
     for ln in out.splitlines():
-        h, ts, subject = (ln.split("\x1f") + ["", ""])[:3]
-        items.append({"hash": h, "ts": int(ts or 0), "subject": subject,
-                      "task": (re.match(r"^(t_[A-Za-z0-9]+)", subject) or [None, None])[1] if subject else None})
+        h, ts, by, subject = (ln.split("\x1f", 3) + ["", "", ""])[:4]
+        by = "" if by == OURS else by[:60]                    # lo guardó una persona, o viene de afuera
+        items.append({"hash": h, "ts": int(ts or 0), "subject": subject, "by": by,
+                      "task": (re.match(r"^(t_[A-Za-z0-9]+)", subject) or [None, None])[1] if subject and not by else None})
     return items
 
 
@@ -742,19 +745,22 @@ def zip_to(slug: str, dest: Path) -> list[str]:
     return left
 
 
+def numstat(text: str) -> list[dict]:
+    rows = [ln.split("\t") for ln in text.splitlines()]
+    return [{"add": None if r[0] == "-" else int(r[0]), "del": None if r[1] == "-" else int(r[1]), "path": r[2]} for r in rows if len(r) == 3]
+
+
 def diff(slug: str, rev: str) -> dict:
     """Qué cambió en un commit: archivos con líneas agregadas/quitadas y el parche."""
+    if rev == "ahora":
+        from . import hand
+        return hand.diff(slug)
     if not re.fullmatch(r"[0-9a-f]{4,40}", rev or ""):
         raise ProjectError(T("versión inválida"))
     base = path_of(slug)
     meta = _git(base, "show", "-s", "--format=%h%x1f%ct%x1f%s%x1f%b", rev).split("\x1f")
     stat = _git(base, "show", "--format=", "--numstat", "-M", rev)
-    files = []
-    for ln in stat.splitlines():
-        parts = ln.split("\t")
-        if len(parts) == 3:
-            files.append({"add": None if parts[0] == "-" else int(parts[0]),
-                          "del": None if parts[1] == "-" else int(parts[1]), "path": parts[2]})
+    files = numstat(stat)
     patch = _git(base, "show", "--format=", "--patch", "-M", "--no-color", rev)
     return {"hash": meta[0], "ts": int(meta[1] or 0), "subject": meta[2] if len(meta) > 2 else "",
             "body": (meta[3] if len(meta) > 3 else "").strip()[:2000], "files": files,
@@ -856,6 +862,8 @@ def create(name: str, description: str = "", kind: str = "", lang: str = "") -> 
         lang = languages.clean(lang) if kind == "console" else ""
         if lang:
             rules = f"- Lenguaje: {languages.NAMES[lang]}.\n{rules}"
+            if lang == "typescript":
+                rules = "- Lo ejecuta Node directo (`node programa.ts`), sin compilar: no uses `enum` ni `namespace`, importá los archivos con su extensión y los tipos con `import type`.\n" + rules
         (path / AGENTS).write_text(TEMPLATE.format(name=name, description=description, kind=k["label"], rules=rules))
         (path / NOTES).write_text(NOTES_TEMPLATE.format(name=name))
         (path / ".gitignore").write_text(GITIGNORE + (GITIGNORE_BACKEND if k["preview"] else {"csharp": "bin/\nobj/\n", "rust": "target/\n"}.get(lang, "")))

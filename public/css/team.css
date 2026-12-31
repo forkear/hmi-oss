@@ -477,6 +477,9 @@ body.team-open .app { visibility: hidden; }
 .tv-inline { display: flex; gap: 8px; align-items: stretch; }
 .tv-inline > .tv-input { flex: 1; min-width: 0; }
 .tv-inline > .tv-btn { flex: none; }
+.tv-unsaved { display: grid; gap: 10px; margin-bottom: 14px; }
+.tv-unsaved > * { margin: 0; }
+.tv-unsaved .tv-hint { overflow-wrap: anywhere; }
 /* pausar / reanudar la cola */
 .tv-queuebar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; }
 .tv-queuebar .tv-hint { flex: 1; min-width: 120px; font: 12px var(--mono); }
@@ -1556,6 +1559,8 @@ button.tv-use__bar:hover .tv-hbar__name { color: var(--cyan); }
 .tm-probe { position: absolute; visibility: hidden; white-space: pre; pointer-events: none; display: inline-block; }
 .tm-rows .bold { font-weight: 700; } .tm-rows .dim { opacity: 0.65; } .tm-rows .ital { font-style: italic; } .tm-rows .under { text-decoration: underline; } .tm-rows .strike { text-decoration: line-through; }
 .tm-rows .wide { display: inline-block; width: 2ch; overflow: hidden; vertical-align: bottom; }
+.tm-rows .cell { display: inline-block; width: 1ch; height: 1.35em; padding: 0; vertical-align: bottom; text-align: center; white-space: pre; }
+.tm-rows > div { contain: layout style; }
 .tm-rows .f0 { color: #5b6479; } .tm-rows .f1 { color: #ff6b7d; } .tm-rows .f2 { color: #4fdc8b; } .tm-rows .f3 { color: #f0c95a; } .tm-rows .f4 { color: #6ea8ff; } .tm-rows .f5 { color: #e07bf0; } .tm-rows .f6 { color: #45d6e8; } .tm-rows .f7 { color: #d7deee; }
 .tm-rows .f8 { color: #7f8aa3; } .tm-rows .f9 { color: #ff8f9c; } .tm-rows .f10 { color: #7df0ab; } .tm-rows .f11 { color: #ffe08a; } .tm-rows .f12 { color: #97c1ff; } .tm-rows .f13 { color: #f0a5fa; } .tm-rows .f14 { color: #83ebf7; } .tm-rows .f15 { color: #fff; }
 .tm-rows .b0 { background: #05070d; } .tm-rows .b1 { background: #a32a3b; } .tm-rows .b2 { background: #1d7a48; } .tm-rows .b3 { background: #8a6a12; } .tm-rows .b4 { background: #2a56a8; } .tm-rows .b5 { background: #86329a; } .tm-rows .b6 { background: #17798a; } .tm-rows .b7 { background: #aab3c7; }

@@ -83,7 +83,9 @@ class Screen {
     this.el.setAttribute("role", "textbox");
     this.el.setAttribute("aria-multiline", "true");
     this.el.setAttribute("aria-label", T("Pantalla del programa"));
-    this.el.append(this.rows, this.probe);
+    this.gauge = this.probe.cloneNode();                     // mide símbolos sueltos: ver fits()
+    this.sizes = new Map();
+    this.el.append(this.rows, this.probe, this.gauge);
     this.term.onData((d) => { if (!this.replaying) this.send(d); });              // lo que el programa pregunta de la terminal (dónde está el cursor…)
     this.el.addEventListener("keydown", (e) => this.key(e));
     this.el.addEventListener("paste", (e) => { e.preventDefault(); this.type(e.clipboardData.getData("text").replace(/\r?\n/g, "\r")); });
@@ -125,7 +127,7 @@ class Screen {
   /** La letra elegida; si el programa pide un ancho (`least` columnas) y no entra, la achica lo justo. Al girar el teléfono se acomoda sola. */
   size(px = this.px) {
     this.px = px;
-    const set = (n) => { const v = `${n}px`; if (this.el.style.fontSize !== v) this.el.style.fontSize = v; };
+    const set = (n) => { const v = `${n}px`; if (this.el.style.fontSize !== v) { this.el.style.fontSize = v; this.sizes.clear(); this.all = true; this.later(); } };
     const was = parseFloat(this.el.style.fontSize) || px, box = this.probe.getBoundingClientRect(), css = getComputedStyle(this.el);
     if (!this.least || !box.width) return set(px);
     const room = this.el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), each = box.width / 50 / was;
@@ -136,6 +138,7 @@ class Screen {
     if (this.px) this.size();
     const box = this.probe.getBoundingClientRect();
     if (!box.width || !this.el.clientHeight) return;
+    if (this.stale) this.later();
     const css = getComputedStyle(this.el), cols = Math.max(20, Math.min(300, Math.floor((this.el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)) / (box.width / 50)))),
       rows = Math.max(5, Math.min(120, Math.floor((this.el.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom)) / box.height)));
     if (cols === this.term.cols && rows === this.term.rows) return;
@@ -155,26 +158,42 @@ class Screen {
 
   write(text) { this.term.write(text, () => this.later()); }
 
+  /** Un dibujo por cuadro de la pantalla, como una terminal de verdad. Si el programa avisa que está a mitad de un cuadro, se lo espera (poco). */
   later() {
     if (this.waiting) return;
-    this.waiting = setTimeout(() => { this.waiting = 0; this.draw(); }, 40);
+    const since = performance.now();
+    const go = () => {
+      if (this.term.modes.synchronizedOutputMode && performance.now() - since < 120) { this.waiting = requestAnimationFrame(go); return; }
+      this.waiting = 0;
+      this.draw();
+    };
+    this.waiting = requestAnimationFrame(go);
   }
 
-  /** Redibuja lo que pudo cambiar: los renglones que ya subieron no cambian más. Una marca dice cuántos se descartaron de arriba. */
+  /** Redibuja lo que cambió: los renglones que ya subieron no cambian más (una marca dice cuántos se descartaron de arriba), y de los
+      que están a la vista solo se rehacen los que quedaron distintos. */
   draw() {
-    const b = this.term.buffer.active, gone = this.mark && this.mark.line >= 0 ? this.markAt - this.mark.line : -1;
+    this.stale = !this.el.isConnected;                        // está en otra sección: se dibuja al volver
+    if (this.stale) return;
+    const b = this.term.buffer.active, gone = b.type === "alternate" ? 0 : this.mark && this.mark.line >= 0 ? this.markAt - this.mark.line : -1;
     if (this.all || this.kind !== b.type || gone < 0 || b.baseY < this.base - gone) { this.rows.replaceChildren(); this.from = 0; }
     else {
       for (let i = 0; i < gone && this.rows.firstChild; i++) this.rows.firstChild.remove();
       this.from = Math.max(0, Math.min(this.base - gone, this.rows.childElementCount));
     }
-    while (this.rows.childElementCount > this.from) this.rows.lastChild.remove();
     let last = b.length - 1;
     const cursor = b.baseY + b.cursorY;
     while (last > cursor && !this.whole && !b.getLine(last)?.translateToString(true)) last--;      // los renglones vacíos de abajo no ocupan lugar
+    while (this.rows.childElementCount > last + 1) this.rows.lastChild.remove();
+    let row = this.rows.children[this.from] || null;
     const out = document.createDocumentFragment();
-    for (let y = this.from; y <= last; y++) out.append(this.line(b.getLine(y), y === cursor ? b.cursorX : -1));
-    this.rows.append(out);
+    for (let y = this.from; y <= last; y++) {
+      const runs = this.runs(b.getLine(y), y === cursor ? b.cursorX : -1), sign = runs.map((r) => r.key + r.text).join("\n"), next = row?.nextElementSibling || null;
+      if (!row) out.append(this.line(runs, sign));
+      else if (row.sign !== sign) row.replaceWith(this.line(runs, sign));
+      row = next;
+    }
+    if (out.firstChild) this.rows.append(out);
     this.kind = b.type;
     this.el.classList.toggle("is-alt", b.type === "alternate");
     this.base = b.baseY;
@@ -185,23 +204,48 @@ class Screen {
     if (this.stick) this.el.scrollTop = this.el.scrollHeight;
   }
 
-  line(line, cursor) {
-    const row = document.createElement("div");
-    if (!line) return row;
-    let run = null, key = "", text = "";
-    const flush = () => { if (run && text) { run.textContent = text; row.append(run); } run = null; text = ""; };
-    let end = line.length;
-    const blank = (x) => { const c = line.getCell(x); return !c || (!c.getChars().trim() && c.isBgDefault() && !c.isInverse()); };
-    while (end > 0 && end - 1 !== cursor && blank(end - 1)) end--;
-    for (let x = 0; x < end; x++) {
-      const c = line.getCell(x);
-      if (!c.getWidth()) continue;
-      const wide = c.getWidth() > 1, at = x === cursor;
-      const k = `${c.getFgColorMode()}.${c.getFgColor()}.${c.getBgColorMode()}.${c.getBgColor()}.${c.isBold()}.${c.isDim()}.${c.isItalic()}.${c.isUnderline()}.${c.isInverse()}.${c.isStrikethrough()}${wide || at ? `.${x}` : ""}`;
-      if (k !== key || !run) { flush(); key = k; run = this.span(c, wide, at); }
-      text += c.isInvisible() ? " " : c.getChars() || " ";
+  /** Si ese símbolo mide justo una celda. Los que la letra no trae salen de otra, con otro ancho, y correrían todo el renglón. */
+  fits(ch) {
+    if (ch.length === 1 && ch < "\u0250") return true;
+    let ok = this.sizes.get(ch);
+    if (ok === undefined) {
+      this.gauge.textContent = ch.repeat(20);
+      const each = this.probe.getBoundingClientRect().width / 50;
+      if (!each) return false;
+      this.sizes.set(ch, ok = Math.abs(this.gauge.getBoundingClientRect().width / 20 - each) < 0.02);
     }
-    flush();
+    return ok;
+  }
+
+  /** Un renglón en tramos del mismo aspecto: [{key, text, make}]. Lo que no mide una celda justa va solo, en la suya. */
+  runs(line, cursor) {
+    const out = [];
+    if (!line) return out;
+    const cell = this.cell ??= line.getCell(0);
+    let end = line.length;
+    const blank = (x) => { const c = line.getCell(x, cell); return !c || (!c.getChars().trim() && c.isBgDefault() && !c.isInverse()); };
+    while (end > 0 && end - 1 !== cursor && blank(end - 1)) end--;
+    let run = null;
+    for (let x = 0; x < end; x++) {
+      const c = line.getCell(x, cell);
+      if (!c.getWidth()) continue;
+      const text = c.isInvisible() ? " " : c.getChars() || " ", wide = c.getWidth() > 1, at = x === cursor, alone = !wide && !this.fits(text);
+      const key = `${c.getFgColorMode()}.${c.getFgColor()}.${c.getBgColorMode()}.${c.getBgColor()}.${c.isBold()}.${c.isDim()}.${c.isItalic()}.${c.isUnderline()}.${c.isInverse()}.${c.isStrikethrough()}${wide || at || alone ? `.${x}${at ? "c" : ""}` : ""}`;
+      if (run?.key === key) run.text += text;
+      else out.push(run = { key, text, x, wide, at, alone, line });
+    }
+    return out;
+  }
+
+  line(runs, sign) {
+    const row = document.createElement("div");
+    row.sign = sign;
+    for (const r of runs) {
+      const el = this.span(r.line.getCell(r.x, this.cell), r.wide, r.at);
+      if (r.alone) el.classList.add("cell");
+      el.textContent = r.text;
+      row.append(el);
+    }
     if (!row.firstChild) row.textContent = " ";
     return row;
   }

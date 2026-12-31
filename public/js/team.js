@@ -969,6 +969,20 @@ export class TeamView {
     else this.push({ kind: "project", id: p.slug });
   }
 
+  /** Lo que alguien cambió a mano (en la terminal, con OpenCode…) y todavía no está en el historial. */
+  unsaved(slug, p, st) {
+    const files = p.git?.dirty || [];
+    if (!files.length || p.archived) return null;
+    if (st.working) return h("p.tv-hint", T("Hay un agente trabajando: lo que está cambiando aparece acá cuando termina."));
+    const saving = this.prjBusy === "save";
+    return h("div.tv-card.tv-unsaved",
+      h("p", h("b", T("Sin guardar"))),
+      h("p.tv-hint", `${files.slice(0, 4).join(", ")}${files.length > 4 ? T` y ${files.length - 4} más` : ""}`),
+      h("div.tv-actions",
+        can("team_project_action") ? this.btn(saving ? T("Mirando qué cambió…") : T("Guardar cambios"), "tv-btn--primary", () => { this.prjBusy = "save"; this.d.send({ type: "team_project_action", slug, action: "save" }); this.render(); }, { needs: "team_project_action", disabled: !!this.prjBusy }) : null,
+        this.btn(T("Ver qué cambió"), "", () => { this.diffs.delete(`${slug}:ahora`); this.push({ kind: "diff", id: slug, hash: "ahora" }); })));
+  }
+
   // ------------------------------------------------------------ Proyectos
   projectTasks(slug) {
     const hist = new Set([...((this.projects.get(slug) || {}).history || []), ...(((this.data?.projects || []).find((p) => p.slug === slug) || {}).history || [])]
@@ -1251,7 +1265,7 @@ export class TeamView {
     const mine = this.projectTasks(s.id);
     const st = this.projectStats(s.id);
     const seg = h("div.tv-seg.tv-seg--fit", { role: "tablist" }, [["tasks", "tasks", T("Tareas"), mine.length], ["notes", "note", T("Notas")], ["code", "code", T("Código")],
-      ["history", "clock", T("Historial")], ["usage", "bars", T("Consumo")], ["settings", "sliders", T("Ajustes")]]
+      ["history", "clock", T("Historial"), st.working || p.archived ? 0 : p.git?.dirty?.length], ["usage", "bars", T("Consumo")], ["settings", "sliders", T("Ajustes")]]
       .filter(([id]) => id !== "settings" || can("team_project_action"))
       .map(([id, icon, label, n]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.projectTab.set(s.id, id); this.renderTab(); } } },
         h("span.tv-seg__i", { "aria-hidden": "true", html: svg(icon) }), h("span", label), n ? h("small", String(n)) : null)));
@@ -1271,15 +1285,15 @@ export class TeamView {
     } else if (tab === "settings") {
       content = this.projectSettings(s.id, p);
     } else {
-      content = !this.projects.has(s.id) ? skeleton("items", 6) : h("div.tv-list", (p.history || []).map((c) => {
+      content = !this.projects.has(s.id) ? skeleton("items", 6) : [this.unsaved(s.id, p, st), h("div.tv-list", (p.history || []).map((c) => {
         // "t_7ce5f465: Documentar decisiones (dev, hecha)" → título limpio; quién y el código del cambio, abajo
-        const m = c.subject.match(/^(?:t_[0-9a-f]+:\s*)?(.*?)(?:\s*\(([\w-]+), [^)]*\))?$/) || [];
-        const who = m[2] ? display(this.person(m[2]) || { id: m[2] }) : "";
+        const m = c.by ? [] : c.subject.match(/^(?:t_[0-9a-f]+:\s*)?(.*?)(?:\s*\(([\w-]+), [^)]*\))?$/) || [];
+        const who = m[2] ? display(this.person(m[2]) || { id: m[2] }) : c.by || "";
         return h("button.tv-row.tv-row--commit", { type: "button", on: { click: () => this.push({ kind: "diff", id: s.id, hash: c.hash }) } },
           h("span.tv-row__main", h("span.tv-row__title", m[1] || c.subject),
             h("span.tv-row__meta", [who, ago(c.ts)].filter(Boolean).join(" · "), " · ", h("code.tv-hash", c.hash))),
           h("span.tv-chev", { html: svg("chev") }));
-      }));
+      }))];
     }
     return {
       title: p.name, sub: `${p.imported ? T("Importado") : projectKinds().find(([id]) => id === p.kind)?.[1] || T("Proyecto")}${p.archived ? T(" · archivado") : ""}`,
@@ -1681,7 +1695,7 @@ export class TeamView {
     });
     const isStatic = this.projects.get(s.id)?.preview?.kind === "static";
     return {
-      title: T("Qué cambió"), sub: `${d.hash} · ${ago(d.ts)}`,
+      title: T("Qué cambió"), sub: d.hash === "ahora" ? T("todavía sin guardar") : `${d.hash} · ${ago(d.ts)}`,
       body: [
         h("h1.tv-h1", d.subject),
         d.body ? h("p.tv-hint", d.body) : null,
@@ -1689,7 +1703,7 @@ export class TeamView {
           h("span.tv-file__size", f.add == null ? T("binario") : h("span", h("b.tv-plus", `+${f.add}`), " ", h("b.tv-minus", `−${f.del}`)))))),
         h("div.tv-actions",
           task ? this.btn(T("Ver la tarea"), "", () => this.push({ kind: "task", id: task })) : null,
-          isStatic ? this.btn(h("span", { html: T`${svg("eye")} Ver esta versión` }), "tv-btn--primary", () => this.push({ kind: "preview", id: s.id, version: d.hash })) : null),
+          isStatic && d.hash !== "ahora" ? this.btn(h("span", { html: T`${svg("eye")} Ver esta versión` }), "tv-btn--primary", () => this.push({ kind: "preview", id: s.id, version: d.hash })) : null),
         h("pre.tv-code.tv-diff", h("code", lines)),
         d.truncated ? h("p.tv-hint", T("El cambio es muy grande: se muestra el principio.")) : null,
       ],

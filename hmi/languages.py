@@ -22,7 +22,7 @@ from .i18n import T
 log = logging.getLogger("hmi.languages")
 
 # id: (nombre, lo que hay en la imagen)
-BUILT_IN = {"c": "C", "cpp": "C++", "python": "Python", "node": "JavaScript (Node)", "bash": "Bash", "php": "PHP", "ruby": "Ruby", "perl": "Perl", "lua": "Lua"}
+BUILT_IN = {"c": "C", "cpp": "C++", "python": "Python", "typescript": "TypeScript", "node": "JavaScript (Node)", "bash": "Bash", "php": "PHP", "ruby": "Ruby", "perl": "Perl", "lua": "Lua"}
 
 _GO = "https://go.dev/dl/go1.27.5.linux-{}.tar.gz"
 _RUST = "https://static.rust-lang.org/dist/2026-12-24/{}-1.101.0-{}-unknown-linux-gnu.tar.xz"
@@ -48,7 +48,7 @@ EXTRA = {
         "aarch64": [(_NET.format("arm64"), "3b0d8c79e3d1344218bc998a5e6bef2024a6d033826d246911a23d810097af69")]}},
 }
 NAMES = {**BUILT_IN, **{k: v["label"] for k, v in EXTRA.items()}}
-ALIASES = {"c++": "cpp", "cxx": "cpp", "py": "python", "python3": "python", "javascript": "node", "js": "node", "nodejs": "node", "sh": "bash", "shell": "bash",
+ALIASES = {"c++": "cpp", "cxx": "cpp", "py": "python", "python3": "python", "javascript": "node", "js": "node", "nodejs": "node", "ts": "typescript", "sh": "bash", "shell": "bash",
            "golang": "go", "rs": "rust", "rb": "ruby", "c#": "csharp", "cs": "csharp", ".net": "csharp", "dotnet": "csharp", "net": "csharp"}
 MOUNT = "/opt/lang"                   # el PATH de la imagen ya incluye sus bin/
 TIMEOUT = 1800
