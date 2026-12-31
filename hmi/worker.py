@@ -130,6 +130,20 @@ def busy_workspaces(exclude: str) -> set[str]:
     return out | {j.workspace for j in jobs.values() if j.task != exclude and j.workspace}
 
 
+def working_in(base: Path) -> list[str]:
+    """Los agentes que están trabajando ahora en esa carpeta."""
+    base, con, rows = base.resolve(), _kanban(), []
+    if con is not None:
+        try:
+            rows = con.execute("SELECT assignee, workspace_path FROM tasks WHERE status IN ('running', 'claimed')").fetchall()
+        except sqlite3.Error:
+            pass
+        finally:
+            con.close()
+    out = {r["assignee"] for r in rows if r["workspace_path"] and Path(r["workspace_path"]).resolve() == base}
+    return sorted(out | {j.agent for j in list(jobs.values()) if j.workspace and Path(j.workspace) == base})
+
+
 def open_branch(base: Path, task_id: str, resume: bool = False) -> Path:
     """`resume`: sigue la rama del intento anterior, si quedó."""
     from . import projects

@@ -1,4 +1,5 @@
 """Con qué programa cada agente: la elección, el adaptador de Syndicoder y el cambio al de siempre cuando no puede."""
+import asyncio
 import json
 import time
 
@@ -201,3 +202,41 @@ def test_opencode_by_hand_hides_keys_from_who_does_not_manage_them(servers, monk
     cfg = json.loads((settings.sandbox_state / "opencode-chat" / "beto.json").read_text())
     assert list(cfg["provider"]) == ["libre"] and "model" not in cfg and "auth.json" not in " ".join(mounts)
     assert str(sandbox.opencode_data_dir()) + ":" not in " ".join(mounts)          # sus charlas no se mezclan con las de los agentes
+
+
+def test_not_on_top_of_an_agent_that_is_working(servers, monkeypatch):
+    """Con un agente trabajando en el proyecto no se abre un chat encima, salvo que la persona insista."""
+    from hmi import projects, terminal, worker
+    ran, told = [], []
+
+    class Client:
+        user, role = "ana", "dueno"
+
+        async def send(self, m):
+            told.append(m)
+    s = terminal.Session("p", "ana")
+    monkeypatch.setattr(terminal.Session, "alive", True)
+
+    async def run(self, c):
+        ran.append(c)
+
+    async def write(self, d):
+        ran.append(d)
+    monkeypatch.setattr(terminal.Session, "run", run)
+    monkeypatch.setattr(terminal.Session, "write", write)
+    monkeypatch.setitem(terminal.sessions, ("p", "ana"), s)
+    monkeypatch.setattr(projects, "exists", lambda x: True)
+    monkeypatch.setattr(projects, "path_of", lambda x: servers)
+    monkeypatch.setattr(worker, "_kanban", lambda: None)
+    monkeypatch.setitem(worker.jobs, "t1", worker.Job(task="t1", agent="atlas", node="", workspace=str(servers.resolve())))
+    go = lambda kind, **m: asyncio.run(terminal.handle(Client(), kind, {"slug": "p", **m}))        # noqa: E731
+    go("term_run", command="opencode")
+    go("term_in", data="syn-coder\r")
+    assert ran == [] and [m["who"] for m in told] == [["atlas"], ["atlas"]]
+    go("term_run", command="opencode", anyway=True)
+    go("term_run", command="pytest -q")
+    go("term_in", data="ls\r")
+    assert ran == ["opencode", "pytest -q", "ls\r"]
+    worker.jobs.pop("t1")
+    go("term_run", command="syn-coder")
+    assert ran[-1] == "syn-coder" and len(told) == 2

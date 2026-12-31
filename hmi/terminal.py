@@ -458,6 +458,24 @@ async def reap() -> None:
             await s.close()
 
 
+def _chat(line: str) -> str:
+    """Si ese renglón abre una herramienta de programar, cuál (su comando)."""
+    from . import coders
+    first = (line.split() or [""])[0]
+    return first if first in {c.command for c in coders.listing() if c.command} else ""
+
+
+async def _someone_working(client, slug: str, line: str) -> bool:
+    """Un agente está trabajando en el proyecto: no se abre otro programador encima, salvo que la persona insista."""
+    from . import worker
+    if not (command := _chat(line)):
+        return False
+    who = await asyncio.to_thread(worker.working_in, projects.path_of(slug))
+    if who:
+        await client.send({"type": "term_busy", "slug": slug, "who": who, "command": command})
+    return bool(who)
+
+
 async def handle(client, kind: str, msg: dict) -> None:
     slug = str(msg.get("slug") or "")[:60]
     try:
@@ -477,10 +495,14 @@ async def handle(client, kind: str, msg: dict) -> None:
             data = str(msg.get("data") or "")[:8000]
             if data == "\x03" and s.running:
                 asyncio.create_task(s.interrupt())
+            elif len(data) > 1 and data.endswith("\r") and s.free and not s.running and await _someone_working(client, slug, data):
+                pass
             else:
                 await s.write(data)
         elif kind == "term_run":
-            await s.run(str(msg.get("command") or ""))
+            command = str(msg.get("command") or "")
+            if not s.free or msg.get("anyway") is True or not await _someone_working(client, slug, command):
+                await s.run(command)
         elif kind == "term_stop":
             await s.interrupt()
         elif kind == "term_size":
