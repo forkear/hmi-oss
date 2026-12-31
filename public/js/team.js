@@ -347,6 +347,7 @@ export class TeamView {
     }
     this.d.send({ type: "team", have: this.data?.sig || "" });
     this.d.send({ type: "opencode" });
+    this._again();
     if (can("term_list")) this.d.send({ type: "term_list" });
     if (this.tab === "settings") {                       // lo de cada pantalla, al día
       this.mainAsk = this.spreadAsk = false;
@@ -414,8 +415,12 @@ export class TeamView {
     if (this.screen.kind === "terminal") this._closeTerm();
     this._leaveTask();
     this.stack.pop();
+    this._again();
     this.render();
   }
+
+  /** De vuelta en un proyecto: en la terminal pudo cambiar algo. */
+  _again() { if (this.screen.kind === "project") this.d.send({ type: "team_project_detail", slug: this.screen.id }); }
 
   get screen() { return this.stack[this.stack.length - 1] || { kind: this.tab }; }
   _key() { const s = this.screen; return `${s.kind}:${s.id || (s.kind === "settings" ? `${this.page}${this.page === "main" ? this.mainTab || "" : ""}` : "")}`; }
@@ -972,11 +977,10 @@ export class TeamView {
   /** Lo que alguien cambió a mano (en la terminal, con OpenCode…) y todavía no está en el historial. */
   unsaved(slug, p, st) {
     const files = p.git?.dirty || [];
-    if (!files.length || p.archived) return null;
-    if (st.working) return h("p.tv-hint", T("Hay un agente trabajando: lo que está cambiando aparece acá cuando termina."));
+    if (!files.length || p.archived || st.working) return null;             // con un agente trabajando, lo suelto es de él
     const saving = this.prjBusy === "save";
     return h("div.tv-card.tv-unsaved",
-      h("p", h("b", T("Sin guardar"))),
+      h("p", h("b", T("Hay cambios sin guardar"))),
       h("p.tv-hint", `${files.slice(0, 4).join(", ")}${files.length > 4 ? T` y ${files.length - 4} más` : ""}`),
       h("div.tv-actions",
         can("team_project_action") ? this.btn(saving ? T("Mirando qué cambió…") : T("Guardar cambios"), "tv-btn--primary", () => { this.prjBusy = "save"; this.d.send({ type: "team_project_action", slug, action: "save" }); this.render(); }, { needs: "team_project_action", disabled: !!this.prjBusy }) : null,
@@ -1265,7 +1269,7 @@ export class TeamView {
     const mine = this.projectTasks(s.id);
     const st = this.projectStats(s.id);
     const seg = h("div.tv-seg.tv-seg--fit", { role: "tablist" }, [["tasks", "tasks", T("Tareas"), mine.length], ["notes", "note", T("Notas")], ["code", "code", T("Código")],
-      ["history", "clock", T("Historial"), st.working || p.archived ? 0 : p.git?.dirty?.length], ["usage", "bars", T("Consumo")], ["settings", "sliders", T("Ajustes")]]
+      ["history", "clock", T("Historial")], ["usage", "bars", T("Consumo")], ["settings", "sliders", T("Ajustes")]]
       .filter(([id]) => id !== "settings" || can("team_project_action"))
       .map(([id, icon, label, n]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id), on: { click: () => { this.projectTab.set(s.id, id); this.renderTab(); } } },
         h("span.tv-seg__i", { "aria-hidden": "true", html: svg(icon) }), h("span", label), n ? h("small", String(n)) : null)));
@@ -1285,7 +1289,7 @@ export class TeamView {
     } else if (tab === "settings") {
       content = this.projectSettings(s.id, p);
     } else {
-      content = !this.projects.has(s.id) ? skeleton("items", 6) : [this.unsaved(s.id, p, st), h("div.tv-list", (p.history || []).map((c) => {
+      content = !this.projects.has(s.id) ? skeleton("items", 6) : h("div.tv-list", (p.history || []).map((c) => {
         // "t_7ce5f465: Documentar decisiones (dev, hecha)" → título limpio; quién y el código del cambio, abajo
         const m = c.by ? [] : c.subject.match(/^(?:t_[0-9a-f]+:\s*)?(.*?)(?:\s*\(([\w-]+), [^)]*\))?$/) || [];
         const who = m[2] ? display(this.person(m[2]) || { id: m[2] }) : c.by || "";
@@ -1293,13 +1297,14 @@ export class TeamView {
           h("span.tv-row__main", h("span.tv-row__title", m[1] || c.subject),
             h("span.tv-row__meta", [who, ago(c.ts)].filter(Boolean).join(" · "), " · ", h("code.tv-hash", c.hash))),
           h("span.tv-chev", { html: svg("chev") }));
-      }))];
+      }));
     }
     return {
       title: p.name, sub: `${p.imported ? T("Importado") : projectKinds().find(([id]) => id === p.kind)?.[1] || T("Proyecto")}${p.archived ? T(" · archivado") : ""}`,
       action: h("div.tv-head__two", p.archived ? null : this.toolsButton(s), can("team_project_action") && !this.drafts.has(`name:${s.id}`) ? h("button.tv-icon", { type: "button", "aria-label": T("Cambiar el nombre"), title: T("Cambiar el nombre"), html: svg("pencil"),
         on: { click: () => { this.drafts.set(`name:${s.id}`, p.name); this.render(); this.body.scrollTo({ top: 0 }); const i = this.body.querySelector(".pj-name input"); i?.focus(); i?.select(); } } }) : null),
       body: [
+        this.unsaved(s.id, p, st),
         p.archived ? null : this.openTools(s.id),
         p.archived ? null : this.toolsMenu(s),
         this.renameBox(s.id, p),

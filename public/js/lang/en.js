@@ -2945,10 +2945,9 @@ export default {
   "Sin uno no puedo contestar. Conectá el de una máquina con placa de video, o un servicio de internet: el primero que sirva queda puesto solo.": "Without one I can’t answer. Connect one from a machine with a graphics card, or an internet service: the first one that works is set up automatically.",
   "Sin uno no puedo contestar. Lo conecta quien administra esta HMI.": "Without one I can’t answer. Whoever manages this HMI has to connect it.",
   "Ya está en el disco. Lo cargo en la placa de video.": "It’s on the disk. Loading it into the graphics card.",
- "Hay un agente trabajando: lo que está cambiando aparece acá cuando termina.": "An agent is working: what it is changing shows up here when it finishes.",
  "Mirando qué cambió…": "Looking at what changed…",
  "Guardar cambios": "Save changes",
  "Ver qué cambió": "See what changed",
- "Sin guardar": "Unsaved",
+ "Hay cambios sin guardar": "There are unsaved changes",
  "todavía sin guardar": "not saved yet"
 };
