@@ -24,53 +24,61 @@ export function installProjects(TeamView, k) {
   P.vProjects = function () {
     if (!this.data) return { title: T("Proyectos"), body: skeleton("tabs", 1, "cards", 5) };
     const all = this.data.projects || [], archived = all.filter((p) => p.archived), active = all.filter((p) => !p.archived);
-    const tabs = [["active", T`Activos ${active.length}`], can("casa") ? ["inuse", T("En uso")] : null, ["archived", T`Archivados${archived.length ? ` ${archived.length}` : ""}`]].filter(Boolean);
-    if (can("import_clone")) tabs.push(["import", T("Importar")]);
+    const canImport = can("import_clone"), casa = this._cs();
     let tab = this.projTab || "active";
-    if (!tabs.some(([id]) => id === tab)) tab = "active";
-    const seg = h("div.tv-seg", { role: "tablist" }, tabs.map(([id, label]) => h("button", { type: "button", role: "tab", "aria-selected": String(tab === id),
-      on: { click: () => { this.projTab = id; this.projFind = ""; this.renderTab(); } } }, label)));
-    const head = { title: T("Proyectos"), sub: all.length ? T`${all.length} en ~/equipo/proyectos` : null };
+    if (!["active", "archived", can("casa") ? "inuse" : "", canImport ? "import" : ""].includes(tab)) tab = "active";
+    const pick = (id) => () => { this.projTab = id; this.render(); };
+    const head = { title: T("Proyectos") };
     if (tab !== "inuse") this._csTabAt = null;                    // al volver, se pregunta de nuevo
-    if (tab === "inuse") return { ...head, body: [seg, ...this.inUseTab()] };
-    if (tab === "import") return { ...head, body: [seg, ...this.importStart()], action: this.helpBtn("equipo", "7-importar-un-proyecto-que-ya-existe") };
+    if (tab === "import") return { ...head, title: T("Importar un proyecto"), body: [h("button.tv-link.pj-back", { type: "button", on: { click: pick("active") } }, h("span", { html: svg("back") }), T("Proyectos")), ...this.importStart()], action: this.helpBtn("equipo", "7-importar-un-proyecto-que-ya-existe") };
+    if (tab === "inuse" && this._csTabAt !== tab) { this._csTabAt = tab; this._cs(true); }
+    const app = (p) => { const a = this._csApp(p.slug); return a?.versions.length ? a : null; };
 
     const stats = new Map(all.map((p) => [p.slug, { ...this.projectStats(p.slug), wait: this.projectTasks(p.slug).filter(needsYou).length }]));
     const rank = (p) => { const s = stats.get(p.slug); return s.wait ? 0 : s.working ? 1 : 2; };
     const byMove = (list) => [...list].sort((a, b) => rank(a) - rank(b) || (b.updated || 0) - (a.updated || 0));
     const row = (p) => {
       const st = stats.get(p.slug);
-      const meta = [st.active ? `${st.active} ${st.active === 1 ? T("activa") : T("activas")}` : null, `${st.done} ${st.done === 1 ? T("hecha") : T("hechas")}`, ago(p.updated)].filter(Boolean).join(" · ");
+      const a = app(p), up = a && a.state !== "apagada";
+      const meta = [st.active ? `${st.active} ${st.active === 1 ? T("activa") : T("activas")}` : null, st.done ? `${st.done} ${st.done === 1 ? T("hecha") : T("hechas")}` : null, ago(p.updated)].filter(Boolean).join(" · ");
       return h(`div.tv-prj${st.working ? ".is-working" : ""}`,
-        h("button.tv-prj__tap", { type: "button", on: { click: () => this.push({ kind: "project", id: p.slug }) } },
+        h("button.tv-prj__tap", { type: "button", on: { click: () => { this.projectTab.delete(p.slug); this.push({ kind: "project", id: p.slug }); } } },
           h("span.tv-prj__top", h("span.tv-prj__name", p.name),
+            p.remote ? h("span.tv-prj__git", { title: T("Tiene repositorio remoto"), html: svg("upload") }) : null),
+          p.description ? h("span.tv-prj__desc", p.description) : null,
+          h("span.tv-prj__meta",
             st.wait ? h("span.tv-chip.tv-chip--wait", st.wait === 1 ? T("1 espera tu decisión") : T`${st.wait} esperan tu decisión`)
               : st.working ? h("span.tv-chip.tv-chip--run", T("trabajando"))
               : p.finished ? h("span.tv-chip.tv-chip--done", T("terminado")) : null,
-            p.archived && this.projFind ? h("span.tv-chip", T("archivado")) : null,
-            p.remote ? h("span.tv-prj__git", { title: T("Tiene repositorio remoto"), html: svg("upload") }) : null),
-          p.description ? h("span.tv-prj__desc", p.description) : null,
-          h("span.tv-prj__meta", meta)));
+            a ? h(`span.tv-prj__use${up ? "" : ".is-off"}`, up ? T("En uso") : T("En uso, apagada")) : null, h("span", meta))),
+        a ? this.btn(up ? T("Abrir") : T("Prender"), "tv-btn--sm.tv-prj__open", () => (up ? this._csOpen(p.slug) : this._csDo(p.slug, "on")), { "aria-label": up ? T`Abrir ${p.name}` : T`Prender ${p.name}`, disabled: !!a.job?.step, ...(up ? {} : { needs: "casa_do" }) }) : null);
     };
-    // el buscador filtra mientras se escribe, sin redibujar la pantalla; busca también en los archivados
-    const list = h("div");
+    // el buscador filtra mientras se escribe, sin redibujar la pantalla. Vale para todos los filtros, y cada uno dice cuántos encontró
+    const list = h("div"), chips = h("div.tv-filter.prj-filter", { role: "group", "aria-label": T("Qué proyectos ver") });
     const ideas = tab === "active" ? this.ideasLink() : null;
+    const groups = { active, inuse: all.filter(app), archived };
     const fill = () => {
       const words = this._fold(this.projFind || "").split(/\s+/).filter(Boolean);
-      const found = byMove(words.length ? all.filter((p) => { const t = this._fold(`${p.name} ${p.slug} ${p.description || ""}`); return words.every((w) => t.includes(w)); }) : tab === "archived" ? archived : active);
+      const hit = (p) => { const t = this._fold(`${p.name} ${p.slug} ${p.description || ""}`); return words.every((w) => t.includes(w)); };
+      const found = Object.fromEntries(Object.entries(groups).map(([id, ps]) => [id, byMove(ps.filter(hit))])), here = found[tab];
       const named = (p) => this._fold(p.name).includes(words[0] || "");
-      if (words.length) found.sort((x, y) => named(y) - named(x));                 // primero los que lo tienen en el nombre
+      if (words.length) here.sort((x, y) => named(y) - named(x));                 // primero los que lo tienen en el nombre
+      chips.replaceChildren(...[["active", T("Todos")], can("casa") ? ["inuse", T("En uso")] : null, archived.length || tab === "archived" ? ["archived", T("Archivados")] : null].filter(Boolean)
+        .map(([id, label]) => h("button.tv-fchip", { type: "button", "aria-pressed": String(tab === id), on: { click: pick(id) } }, label, h("b", id === "inuse" && !casa ? "" : String(found[id].length)))));
       if (ideas) ideas.hidden = !!words.length;
-      list.replaceChildren(found.length ? h("div.tv-list.tv-prjs", found.map(row))
-        : this.empty(words.length ? T`Ningún proyecto coincide con «${this.projFind.trim()}».` : tab === "archived" ? T("No hay proyectos archivados. Se archivan desde Ajustes de cada proyecto.") : T("Todos los proyectos están archivados.")));
+      const other = words.length ? ["active", "inuse", "archived"].find((id) => id !== tab && found[id].length) : null;
+      list.replaceChildren(here.length ? h("div.tv-list.tv-prjs", here.map(row))
+        : words.length ? this.empty(T`Ningún proyecto coincide con «${this.projFind.trim()}».`, other ? this.btn(other === "archived" ? T("Ver en Archivados") : T("Ver en Todos"), "tv-btn--sm", pick(other === "inuse" ? "active" : other)) : null)
+          : tab === "inuse" ? "" : this.empty(tab === "archived" ? T("No hay proyectos archivados. Se archivan desde Ajustes de cada proyecto.") : T("Todos los proyectos están archivados.")));
     };
     const find = h("input.tv-input.tv-find", { type: "search", "data-keep": "projects", value: this.projFind || "", placeholder: T("Buscar un proyecto…"), "aria-label": T("Buscar un proyecto…"), autocomplete: "off", enterkeyhint: "search",
       on: { input: (e) => { this.projFind = e.target.value; fill(); }, keydown: (e) => { if (e.key === "Enter") e.target.blur(); } } });
     if (all.length) fill();
     return {
       ...head,
-      body: [seg, all.length ? find : null, ideas, this.meetingCard(),
-        all.length ? list : this.empty(T("Todavía no hay proyectos. Un proyecto es una carpeta con git donde trabajan todas sus tareas."))],
+      action: canImport ? h("button.tv-icon", { type: "button", "aria-label": T("Importar un proyecto que ya tenés"), title: T("Importar un proyecto que ya tenés"), html: svg("download"), on: { click: pick("import") } }) : null,
+      body: [all.length ? h("div.prj-top", find, chips) : null, tab === "inuse" ? null : ideas, this.meetingCard(),
+        all.length ? tab === "inuse" ? this.inUseTab(list) : list : this.empty(T("Todavía no hay proyectos. Un proyecto es una carpeta con git donde trabajan todas sus tareas."))],
       bar: tab === "active" ? this.btn(h("span", { html: svg("plus") }, T("Nuevo proyecto")), "tv-btn--add tv-btn--wide", () => this.newProject(), { needs: "team_project" }) : null,
     };
   };

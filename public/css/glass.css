@@ -40,7 +40,7 @@ body, .app, .tv, .page, .memview, .login, .pulse[data-view="dash"] {
 }
 .tv:not([data-root="1"]) { --veil: rgba(2, 6, 12, 0.76); }          /* adentro hay formularios y párrafos sueltos */
 .tv[data-cfg="1"] { --veil: rgba(2, 6, 12, 0.7); }
-.tv:has(> .tv-body > .pj) { --veil: rgba(2, 6, 12, 0.5); }
+.tv:has(> .tv-body > .pj-tabs) { --veil: rgba(2, 6, 12, 0.5); }
 .tv:has(.tv-chart, .org-perf) { --veil: rgba(2, 6, 12, 0.8); }          /* los gráficos se leen sin la imagen compitiendo */
 html[data-bg="nada"] :is(.tv, .memview, .login) { --veil: transparent; }
 .memview { --veil: rgba(2, 6, 12, 0.72); }
@@ -146,17 +146,8 @@ html:not([data-bg="nada"]) .stage__grid { display: none; }      /* el piso ya es
 
 /* ---------- pantallas anchas: aprovechar el lugar en las portadas y en el proyecto ---------- */
 @media (min-width: 1100px) {
-  .tv[data-root="1"]:not([data-cfg="1"]) :is(.tv-body, .tv-bar) > *, .tv:has(> .tv-body > .pj) :is(.tv-body, .tv-bar) > * { max-width: 1168px; }
+  .tv[data-root="1"]:not([data-cfg="1"]) :is(.tv-body, .tv-bar) > *, .tv:has(> .tv-body > .pj-tabs) :is(.tv-body, .tv-bar) > * { max-width: 1168px; }
   .tv-prjs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .tv .tv-body:has(> .tv-find + .mt-card), .tv .tv-body:has(> .pj + .tv-card) {
-    display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 12px; align-content: start;
-    padding-left: max(16px, calc((100% - 1168px) / 2)); padding-right: max(16px, calc((100% - 1168px) / 2));
-  }
-  .tv .tv-body:has(> .tv-find + .mt-card) > *, .tv .tv-body:has(> .pj + .tv-card) > * { grid-column: 1 / -1; width: 100%; max-width: none; min-width: 0; margin: 0; }
-  .tv .tv-body > .tv-find:has(+ .mt-card), .tv .tv-body > .pj:has(+ .tv-card) { grid-column: 1; }
-  .tv .tv-body > .tv-find + .mt-card, .tv .tv-body > .pj + .tv-card { grid-column: 2; }
-  .tv .tv-body > .pj:has(+ .iu-card + .tv-pv) { grid-row: span 2; }               /* en uso y la del taller, una sobre otra al costado */
-  .tv .tv-body > .pj + .iu-card + .tv-pv { grid-column: 2; }
   .tv-tabpanel > .tv-list:has(> .tv-chain + .tv-chain), .tv-tabpanel .tv-paged > .tv-list:has(> .tv-row + .tv-row) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; align-items: start; }
   .org-tree { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 20px; align-items: start; padding-left: 0; }
   .org-tree > .org-g { margin-top: 0; }

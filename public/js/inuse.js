@@ -166,25 +166,16 @@ export function installInUse(TeamView, k) {
       !running(a) && !cur && a.job?.error ? this.btn(T("Probar de nuevo"), "tv-btn--sm", () => this._csDo(slug, "publish"), { needs: "casa_do" }) : null);
   };
 
-  /** La pestaña de Proyectos. */
-  P.inUseTab = function () {
-    if (this._csTabAt !== this.projTab) { this._csTabAt = this.projTab; this._cs(true); }
+  /** El filtro «En uso» de Proyectos: `list` son esos proyectos; acá va lo demás de Infra. */
+  P.inUseTab = function (list) {
     const c = this._casa;
     if (!c) return [skeleton("cards", 3)];
     if (!c.connected) return [this.empty(T("Acá quedan las aplicaciones que usás todos los días: siempre prendidas, con su dirección fija y sus datos guardados. Falta decirle a HMI dónde van a vivir."),
       can("casa_connect") ? this.btn(T("Elegir dónde"), "tv-btn--primary", () => this.push({ kind: "inuseset" })) : null)];
     const apps = c.apps.filter((a) => a.versions.length), lost = can("casa_do") ? c.apps.filter((a) => !a.project && (a.versions.length || a.job)) : [];
-    const hue = (t) => [...t].reduce((n, x) => (n * 31 + x.codePointAt(0)) % 360, 7);
-    const tile = (a) => {
-      const off = a.state === "apagada";
-      return h(`button.iu-tile${off ? ".is-off" : ""}`, { type: "button", "aria-label": off ? T`${a.name}, apagada` : T`Abrir ${a.name}`,
-        on: { click: () => (off ? this.d.toast(T("Está apagada. Se prende desde su proyecto, en Ajustes."), 4500) : this._csOpen(a.slug)) } },
-      h("span.iu-tile__i", { style: `--h:${hue(a.slug)}` }, running(a) ? h("span.iu-spin") : [...a.name.trim()][0]?.toUpperCase() || "?"),
-      h("span.iu-tile__n", a.name), off || a.state === "caida" ? h("small", off ? T("Apagada") : T("Vuelve en un momento")) : null);
-    };
     const down = c.casas.filter((x) => x.error), several = c.casas.length > 1;
     return [down.map((x) => h("div.tv-card.iu-fail", several ? h("p", h("b", this.houseName(x))) : null, h("p", x.error))),
-      apps.length ? h("div.iu-tiles", apps.map(tile))
+      apps.length ? list
         : down.length ? null : this.empty(T("Todavía no hay ninguna. Entrá a un proyecto que te guste y tocá «Usar todos los días».")),
       lost.length ? this.section(T("Sin proyecto"), h("ul.iu-list", lost.map((a) => h("li", h("span", h("b", a.name), h("small", a.job?.error || T("Su proyecto ya no está en HMI."))),
         this.btn(T("Ajustes"), "tv-btn--sm", () => this.push({ kind: "inuse", id: a.slug })))))) : null,
