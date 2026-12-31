@@ -241,6 +241,7 @@ export class TeamView {
     this.requests = [];
     this.tab = "home";
     this.stack = [];                 // pantallas apiladas sobre la pestaña: {kind, id, …}
+    this.left = new Map();           // sección → cómo quedó al irse a otra ({stack, page}): al volver con la barra se sigue ahí
     this.tasks = new Map();          // detalle de tareas (bajo pedido)
     this.optim = new Map();          // id → {patch, comment, draft, ok}: cambios mostrados antes de que Hermes los confirme
     this.projects = new Map();       // detalle de proyectos
@@ -327,11 +328,23 @@ export class TeamView {
     this.body.addEventListener("input", () => { if (this.screen.form === "task") this._keepTasks(); });
   }
 
-  open(tab) {
+  /** `keep`: volver a la sección como estaba. Sin eso (un aviso, un atajo), se abre en su portada. */
+  open(tab, keep = false) {
+    if (this.isOpen && tab !== this.tab) this._stow();
     this.root.hidden = false;
     document.body.classList.add("team-open");
     this._leaveTask();
-    if (tab) { this.tab = tab; this.stack = []; }
+    let again = "";
+    if (tab) {
+      const was = this.left.get(tab), back = keep && was && (tab !== "settings" || was.page === this.page) ? was.stack : [];
+      this.left.delete(tab);
+      this.tab = tab;
+      this.stack = back;
+      if (this.term?.tab === tab && !back.some((x) => x.kind === "terminal")) this._closeTerm();
+      if (this.screen.kind === "terminal") {
+        if (this.term?.slug === this.screen.id) this._termBack(); else { again = this.screen.id; this.stack.pop(); }    // se abrió otra mientras tanto: se vuelve a esta
+      }
+    }
     this.d.send({ type: "team", have: this.data?.sig || "" });
     this.d.send({ type: "opencode" });
     if (this.tab === "settings") {                       // lo de cada pantalla, al día
@@ -344,17 +357,23 @@ export class TeamView {
     clearInterval(this.timer);
     this.timer = setInterval(() => this.isOpen && this.d.send({ type: "team", have: this.data?.sig || "" }), 8000);
     this.render();
+    if (again) this.openTerminal(again);
+  }
+
+  /** Se va a otra sección: esta queda como está, y la terminal sigue recibiendo lo que muestra el programa. */
+  _stow() {
+    this._saveScroll();
+    this.left.set(this.tab, { stack: this.stack, page: this.page });
   }
 
   close() {
     this._leaveTask();
-    this._closeTerm();
-    if (this.screen.kind === "terminal") this.stack.pop();
+    if (this.isOpen) this._stow();
     if (this._watching) { this.d.send({ type: "team_watch", on: false }); this._watching = null; }
-    this._saveScroll();
     this._borrowed(false);
     this._lastKey = null;
     this.root.hidden = true;
+    this._termBig();
     document.body.classList.remove("team-open");
     clearInterval(this.timer);
     this.d.onClose?.();
@@ -364,7 +383,7 @@ export class TeamView {
     this._saveScroll();
     if (this.tab === tab && !this.stack.length) { this.body.scrollTo({ top: 0, behavior: "smooth" }); return; }
     this._leaveTask();
-    this._closeTerm();
+    if (this.term?.tab === tab) this._closeTerm();
     this.tab = tab;
     this.stack = [];
     if (tab === "settings") { this.d.send({ type: "opencode" }); this.d.send({ type: "team_context" }); }

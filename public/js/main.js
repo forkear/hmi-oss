@@ -2075,6 +2075,7 @@ function drawMore() {
 const TEAM_SECTION = { projects: "projects", tasks: "tasks", home: "team" };
 const SECTION_TEAM = { projects: "projects", tasks: "tasks", team: "home" };
 
+let moreSub = null;          // la pantalla de Más que quedó abierta al irse a otra sección
 let backToFull = false;      // se fue de la pantalla completa por la barra de secciones
 
 function markNav(name) {
@@ -2085,9 +2086,10 @@ function markNav(name) {
 }
 
 /** Ir a una sección: chat (El agente principal), projects, tasks, team (agentes) o more (Más). `sub` abre una
-    pantalla de Más: team-settings:<página> (config.js y settings.js). */
-function setSection(name, sub = null) {
+    pantalla de Más: team-settings:<página> (config.js y settings.js). `keep`: como había quedado (la barra). */
+function setSection(name, sub = null, keep = false) {
   const prev = document.documentElement.dataset.section || "chat";
+  if (prev === "more" && name !== "more") moreSub = document.documentElement.dataset.sub || null;
   if (name !== "chat" && el.app.dataset.stage === "full") { setStage(state.stageManual, true); backToFull = true; }   // al volver con la barra, sigue como estaba
   openDrawer(false);
   openMenu(false);
@@ -2096,7 +2098,7 @@ function setSection(name, sub = null) {
   const team = SECTION_TEAM[name] || (teamSettings ? "settings" : null);
   if (team) {
     if (teamView.isOpen && teamView.tab === team && prev === name && !sub) teamView.go(team);   // segundo toque: a la portada
-    else teamView.open(team);
+    else teamView.open(team, keep);
   } else if (teamView.isOpen) teamView.close();
   openPulse(name === "pulse");
   $("more").hidden = !(name === "more" && !sub);
@@ -2113,7 +2115,7 @@ for (const b of document.querySelectorAll(".nav__btn")) b.addEventListener("clic
   const cur = document.documentElement.dataset.section || "chat";
   if (name === "chat" && cur === "chat") { scrollToBottom(true); return; }
   if (name === "more" && cur === "more" && document.documentElement.dataset.sub) return setSection("more");
-  setSection(name);
+  setSection(name, name === "more" && cur !== "more" ? moreSub : null, true);
   if (name === "chat" && backToFull) setStage("full", true);
 });
 function openTeam(open, tab = "home") { setSection(open ? TEAM_SECTION[tab] || "team" : "chat"); }

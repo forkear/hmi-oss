@@ -349,7 +349,7 @@ export function installTerminal(TeamView, { h, svg }) {
       const { Terminal } = await import("/vendor/xterm/xterm-headless.js");
       this._closeTerm();
       const send = (type, more) => this.d.send({ type, slug, ...more });
-      const t = this.term = { slug, start, answers: [], state: {}, args: "", send };
+      const t = this.term = { slug, tab: this.tab, start, answers: [], state: {}, args: "", send };
       t.screen = new Screen(Terminal, (data) => send("term_in", { data }), (cols, rows) => (t.asked ? send("term_size", { cols, rows }) : t.ask()));
       if (start?.chat) t.screen.least = CHAT_COLS;
       t.ask = () => { clearTimeout(t.late); t.asked = true; send("term_open", { cols: t.screen.term.cols, rows: t.screen.term.rows }); };
@@ -358,6 +358,9 @@ export function installTerminal(TeamView, { h, svg }) {
     } catch { this.d.toast(T("No pude abrir la terminal. Probá de nuevo.")); }
     finally { this._termOpening = false; }
   };
+
+  /** Se vuelve de otra sección: lo último a la vista. */
+  P._termBack = function () { this.term.screen.stick = this.term.screen.all = true; this.term.screen.later(); };
 
   P._closeTerm = function () {
     if (!this.term) return;
