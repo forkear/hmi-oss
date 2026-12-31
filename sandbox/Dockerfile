@@ -7,9 +7,13 @@
 # Syndicoder (MIT, https://github.com/SampleBias/Syndicoder): el autor no publica el programa armado, se arma acá con la versión anotada
 FROM rust:1-slim-trixie AS syndicoder
 ARG SYNDICODER=""
+# Sus dos topes fijos (cuánto lee por vez y cuánto recuerda) pasan a ser variables, con los mismos valores de fábrica: con un modelo
+# grande no le alcanzan. Si algún día vienen en su programa, este parche no se aplica más.
+COPY syndicoder-topes.patch /topes.patch
 RUN mkdir -p /out; [ -z "$SYNDICODER" ] || { set -e; \
     apt-get update; apt-get install -y --no-install-recommends git ca-certificates; \
     git init -q /src; cd /src; git fetch -q --depth 1 https://github.com/SampleBias/Syndicoder "$SYNDICODER"; git checkout -q FETCH_HEAD; \
+    grep -q SYN_CODER_HISTORY_TOKENS src/main.rs || git apply /topes.patch; \
     cargo build --release --locked -j 2; \
     mkdir -p /out/bin /out/share/doc/syndicoder; cp target/release/syn-coder /out/bin/; cp LICENSE /out/share/doc/syndicoder/; }
 

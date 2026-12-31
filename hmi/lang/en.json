@@ -1279,5 +1279,8 @@
  "El sitio de donde se baja el modelo no lo entregó ({0}).": "The site the model is downloaded from didn't provide it ({0}).",
  "El modelo se bajó pero no arranca. El detalle: ./hmictl modelo logs": "The model was downloaded but doesn't start. Details: ./hmictl model logs",
  "No se pudo instalar el modelo.": "The model couldn't be installed.",
+ "Listo. Vale desde la próxima tarea o el próximo chat.": "Done. It applies from the next task or the next chat.",
+ "tiene que ser un número": "it has to be a number",
+ "tiene que estar entre {0} y {1}": "it has to be between {0} and {1}",
  "{0}: {1}": "{0}: {1}"
 }

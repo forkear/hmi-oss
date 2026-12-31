@@ -2249,6 +2249,8 @@ export class TeamView {
   agentCoder(p) {
     const list = this.data?.coders || [], now = list.find((c) => c.id === p.coder);
     if (list.length < 2 || !now) return null;
+    if (now.id === "syndicoder") this._askNodes();
+    const uses = this._programs(p), at = (this.nodes || []).flatMap((n) => (n.models || []).filter((m) => this._ocId(n, m) === uses).map((m) => `${n.url}|${m}`))[0];
     return this.section(T("Herramienta para programar"),
       h("div.tv-filter", { role: "group", "aria-label": T`Con qué herramienta programa ${display(p)}` },
         list.map((c) => h("button.tv-fchip", { type: "button", "aria-pressed": String(c.id === p.coder), disabled: !can("agent_coder") || (!c.ok && c.id !== p.coder),
@@ -2257,6 +2259,7 @@ export class TeamView {
         ? h("p.tv-hint", T("OpenCode es la de siempre: usa todas las herramientas de HMI."))
         : [h("p.tv-hint", T("Syndicoder es liviano y está hecho para modelos que corren en tu casa. Es experimental: no mira imágenes, no saca capturas, no usa la base de datos ni los planos."), " ",
             T("Si no puede con una tarea, por el modelo o por el tipo de proyecto, la hace OpenCode y te avisa.")),
+          at ? h("div.tv-actions", this.btn(T("Ver con qué valores trabaja"), "", () => this.push({ kind: "model", id: at }))) : null,
           h("p.tv-hint", T("Lo creó S4MPL3BI4S y es de código abierto (MIT):"), " ", h("a", { href: now.url, target: "_blank", rel: "noopener" }, "github.com/SampleBias/Syndicoder"))]);
   }
 

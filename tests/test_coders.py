@@ -242,3 +242,24 @@ def test_not_on_top_of_an_agent_that_is_working(servers, monkeypatch):
     worker.jobs.pop("t1")
     go("term_run", command="syn-coder")
     assert ran[-1] == "syn-coder" and len(told) == 2
+
+
+def test_syndicoder_values_follow_the_context_and_can_be_chosen(servers, monkeypatch):
+    env = S.env_for("casa/qwen")
+    assert (env["SYN_CODER_TOOL_RESULT_BYTES"], env["SYN_CODER_HISTORY_TOKENS"], env["SYN_CODER_TOOL_ROUNDS"], env["SYN_CODER_THINKING"]) == ("16384", "60928", "300", "on")
+    S.tune("casa/qwen", {"read": 9000, "remember": "", "steps": "80", "think": False})
+    t = S.tuning("casa/qwen")
+    assert t["chosen"] == {"read": 9000, "steps": 80, "think": False} and t["now"]["remember"] == 60928
+    env = S.env_for("casa/qwen", 900)
+    assert (env["SYN_CODER_TOOL_RESULT_BYTES"], env["SYN_CODER_TOOL_ROUNDS"], env["SYN_CODER_THINKING"], env["SYN_CODER_TASK_TIMEOUT_SECS"]) == ("9000", "80", "off", "900")
+    assert S.tuning("casa/org/otro")["chosen"] == {}                     # es de cada modelo
+    for wrong in ({"read": 5}, {"steps": 99999}, {"remember": "mucho"}, {"remember": 10**9}):
+        with pytest.raises(ValueError):
+            S.tune("casa/qwen", wrong)
+    with pytest.raises(ValueError):
+        S.tune("nube/grande", {"steps": 50})
+    S.tune("casa/qwen", {"remember": 60000})
+    monkeypatch.setattr(S, "window", lambda m: 16384)                    # el servidor pasó a dar menos
+    assert S.tuning("casa/qwen")["now"] == {"read": 1600, "remember": 32768, "steps": 300, "think": False}
+    S.tune("casa/qwen", None)
+    assert S._tuned() == {}

@@ -12,6 +12,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -21,6 +22,10 @@ from . import Coder, Run
 
 CONTEXT = 16_384                 # si no se sabe cuánto da el servidor
 LONGEST = 15_000                 # bytes de un pedido: el programa no acepta más de 16 KB
+BIG = 32_000                     # desde este contexto, valores para modelos grandes
+ANSWER = 4_096 + 512             # lo que se guarda para la respuesta
+STEPS = 300                      # de fábrica corta a las 32 vueltas
+_lock = threading.Lock()
 KEEP = 12                        # corridas que se guardan por carpeta
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _NOTE = re.compile(r"\n+(?:Syndicoder|SYN-Coder) verification:.*\Z", re.S)
@@ -52,6 +57,9 @@ def endpoint(model: str) -> dict | None:
     return {"url": url.rstrip("/"), "key": str(opts.get("apiKey") or "local"), "name": name} if url.startswith("http") else None
 
 
+BY_HAND = 3600                                       # segundos por pedido en el chat
+
+
 def window(model: str) -> int:
     from .. import context_limits
     row = next((m for m in context_limits.opencode_models() if m["model"] == model), None) or {}
@@ -65,9 +73,91 @@ def env_for(model: str, timeout: float = 0) -> dict:
         return {}
     out = {"SYN_CODER_BASE_URL": at["url"], "SYN_CODER_API_KEY": at["key"], "SYN_CODER_MODEL": at["name"],
            "SYN_CODER_CTX": str(window(model))}
-    if timeout:                                      # una tarea del equipo: el tiempo y las vueltas los cuida el trabajador
-        out |= {"SYN_CODER_TASK_TIMEOUT_SECS": str(int(timeout)), "SYN_CODER_TASK_TOKENS": "400000", "SYN_CODER_TOOL_ROUNDS": "300"}
+    v = tuning(model)["now"]
+    # En una tarea del equipo, el tiempo lo cuida el trabajador; a mano, la persona lo frena cuando quiere.
+    return out | {"SYN_CODER_TASK_TIMEOUT_SECS": str(int(timeout or BY_HAND)), "SYN_CODER_TASK_TOKENS": "400000",
+                  "SYN_CODER_TOOL_ROUNDS": str(v["steps"]), "SYN_CODER_TOOL_RESULT_BYTES": str(v["read"]),
+                  "SYN_CODER_HISTORY_TOKENS": str(v["remember"]), "SYN_CODER_THINKING": "on" if v["think"] else "off"}
+
+
+# ---------------------------------------------------------------- cuánto lee, cuánto recuerda, cuántos pasos y si piensa
+
+def automatic(context: int) -> dict:
+    """Los valores para un modelo con ese contexto. De fábrica está pensado para modelos chicos: lee de a pedacitos, recuerda 32 mil
+    tokens y no piensa. Con uno grande eso no le alcanza ni para recorrer un proyecto chico: relee lo mismo y no llega a contestar."""
+    if context < BIG:
+        return {"read": 1_600, "remember": 32_768, "steps": STEPS, "think": False}
+    return {"read": context // 4, "remember": context - ANSWER, "steps": STEPS, "think": True}
+
+
+def _limits(context: int) -> dict:
+    return {"read": (1_000, max(16_000, context * 2)), "remember": (4_096, max(32_768, context)), "steps": (10, 2_000)}
+
+
+def _tuning_path() -> Path:
+    from ..config import settings
+    return settings.data_dir / "syndicoder.json"
+
+
+def _tuned() -> dict:
+    """{modelo: {lo que eligió la persona}}: lo demás es automático."""
+    try:
+        d = json.loads(_tuning_path().read_text())
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in d.items() if isinstance(v, dict)} if isinstance(d, dict) else {}
+
+
+def _valid(chosen: dict, context: int) -> dict:
+    """Lo elegido, dentro de lo que admite el contexto de ahora (el modelo pudo cambiar)."""
+    out = {}
+    for key, (low, high) in _limits(context).items():
+        v = chosen.get(key)
+        if isinstance(v, int) and not isinstance(v, bool):
+            out[key] = min(high, max(low, v))
+    if isinstance(chosen.get("think"), bool):
+        out["think"] = chosen["think"]
     return out
+
+
+def tuning(model: str) -> dict:
+    """Con qué valores trabaja con ese modelo: {"now", "auto", "chosen", "limits", "context"}."""
+    ctx = window(model)
+    auto, chosen = automatic(ctx), _valid(_tuned().get(model) or {}, ctx)
+    return {"now": auto | chosen, "auto": auto, "chosen": chosen, "limits": _limits(ctx), "context": ctx}
+
+
+def tunings() -> dict:
+    from .. import context_limits
+    return {m["model"]: tuning(m["model"]) for m in context_limits.opencode_models() if endpoint(m["model"])}
+
+
+def tune(model: str, values: dict | None) -> str:
+    """Guarda lo elegido para ese modelo. Lo que no viene, o viene vacío, queda automático."""
+    from ..auth import _write_private
+    if not endpoint(model):
+        raise ValueError(T("Syndicoder usa los modelos de tus servidores; ese es de internet"))
+    values = values if isinstance(values, dict) else {}
+    ctx, chosen = window(model), {}
+    for key, (low, high) in _limits(ctx).items():
+        if values.get(key) in (None, ""):
+            continue
+        try:
+            v = int(values[key])
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(T("tiene que ser un número")) from None
+        if not low <= v <= high:
+            raise ValueError(T("tiene que estar entre {0} y {1}", low, high))
+        chosen[key] = v
+    if isinstance(values.get("think"), bool):
+        chosen["think"] = values["think"]
+    with _lock:
+        d = _tuned()
+        d.pop(model, None)
+        if chosen:
+            d[model] = chosen
+        _write_private(_tuning_path(), d)
+    return T("Listo. Vale desde la próxima tarea o el próximo chat.")
 
 
 def for_person(secrets: bool = True) -> dict:

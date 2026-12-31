@@ -757,7 +757,7 @@ async def ws_endpoint(ws: WebSocket):
                 watch_pulse(client, bool(msg.get("on")))
             elif kind == "team_watch":
                 watch_task(client, str(msg.get("id") or "")[:60] if msg.get("on") else "")
-            elif kind in ("team_context", "team_context_set"):
+            elif kind in ("team_context", "team_context_set", "syndicoder_set"):
                 asyncio.create_task(team_tuning(client, kind, msg))
             elif kind == "usage":
                 asyncio.create_task(send_usage(client, msg))
@@ -1604,16 +1604,19 @@ async def agent_effort(client: Client, kind: str, msg: dict) -> None:
 async def team_tuning(client: Client, kind: str, msg: dict) -> None:
     """Contexto de OpenCode por modelo: cómo le fue con cada uno y cuál conviene."""
     from . import context_limits, context_stats
+    from .coders import syndicoder
     try:
         note = ""
         if kind == "team_context_set":
             async with _team_lock:
                 note = await asyncio.to_thread(context_limits.set_limit, str(msg.get("model") or "")[:200], msg.get("value"))
+        elif kind == "syndicoder_set":
+            note = await asyncio.to_thread(syndicoder.tune, str(msg.get("model") or "")[:200], msg.get("values"))
         info = await asyncio.to_thread(context_limits.info)
-        await client.send({"type": "team_context", "message": note, **info, "advice": await asyncio.to_thread(context_stats.advice)})
-    except (context_limits.ContextError, team_actions.TeamError) as e:
+        await client.send({"type": "team_context", "message": note, **info, "syndicoder": await asyncio.to_thread(syndicoder.tunings), "advice": await asyncio.to_thread(context_stats.advice)})
+    except (context_limits.ContextError, team_actions.TeamError, ValueError) as e:
         await client.send({"type": "team_context", "error": str(e)})
-    except (OSError, ValueError) as e:
+    except OSError as e:
         log.exception("equipo: %s falló", kind)
         await client.send({"type": "team_context", "error": T("falló ({0})", type(e).__name__)})
 

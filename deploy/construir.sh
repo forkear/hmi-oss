@@ -27,9 +27,14 @@ if [ "$QUE" != app ]; then
       --build-arg OPENCODE_VERSION="$(version_de OPENCODE_VERSION)" --build-arg SYNDICODER="$1" sandbox >/dev/null
   }
   CON=" + Syndicoder"
-  if ! trabajo "$(version_de SYNDICODER)"; then           # es opcional: si no se pudo armar, la HMI sigue sin él
-    CON=""; trabajo ""
-    echo "$(L "Syndicoder no se pudo armar: la HMI anda igual, con OpenCode" "Syndicoder couldn't be built: HMI works the same, with OpenCode")" >&2
+  ANTES="$(docker image inspect --format '{{index .Config.Labels "hmi.syndicoder"}}' hmi-sandbox:1 2>/dev/null || true)"
+  if ! trabajo "$(version_de SYNDICODER)"; then           # es opcional: si no se pudo armar, queda la versión que andaba o la HMI sigue sin él
+    if [ -n "$ANTES" ] && [ "$ANTES" != "$(version_de SYNDICODER)" ] && trabajo "$ANTES"; then
+      echo "$(L "La versión nueva de Syndicoder no se pudo armar: queda la que ya andaba" "The new Syndicoder version couldn't be built: the one that already worked stays")" >&2
+    else
+      CON=""; trabajo ""
+      echo "$(L "Syndicoder no se pudo armar: la HMI anda igual, con OpenCode" "Syndicoder couldn't be built: HMI works the same, with OpenCode")" >&2
+    fi
   fi
   echo "hmi-sandbox:1 ($(L "trabajo de los agentes, con" "where the agents work, with") OpenCode $(version_de OPENCODE_VERSION)$CON)"
 fi

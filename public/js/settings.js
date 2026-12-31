@@ -395,6 +395,7 @@ export function installSettings(TeamView, k) {
       this._modelUsers(n, m),
       this._serverContext(n, m),
       this._modelContext(n, m),
+      this._modelSyndicoder(n, m),
     ] };
   };
 
@@ -471,6 +472,30 @@ export function installSettings(TeamView, k) {
       mine ? h("details.tv-more", h("summary", T("Elegir a mano")), h("input.tv-range", { type: "range", min: c.min, max: r.max, step: c.step, value: this.ctxDraft.get(id) ?? now, "aria-label": T("Contexto para programar"),
         on: { input: (e) => { this.ctxDraft.set(id, Number(e.target.value)); out.textContent = cap(Number(e.target.value)); }, change: (e) => { e.target.blur(); set(Number(e.target.value)); } } }), out,
       r.value ? h("div.sy-acts", h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: () => set(null) } }, T("Volver al del servidor"))) : null) : null));
+  };
+
+  /** Con qué valores trabaja Syndicoder con este modelo: los pone HMI según el contexto, y se pueden cambiar. */
+  P._modelSyndicoder = function (n, m) {
+    const id = this._ocId(n, m), t = this.ctx?.syndicoder?.[id];
+    if (!t || !this.data?.coders?.some((c) => c.id === "syndicoder" && c.ok)) return null;
+    const mine = can("syndicoder_set"), now = t.now, num = (v) => n1(v, 0), draft = (this.synDraft ??= new Map()).get(id) || t.chosen;
+    const rows = [["read", T("Cuánto lee por vez"), T("letras de un archivo o de una respuesta"), num], ["remember", T("Cuánto recuerda"), T("tokens de la charla antes de olvidar lo más viejo"), num],
+      ["steps", T("Hasta cuántos pasos"), T("cada archivo que lee o comando que corre es uno"), num],
+      ["think", T("Piensa antes de actuar"), T("a los modelos grandes los ayuda a saber cuándo terminar; a los chicos puede trabarlos"), (v) => (v ? T("Sí") : T("No"))]];
+    const send = (values) => { this.synDraft.delete(id); this.d.send({ type: "syndicoder_set", model: id, values }); };
+    const set = (key, v) => this.synDraft.set(id, { ...(this.synDraft.get(id) || t.chosen), [key]: v });
+    const edit = ([key, label, , show]) => h("label.cfg-pad", h("span.sy-row__t", label), key === "think"
+      ? h("select.tv-input", { on: { change: (e) => { set(key, e.target.value === "" ? null : e.target.value === "1"); e.target.blur(); } } },
+        [["", T`Automático (${show(t.auto[key])})`], ["1", T("Sí")], ["0", T("No")]].map(([v, text]) => h("option", { value: v, selected: v === (draft[key] == null ? "" : draft[key] ? "1" : "0") }, text)))
+      : h("input.tv-input", { "data-keep": `syn:${key}:${id}`, type: "number", inputMode: "numeric", min: t.limits[key][0], max: t.limits[key][1], value: draft[key] ?? "", placeholder: T`Automático (${show(t.auto[key])})`,
+        on: { input: (e) => set(key, e.target.value === "" ? null : Number(e.target.value)) } }));
+    return grp(T("Syndicoder con este modelo"),
+      h("div.cfg-pad", h("p.sy-row__s", T`HMI los calcula según el contexto del modelo (${kib(t.context)}). Valen para los agentes que programan con Syndicoder y para su chat.`)),
+      rows.map(([key, label, what, show]) => line("gear", label, what, [h("b", show(now[key])), " ", key in t.chosen ? chip(T("Elegido"), "ok") : chip(T("Automático"))])),
+      mine ? h("div.cfg-pad", h("details.tv-more", { open: !!this.synOpen, on: { toggle: (e) => { this.synOpen = e.target.open; } } }, h("summary", T("Elegir a mano")),
+        rows.map(edit), h("p.sy-row__s", T("Lo que dejes vacío queda automático.")),
+        h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "button", on: { click: () => send(this.synDraft.get(id) || t.chosen) } }, T("Guardar")),
+          Object.keys(t.chosen).length ? h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: () => send(null) } }, T("Volver a automático")) : null))) : null);
   };
 
   // ============================================================ con qué mira las fotos (eyes.py)
