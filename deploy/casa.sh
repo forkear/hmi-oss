@@ -36,11 +36,17 @@ levantar() {
   "${DC[@]}" logs --tail 20 >&2; falla "$(L "no arrancó" "it didn't start")"
 }
 clave() { docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta clave; }
-mostrar_clave() {
-  local h; h="$(de CASA_HOSTS | tr ' ' '\n' | head -1)"
-  printf '\n   %s%s%s\n' "$C$B" "$(L "Para conectarla: en HMI, Proyectos → En uso → Conectar" "To connect it: in HMI, Projects → In use → Connect")" "$O"
-  printf '   %-11s %shttps://%s:%s%s\n' "$(L Dirección Address)" "$B" "${h:-$(hostname)}" "$(de CASA_API)" "$O"
-  printf '   %-11s %s%s%s\n\n' "$(L Clave Key)" "$B" "$(clave)" "$O"
+direccion() { local h; h="$(ips | head -1)"; h="${h:-$(de CASA_HOSTS | tr ' ' '\n' | head -1)}"; echo "${h:-$(hostname)}"; }      # la de ahora: el router puede darle otra
+vinculo() { docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta vinculo "$(direccion)" "$@"; }      # el código en el primer renglón y después el QR
+mostrar_conexion() {     # con «clave», también la que no vence
+  local v; v="$(vinculo $([ "${TERM:-}" != linux ] || echo --grande))" || falla "$(L "no está en marcha: ./hmictl infra arrancar" "it isn't running: ./hmictl infra start")"
+  printf '\n   %s%s%s\n' "$C$B" "$(L "Para conectarla: en HMI, Más → Servidores → Agregar un servidor, y escaneá el QR" "To connect it: in HMI, More → Servers → Add a server, and scan the QR code")" "$O"
+  if [ -t 1 ]; then printf '\n'; tail -n +2 <<< "$v" | sed 's/^/   /'; printf '\n   %s\n' "$(L "¿Sin cámara? Escribí esto en el mismo lugar:" "No camera? Type this in the same place:")"
+  else printf '   %s\n' "$(L "El QR se ve con: ./hmictl infra clave" "See the QR code with: ./hmictl infra key")"; fi
+  printf '   %-11s %shttps://%s:%s%s\n' "$(L Dirección Address)" "$B" "$(direccion)" "$(de CASA_API)" "$O"
+  printf '   %-11s %s%s%s   %s\n' "$(L Código Code)" "$B" "$(head -1 <<< "$v")" "$O" "$(L "(sirve una sola vez, por un día)" "(works once, for a day)")"
+  [ "${1:-}" != clave ] || printf '   %-11s %s   %s\n' "$(L Clave Key)" "$(clave)" "$(L "(la que no vence, para una HMI anterior)" "(the one that doesn't expire, for an older HMI)")"
+  printf '\n'
 }
 
 case "${1:-estado}" in
@@ -74,7 +80,7 @@ case "${1:-estado}" in
     if [ "$CENV" = casa/.env ] && [ -f deploy/.env ] \
        && docker exec hmi-app /opt/hmi/deploy/entry.sh python -m hmi.casa "https://host.docker.internal:$(de CASA_API)" "$(clave)" >/dev/null 2>&1; then
       ok "$(L "conectada a esta HMI: ya podés tocar «Usar todos los días» en un proyecto" "connected to this HMI: you can now tap “Use every day” in a project")"
-    else mostrar_clave; fi
+    else mostrar_conexion; fi
     if command -v systemctl >/dev/null 2>&1 && ! deploy/instalar-servidor.sh --revisar 2>/dev/null; then
       echo "   $(L "Para ver y actualizar esta máquina desde HMI:" "To see and update this machine from HMI:") sudo deploy/instalar-servidor.sh"
     fi ;;
@@ -86,14 +92,15 @@ case "${1:-estado}" in
     docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta renovar || falla "$(L "no pude renovar las aplicaciones" "I couldn't renew the applications")"
     for i in $(docker images -q --no-trunc -f dangling=true -f label=hmi.image=1 | sort -u); do docker rmi "$i" >/dev/null 2>&1 || true; done
     ok "$(L "contenedores al día" "containers up to date")" ;;
-  clave|key)          instalada; mostrar_clave ;;
+  clave|key)          instalada; mostrar_conexion clave ;;
+  vinculo)            instalada; v="$(vinculo "${@:2}")"; [ -z "$v" ] || printf '%s\n%s\n' "$(direccion)" "$v" ;;      # para la pantalla de la máquina: dirección, código y QR. --pendiente: nada si ya está conectada; --grande: para el monitor
   cambiar-clave|new-key)
     instalada
     nueva="$(docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta clave-nueva)" || falla "$(L "no pude cambiarla: ¿está en marcha? ./hmictl infra arrancar" "I couldn't change it: is it running? ./hmictl infra start")"
     ok "$(L "clave cambiada: la de antes ya no sirve. Las aplicaciones y quienes las usan siguen igual" "key changed: the old one no longer works. The applications and the people using them are not affected")"
     if [ -f deploy/.env ] && docker exec hmi-app /opt/hmi/deploy/entry.sh python -m hmi.casa "$nueva" >/dev/null 2>&1; then
       ok "$(L "la HMI de esta máquina ya usa la nueva" "the HMI on this machine already uses the new one")"
-    else mostrar_clave; fi ;;
+    else mostrar_conexion; fi ;;
   estado|status)      instalada; "${DC[@]}" ps --format 'table {{.Name}}\t{{.Status}}'
                       docker ps -a --filter "label=casa=$(de CASA_PREFIJO)" --format '{{.Names}}\t{{.Status}}' ;;
   arrancar|start)     instalada; levantar ;;

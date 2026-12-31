@@ -950,6 +950,8 @@ async def setup_state(client: Client) -> dict:
     out = {"type": "setup", "missing": settings.stack and await asyncio.to_thread(main_model.missing), "temporary": bool(u.get("temporary"))}
     if users_allowed(client.role, "node_add"):
         out.update(why=_first["why"], local=await asyncio.to_thread(local_model.state))
+    if settings.stack and users_allowed(client.role, "casa_connect"):
+        out["infra"] = await asyncio.to_thread(casa.unasked)
     return out
 
 
@@ -2430,6 +2432,10 @@ async def casa_view(client: Client, kind: str, msg: dict) -> None:
             out.update(await asyncio.to_thread(casa.act, slug, out["action"], msg))
         elif kind == "casa_connect":
             which, name = str(msg.get("id") or "")[:10], str(msg.get("name") or "")[:80]
+            if msg.get("later"):
+                await asyncio.to_thread(casa.later)
+                await tell_setup()
+                return
             if msg.get("forget"):
                 await asyncio.to_thread(casa.forget, which)
             elif which:
@@ -2437,6 +2443,7 @@ async def casa_view(client: Client, kind: str, msg: dict) -> None:
             else:
                 await asyncio.to_thread(casa.connect, str(msg.get("address") or "")[:300], str(msg.get("key") or "")[:200], name)
             out["done"] = True
+            await tell_setup()
     except (casa.CasaError, projects.ProjectError, subprocess.SubprocessError, OSError, ValueError) as e:
         out["error"] = str(e)
     if kind not in ("casa_open", "casa_share"):

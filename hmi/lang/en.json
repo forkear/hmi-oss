@@ -1238,7 +1238,6 @@
  "El proyecto es demasiado grande para publicarlo (más de 1 GB).": "The project is too big to publish (over 1 GB).",
  "En la máquina de las aplicaciones queda poco lugar en el disco.": "The applications' machine is running low on disk space.",
  "Esa aplicación no está publicada.": "That application isn't published.",
- "Esa clave está incompleta: copiala entera.": "That key is incomplete: copy all of it.",
  "Esa dirección no parece la de una Infra. Es como https://192.168.1.50:8490": "That address doesn't look right. It's like https://192.168.1.50:8490",
  "Esa versión ya no está guardada.": "That version is no longer kept.",
  "Este proyecto tiene algo que Infra no acepta: {0}": "This project has something Infra doesn't accept: {0}",
@@ -1292,5 +1291,11 @@
  "Cambios en {0}": "Changes in {0}",
  "no hay un modelo de tus servidores que conteste para probarlo": "none of your servers' models answers, so it can't be tested",
  "la tarea de prueba no terminó en 5 minutos": "the test task didn't finish in 5 minutes",
- "./hmictl actualizar syndicoder": "./hmictl update syndicoder"
+ "./hmictl actualizar syndicoder": "./hmictl update syndicoder",
+ "Ese código no es, o ya se usó o venció. Mirá el que muestra ahora la pantalla de Infra.": "That code is wrong, or it was already used or has expired. Look at the one Infra's screen shows now.",
+ "Demasiados intentos: esperá diez minutos.": "Too many attempts: wait ten minutes.",
+ "Quien contesta en esa dirección no es la Infra del QR. Escaneá el que muestra ahora su pantalla.": "Whoever answers at that address isn't the Infra in the QR code. Scan the one its screen shows now.",
+ "Esa Infra es de una versión anterior: usá la clave larga (./hmictl infra clave) o actualizala.": "That Infra is an older version: use the long key (./hmictl infra key) or update it.",
+ "Quien contestó no es tu Infra. Fijate que la dirección esté bien escrita.": "Whoever answered isn't your Infra. Check that the address is typed correctly.",
+ "Ese código no está bien escrito: son 8 letras y números, como K7M4-9TXQ.": "That code isn't typed correctly: it's 8 letters and numbers, like K7M4-9TXQ."
 }

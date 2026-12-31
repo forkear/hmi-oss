@@ -6,7 +6,8 @@ prueba con una copia de los datos y recién después lo cambia. Publicar es siem
 Puede haber más de una casa. Cada aplicación vive en una sola, y HMI recuerda en cuál (data/casa-en-uso.json).
 
 Las conexiones quedan en data/casa.json (600). La clave trae la huella del certificado de la casa: antes de mandarle nada se mira que
-sea ella, así en la red nadie puede hacerse pasar. HMI firma ese certificado con su autoridad, para que los teléfonos que ya confían
+sea ella, así en la red nadie puede hacerse pasar. Lo común es no copiarla: el QR o el código que muestra Infra la consiguen una sola
+vez (casa/vinculo.py). HMI firma ese certificado con su autoridad, para que los teléfonos que ya confían
 en HMI confíen también en las aplicaciones.
 """
 
@@ -33,7 +34,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from casa import maquina
+from casa import maquina, vinculo
 from casa.ficha import FichaError, revisar
 
 from . import preview, projects, twofactor
@@ -57,6 +58,7 @@ class CasaError(Exception):
 def _errors() -> dict[str, str]:
     return {
         "clave": T("Infra no acepta esa clave. Mirala de nuevo con ./hmictl infra clave."), "encargado": T("Infra está arrancando: probá en un minuto."),
+        "codigo": T("Ese código no es, o ya se usó o venció. Mirá el que muestra ahora la pantalla de Infra."), "intentos": T("Demasiados intentos: esperá diez minutos."),
         "ocupada": T("Ya hay algo en marcha con esa aplicación."), "disco": T("En la máquina de las aplicaciones queda poco lugar en el disco."),
         "sin_puertos": T("No hay lugar para más aplicaciones: quitá alguna que no uses."), "lleno": T("No hay lugar para más aplicaciones: quitá alguna que no uses."),
         "grande": T("El proyecto es demasiado grande para publicarlo (más de 1 GB)."), "sin_index": T("No encontré la página principal (index.html)."),
@@ -115,6 +117,15 @@ def rename(which: str, name: str) -> None:
     with _lock:
         house(which)
         _save([{**x, "name": " ".join(name.split())[:40]} if x["id"] == which else x for x in houses()])
+
+
+def unasked() -> bool:
+    """Todavía no hay dónde dejar las aplicaciones y nadie dijo «Ahora no»: se ofrece en el inicio."""
+    return not houses() and not (settings.data_dir / "infra-despues").exists()
+
+
+def later() -> None:
+    (settings.data_dir / "infra-despues").touch()
 
 
 def label(d: dict) -> str:
@@ -180,8 +191,8 @@ def _address(text: str) -> tuple[str, int]:
     return u.hostname, port
 
 
-def _peer_cert(host: str, port: int, fp: str) -> str:
-    """El certificado de quien atiende, si es el de la clave. Va antes de mandar cualquier cosa."""
+def _peer(host: str, port: int) -> tuple[str, str]:
+    """El certificado de quien atiende y su huella."""
     from cryptography import x509
     from cryptography.hazmat.primitives import serialization
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
@@ -192,9 +203,37 @@ def _peer_cert(host: str, port: int, fp: str) -> str:
     except (OSError, ssl.SSLError):
         raise CasaError(T("Ahí no contesta nadie. Fijate que la máquina esté prendida y la dirección bien escrita.")) from None
     pub = x509.load_der_x509_certificate(der).public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
-    if hashlib.sha256(pub).hexdigest()[:32] != fp:
+    return ssl.DER_cert_to_PEM_cert(der), hashlib.sha256(pub).hexdigest()[:32]
+
+
+def _peer_cert(host: str, port: int, fp: str) -> str:
+    """El certificado de quien atiende, si es el de la clave. Va antes de mandar cualquier cosa."""
+    cert, seen = _peer(host, port)
+    if seen != fp:
         raise CasaError(T("La clave no es la de esa Infra: copiala de nuevo."))
-    return ssl.DER_cert_to_PEM_cert(der)
+    return cert
+
+
+def _pair(host: str, port: int, code: str, fp: str = "") -> str:
+    """La clave, a cambio del código que muestra Infra. El código no se manda: solo una prueba de que lo sabemos (casa/vinculo.py)."""
+    cert, seen = _peer(host, port)
+    if fp and seen != fp:
+        raise CasaError(T("Quien contesta en esa dirección no es la Infra del QR. Escaneá el que muestra ahora su pantalla."))
+    nonce = secrets.token_hex(16)
+    try:
+        with _client({"url": f"https://{host}:{port}", "key": "-", "cert": cert}) as c:
+            out = c.post("/api/vincular", json={"nonce": nonce, "prueba": vinculo.prueba(code, seen, "hmi", nonce)}).json()
+    except (httpx.HTTPError, ValueError, OSError):
+        raise CasaError(T("Ahí no contesta nadie. Fijate que la máquina esté prendida y la dirección bien escrita.")) from None
+    out = out if isinstance(out, dict) else {}
+    if out.get("error") == "clave":                 # de antes de los códigos
+        raise CasaError(T("Esa Infra es de una versión anterior: usá la clave larga (./hmictl infra clave) o actualizala."))
+    if not out.get("ok"):
+        raise CasaError(message(str(out.get("error") or "")))
+    key, m = str(out.get("clave") or ""), _KEY.fullmatch(str(out.get("clave") or ""))
+    if not m or m[2] != seen or not secrets.compare_digest(str(out.get("prueba") or "").encode(), vinculo.prueba(code, seen, "infra", nonce, key).encode()):
+        raise CasaError(T("Quien contestó no es tu Infra. Fijate que la dirección esté bien escrita."))
+    return key
 
 
 def _client(d: dict, timeout: float = 20) -> httpx.Client:
@@ -261,11 +300,15 @@ def _sign(csr: str, names: list[str]) -> str:
 
 
 def connect(address: str, key: str, name: str = "") -> dict:
-    """Suma una casa; si ya estaba (es la misma huella), queda con la dirección y la clave nuevas."""
-    host, port = _address(address)
+    """Suma una casa; si ya estaba (es la misma huella), queda con la dirección y la clave nuevas. `key`: la clave o el código corto.
+    `address` puede ser el QR entero."""
+    qr = vinculo.leer_qr(address)
+    host, port = _address(qr[0] if qr else address)
+    if code := qr[1] if qr else vinculo.limpio(key):
+        key = _pair(host, port, code, qr[2] if qr else "")
     m = _KEY.fullmatch(key.strip())
     if not m:
-        raise CasaError(T("Esa clave está incompleta: copiala entera."))
+        raise CasaError(T("Ese código no está bien escrito: son 8 letras y números, como K7M4-9TXQ."))
     d = {"url": f"https://{host}:{port}", "key": m[1], "fp": m[2], "cert": _peer_cert(host, port, m[2])}
     hi = _ask("GET", "/api/hola", d)
     if signed := _sign(str(hi.get("csr") or ""), [str(x) for x in hi.get("nombres") or []]):

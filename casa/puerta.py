@@ -7,7 +7,8 @@ aplicación (<prefijo><slug>.<dominio>) detrás de nginx, que entra por el puert
 Quién entra: cada aplicación pide un pase, salvo que se elija abrirla a toda la red. El pase lo da HMI: un enlace o un código
 que se usa en el dispositivo, y queda una cookie de esa aplicación. Se guarda la huella, nunca el pase.
 
-HMI habla por CASA_API (8490) con la clave de la casa: `Authorization: Bearer`.
+HMI habla por CASA_API (8490) con la clave de la casa: `Authorization: Bearer`. La primera vez la consigue con un código que sirve
+una sola vez, o con su QR (vinculo.py).
 """
 
 from __future__ import annotations
@@ -37,6 +38,7 @@ from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Respon
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
+from . import vinculo
 from .ficha import SLUG, VERSION, FichaError, revisar
 
 log = logging.getLogger("casa.puerta")
@@ -285,6 +287,81 @@ def texto_clave() -> str:
     return f"{clave()}.{hashlib.sha256(_spki()).hexdigest()[:32]}"
 
 
+# ---------------------------------------------------------------- conectarla: un código que sirve una vez (vinculo.py)
+
+VINCULO, CONECTADA = HOME / "puerta" / "vinculo.json", HOME / "puerta" / "conectada"
+
+
+class Freno:
+    """5 intentos por dirección y 30 en total cada 10 minutos."""
+
+    def __init__(self):
+        self.fallos: dict[str, list[float]] = {}
+
+    def frenado(self, ip: str) -> bool:
+        ya = time.time()
+        self.fallos = {k: v for k, x in self.fallos.items() if (v := [t for t in x if t > ya - 600])}
+        return len(self.fallos.get(ip, [])) >= 5 or sum(map(len, self.fallos.values())) >= 30
+
+    def fallo(self, ip: str) -> None:
+        self.fallos.setdefault(ip, []).append(time.time())
+
+
+freno = Freno()
+
+
+def codigo_vigente() -> str:
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        d = json.loads(VINCULO.read_text())
+        if d["vence"] > time.time():
+            return str(d["codigo"])
+    return ""
+
+
+def codigo_para_mostrar() -> str:
+    """El que está, si le queda al menos una hora; si no, otro."""
+    with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+        d = json.loads(VINCULO.read_text())
+        if d["vence"] > time.time() + 3600:
+            return str(d["codigo"])
+    c = vinculo.nuevo()
+    tmp = VINCULO.with_name(f".vinculo.{secrets.token_hex(4)}")
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
+        json.dump({"codigo": c, "vence": time.time() + vinculo.DURA}, f)
+    tmp.replace(VINCULO)
+    return c
+
+
+async def vincular(request: Request) -> Response:
+    ip = request.client.host if request.client else "?"
+    if freno.frenado(ip):
+        return JSONResponse({"ok": False, "error": "intentos"}, 429)
+    freno.fallo(ip)                                            # se cuenta antes de comprobar: muchos pedidos a la vez no suman intentos
+    crudo = b""
+    async for x in request.stream():
+        crudo += x
+        if len(crudo) > 1024:
+            return JSONResponse({"ok": False, "error": "pedido"}, 413)
+    try:
+        d = json.loads(crudo)
+        nonce, dada = str(d["nonce"]), str(d["prueba"])
+    except (ValueError, KeyError, TypeError):
+        return JSONResponse({"ok": False, "error": "pedido"}, 400)
+    c, h = codigo_vigente(), texto_clave().rpartition(".")[2]
+    bien = await asyncio.to_thread(vinculo.prueba, c or vinculo.nuevo(), h, "hmi", nonce)
+    if not c or not re.fullmatch(r"[0-9a-f]{32}", nonce) or not hmac.compare_digest(bien.encode(), dada.encode()) or codigo_vigente() != c:
+        await asyncio.sleep(0.5)
+        return JSONResponse({"ok": False, "error": "codigo"}, 403)
+    try:
+        VINCULO.unlink()                                       # una sola vez: de dos a la vez, entra el que lo borra
+    except FileNotFoundError:
+        return JSONResponse({"ok": False, "error": "codigo"}, 403)
+    freno.fallos.pop(ip, None)
+    k = texto_clave()
+    log.info("se conectó una HMI con el código, desde %s", ip)
+    return _r({"ok": True, "clave": k, "prueba": await asyncio.to_thread(vinculo.prueba, c, h, "infra", nonce, k)})
+
+
 # ---------------------------------------------------------------- lo que pide HMI
 
 async def encargado(**p) -> dict:
@@ -312,10 +389,14 @@ def _direccion(app: dict) -> dict:
 
 
 async def api(request: Request) -> Response:
+    if request.url.path == "/api/vincular" and request.method == "POST":
+        return await vincular(request)
     dado = request.headers.get("authorization", "")
     if not hmac.compare_digest(dado.encode(), f"Bearer {clave()}".encode()):
         await asyncio.sleep(0.5)
         return JSONResponse({"ok": False, "error": "clave"}, 401)
+    if not CONECTADA.exists():                                 # la pantalla de la máquina deja de mostrar el QR
+        CONECTADA.touch(0o600)
     partes = request.url.path.strip("/").split("/")[1:]
     if partes == ["hola"]:
         return _r({"ok": True, "ficha": VERSION, "version": os.environ.get("CASA_VERSION", ""), "nombres": nombres(), "dominio": DOMINIO, "csr": pedido_de_firma()})
@@ -432,6 +513,9 @@ async def entrar(request: Request) -> Response:
     app, port = _quien(request)
     if port == API and request.url.path.startswith("/api/"):
         return await api(request)
+    if port == API and request.url.path[:3].lower() == "/v/":  # el QR, leído con la cámara del teléfono y no desde HMI
+        return pagina(L("Esta es tu Infra", "This is your Infra"), L("Para conectarla, abrí HMI, andá a Más → Servidores → Agregar un servidor y escaneá el QR desde ahí.",
+                                                                      "To connect it, open HMI, go to More → Servers → Add a server and scan the QR code from there."), 200)
     if not app or port == API:
         return pagina(L("Acá no hay nada", "Nothing here"), L("Esa aplicación no está publicada.", "That application isn't published."), 404)
     slug, path = app["slug"], request.url.path
@@ -635,6 +719,12 @@ def main() -> None:
         if sys.argv[1] == "clave-nueva":
             cambiar_clave()
         print(texto_clave())
+        return
+    if sys.argv[1:2] == ["vinculo"] and len(sys.argv) > 2:         # vinculo <dirección de esta máquina> [--pendiente] [--grande]: el código y el QR
+        if "--pendiente" in sys.argv and CONECTADA.exists():
+            return
+        c = codigo_para_mostrar()
+        print(vinculo.lindo(c), vinculo.dibujo(vinculo.texto_qr(sys.argv[2], API, c, texto_clave().rpartition(".")[2]), "--grande" in sys.argv), sep="\n")
         return
     if sys.argv[1:] == ["renovar"]:
         d = asyncio.run(encargado(op="renovar"))

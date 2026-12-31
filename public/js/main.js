@@ -2229,7 +2229,7 @@ function renderRequests(items) {
   teamView.setRequests(items);
   if (pending.length) scrollToBottom(true);
 }
-/* Recién instalada: falta un modelo, o la contraseña es la que mostró el instalador. */
+/* Recién instalada: falta un modelo, la contraseña es la que mostró el instalador, o falta decir dónde van las aplicaciones. */
 const GB = (n) => (n / 1e9).toFixed(n < 1e10 ? 1 : 0);
 function setupCard(title, text, buttons = [], extra = null) {
   const card = document.createElement("article"), head = document.createElement("p"), desc = document.createElement("p"), row = document.createElement("div");
@@ -2267,6 +2267,8 @@ handlers.setup = (m) => {
       l.message, m.why && T`Lo que encontré no alcanza: ${m.why}.`].filter(Boolean).join(" "), [add]));
   }
   if (m.temporary) out.push(setupCard(T("Cambiá tu contraseña"), T("La que usaste se vio en la pantalla de la máquina al instalar."), [[T("Cambiarla"), () => { openPage("users"); teamView.openAccount("password"); }]]));
+  if (m.infra) out.push(setupCard(T("¿Dónde van a vivir tus aplicaciones?"), T("Las que te gusten pueden quedar siempre prendidas en Infra: en esta misma máquina o en otra."),
+    [[T("Conectar Infra"), () => { openPage("servers"); teamView.push({ kind: "inuseset" }); }], [T("Ahora no"), () => { send({ type: "casa_connect", later: true }); return false; }]]));
   box.hidden = !out.length;
   box.replaceChildren(...out);
 };

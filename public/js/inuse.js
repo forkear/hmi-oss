@@ -9,6 +9,7 @@
 import { T, LOCALE } from "./i18n.js";
 import { can } from "./perms.js";
 import { skeleton } from "./skeleton.js";
+import { scan } from "./scan.js";
 
 const STEPS = [["empezar", T("Preparando el paquete")], ["preparar", T("Instalando lo que necesita")], ["probar", T("Probándola con una copia de tus datos")],
   ["respaldar", T("Guardando una copia de tus datos")], ["cambiar", T("Dejándola lista")]];
@@ -337,26 +338,41 @@ export function installInUse(TeamView, k) {
   };
 
   // ------------------------------------------------------------ dónde viven
+  const QR = /^https:\/\/[a-z0-9.-]+:\d+\/v\/[a-z0-9]{8}\/[0-9a-f]{32}$/i;           // casa/vinculo.py
+  P._csConnect = function (o) {
+    this._csBusy = true;
+    this.d.send({ type: "casa_connect", ...o });
+    this.render();
+  };
+  P._csScan = async function () {
+    const qr = await scan({ title: T("Escaneá el QR de Infra"), hint: T("Apuntá a la pantalla de la máquina donde instalaste Infra."),
+      valid: (t) => QR.test(t.trim()), wrong: T("Ese QR no es de una Infra.") });
+    if (qr) this._csConnect({ address: qr.trim() });
+  };
   P.vInUseSetup = function (s) {
-    const c = this._casa, st = (this._csForm ??= { address: "", key: "", name: "" }), cmd = (x) => h("pre.tv-code.iu-cmd", h("code", x));
+    const c = this._casa, st = (this._csForm ??= { address: "", key: "", name: "" }), cmd = (x) => h("pre.tv-code.iu-cmd", h("code", x)), off = { disabled: !!this._csBusy };
     const send = () => {
-      if (!st.address.trim() || !st.key.trim()) return this.d.toast(T("Faltan la dirección y la clave."));
-      this._csBusy = true;
-      this.d.send({ type: "casa_connect", address: st.address, key: st.key, name: st.name });
-      this.render();
+      if (!st.address.trim() || !st.key.trim()) return this.d.toast(T("Faltan la dirección y el código."));
+      this._csConnect({ address: st.address, key: st.key, name: st.name });
     };
+    const input = (key, attrs) => h("input.tv-input", { value: st[key], autocomplete: "off", autocapitalize: "off", spellcheck: "false", ...attrs, on: { input: (e) => { st[key] = e.target.value; } } });
     return {
-      title: c?.connected ? T("Sumar otra Infra") : T("Infra: dónde viven tus aplicaciones"),
+      title: c?.connected ? T("Sumar otra Infra") : T("Conectar Infra"),
       body: [
         h("p.tv-hint", c?.connected ? T`Hoy viven en: ${c.casas.map((x) => this.houseName(x)).join(", ")}. Si sumás otro lugar, al poner algo en uso elegís en cuál queda.`
           : T("HMI es el taller. Lo que te gusta y querés usar todos los días se muda a un lugar aparte, que sigue andando aunque HMI esté apagada o actualizándose.")),
-        c?.casas.some((x) => x.local) ? null : this.section(T("En la misma máquina que HMI"), h("p.tv-hint", T("Lo más simple. En la carpeta de HMI, una sola vez:")), cmd(T("./hmictl infra instalar")), h("p.tv-hint", T("Se conecta sola."))),
-        this.section(T("En otra máquina"), h("p.tv-hint", T("Una con Linux que quede siempre prendida; no necesita placa de video. Bajá HMI ahí y corré:")), cmd(T("./instalar --infra")),
-          h("p.tv-hint", T("Al terminar muestra una dirección y una clave: escribilas acá.")),
-          field(T("Dirección"), h("input.tv-input", { value: st.address, placeholder: "https://192.168.1.50:8490", autocomplete: "off", autocapitalize: "off", spellcheck: "false", inputmode: "url", on: { input: (e) => { st.address = e.target.value; } } })),
-          field(T("Clave"), h("input.tv-input", { value: st.key, autocomplete: "off", autocapitalize: "off", spellcheck: "false", on: { input: (e) => { st.key = e.target.value; } } })),
-          field(T("Nombre"), h("input.tv-input", { value: st.name, maxLength: 40, placeholder: T("Opcional. Ej.: la del garaje"), autocomplete: "off", on: { input: (e) => { st.name = e.target.value; } } })),
-          this.btn(this._csBusy ? T("Conectando…") : T("Conectar"), "tv-btn--primary", send, { disabled: !!this._csBusy })),
+        this.section(T("Conectarla"), h("div.tv-card.iu-home",
+          h("p", T("Al terminar de instalarse, Infra muestra un QR en su pantalla.")),
+          this.btn(this._csBusy ? T("Conectando…") : T("Escanear el QR"), "tv-btn--primary", () => this._csScan(), off)),
+        h("details.tv-more.iu-form", { open: !!st.open, on: { toggle: (e) => { st.open = e.target.open; } } }, h("summary", T("Escribir la dirección y el código")),
+          field(T("Dirección"), input("address", { placeholder: "https://192.168.1.50:8490", inputmode: "url" })),
+          field(T("Código"), input("key", { placeholder: "K7M4-9TXQ" })),
+          field(T("Nombre"), input("name", { maxLength: 40, placeholder: T("Opcional. Ej.: la del garaje") })),
+          this.btn(this._csBusy ? T("Conectando…") : T("Conectar"), "", send, off))),
+        this.section(T("¿Todavía no la instalaste?"),
+          c?.casas.some((x) => x.local) ? null : h("details.tv-more", h("summary", T("En la misma máquina que HMI")), h("p.tv-hint", T("Lo más simple. En la carpeta de HMI, una sola vez:")), cmd(T("./hmictl infra instalar")), h("p.tv-hint", T("Se conecta sola."))),
+          h("details.tv-more", h("summary", T("En otra máquina")), h("p.tv-hint", T("Una que quede siempre prendida; no necesita placa de video. Con el pendrive de HMI, elegí «Solo aplicaciones». Si ya tiene Linux, bajá HMI ahí y corré:")), cmd(T("./instalar --infra")),
+            h("p.tv-hint", T("Para volver a ver el QR, en esa máquina:")), cmd(T("./hmictl infra clave")))),
       ],
     };
   };
