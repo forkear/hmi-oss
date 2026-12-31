@@ -92,8 +92,14 @@ secrets:
   pg: { file: "${CASA_HOME}/puerta-pg" }
 
 networks:
-  afuera: { name: "${CASA_PREFIJO:-casa}-afuera" }
-  base: { name: "${CASA_PREFIJO:-casa}-base", internal: true }
+  # los rangos los elige deploy/casa.sh (fijar_red en deploy/lib.sh) para no pisar la red de la casa
+  afuera:
+    name: "${CASA_PREFIJO:-casa}-afuera"
+    ipam: { config: [{ subnet: "${CASA_RED_AFUERA:-172.31.246.0/24}" }] }
+  base:
+    name: "${CASA_PREFIJO:-casa}-base"
+    internal: true
+    ipam: { config: [{ subnet: "${CASA_RED_BASE:-172.31.247.0/24}" }] }
 
 volumes:
   datos: { name: "${CASA_PREFIJO:-casa}-pgdata" }

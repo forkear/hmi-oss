@@ -236,6 +236,15 @@ set_env MODEL_HOSTS "$MODEL_HOSTS"
 
 # ---------------------------------------------------------------- 4. arrancar
 paso "$(L "Arrancando" "Starting")"
+LEER=env_de PONER=set_env MUDAR=0
+fijar_red HMI_RED_INTERNA hmi-interna 172.31.248.0/24 10.214.{0..19}.0/24
+fijar_red HMI_RED_EGRESS hmi-egress 172.31.249.0/24 10.214.{0..19}.0/24
+# la de los agentes tiene su regla de firewall: se elige una sola vez, al instalar
+[ -n "$(env_de HMI_SANDBOX_SUBNET)" ] || docker network inspect hmi-sandbox >/dev/null 2>&1 || fijar_red HMI_SANDBOX_SUBNET hmi-sandbox 172.31.250.0/24 10.214.{0..19}.0/24
+if [ "$MUDAR" = 1 ]; then
+  aviso "$(L "una red interna de Docker usaba números que pueden ser los de tu casa: la cambio" "an internal Docker network used numbers that may be your home's: changing it")"
+  docker compose -f deploy/compose.yaml --env-file deploy/.env down >/dev/null 2>&1 || true
+fi
 docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build >/dev/null 2>&1 \
   || docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build >/dev/null      # de nuevo, mostrando qué pasa
 # el servicio de los agentes de antes ya no existe

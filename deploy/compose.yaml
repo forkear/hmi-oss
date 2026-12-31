@@ -165,8 +165,14 @@ secrets:
     file: ${HMI_HOME}/sandbox/pg-admin-password
 
 networks:
-  interna: { name: hmi-interna, internal: true }
-  egress: { name: hmi-egress }
+  # los rangos los elige ./instalar (fijar_red en deploy/lib.sh) para no pisar la red de la casa
+  interna:
+    name: hmi-interna
+    internal: true
+    ipam: { config: [{ subnet: "${HMI_RED_INTERNA:-172.31.248.0/24}" }] }
+  egress:
+    name: hmi-egress
+    ipam: { config: [{ subnet: "${HMI_RED_EGRESS:-172.31.249.0/24}" }] }
   sandbox:
     name: hmi-sandbox
     internal: true

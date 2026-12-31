@@ -25,7 +25,16 @@ armar() {        # armar [--pull]: con --pull, sobre las imágenes base de hoy
   docker build -q ${1:-} -f casa/Dockerfile -t "hmi-casa:$tag" casa >/dev/null
   poner CASA_IMAGE "hmi-casa:$tag"; poner CASA_APP_IMAGE "hmi-casa-app:$tag"; poner CASA_VERSION "$tag"
 }
+redes() {        # los números de las redes internas, sin pisar los de la casa
+  local p MUDAR=0; p="$(de CASA_PREFIJO)"; LEER=de; PONER=poner
+  fijar_red CASA_RED_AFUERA "$p-afuera" 172.31.246.0/24 10.215.{0..19}.0/24
+  fijar_red CASA_RED_BASE "$p-base" 172.31.247.0/24 10.215.{0..19}.0/24
+  [ -n "$(de CASA_SUBNET)" ] || fijar_red CASA_SUBNET "" 10.213.0.0/16 10.{217..229}.0.0/16
+  # las aplicaciones siguen: tienen su propia red, y el encargado las vuelve a conectar
+  [ "$MUDAR" = 0 ] || "${DC[@]}" down >/dev/null 2>&1 || true
+}
 levantar() {
+  redes
   "${DC[@]}" up -d --build >/dev/null 2>&1 || "${DC[@]}" up -d --build
   local i p; p="$(de CASA_PREFIJO)"
   for i in $(seq 1 40); do
@@ -68,7 +77,7 @@ case "${1:-estado}" in
     case "$CARPETA" in *[\$\"\'\#:\`\ ]*) falla "$(L "la carpeta tiene caracteres que no se pueden usar" "the folder has characters that can't be used")" ;; esac
     [ -s "$CARPETA/puerta-pg" ] || { (umask 077; openssl rand -hex 24 > "$CARPETA/puerta-pg"); }
     falta CASA_PREFIJO casa; poner CASA_HOME "$CARPETA"; poner CASA_UID "$(id -u)"; poner CASA_GID "$(id -g)"
-    falta CASA_PUERTOS 8470-8489; falta CASA_API 8490; falta CASA_PUERTO_NGINX 8212; falta CASA_SUBNET 10.213.0.0/16
+    falta CASA_PUERTOS 8470-8489; falta CASA_API 8490; falta CASA_PUERTO_NGINX 8212;
     falta CASA_TZ "$(zona_horaria)"; poner HMI_LANG "${IDIOMA:-es}"
     falta CASA_HOSTS "$(echo $(ips) "$(hostname -s)" "$(hostname -s).local" host.docker.internal)"
     [ -z "$DOMINIO" ] || poner CASA_DOMINIO "$DOMINIO"

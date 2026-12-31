@@ -112,3 +112,32 @@ estado_app() {       # estado_app situación [mensaje]   (los cambios, uno por l
     [ -z "${CAMBIOS:-}" ] || printf '%s\n' "$CAMBIOS" | head -20 | cut -c1-160 | sed 's/^/cambio=/'; } > "$t"
   chmod 644 "$t"; f="$d/${ESTADO_EN:-estado}"; [ ! -d "$f" ] || rm -rf "$f"; mv -f "$t" "$f" 2>/dev/null || rm -f "$t"
 }
+
+# ---- las redes internas. Si no se le dice cuál, Docker toma una cualquiera, incluso 192.168.x: si es la de la casa, la máquina
+# manda las respuestas hacia adentro de Docker y queda sin acceso (ni la HMI ni SSH). Por eso se eligen acá, chicas y poco usadas.
+rutas_de_afuera() { ip -4 route show table all type unicast 2>/dev/null | awk '{d=""; for (i=2;i<NF;i++) if ($i=="dev") d=$(i+1)} d !~ /^(br-|docker|veth)/ && $1 ~ /^[0-9]/ {print $1}' || true; }
+redes_docker()    { docker network ls -q 2>/dev/null | xargs -r docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' 2>/dev/null | grep -E '^[0-9.]+/[0-9]+$' || true; }
+# ¿$1 se pisa con alguna de las que llegan por la entrada? Lo de menos de /8 es «todo internet» de una VPN: no cuenta
+se_pisa() {
+  awk -v r="$1" 'function n(ip, a) {split(ip,a,"."); return ((a[1]*256+a[2])*256+a[3])*256+a[4]}
+    BEGIN {split(r,x,"/"); rn=n(x[1]); rp=x[2]}
+    NF {p=split($1,y,"/")>1 ? y[2] : 32; if (p<8) next; m=2^(32-(p<rp?p:rp)); if (int(n(y[1])/m)==int(rn/m)) f=1}
+    END {exit !f}'
+}
+# fijar_red VARIABLE RED CANDIDATA…   deja en VARIABLE la que corresponde: la pedida, la que ya tiene si no molesta, o la primera
+# libre. Lee y escribe con $LEER y $PONER. Si la red ya existía con otra, MUDAR=1: hay que volver a crearla.
+fijar_red() {
+  local var="$1" red="$2" pedida actual nueva="" c afuera ocupadas; shift 2
+  pedida="$("$LEER" "$var")"; afuera="$(rutas_de_afuera)"
+  actual="$(docker network inspect -f '{{range .IPAM.Config}}{{println .Subnet}}{{end}}' "$red" 2>/dev/null | grep -E '^[0-9.]+/[0-9]+$' | head -1 || true)"
+  if [ -n "$pedida" ] && ! se_pisa "$pedida" <<< "$afuera"; then nueva="$pedida"
+  elif [ -n "$actual" ] && ! printf '192.168.0.0/16\n%s\n' "$afuera" | se_pisa "$actual"; then nueva="$actual"
+  else
+    ocupadas="$(printf '%s\n%s\n%s\n' "$afuera" "$(redes_docker)" "${FIJADAS:-}")"
+    for c in "$@"; do if ! se_pisa "$c" <<< "$ocupadas"; then nueva="$c"; break; fi; done
+    [ -n "$nueva" ] || nueva="${pedida:-$1}"
+  fi
+  FIJADAS="${FIJADAS:-}"$'\n'"$nueva"
+  [ "$pedida" = "$nueva" ] || "$PONER" "$var" "$nueva"
+  [ -z "$actual" ] || [ "$actual" = "$nueva" ] || MUDAR=1
+}
