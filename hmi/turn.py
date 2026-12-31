@@ -22,7 +22,7 @@ from .monitor import describe, find_call
 from .mood import TagParser
 from .runtime import Client, Turn, context_info, hermes, hub, media, state
 from .team_requests import news_context, take_news
-from . import eyes, unblock
+from . import eyes, retract, unblock
 from .vision import VisionError, image_mime, photo_message
 from .voice import SentenceSplitter
 
@@ -69,19 +69,30 @@ class LoopGuard:
 
 
 # «Ya la creé» sin haber usado ninguna herramienta: los modelos chicos a veces lo dicen. Se detecta y se les hace hacer.
-_ASKED = re.compile(r"\b(cre[aá]|sum[aáe]|agreg|dar?(?:le|me)? de (?:alta|baja)|d[aá](?:le|me)? de (?:alta|baja)|asign|encarg|pedile|"
+_ASKED = re.compile(r"\b(cre[aá]|hac[eé]|hag(?:as|an|amos)|arm[aá]|quiero (?:hacer|crear|armar|una?)|empiez|dale|vamos|ponete|sum[aáe]|agreg|dar?(?:le|me)? de (?:alta|baja)|d[aá](?:le|me)? de (?:alta|baja)|asign|encarg|pedile|"
                     r"borr[aá]|elimin|sac[aá]|cambi|aprob|rechaz|desbloque|reasign|empez|arranc|import|"
                     r"create|add|remove|delete|assign|approve|change|start)", re.I)
 _CLAIMED = re.compile(r"\b(cre[eé]|cread[oa]|sum[eé]|sumad[oa]|asign[eé]|asignad[oa]|mand[eé]|envi[eé]|enviad[oa]|encargu[eé]|cambi[eé]|"
-                      r"cambiad[oa]|elimin[eé]|eliminad[oa]|borr[eé]|aprob[eé]|aprobad[oa]|di de (?:alta|baja)|te (?:lleg[oó]|va a llegar|aparece)|"
+                      r"cambiad[oa]|arm[eé]|empec[eé]|arranqu[eé]|elimin[eé]|eliminad[oa]|borr[eé]|aprob[eé]|aprobad[oa]|di de (?:alta|baja)|te (?:lleg[oó]|va a llegar|aparece)|"
                       r"created|added|assigned|sent|removed|deleted|approved|changed)(?!\w)", re.I)
 # mirar su skill, anotar en su memoria o hacerse una lista no es hacer lo que le pidieron
 _ASIDE = ("memory", "skill_view", "skills_list", "todo_list", "lancedb_recall", "lancedb_remember")
 # «Te armo el rumbo del proyecto», y no lo guardó: vale aunque nadie se lo haya pedido y aunque termine preguntando
 _DIRECTION = re.compile(r"\b(arm[oé]|guard[oé]|anot[oé]|dej[oé]|escrib[oí]|actualic[eé]|actualizo|defin[oí])(?!\w)[^.?!\n]{0,30}\brumbo\b", re.I)
 _MEMORY = re.compile(r"\b(memoria|record[aá]|acord[aá]te|anot[aá]|memory|remember)", re.I)
-_REDO = ("[Control de la HMI: en tu respuesta no usaste ninguna herramienta que lo haga, así que NO se hizo nada de lo que dijiste. "
-         "Hacelo ahora con la herramienta que corresponda (mcp__hmi__…) y contá en una frase cómo quedó de verdad.]")
+# «Voy a crear el proyecto», y termina ahí: nadie lo va a hacer después
+_GOING = re.compile(r"\b(?:voy a|vamos a|d[eé]ja?me|dejame|ahora mismo lo|let me|i'?ll|i'?m going to)\s+(?:primero\s+)?"
+                    r"(?:crear|armar|asignar|encargar|sumar|revisar|consultar|verificar|mirar|ver|hacer|empezar|arrancar|"
+                    r"create|assign|check|look|start|set up)", re.I)
+# «ya creé el proyecto», «asigné la primera tarea»: de esto se puede decir aunque nadie lo haya pedido en ese mensaje
+_WORK = re.compile(r"(?<!que )\b(?:creé|asigné|encargué|armé|mandé|sumé|created|assigned)\s+(?:\w+\s+){0,3}"
+                   r"(?:proyecto|tareas?|agentes?|plan|equipo|project|tasks?|agents?|team)\b", re.I)
+# las acciones que fingió entre corchetes en vez de usar la herramienta: [consultar], [crear proyecto] (mood.py)
+_FAKED = re.compile(r"\b(?:consult|revis|busc|cre[ae]|asign|verific|escrib|anot|guard|ejecut|llam|us[ae]r|check|search|look|writ)")
+_REDO = ("[Control de la HMI: lo que pidió la persona todavía NO está hecho: no se usó ninguna herramienta. "
+         "Mirá primero cómo están las cosas de verdad (mcp__hmi__equipo_estado, mcp__hmi__proyectos). Lo que ya esté hecho no lo repitas. Lo que "
+         "la persona pidió y falta, hacelo ahora, en este mismo turno, con la herramienta que corresponda (mcp__hmi__…): si ya te dijo que sí, "
+         "no vuelvas a preguntar. Después contá en una o dos frases cómo quedó de verdad.]")
 
 
 def acts(tool: str, asked: str) -> bool:
@@ -89,15 +100,15 @@ def acts(tool: str, asked: str) -> bool:
     return tool not in _ASIDE or bool(_MEMORY.search(asked))
 
 
-def empty_promise(asked: str, answer: str, used_tools: bool) -> bool:
+def empty_promise(asked: str, answer: str, used_tools: bool, faked: tuple | list = ()) -> bool:
     """La persona pidió una acción y el agente dijo que la hizo, pero no usó ninguna herramienta."""
     if used_tools:
         return False
-    if _DIRECTION.search(answer):
+    if _DIRECTION.search(answer) or _WORK.search(answer) or any(_FAKED.search(f) for f in faked):
         return True
     if answer.rstrip().endswith("?"):
         return False
-    return bool(_ASKED.search(asked) and _CLAIMED.search(answer))
+    return bool(_ASKED.search(asked) and (_CLAIMED.search(answer) or _GOING.search(answer)))
 
 
 _MARK = re.compile(r"\x00(\d+)\x00")
@@ -119,6 +130,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
     splitter = SentenceSplitter()
     speech: asyncio.Queue[str | None] = asyncio.Queue()
     cues: list[dict] = []
+    faked: list[str] = []
     # El dispositivo que habló recibe los gestos dentro del audio de cada frase,
     # para que el agente principal salte justo cuando lo dice. Los demás, en el momento.
     voiced = turn.origin.tts and voices.available()
@@ -153,6 +165,9 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                 if voiced:
                     for sentence in splitter.feed(value):
                         speech.put_nowait(sentence)
+                continue
+            if kind == "stage":                  # una acción fingida: ni se muestra ni se lee
+                faked.append(value)
                 continue
             cue = {"kind": kind, "value": value}
             if kind == "mood":
@@ -194,9 +209,20 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                 await asyncio.sleep(1)
             async for ev in hermes.stream_chat(state.session_id, user_text):
                 yield ev
-            if settings.stack and empty_promise(said, turn.text, acted):
-                log.warning("turno %s: dijo que lo hizo sin usar herramientas; se lo pido de nuevo", turn.id)
-                await emit([("text", "\n\n")])
+            for again in (True, True, False) if settings.stack else ():
+                if not empty_promise(said, turn.text, acted, faked):
+                    break
+                await emit(parser.finish())
+                n = await asyncio.to_thread(retract.pretended, settings.hermes_home / "state.db", state.session_id)
+                log.warning("turno %s: dijo que lo hizo sin usar herramientas; saco esa respuesta (%d) y se lo pido de nuevo", turn.id, n)
+                turn.text = ""
+                faked.clear()
+                splitter.flush()
+                while not speech.empty():
+                    speech.get_nowait()
+                await hub.broadcast({"type": "retract", "turn": turn.id})
+                if not again:                # insiste en decir que lo hizo: mejor la verdad que mostrarlo
+                    raise HermesStreamError("pretended")
                 async for ev in hermes.stream_chat(state.session_id, _REDO):
                     yield ev
 
@@ -250,6 +276,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
     except HermesStreamError as e:
         log.error("turno fallido en Hermes: %s", e.message)
         error = (T("Esta conversación quedó a medias por un corte. Empezá una nueva y seguimos ahí.") if e.message == "unknown_execution"
+                 else T("{0} dijo que lo hacía, pero no llegó a hacer nada. Pedíselo de nuevo.", agents.label(agents.MAIN)) if e.message == "pretended"
                  else T("{0} no pudo responder: {1}", agents.label(agents.MAIN), e.message))
     except HermesError as e:
         log.error("%s", e)

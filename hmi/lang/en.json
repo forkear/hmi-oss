@@ -1368,5 +1368,6 @@
  "El backup no se pudo hacer": "The backup couldn't be made",
  "se está haciendo un backup: probá en unos minutos": "a backup is being made: try again in a few minutes",
  "esta cuenta ya tiene su contraseña: se cambia desde Más → Personas": "this account already has its password: change it from More → People",
- "Esta conversación quedó a medias por un corte. Empezá una nueva y seguimos ahí.": "This conversation was cut off halfway. Start a new one and we'll continue there."
+ "Esta conversación quedó a medias por un corte. Empezá una nueva y seguimos ahí.": "This conversation was cut off halfway. Start a new one and we'll continue there.",
+ "{0} dijo que lo hacía, pero no llegó a hacer nada. Pedíselo de nuevo.": "{0} said it was doing it, but didn't actually do anything. Ask again."
 }

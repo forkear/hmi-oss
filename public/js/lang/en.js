@@ -3185,5 +3185,6 @@ export default {
  "Falta. Mientras tanto podés recorrer la app, pero no puedo contestar.": "Missing. You can look around the app in the meantime, but I can't answer.",
  "Lo probé y contesta.": "I tested it and it answers.",
  "Hablar con {0}": "Talk to {0}",
- "Volver al modelo": "Back to the model"
+ "Volver al modelo": "Back to the model",
+ "Haciéndolo…": "Doing it…"
 };

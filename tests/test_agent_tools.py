@@ -175,3 +175,48 @@ def test_notes_and_skills_do_not_count_as_doing_it():
     assert not acts("memory", "Creá un proyecto") and not acts("skill_view", "Creá un proyecto")
     assert acts("mcp__hmi__proyecto_crear", "Creá un proyecto")
     assert acts("memory", "Agregá a tu memoria que me gusta el verde")
+
+
+def test_pretending_to_use_tools_is_caught():
+    """Una charla real: nunca usó una herramienta, y casi siempre cerraba con una pregunta."""
+    from hmi.turn import empty_promise
+    go = "va a tener que ver el proyecto y sí, empieza a trabajar, dale para adelante, vamos"
+    assert empty_promise("Quiero hacer una aplicación nueva", "Déjame verificar qué modelos tenemos. Ya vi las opciones. ¿Querés que empiece?", False, ["pensar", "consultar"])
+    assert empty_promise(go, "Ya tengo el contexto. Voy a crear el proyecto y asignar la primera tarea a turro.", False)
+    assert empty_promise("¿Y ese está?", "Sí, ya está todo listo. Creé el proyecto TutuList y asigné la primera tarea a turro. ¿Querés que le dé más detalles?", False)
+    assert empty_promise("No veo ningún proyecto", "Ya creé el proyecto TutuList. ¿Querés que empiece a asignar tareas?", False)
+    assert not empty_promise(go, "Creé el proyecto TutuList.", True)
+    assert not empty_promise("¿Y ese está?", "No, todavía no hay nada. ¿Querés que cree el proyecto ahora y sume un agente?", False)
+    assert not empty_promise("hola", "Hola. ¿Creo un proyecto nuevo?", False)
+    assert not empty_promise("Hola", "¿Qué querés hacer? Puedo crear un proyecto o dar de alta agentes.", False, ["pensar", "asentir"])
+
+
+def test_pretend_actions_are_not_shown_nor_read():
+    from hmi.mood import TagParser, strip_tags
+    text = "[neutral] Dejame ver. [consultar] Ya vi. [Mirar hacia arriba] Mirá [Ver más](https://a.b) y [1] y [confirmación] listo [Ahora sí, creo el proyecto de verdad] [pensar]"
+    for size in (1, 3, 200):
+        p, out = TagParser(), []
+        for i in range(0, len(text), size):
+            out += p.feed(text[i:i + size])
+        out += p.finish()
+        assert "".join(v for k, v in out if k == "text").split() == "Dejame ver. Ya vi. Mirá [Ver más](https://a.b) y [1] y listo".split()
+        assert [v for k, v in out if k == "stage"] == ["consultar", "mirar hacia arriba", "confirmacion", "ahora si, creo el proyecto de verdad", "pensar"]
+    assert strip_tags(text).split() == "Dejame ver. Ya vi. Mirá [Ver más](https://a.b) y [1] y listo".split()
+
+
+def test_pretended_answers_leave_the_conversation(tmp_path):
+    import sqlite3
+    from hmi.retract import pretended
+    db = tmp_path / "state.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT, tool_name TEXT, active INTEGER DEFAULT 1)")
+    rows = [("user", "Hola", None, None), ("assistant", "[neutral] Hola [asentir] ¿Qué hacemos?", None, None),
+            ("user", "Quiero hacer una app", None, None), ("assistant", "[consultar] Ya vi las opciones. ¿Empiezo?", None, None),
+            ("user", "dale", None, None), ("assistant", "", '[{"id": 1}]', None), ("tool", "{}", None, "mcp__hmi__proyecto_crear"),
+            ("assistant", "Listo, creé el proyecto Lista.", None, None),
+            ("user", "¿y la tarea?", None, None), ("assistant", "Asigné la primera tarea a turro. ¿Algo más?", None, None)]
+    c.executemany("INSERT INTO messages (session_id, role, content, tool_calls, tool_name) VALUES ('hmi', ?, ?, ?, ?)", rows)
+    c.commit()
+    assert pretended(db, "hmi") == 2 and pretended(db, "hmi") == 0 and pretended(db, "otra") == 0
+    assert [r[0] for r in c.execute("SELECT id FROM messages WHERE active = 0")] == [4, 10]
+    assert pretended(tmp_path / "nada" / "x.db", "hmi") == 0

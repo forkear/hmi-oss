@@ -1074,6 +1074,14 @@ const handlers = {
       requestAnimationFrame(renderTurnText);
     }
   },
+  // dijo que lo había hecho y no era cierto: se borra, y contesta de nuevo después de hacerlo
+  retract() {
+    if (!state.turn) return;
+    state.turn.text = "";
+    player.stop();
+    setStatus("busy", T("Haciéndolo…"));
+    requestAnimationFrame(renderTurnText);
+  },
   context(m) { setContext(m.pct, m); },
   summarizing(m) {
     el.summarize.disabled = !!m.on;

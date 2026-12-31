@@ -45,7 +45,10 @@ ACTIONS = {
 }
 ACTIONS |= {v: v for v in ACTIONS.values()}
 
-_TAG = re.compile(r"\[\s*([^\[\]\n]{1,16}?)\s*\]")
+_TAG = re.compile(r"\[\s*([^\[\]\n]{1,140}?)\s*\](?!\()")
+# Las que inventa el modelo, como si actuara: [consultar], [pensar], [mirar hacia arriba]. No se muestran ni se leen
+_STAGE = re.compile(r"(?:[a-z]{2,}(?:ar|er|ir)(?:se|le|lo|la)?(?: [a-z]+){0,9}|sorprendid[oa]|confirmacion|pausa|voz [a-z ]+|(?:voy a|ahora|dejame|[a-z]+(?:ando|iendo))(?:,? [a-z]+){1,24}|risas?|silencio|sonrisa|"
+                    r"(?:thinking|checking|creating|searching|looking|writing|consulting|pause|nodding|smiling)(?: [a-z]+){0,3})")
 
 
 def _norm(name: str) -> str:
@@ -59,12 +62,19 @@ def classify(name: str) -> tuple[str, str] | None:
         return "mood", MOODS[key]
     if key in ACTIONS:
         return "action", ACTIONS[key]
+    if _STAGE.fullmatch(key):
+        return "stage", key
     return None
 
 
 def strip_tags(text: str) -> str:
     out = _TAG.sub(lambda m: "" if classify(m.group(1)) else m.group(0), text)
     return re.sub(r"[ \t]{2,}", " ", out)
+
+
+def stages(text: str) -> list[str]:
+    """Las acciones que fingió entre corchetes."""
+    return [c[1] for m in _TAG.finditer(text) if (c := classify(m.group(1))) and c[0] == "stage"]
 
 
 def last_mood(text: str) -> str | None:
@@ -75,7 +85,7 @@ def last_mood(text: str) -> str | None:
 class TagParser:
     """Separa texto y etiquetas en un stream, aunque una etiqueta llegue partida."""
 
-    MAX_TAG = 18
+    MAX_TAG = 144
 
     def __init__(self):
         self.buf = ""
@@ -94,7 +104,7 @@ class TagParser:
         else:
             out.append(("text", text))
 
-    def feed(self, chunk: str) -> list[tuple[str, str]]:
+    def feed(self, chunk: str, last: bool = False) -> list[tuple[str, str]]:
         self.buf += chunk
         out: list[tuple[str, str]] = []
         while self.buf:
@@ -114,6 +124,11 @@ class TagParser:
                     continue
                 break  # puede ser una etiqueta que todavía está llegando
             tag = classify(self.buf[1:j]) if j <= self.MAX_TAG else None
+            if tag and tag[0] == "stage":
+                if j + 1 == len(self.buf) and not last:
+                    break  # si sigue un «(», es un enlace: [Ver más](https://…)
+                if self.buf[j + 1:j + 2] == "(":
+                    tag = None
             if tag:
                 out.append(tag)
                 self.after_tag = True
@@ -124,7 +139,7 @@ class TagParser:
         return out
 
     def finish(self) -> list[tuple[str, str]]:
-        out: list[tuple[str, str]] = []
+        out = self.feed("", last=True)
         if self.buf:
             self._text(out, self.buf)
             self.buf = ""
