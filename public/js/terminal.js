@@ -8,6 +8,7 @@ import { T, LOCALE } from "./i18n.js";
 import { can, canType } from "./perms.js";
 
 const KEEP_LINES = 1500;
+const CHAT_COLS = 54;                    // el logo de Syndicoder ocupa 52: con esto entra en un teléfono parado
 const KEYS = { Enter: "\r", Backspace: "\x7f", Tab: "\t", Escape: "\x1b", Delete: "\x1b[3~", PageUp: "\x1b[5~", PageDown: "\x1b[6~" };
 const MOVES = { ArrowUp: "A", ArrowDown: "B", ArrowRight: "C", ArrowLeft: "D", Home: "H", End: "F" };
 const CUBE = [0, 95, 135, 175, 215, 255];
@@ -121,7 +122,18 @@ class Screen {
   get whole() { return this.alternate || this.term.modes.applicationCursorKeysMode; }
   get alternate() { return this.term.buffer.active.type === "alternate"; }
 
+  /** La letra elegida; si el programa pide un ancho (`least` columnas) y no entra, la achica lo justo. Al girar el teléfono se acomoda sola. */
+  size(px = this.px) {
+    this.px = px;
+    const set = (n) => { const v = `${n}px`; if (this.el.style.fontSize !== v) this.el.style.fontSize = v; };
+    const was = parseFloat(this.el.style.fontSize) || px, box = this.probe.getBoundingClientRect(), css = getComputedStyle(this.el);
+    if (!this.least || !box.width) return set(px);
+    const room = this.el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight), each = box.width / 50 / was;
+    set(Math.max(7, Math.min(px, Math.floor((room / each / this.least) * 10) / 10)));
+  }
+
   fit() {
+    if (this.px) this.size();
     const box = this.probe.getBoundingClientRect();
     if (!box.width || !this.el.clientHeight) return;
     const css = getComputedStyle(this.el), cols = Math.max(20, Math.min(300, Math.floor((this.el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)) / (box.width / 50)))),
@@ -269,21 +281,28 @@ export function installTerminal(TeamView, { h, svg }) {
         h("b", x.name), h("code", x.command)))) : null);
   };
 
-  /** Hablar directo con la herramienta que programa, en la carpeta del proyecto y sin pasar por las tareas. */
-  P.chatCard = function (slug) {
-    const list = (this.data?.coders || []).filter((c) => c.ok && c.command);
-    if (!list.length || !can("term_open") || !canType()) return null;
-    const busy = this._working(slug), ask = busy && this.chatAsk === slug;
-    const go = (c) => { this.chatAsk = null; this.openTerminal(slug, { command: c.command, chat: true, anyway: !!busy }); };
-    if (busy && !ask) return h("div.tv-card.tv-pv.tm-chat", h("div.tv-pv__head", h("b", T("Programar vos en la terminal"))),
-      h("p.tv-hint", T`${busy} está trabajando en este proyecto. Para que no se pisen los cambios, se habilita cuando termine.`),
-      h("button.tv-link", { type: "button", on: { click: () => { this.chatAsk = slug; this.render(); } } }, T("Abrir igual…")));
+  /** El botón de arriba en la ficha del proyecto: el capó. Lo de todos los días es pedir tareas; esto queda a mano, no a la vista. */
+  P.toolsButton = function (s) {
+    if (!can("term_open") || !canType()) return null;
+    return h(`button.tv-icon${s.tools ? ".is-on" : ""}`, { type: "button", "aria-label": T("Programar vos en la terminal"), title: T("Programar vos en la terminal"), "aria-expanded": String(!!s.tools), html: svg("terminal"),
+      on: { click: () => { s.tools = !s.tools; this.chatAsk = null; this.render(); if (s.tools) this.body.scrollTo({ top: 0 }); } } });
+  };
+
+  /** Lo que despliega: hablar directo con la herramienta que programa, en la carpeta del proyecto y sin pasar por las tareas, o la terminal sola. */
+  P.toolsMenu = function (s) {
+    if (!s.tools || !can("term_open") || !canType()) return null;
+    const slug = s.id, list = (this.data?.coders || []).filter((c) => c.ok && c.command), busy = this._working(slug), ask = busy && this.chatAsk === slug;
+    const go = (start) => { s.tools = false; this.chatAsk = null; this.openTerminal(slug, start); };
+    const chat = (c) => go({ command: c.command, chat: true, anyway: !!busy });
     if (ask) return h("div.tv-card.tv-pv.tm-chat", h("div.tv-pv__head", h("b", T`¿Abrir mientras trabaja ${busy}?`)),
       h("p.tv-hint", T("Los dos pueden cambiar el mismo archivo a la vez, y se puede perder lo que hizo uno. Lo más seguro es esperar.")),
-      h("div.tv-actions", this.btn(T("Esperar"), "tv-btn--primary", () => { this.chatAsk = null; this.render(); }), list.map((c) => this.btn(T`Abrir ${c.label} igual`, "tv-btn--danger", () => go(c)))));
+      h("div.tv-actions", this.btn(T("Esperar"), "tv-btn--primary", () => { this.chatAsk = null; this.render(); }), list.map((c) => this.btn(T`Abrir ${c.label} igual`, "tv-btn--danger", () => chat(c)))));
+    const row = (name, sub, fn, off) => h("button.tm-try", { type: "button", disabled: !!off, on: { click: fn } }, h("b", name), h("span.tv-hint", sub));
     return h("div.tv-card.tv-pv.tm-chat", h("div.tv-pv__head", h("b", T("Programar vos en la terminal"))),
-      h("p.tv-hint", T("Le escribís directo, sin crear una tarea. Trabaja en este proyecto y los cambios quedan en sus archivos.")),
-      h("div.tv-actions", list.map((c) => this.btn(h("span", { html: svg("terminal") }, c.label), "", () => go(c)))));
+      busy && list.length ? h("p.tv-hint", T`${busy} está trabajando en este proyecto. Para que no se pisen los cambios, se habilita cuando termine.`) : null,
+      h("div.tm-tries", list.map((c) => row(c.label, T("Le escribís lo que querés y cambia los archivos"), () => chat(c), busy)),
+        row(T("Terminal"), T("Sola, en la carpeta del proyecto"), () => go(null))),
+      busy && list.length ? h("button.tv-link", { type: "button", on: { click: () => { this.chatAsk = slug; this.render(); } } }, T("Abrir igual…")) : null);
   };
 
   /** Quién está trabajando ahora en ese proyecto, para mostrar ("" = nadie). */
@@ -332,6 +351,7 @@ export function installTerminal(TeamView, { h, svg }) {
       const send = (type, more) => this.d.send({ type, slug, ...more });
       const t = this.term = { slug, start, answers: [], state: {}, args: "", send };
       t.screen = new Screen(Terminal, (data) => send("term_in", { data }), (cols, rows) => (t.asked ? send("term_size", { cols, rows }) : t.ask()));
+      if (start?.chat) t.screen.least = CHAT_COLS;
       t.ask = () => { clearTimeout(t.late); t.asked = true; send("term_open", { cols: t.screen.term.cols, rows: t.screen.term.rows }); };
       t.late = setTimeout(() => { if (!t.asked) t.ask(); }, 400);
       this.push({ kind: "terminal", id: slug });
@@ -364,9 +384,10 @@ export function installTerminal(TeamView, { h, svg }) {
   P._termSize = function (by = 0) {
     let n = 13;
     try { n = Number(localStorage.getItem(SIZE)) || n; } catch { /* sin permiso para guardar: la de siempre */ }
+    if (by && this.term.screen.least) { this.term.screen.least = 0; n = Math.round(parseFloat(this.term.screen.el.style.fontSize)); }      // la eligió la persona: manda ella
     n = Math.max(7, Math.min(24, n + by));
     if (by) try { localStorage.setItem(SIZE, String(n)); } catch { /* idem */ }
-    this.term.screen.el.style.fontSize = `${n}px`;
+    this.term.screen.size(n);
     this.term.screen.fit();
   };
 

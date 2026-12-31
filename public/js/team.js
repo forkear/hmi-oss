@@ -1263,9 +1263,10 @@ export class TeamView {
     }
     return {
       title: p.name, sub: `${p.imported ? T("Importado") : projectKinds().find(([id]) => id === p.kind)?.[1] || T("Proyecto")}${p.archived ? T(" · archivado") : ""}`,
-      action: can("team_project_action") && !this.drafts.has(`name:${s.id}`) ? h("button.tv-icon", { type: "button", "aria-label": T("Cambiar el nombre"), title: T("Cambiar el nombre"), html: svg("pencil"),
-        on: { click: () => { this.drafts.set(`name:${s.id}`, p.name); this.render(); this.body.scrollTo({ top: 0 }); const i = this.body.querySelector(".pj-name input"); i?.focus(); i?.select(); } } }) : null,
+      action: h("div.tv-head__two", p.archived ? null : this.toolsButton(s), can("team_project_action") && !this.drafts.has(`name:${s.id}`) ? h("button.tv-icon", { type: "button", "aria-label": T("Cambiar el nombre"), title: T("Cambiar el nombre"), html: svg("pencil"),
+        on: { click: () => { this.drafts.set(`name:${s.id}`, p.name); this.render(); this.body.scrollTo({ top: 0 }); const i = this.body.querySelector(".pj-name input"); i?.focus(); i?.select(); } } }) : null),
       body: [
+        p.archived ? null : this.toolsMenu(s),
         this.renameBox(s.id, p),
         this.meetingCard(s.id),
         this.projectHead(s.id, p, st),
@@ -1275,7 +1276,6 @@ export class TeamView {
           h("div.tv-actions", this.btn(T("Ver el balance"), "tv-btn--sm", () => { this.projectTab.set(s.id, "usage"); this.renderTab(".tv-seg", true); }),
             this.btn(T("Reabrir"), "tv-btn--sm", () => this.d.send({ type: "team_project_action", slug: s.id, action: "reopen" }), { needs: "team_project_action" }))) : null,
         ...(p.archived ? [this.previewCard(s.id, p)] : this._csApp(s.id) ? [this.inUseCard(s.id, p), this.previewCard(s.id, p)] : [this.previewCard(s.id, p), this.inUseCard(s.id, p)]),
-        p.archived ? null : this.chatCard(s.id),
         seg, h("div.tv-tabpanel", content),
       ],
       bar: tab === "settings" || p.archived ? null : this.newTaskBtn({ project: s.id, lockProject: true }),
