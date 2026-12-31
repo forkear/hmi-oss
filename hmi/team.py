@@ -284,7 +284,7 @@ def _notify_mode() -> str:
 def _coders() -> list[dict]:
     """Con qué se puede programar, y si está instalado."""
     from . import coders
-    return [{"id": c.id, "label": c.label, "url": c.url, "ok": c.id == coders.DEFAULT or c.available()} for c in coders.listing()]
+    return [{"id": c.id, "label": c.label, "url": c.url, "command": c.command, "ok": c.id == coders.DEFAULT or c.available()} for c in coders.listing()]
 
 
 TEAM_LIMIT = 250            # tareas que viajan en el panel (la lista las muestra de a 20)

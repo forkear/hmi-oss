@@ -141,20 +141,21 @@ def limits() -> list[str]:
     return ["--ulimit", "core=0", *(["--ulimit", f"fsize={int(settings.disk_cap * 10**9)}"] if settings.disk_cap > 0 else [])]
 
 
-def opencode_mounts(trial: tuple[Path, Path] | None = None) -> list[str]:
-    """`trial` = (ejecutable, carpeta de datos) para probar otra versión sin tocar la que se usa (versions.py)."""
+def opencode_mounts(trial: tuple[Path, Path] | None = None, own: tuple[Path, Path | None] | None = None) -> list[str]:
+    """`trial` = (ejecutable, carpeta de datos) para probar otra versión sin tocar la que se usa (versions.py).
+    `own` = (carpeta de datos, configuración) para usarlo a mano, sin mezclarse con lo que hacen los agentes."""
     home = Path.home()
     # en el stack, OpenCode ya está en la imagen de trabajo (salvo que se haya elegido otra versión desde la app);
     # si no, el de la máquina
     from . import versions
     exe = trial[0] if trial else versions.active_bin() if settings.stack else opencode_bin()
     out = ["-v", f"{exe}:/usr/local/bin/opencode:ro"] if exe else []
-    out += ["-v", f"{trial[1] if trial else opencode_data_dir()}:{home}/.local/share/opencode",
+    out += ["-v", f"{trial[1] if trial else own[0] if own else opencode_data_dir()}:{home}/.local/share/opencode",
            "-v", f"{_state('opencode-cache')}:{home}/.cache/opencode"]
     # la copia del equipo (con la memoria elegida en Ajustes del equipo); sin ella, la de la máquina
     from .context_limits import team_opencode_config
-    cfg = team_opencode_config() or home / ".config" / "opencode" / "opencode.json"
-    if cfg.is_file():
+    cfg = own[1] if own else team_opencode_config() or home / ".config" / "opencode" / "opencode.json"
+    if cfg and cfg.is_file():
         out += ["-v", f"{cfg}:{home}/.config/opencode/opencode.json:ro"]
     return out
 

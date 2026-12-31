@@ -117,6 +117,8 @@ class Screen {
     }, { passive: false });
   }
 
+  /** Un programa que maneja toda la pantalla: usa la otra (less, htop) o la de siempre dibujando encima (top). */
+  get whole() { return this.alternate || this.term.modes.applicationCursorKeysMode; }
   get alternate() { return this.term.buffer.active.type === "alternate"; }
 
   fit() {
@@ -157,7 +159,7 @@ class Screen {
     while (this.rows.childElementCount > this.from) this.rows.lastChild.remove();
     let last = b.length - 1;
     const cursor = b.baseY + b.cursorY;
-    while (last > cursor && b.type === "normal" && !b.getLine(last)?.translateToString(true)) last--;      // los renglones vacíos de abajo no ocupan lugar
+    while (last > cursor && !this.whole && !b.getLine(last)?.translateToString(true)) last--;      // los renglones vacíos de abajo no ocupan lugar
     const out = document.createDocumentFragment();
     for (let y = this.from; y <= last; y++) out.append(this.line(b.getLine(y), y === cursor ? b.cursorX : -1));
     this.rows.append(out);
@@ -201,7 +203,8 @@ class Screen {
       el.style[what === "f" ? "color" : "backgroundColor"] = `rgb(${r},${g},${b})`;
     };
     const turned = c.isInverse();
-    paint(c.isFgDefault(), c.isFgPalette(), c.getFgColor(), turned ? "b" : "f");
+    if (!turned && c.isFgPalette() && c.getFgColor() === 0 && !c.isBgDefault()) cls.push("fx");              // negro sobre color: negro de verdad
+    else paint(c.isFgDefault(), c.isFgPalette(), c.getFgColor(), turned ? "b" : "f");
     paint(c.isBgDefault(), c.isBgPalette(), c.getBgColor(), turned ? "f" : "b");
     if (turned) { if (c.isFgDefault()) cls.push("bx"); if (c.isBgDefault()) cls.push("fx"); }
     if (c.isBold()) cls.push("bold");
@@ -264,6 +267,15 @@ export function installTerminal(TeamView, { h, svg }) {
         canType() ? h("button.tv-link", { type: "button", on: { click: () => go() } }, T("Abrir la terminal")) : null),
       pv.examples.length ? h("div.tm-tries", h("span.tv-hint", T("Para probar:")), pv.examples.map((x) => h("button.tm-try", { type: "button", on: { click: () => go({ ...x, command: join(pv.build, x.command) }) } },
         h("b", x.name), h("code", x.command)))) : null);
+  };
+
+  /** Hablar directo con la herramienta que programa, en la carpeta del proyecto y sin pasar por las tareas. */
+  P.chatCard = function (slug) {
+    const list = (this.data?.coders || []).filter((c) => c.ok && c.command);
+    if (!list.length || !can("term_open") || !canType()) return null;
+    return h("div.tv-card.tv-pv.tm-chat", h("div.tv-pv__head", h("b", T("Programar vos en la terminal"))),
+      h("p.tv-hint", T("Le escribís directo, sin crear una tarea. Trabaja en este proyecto y los cambios quedan en sus archivos.")),
+      h("div.tv-actions", list.map((c) => this.btn(h("span", { html: svg("terminal") }, c.label), "", () => this.openTerminal(slug, { command: c.command, chat: true })))));
   };
 
   /** Go, Rust, Java y C# se instalan la primera vez que hacen falta. */
@@ -367,7 +379,7 @@ export function installTerminal(TeamView, { h, svg }) {
       if (m.running) t.error = "";
       if (began && t.answers.length && !t.input.value) t.input.value = t.answers.shift();
       if (!m.running && m.code != null) { t.answers = []; }
-      if (m.open && t.start) { const s = t.start; t.start = null; this._termRun(s.command, s.input); }
+      if (m.open && t.start) { const s = t.start; t.start = null; if (!(s.chat && m.running)) this._termRun(s.command, s.input); }
     }
     this._termPaint();
   };
@@ -428,7 +440,7 @@ export function installTerminal(TeamView, { h, svg }) {
     t.hint = h("button.tm-hint", { type: "button", on: { pointerdown: (e) => e.preventDefault(), click: enter } });
     t.input = h("input.tv-input.tm-line", { type: "text", "aria-label": T("Escribir en la terminal"), autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", enterkeyhint: "send", disabled: true,
       on: { keydown: (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); enter(); } },
-        input: () => { if (t.screen.alternate) { t.screen.type(t.input.value); t.input.value = ""; } } } });             // un juego: cada tecla va sola, sin Enviar
+        input: () => { if (t.screen.whole) { t.screen.type(t.input.value); t.input.value = ""; } } } });             // un juego: cada tecla va sola, sin Enviar
     t.sendBtn = this.btn(T("Enviar"), "tv-btn--sm", enter, { disabled: true });
     t.go = this.btn(h("span", { html: svg("play") }, T("Ejecutar")), "tv-btn--sm tv-btn--primary", () => this._termRun(join(pv.build, `${pv.run} ${t.args}`.trim())), { disabled: true });
     t.stop = this.btn(h("span", { html: svg("stop") }, T("Detener")), "tv-btn--sm tv-btn--danger", () => t.send("term_stop"));

@@ -153,6 +153,7 @@ def _trim(at: Path) -> None:
 
 class Syndicoder(Coder):
     id, label, url = "syndicoder", "Syndicoder", "https://github.com/SampleBias/Syndicoder"
+    command = "syn-coder"
     can = frozenset({"skills", "plan"})
 
     def available(self) -> bool:

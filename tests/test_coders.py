@@ -182,3 +182,22 @@ def test_the_computer_command_stays_out_of_private_folders(tmp_path):
         r = go(d)
         assert r.returncode == 0 and f"-v {d}:{d}" in r.stdout and r.stdout.strip().endswith("syn-coder hola"), r.stderr
         assert "secreta" not in r.stdout                   # la clave va por el entorno, no a la vista
+
+
+def test_opencode_by_hand_hides_keys_from_who_does_not_manage_them(servers, monkeypatch, tmp_path):
+    from hmi import context_limits
+    from hmi.coders import opencode
+    team = tmp_path / "team.json"
+    team.write_text(json.dumps({"model": "casa/qwen", "provider": {"casa": {"options": {"baseURL": "http://a/v1", "apiKey": "k1"}, "models": {"qwen": {}}},
+                                                                 "libre": {"options": {"baseURL": "http://b/v1"}, "models": {"m": {}}}}}))
+    auth = tmp_path / "auth.json"
+    auth.write_text("{}")
+    monkeypatch.setattr(context_limits, "team_opencode_config", lambda: team)
+    monkeypatch.setattr("hmi.team.opencode_auth_path", lambda: auth)
+    monkeypatch.setattr(sandbox, "opencode_bin", lambda: tmp_path / "opencode")
+    mounts, _ = opencode.for_person("ana", True)
+    assert f"{auth}:" in " ".join(mounts) and "k1" in (settings.sandbox_state / "opencode-chat" / "ana.json").read_text()
+    mounts, _ = opencode.for_person("beto", False)
+    cfg = json.loads((settings.sandbox_state / "opencode-chat" / "beto.json").read_text())
+    assert list(cfg["provider"]) == ["libre"] and "model" not in cfg and "auth.json" not in " ".join(mounts)
+    assert str(sandbox.opencode_data_dir()) + ":" not in " ".join(mounts)          # sus charlas no se mezclan con las de los agentes

@@ -137,6 +137,7 @@ class Session:
         self.secs = 0.0
         self.began = self.opened = self.last = time.time()
         self.size = (80, 24)
+        self.mounts: list[str] = []
         self.task: asyncio.Task | None = None
 
     @property
@@ -157,7 +158,7 @@ class Session:
         self.size = (max(20, min(300, cols)), max(5, min(120, rows)))
         if not self.free:
             return
-        await self._launch(["bash", "-c", 'exec 3<<<"$HMI_RC"; exec bash --noprofile --rcfile /dev/fd/3 -i'], {"HMI_RC": RC, **await asyncio.to_thread(chat_env, role)})
+        await self._launch(["bash", "-c", 'exec 3<<<"$HMI_RC"; exec bash --noprofile --rcfile /dev/fd/3 -i'], {"HMI_RC": RC, **await asyncio.to_thread(chat_env, role), **await asyncio.to_thread(self._opencode, role)}, self.mounts)
         try:
             await asyncio.wait_for(self.ready.wait(), 30)
         except asyncio.TimeoutError:
@@ -167,12 +168,22 @@ class Session:
             raise TerminalError(T("no pude abrir la terminal: {0}", _plain(self.buffer)[-200:] or "?"))
         log.info("terminal: %s abrió la de %s", self.user, self.slug)
 
-    async def _launch(self, cmd: list[str], extra: dict) -> None:
+    def _opencode(self, role: str) -> dict:
+        """Para escribir `opencode` en la terminal. Si no se puede preparar, la terminal se abre igual."""
+        from .coders import opencode
+        try:
+            self.mounts, env = opencode.for_person(self.user, role == "dueno")
+            return env
+        except (OSError, ValueError, sandbox.SandboxError):
+            log.exception("terminal: sin opencode")
+            return {}
+
+    async def _launch(self, cmd: list[str], extra: dict, mounts: list[str] | None = None) -> None:
         base = projects.path_of(self.slug)
         await asyncio.to_thread(sandbox.kill, self.name)
         safe = [p for p in (base / ".git", base / projects.META) if p.is_dir() and not p.is_symlink()]
         env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "PYTHONUNBUFFERED": "1", "HMI_BASE": str(base.resolve()), **sandbox.env_file_vars(base), **extra}      # lo nuestro manda sobre el .env del proyecto
-        args = sandbox.run_args(base, name=self.name, env=env, tty=True, keep=safe) + cmd
+        args = sandbox.run_args(base, name=self.name, env=env, tty=True, keep=safe, mounts=mounts or []) + cmd
         self.fd, inner = pty.openpty()
         self.resize(*self.size)
         try:

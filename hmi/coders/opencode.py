@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from . import Coder, Run
 
 
 class OpenCode(Coder):
     id, label, url = "opencode", "OpenCode", "https://opencode.ai"
+    command = "opencode"
     can = frozenset({"tools", "skills", "plan", "effort", "online"})
 
     def available(self) -> bool:
@@ -36,3 +38,32 @@ class OpenCode(Coder):
     def last(self, workspace):
         from .. import pulse
         return pulse._opencode_last(workspace)
+
+
+def for_person(user: str, secrets: bool) -> tuple[list[str], dict]:
+    """Para usarlo a mano en la terminal: (lo que se monta, el entorno). Sus charlas van aparte de las de los agentes. Sin `secrets`,
+    solo los servidores sin clave y los modelos gratis: en la terminal se puede leer todo lo que hay adentro."""
+    import json
+    from .. import sandbox
+    from ..auth import _write_private
+    from ..context_limits import team_opencode_config
+    from ..team import opencode_auth_path
+    data = sandbox._state("opencode-chat", sandbox.safe_name(user))
+    src = team_opencode_config()
+    try:
+        cfg = json.loads(src.read_text()) if src else {}
+    except (OSError, ValueError):
+        cfg = {}
+    if not secrets:
+        cfg = {"provider": {pid: p for pid, p in (cfg.get("provider") or {}).items()
+                            if isinstance(p, dict) and set(p.get("options") or {}) <= {"baseURL"}},
+               **({"model": cfg["model"]} if cfg.get("model") else {})}
+        if (cfg.get("model") or "").split("/")[0] not in {"opencode", *cfg["provider"]}:
+            cfg.pop("model", None)
+    mine = data.parent / f"{data.name}.json"
+    _write_private(mine, cfg)
+    mounts = sandbox.opencode_mounts(own=(data, mine))
+    auth = opencode_auth_path()
+    if secrets and auth.is_file():
+        mounts += ["-v", f"{auth}:{Path.home()}/.local/share/opencode/auth.json:ro"]
+    return mounts, {"OPENCODE_DISABLE_AUTOUPDATE": "1"}

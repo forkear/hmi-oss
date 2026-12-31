@@ -41,6 +41,7 @@ class Coder:
     id = ""
     label = ""
     url = ""
+    command = ""                     # cómo se lo abre en la terminal
     can: frozenset[str] = frozenset()
     # tools    usa las herramientas de la HMI (captura, mirar imágenes, base de datos)
     # skills   lee las skills de la tarea

@@ -1315,6 +1315,8 @@ export default {
  "Ningún servidor tiene un modelo que vea imágenes. Sumá uno en Más → Servidores.": "No server has a model that sees images. Add one in More → Servers.",
  "Programa con": "Codes with",
   "Herramienta para programar": "Coding tool",
+  "Programar vos en la terminal": "Code yourself in the terminal",
+  "Le escribís directo, sin crear una tarea. Trabaja en este proyecto y los cambios quedan en sus archivos.": "Type to it directly, without creating a task. It works on this project, and the changes stay in its files.",
   "Con qué herramienta programa {0}": "Which tool {0} codes with",
   "OpenCode es la de siempre: usa todas las herramientas de HMI.": "OpenCode is the usual one: it uses all of HMI’s tools.",
   "Syndicoder es liviano y está hecho para modelos que corren en tu casa. Es experimental: no mira imágenes, no saca capturas, no usa la base de datos ni los planos.": "Syndicoder is lightweight and made for models that run at home. It’s experimental: it doesn’t look at images, take screenshots, or use the database or the floor plans.",

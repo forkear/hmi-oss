@@ -31,6 +31,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends poppler-utils &
 # Para programas de consola en otros lenguajes. Go, Rust, Java y .NET pesan mucho más: se instalan a pedido (hmi/languages.py)
 RUN apt-get update && apt-get install -y --no-install-recommends php-cli ruby lua5.4 cmake libncurses-dev bc xz-utils file && rm -rf /var/lib/apt/lists/*
 
+# Para la terminal del proyecto: ver qué está corriendo y editar un archivo
+RUN apt-get update && apt-get install -y --no-install-recommends htop nano && rm -rf /var/lib/apt/lists/*
+
 # Usuario igual al de la máquina (los archivos que crea quedan a su nombre). La imagen base trae "pn" con uid 1000.
 RUN set -e; \
     if getent passwd "$HOST_UID" >/dev/null; then \
