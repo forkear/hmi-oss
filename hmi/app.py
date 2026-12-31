@@ -42,7 +42,7 @@ from .runtime import (Client, codes, context_info, current_user, forgetter, heal
                       pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_update, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
+from . import agents, app_ai, app_update, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import languages, project_draft, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
@@ -124,6 +124,7 @@ async def lifespan(_app: FastAPI):
     from . import mcp_server
     await asyncio.to_thread(mcp_server.revoke_tasks)
     mcp_internal = asyncio.create_task(mcp_server.serve_internal()) if settings.stack else None
+    ai_link = asyncio.create_task(app_ai.link())             # la IA de las aplicaciones publicadas
     if settings.stack and await asyncio.to_thread(mcp_server.connect_main_agent, "hmi"):
         log.info("agente principal conectado al servidor MCP de la HMI")
     asyncio.create_task(asyncio.to_thread(terminal.sweep))
@@ -143,6 +144,7 @@ async def lifespan(_app: FastAPI):
     skills_loop.cancel()
     if mcp_internal:
         mcp_internal.cancel()
+    ai_link.cancel()
     watcher.cancel()
     name_watcher.cancel()
     if team_watcher:
@@ -784,6 +786,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(project_view(client, kind, msg))
             elif kind in ("casa", "casa_open", "casa_share", "casa_do", "casa_connect"):
                 asyncio.create_task(casa_view(client, kind, msg))
+            elif kind in ("project_ai", "project_ai_set"):
+                asyncio.create_task(ai_view(client, kind, msg))
             elif kind in ("bases", "base_look"):
                 asyncio.create_task(bases_view(client, kind, msg))
             elif kind in ("machine", "machine_do"):
@@ -2417,6 +2421,16 @@ async def machine_view(client: Client, kind: str, msg: dict) -> None:
         out["error"] = str(e)
     out["machines"] = await asyncio.to_thread(casa.machines)
     await client.send(out)
+
+
+async def ai_view(client: Client, kind: str, msg: dict) -> None:
+    """La inteligencia artificial de un proyecto: qué hay, cuánto la usó y si puede. Mirar, cualquiera; cambiarlo, el Dueño."""
+    slug = str(msg.get("slug") or "")[:60]
+    if not projects.SLUG.match(slug) or not await asyncio.to_thread(projects.exists, slug):
+        return
+    if kind == "project_ai_set":
+        await asyncio.to_thread(app_ai.set_options, slug, *(msg[k] if isinstance(msg.get(k), bool) else None for k in ("on", "net")))
+    await client.send({"type": "project_ai", "slug": slug, "ai": await asyncio.to_thread(app_ai.public, slug)})
 
 
 async def bases_view(client: Client, kind: str, msg: dict) -> None:

@@ -4,6 +4,7 @@
    ============================================================ */
 
 import { T, LOCALE } from "./i18n.js";
+import { can } from "./perms.js";
 import { skeleton } from "./skeleton.js";
 
 const size = (b) => (b >= 1e9 ? `${(b / 1e9).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} GB` : b >= 1e6 ? `${(b / 1e6).toLocaleString(LOCALE, { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
@@ -93,6 +94,27 @@ export function installData(TeamView, k) {
       last > 1 || more ? h("div.db-pages", this.btn(T("Anterior"), "tv-btn--sm", go(-1), { disabled: s.busy || !s.page }), h("span", T`${num(g.pagina * g.por_pagina + 1)} a ${num(g.pagina * g.por_pagina + g.filas.length)}`),
         this.btn(T("Siguiente"), "tv-btn--sm", go(1), { disabled: s.busy || g.filas.length < g.por_pagina || (!more && s.page + 1 >= last) })) : null,
       cols.some((c) => c.secreta) ? h("p.tv-hint", T("Las contraseñas y las claves van tapadas.")) : null] };
+  };
+
+  // ------------------------------------------------------------ la inteligencia artificial de un proyecto (hmi/app_ai.py)
+  P.onProjectAI = function (m) {
+    (this.ai ??= new Map()).set(m.slug, m.ai);
+    if (this.isOpen && this.screen.kind === "projectai" && this.screen.id === m.slug) this.render();
+  };
+  P.vProjectAI = function (s) {
+    if (!s.asked) { s.asked = true; this.d.send({ type: "project_ai", slug: s.id }); }
+    const title = T("Inteligencia artificial"), a = this.ai?.get(s.id);
+    if (!a) return { title, sub: s.name, body: [skeleton("rows", 4)] };
+    const WHAT = [["texto", T("Texto"), T("Resumir, clasificar, sacar datos, contestar")], ["vision", T("Fotos"), T("Entender un ticket, una planta, un documento")],
+      ["escucha", T("Escuchar"), T("Pasar la voz a texto")], ["voz", T("Hablar"), T("Decir un texto en voz alta")]];
+    const set = (key, name, hint) => h("label.ai-set", h("span", h("b", name), h("small", hint)), h("input", { type: "checkbox", checked: a[key], disabled: !can("project_ai_set"),
+      on: { change: (e) => { a[key] = e.target.checked; this.d.send({ type: "project_ai_set", slug: s.id, [key]: e.target.checked }); this.render(); } } }));
+    return { title, sub: s.name, body: [h("p.tv-hint", T("Esta aplicación puede usar los modelos y las voces que ya tenés en HMI. Pedilo como quieras: «que le saque una foto al ticket y anote el gasto».")),
+      h("section.cfg-grp", h("div.more__group", set("on", T("Puede usarla"), T("Si la apagás, la aplicación sigue andando sin esto")),
+        a.on ? set("net", T("También la de internet"), T("Puede costar, y los datos salen de tu red")) : null)),
+      a.on ? grp(T("Qué hay ahora"), WHAT.map(([id, name, hint]) => h("div.sy-row", h("div.sy-row__top", h("span.sy-row__main", h("span.sy-row__t", name), h("span.sy-row__s", hint)),
+        h("span.sy-row__r", a.used[id] ? h("small.ai-n", T`${num(a.used[id])} este mes`) : null, h(`span.sy-chip${a.has[id] ? ".is-ok" : ""}`, a.has[id] ? T("Lista") : T("No hay"))))))) : null,
+      a.on && !a.has.vision ? h("p.tv-hint", T("Para fotos hace falta un modelo que vea imágenes, y que esté prendido: se agrega en Más → Servidores.")) : null] };
   };
 
   /** Desde un proyecto: directo a la suya. */

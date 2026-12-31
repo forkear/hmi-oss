@@ -20,7 +20,7 @@ SLUG = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?")
 _ENV = re.compile(r"[A-Z][A-Z0-9_]{0,40}")
 _RUTA = re.compile(r"[\w][\w. -]*(?:/[\w][\w. -]*)*/?")
 # Los pone la casa: si los cambiara la ficha, la aplicación no se vería o perdería su base
-PROPIAS = {"PORT", "HOST", "DATABASE_URL", "SECRET_KEY", "HOME", "PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "LD_PRELOAD"}
+PROPIAS = {"PORT", "HOST", "DATABASE_URL", "SECRET_KEY", "HOME", "PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "LD_PRELOAD", "AI_BASE_URL", "AI_API_KEY"}
 
 
 class FichaError(ValueError):

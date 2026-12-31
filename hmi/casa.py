@@ -237,14 +237,24 @@ def _pair(host: str, port: int, code: str, fp: str = "") -> str:
     return key
 
 
-def _client(d: dict, timeout: float = 20) -> httpx.Client:
+def _only(d: dict) -> ssl.SSLContext:
     """Solo habla con quien tenga exactamente ese certificado."""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     ctx.check_hostname = False
     ctx.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     ctx.verify_flags &= ~getattr(ssl, "VERIFY_X509_STRICT", 0)
     ctx.load_verify_locations(cadata=d["cert"])
-    return httpx.Client(base_url=d["url"], verify=ctx, timeout=httpx.Timeout(timeout, connect=6), trust_env=False,
+    return ctx
+
+
+def async_client(d: dict) -> httpx.AsyncClient:
+    """Para quedarse esperando los pedidos de sus aplicaciones (app_ai.py)."""
+    return httpx.AsyncClient(base_url=d["url"], verify=_only(d), timeout=httpx.Timeout(300, connect=6), trust_env=False,
+                             headers={"Authorization": f"Bearer {d['key']}"})
+
+
+def _client(d: dict, timeout: float = 20) -> httpx.Client:
+    return httpx.Client(base_url=d["url"], verify=_only(d), timeout=httpx.Timeout(timeout, connect=6), trust_env=False,
                         headers={"Authorization": f"Bearer {d['key']}"})
 
 

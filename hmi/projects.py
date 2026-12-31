@@ -81,6 +81,15 @@ SERVICES = """- Los datos van en PostgreSQL 17: este proyecto ya tiene su base, 
 - Los archivos que sube la persona van en `media/` (no va a git, y se conserva al publicar una versión nueva).
 """
 
+# La inteligencia artificial de HMI para las aplicaciones (app_ai.py). La marca AI_BASE_URL dice si un proyecto ya lo sabe
+AI = """- Inteligencia artificial: la aplicación puede usar la que tiene HMI, en desarrollo y publicada. Sirve para entender una foto (un ticket, una planta, un documento), sacar datos de un texto, resumir, clasificar, contestar preguntas, pasar voz a texto y hablar. Usala cuando el pedido lo necesite aunque la persona no la nombre («le saco una foto al ticket y se anota el gasto»); si se resuelve con código común, no la agregues.
+- Se le pide desde el servidor, nunca desde el navegador, en `AI_BASE_URL` con `AI_API_KEY` (variables de entorno ya puestas, con el formato de OpenAI): `POST /chat/completions` con `"model": "texto"`, o `"vision"` si va una foto (`image_url` con `data:image/jpeg;base64,…`, nunca una dirección); para recibir datos y no prosa, `response_format` con `json_schema`; `POST /audio/transcriptions` (formulario con `file`) y `POST /audio/speech` (`input`). `GET /models` dice qué hay ahora: `texto`, `vision`, `escucha`, `voz`. No uses otro servicio, otra clave ni el nombre de un modelo, y no instales modelos.
+- Puede tardar (una foto, hasta un minuto), equivocarse o no estar. Mostrá que está trabajando; lo que entendió se muestra para corregirlo antes de guardarlo; revisá los datos en el servidor como los de cualquiera; y si falla, avisá y dejá hacerlo a mano. Nunca la uses para borrar, pagar o decidir algo sin que la persona lo confirme.
+- Foto: `<input type="file" accept="image/*" capture="environment">`, achicada en el navegador con un canvas (JPEG, 1200 px el lado más largo: una más grande tarda mucho más y casi nunca se entiende mejor) antes de subirla. Voz: `MediaRecorder`, y también la opción de subir un audio (dentro de la vista previa no hay micrófono). En el servidor, `express.raw` o el equivalente, con tope de 10 MB.
+- Las pruebas no llaman al modelo: usan uno de mentira.
+"""
+SERVICES += AI
+
 # Tipos de proyecto: con qué se construye, cómo se prepara y cómo arranca la vista previa.
 # `db`: la HMI le da su base Postgres (sandbox.provide). `starter`: la carpeta de plantillas/ con la que empieza.
 VENV = "[ -x .venv/bin/python ] || python3 -m venv .venv"
@@ -89,13 +98,14 @@ KINDS = {
     "static": {"label": "Web estática", "preview": None, "requirements": "",
                "rules": "- Es una web estática (HTML, CSS y JavaScript), sin servidor: dejá el index.html en la raíz.\n"
                         "- Si necesita guardar datos entre visitas, usá localStorage o IndexedDB (no hay base de datos). Eso queda en un solo navegador: si "
-                        "hacen falta cuentas o datos compartidos entre personas o dispositivos, no lo simules; decilo en tu respuesta, porque conviene pasar el "
+                        "hacen falta cuentas, datos compartidos entre personas o dispositivos, o inteligencia artificial (entender una foto, voz), no lo simules; decilo en tu respuesta, porque conviene pasar el "
                         "proyecto a «Aplicación» (Ajustes → Tipo de proyecto)."},
     "app": {"label": "Aplicación (TypeScript + Postgres)", "requirements": "", "db": True, "starter": "app",
             "preview": {"setup": "npm install --no-audit --no-fund --loglevel=error", "command": "node src/server.ts", "ready_timeout": 90},
             "rules": "- Es una aplicación web en TypeScript con Node 22, Express 5 y PostgreSQL. El proyecto ya trae un esqueleto que anda: construí sobre eso, no lo rehagas.\n"
                      "- `src/app.ts`: las rutas, bajo `/api` (si crecen, un archivo por tema en `src/rutas/`). `src/db.ts`: la conexión `db` y las migraciones. `src/server.ts`: "
                      "solo arranca. `public/`: la pantalla, en HTML, CSS y JavaScript con módulos, sin paso de compilación; `public/app.js` trae `api()` para pedirle a `/api`.\n"
+                     "- `src/ai.ts`: `ask`, `askJson`, `transcribe`, `speak` y `available`, para usar la inteligencia artificial si hace falta. En las pruebas, un servidor de mentira en `AI_BASE_URL_TEST`, como en `test/ai.test.ts`.\n"
                      "- Node ejecuta el TypeScript directo: no uses `enum`, `namespace` ni propiedades en los parámetros de un constructor; importá los archivos con su extensión "
                      "(`./db.ts`) y los tipos con `import type`.\n"
                      "- Cada cambio de la base es un archivo nuevo en `migrations/` (`001_tareas.sql`, `002_…`): se aplican solos y en orden al arrancar. Uno ya aplicado no se cambia: se agrega otro.\n"
@@ -295,7 +305,8 @@ CONSOLE_LANGS = re.compile(r"\b((en|in) (c|go)\b(?![+#])|(en|in) c\+\+|c\+\+|c#|
 # Señas de que hace falta un servidor con base de datos. Solo las claras: si no, una página simple
 APP_WORDS = re.compile(r"\b(typescript|express|postgres\w*|postgis|bases? de datos|database|backend|login|iniciar sesi[oó]n|cuentas? de usuarios?|usuarios|"
                        r"clientes|inventario|stock|turnos|reservas|facturas|facturaci[oó]n|pedidos|gps|geolocali\w+|geoposici\w+|(seguimiento|rastreo) de|tracking|"
-                       r"users|customers|inventory|bookings?|invoices|orders)\b")
+                       r"users|customers|inventory|bookings?|invoices|orders|"
+                       r"gastos|expenses|inteligencia artificial|artificial intelligence|chatbot|(foto|photo|pictur)\w* (?:\w+ ){0,3}(tickets?|recibos?|facturas?|receipts?|invoices?)|transcri\w+|(interpret|reconoc|reconozc|recogni[sz]|analy[sz]|anali[zc]|ent[ie]+nd|le[ea]|read)\w* (?:\w+ ){0,2}(fotos?|im[aá]gen(es)?|tickets?|recibos?|audios?|photos?|images?|receipts?))\b")
 
 
 def guess_kind(text: str) -> str:
@@ -586,7 +597,7 @@ def detail(slug: str) -> dict | None:
     return {"slug": slug, "name": title, "description": desc, "path": str(path),
             "notes": read(guide_names(path)[1]), "agents": read(guide_names(path)[0], 6000), "files": files[:60],
             "history": history(slug, 40), "preview": describe(slug),
-            "archived": is_archived(slug), "finished": finished(slug), "repo": repo_info(slug), "flow": _flow(slug), "kind": _cfg(path, "kind"), "database": _uses_database(path),
+            "archived": is_archived(slug), "finished": finished(slug), "repo": repo_info(slug), "flow": _flow(slug), "kind": _cfg(path, "kind"), "database": _uses_database(path), "server": bool(_cfg(path, "command")),
             "outputs": outputs(slug), "photos": photos(slug),
             "git": git_state(slug), "rumbo": _rumbo(path), "rumbo_history": _rumbo_history(slug),
             "members": _members(slug), "imported": _imported(slug)}
@@ -1110,6 +1121,8 @@ def delete(slug: str) -> None:
     from . import sandbox
     sandbox.forget_libs(path)
     if _cfg(path, "db") or "DATABASE_URL" in sandbox.env_file_vars(path):
+        from . import app_ai
+        app_ai.forget(slug)
         sandbox.drop_database(slug)                          # que no la herede otro con el mismo nombre
     shutil.rmtree(path)
     shutil.rmtree(keys_dir(slug), ignore_errors=True)        # sus claves y token también

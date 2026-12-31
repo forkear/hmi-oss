@@ -422,6 +422,8 @@ async def api(request: Request) -> Response:
             return _r(await encargado(op="ver_base", **{k: p.get(k) for k in ("slug", "archivo", "tabla", "buscar", "orden", "baja", "pagina")}))
         except (ValueError, AttributeError):
             return _r({"ok": False, "error": "pedido"})
+    if partes[:1] == ["ia"]:
+        return await ia_hmi(request, partes[1:])
     if partes == ["apps"]:
         d = await encargado(op="apps")
         for a in d.get("apps", []):
@@ -593,6 +595,126 @@ def cookie_propia(valor: str, port: int) -> str | None:
     return ";".join([f"c{port}_{cabeza.strip()}" if port else cabeza.strip(), *attrs])
 
 
+# ---------------------------------------------------------------- la inteligencia artificial de HMI para las aplicaciones
+#
+# La aplicación pide acá (http://puerta:8201, solo desde la red de cada aplicación) y contesta HMI, que es la que se conecta: queda
+# esperando en GET /api/ia, se lleva los pedidos, baja cada uno y sube la respuesta. Así Infra no necesita saber dónde está HMI.
+
+IA = int(os.environ.get("CASA_IA", "8201"))                   # el de encargado.py: AI_BASE_URL
+IA_MAX, IA_ESPERA, IA_TOMA = 16 * 1024 * 1024, 25, 10       # IA_TOMA: lo que tiene HMI para bajar un pedido
+_ia_nuevos: list[dict] = []
+_ia: dict[str, dict] = {}
+_ia_hay = asyncio.Event()
+_ia_visto = -1e9                                               # cuándo estuvo HMI esperando por última vez
+
+
+def _ia_error(status: int, code: str, es: str, en: str) -> JSONResponse:
+    return JSONResponse({"error": {"message": L(es, en), "type": "hmi", "code": code}}, status)
+
+
+def _ia_sin_hmi() -> JSONResponse:
+    return _ia_error(503, "sin_hmi", "HMI no está conectada en este momento: la inteligencia artificial vuelve cuando vuelva.", "HMI isn't connected right now: artificial intelligence will be back when it is.")
+
+
+async def ia_app(request: Request) -> Response:
+    dado = hashlib.sha256(request.headers.get("authorization", "").removeprefix("Bearer ").strip().encode()).hexdigest()
+    app = next((a for a in apps.todas() if a.get("ia") and hmac.compare_digest(a["ia"], dado)), None)
+    if not app:
+        return _ia_error(401, "clave", "Falta la clave: usá AI_API_KEY del entorno.", "The key is missing: use AI_API_KEY from the environment.")
+    if time.monotonic() - _ia_visto > IA_ESPERA + 10:
+        return _ia_sin_hmi()
+    if sum(p["slug"] == app["slug"] for p in _ia.values()) >= 4:
+        return _ia_error(429, "ocupada", "Ya hay otros pedidos de esta aplicación en curso: probá en un momento.", "Other requests from this application are in progress: try again in a moment.")
+    p = {"id": secrets.token_hex(12), "slug": app["slug"], "metodo": request.method, "ruta": request.url.path[:100], "tipo": request.headers.get("content-type", "")[:300],
+         "cuerpo": b"", "bajado": False, "cola": asyncio.Queue(maxsize=16), "empieza": asyncio.get_running_loop().create_future()}
+    _ia[p["id"]] = p                                           # cuenta desde ahora: el cuerpo también ocupa memoria
+    listo = False
+    try:
+        partes = []
+        n = 0
+        async for x in request.stream():
+            n += len(x)
+            if n > IA_MAX:
+                return _ia_error(413, "grande", "Es demasiado grande: achicá la foto o el audio.", "It's too large: make the photo or the audio smaller.")
+            partes.append(x)
+        p["cuerpo"] = b"".join(partes)
+        _ia_nuevos.append(p)
+        _ia_hay.set()
+        fin, sin_bajar = time.monotonic() + 290, time.monotonic() + IA_TOMA
+        while not p["empieza"].done():                         # si HMI se apagó de golpe, se nota enseguida: no lo baja, o deja de preguntar
+            ahora = time.monotonic()
+            if ahora > fin:
+                raise asyncio.TimeoutError
+            if (not p["bajado"] and ahora > sin_bajar) or ahora - _ia_visto > IA_ESPERA + 10:
+                return _ia_sin_hmi()
+            await asyncio.wait([p["empieza"]], timeout=1)
+        estado, tipo = p["empieza"].result()
+        listo = True
+    except (asyncio.TimeoutError, ClientDisconnect):
+        return _ia_error(504, "tarda", "El modelo tardó demasiado.", "The model took too long.")
+    finally:
+        if not listo:
+            _ia_soltar(p)
+
+    async def salida():
+        try:
+            while (x := await asyncio.wait_for(p["cola"].get(), 290)) is not None:
+                yield x
+        except asyncio.TimeoutError:
+            return
+        finally:
+            _ia_soltar(p)
+    return StreamingResponse(salida(), estado, media_type=tipo)
+
+
+def _ia_soltar(p: dict) -> None:
+    _ia.pop(p["id"], None)
+    if p in _ia_nuevos:
+        _ia_nuevos.remove(p)
+
+
+async def ia_hmi(request: Request, partes: list[str]) -> Response:
+    """Lo que usa HMI, ya con la clave de Infra comprobada."""
+    global _ia_visto
+    if not partes:
+        _ia_visto = time.monotonic()
+        if not _ia_nuevos:
+            _ia_hay.clear()
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(_ia_hay.wait(), IA_ESPERA)
+        _ia_visto = time.monotonic()
+        salen, _ia_nuevos[:] = list(_ia_nuevos), []
+        return _r({"ok": True, "pedidos": [{k: p[k] for k in ("id", "slug", "metodo", "ruta", "tipo")} for p in salen]})
+    p = _ia.get(partes[0]) if len(partes) == 1 else None
+    if not p:
+        return JSONResponse({"ok": False, "error": "no_existe"}, 410)
+    if request.method == "GET":
+        cuerpo, p["cuerpo"], p["bajado"] = p["cuerpo"], b"", True
+        return Response(cuerpo, media_type="application/octet-stream")
+    if p["empieza"].done():
+        return JSONResponse({"ok": False, "error": "pedido"}, 409)
+    try:
+        estado = min(max(int(request.headers.get("x-estado", "200")), 200), 599)
+    except ValueError:
+        estado = 502
+    p["empieza"].set_result((estado, request.headers.get("content-type", "application/json")))
+    try:
+        async for x in request.stream():
+            while x and p["id"] in _ia:                        # si la aplicación se fue, no se queda esperando lugar en la cola
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(p["cola"].put(x), 5)
+                    break
+            if p["id"] not in _ia:
+                return JSONResponse({"ok": False, "error": "no_existe"}, 410)
+    finally:
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(p["cola"].put(None), 30)
+    return _r({"ok": True})
+
+
+ia = Starlette(routes=[Route("/v1/{p:path}", ia_app, methods=["GET", "POST"])])
+
+
 _cliente: httpx.AsyncClient | None = None
 
 
@@ -713,6 +835,7 @@ async def servir() -> None:
     tareas = [Callado(cfg).serve(sockets=[_escuchar(p) for p in (API, *range(int(a), int(b or a) + 1))])]
     if DOMINIO:
         tareas.append(Callado(uvicorn.Config(app, **comun)).serve(sockets=[_escuchar(8200)]))
+    tareas.append(Callado(uvicorn.Config(ia, **comun)).serve(sockets=[_escuchar(IA)]))
     log.info("la puerta está abierta: aplicaciones en %s, HMI en %s", DOMINIO or PUERTOS, API)
     await asyncio.gather(*tareas)
 

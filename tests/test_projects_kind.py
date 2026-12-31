@@ -152,7 +152,7 @@ def test_a_page_that_becomes_an_application_keeps_its_files(tmp_path, monkeypatc
     projects.set_kind("lista", "app")
     assert (base / "public" / "app.js").read_text() == "lo mío" and (base / "index.html").read_text() == "mía"
     assert (base / "src" / "server.ts").is_file() and projects._cfg(base, "db") == "postgres"
-    assert projects._git(base, "ls-files", "src").split() == ["src/app.ts", "src/db.ts", "src/server.ts"]
+    assert projects._git(base, "ls-files", "src").split() == ["src/ai.ts", "src/app.ts", "src/db.ts", "src/server.ts"]
     projects.set_kind("lista", "static")
     assert not projects._cfg(base, "db")
 

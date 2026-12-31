@@ -24,7 +24,7 @@ def infra(tmp_path, monkeypatch, request):
     port = s.getsockname()[1]
     s.close()
     p = home / "puerta"
-    for k, v in {"HOME": home, "API": port, "PUERTOS": "0-0", "DOMINIO": "", "CERT": p / "server.crt", "KEY": p / "server.key", "VINCULO": p / "vinculo.json",
+    for k, v in {"HOME": home, "API": port, "PUERTOS": "0-0", "IA": 0, "DOMINIO": "", "CERT": p / "server.crt", "KEY": p / "server.key", "VINCULO": p / "vinculo.json",
                  "CONECTADA": p / "conectada", "freno": puerta.Freno()}.items():
         monkeypatch.setattr(puerta, k, v)
     (tmp_path / "data").mkdir()

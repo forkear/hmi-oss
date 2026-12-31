@@ -570,6 +570,23 @@ def project_kind(slug: str) -> str:
         return ""
 
 
+def sandbox_vars(folder: Path) -> dict:
+    from . import sandbox
+    return sandbox.env_file_vars(folder, sandbox.PROJECT_VARS)
+
+
+def _knows_ai(folder: Path) -> bool:
+    """¿Sus reglas ya le cuentan que hay inteligencia artificial?"""
+    from .projects import AGENTS, META
+    for f in (folder / META / AGENTS, folder / AGENTS):
+        try:
+            if "AI_BASE_URL" in f.read_text(errors="replace"):
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def build_prompt(task: dict, card: dict) -> str:
     """Quién es, qué hay que hacer, lo que dejaron las tareas anteriores y lo que se comentó."""
     parts = [PERSONA.format(name=card["name"].capitalize(), description=card["description"], soul=card["soul"]).strip(),
@@ -582,7 +599,10 @@ def build_prompt(task: dict, card: dict) -> str:
     if notes:
         parts.append("\n## Comentarios (tenelos en cuenta: si piden cambios, eso es lo que hay que hacer)\n" + "\n".join(
             f"- {c['author']}: {c['body'][:800]}" for c in notes[-6:]))
-    from .projects import AGENTS, META, PHOTOS
+    from .projects import AGENTS, AI, META, PHOTOS
+    here = Path(task.get("workspace") or "/nada")
+    if not read_only(card) and "AI_BASE_URL" in sandbox_vars(here) and not _knows_ai(here):         # de antes de que existiera
+        parts.append("\n## Lo que esta aplicación puede usar\n" + AI)
     shots = sorted(f.name for f in (Path(task.get("workspace") or "/nada") / PHOTOS).glob("*.*"))[:12]
     if shots:
         parts.append(f"\n## Fotos de referencia\nLa persona dejó en `{PHOTOS}/`: {', '.join(shots)}. Antes de empezar miralas con la herramienta mirar, con "

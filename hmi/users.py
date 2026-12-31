@@ -37,7 +37,7 @@ VIEW = {
     "voices", "skills", "skill_view", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
     "tfa_begin", "tfa_on", "tfa_off", "meeting_get", "meeting_listen", "meeting_quiet", "meeting_minutes", "meeting_view", "meeting_say", "users", "ui_lang", "me_password", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
-    "casa", "casa_open",
+    "casa", "casa_open", "project_ai",
 }
 DEV = {
     "chat", "audio", "speak", "stop", "voice", "new_session", "rename_session", "delete_session", "resume_session",

@@ -2167,3 +2167,11 @@ a.tv-btn { text-decoration: none; }
 .db-row dt { margin-bottom: -8px; }
 .db-row dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; }
 .db-pages { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--muted); font-size: 14px; }
+
+/* La inteligencia artificial de un proyecto */
+.ai-set { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px; cursor: pointer; }
+.ai-set + .ai-set { border-top: 1px solid var(--line); }
+.ai-set b { display: block; font-weight: 500; }
+.ai-set small { color: var(--muted); font-size: 13.5px; line-height: 1.35; display: block; margin-top: 2px; }
+.ai-set input { width: 22px; height: 22px; flex: none; accent-color: var(--accent, #00f0ff); }
+.ai-n { color: var(--muted); white-space: nowrap; }

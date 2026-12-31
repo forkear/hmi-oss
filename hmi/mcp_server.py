@@ -631,7 +631,7 @@ TOOLS: list[Tool] = [
                         "description": "console: programas, comandos, scripts y ejercicios que se ejecutan en una terminal (C, Python, Bash, Rust, Go…); docs: investigar o escribir informes y documentación; cad: piezas 3D (STL) y planos de piezas; "
                                        "house: planos de una casa o vivienda, con su maqueta 3D; "
                                        "static: web sin servidor (una página, un juego, una calculadora); app: aplicación que guarda datos, con cuentas o compartida, en TypeScript con Postgres (es la que va si la persona "
-                                       "no nombró una tecnología; con mapas, también); flask, django y fastapi: lo mismo en Python, solo si lo pidió"},
+                                       "no nombró una tecnología; con mapas, también, y si tiene que entender fotos, voz o texto con inteligencia artificial: la de HMI ya está disponible para las aplicaciones); flask, django y fastapi: lo mismo en Python, solo si lo pidió"},
                "equipo": {"type": "array", "items": S, "description": "agentes que trabajan en él (de equipo_estado)"},
                "prioridades": S, "fuera": {**S, "description": "qué NO hacer"}, "terminado": {**S, "description": "cuándo está listo"}},
               ["nombre", "descripcion", "equipo"]), "team_project", t_proyecto_crear, soft=("equipo",)),
@@ -1000,7 +1000,8 @@ INTERNAL_PORT = 8790
 def internal_app():
     from starlette.applications import Starlette
     from starlette.routing import Route
-    return Starlette(routes=[Route("/mcp", http, methods=["GET", "POST", "DELETE"])])
+    from . import app_ai
+    return Starlette(routes=[Route("/mcp", http, methods=["GET", "POST", "DELETE"]), Route("/ia/v1/{p:path}", app_ai.http, methods=["GET", "POST"])])
 
 
 async def serve_internal() -> None:

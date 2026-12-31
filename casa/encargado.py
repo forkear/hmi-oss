@@ -19,6 +19,7 @@ Publicar una versión nueva de algo que ya se usa (`_publicar_web`):
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -287,11 +288,19 @@ class App:
 
     def env(self, ficha: dict, base: str) -> dict:
         env = {**ficha["entorno"], "PORT": str(ADENTRO), "HOST": "127.0.0.1", "FLASK_RUN_PORT": str(ADENTRO), "FLASK_RUN_HOST": "127.0.0.1",
-               "SECRET_KEY": self.d["secreto"], "CASA_DATOS": "/data", "TZ": TZ}
+               "SECRET_KEY": self.d["secreto"], "CASA_DATOS": "/data", "TZ": TZ,
+               # la inteligencia artificial de HMI, que atiende la Puerta (puerta.py). Sin pasar por el proxy: no es internet
+               "AI_BASE_URL": "http://puerta:8201/v1", "AI_API_KEY": clave_ia(self.d["secreto"]),
+               **{k: "localhost,127.0.0.1,proxy,postgres,puerta" for k in ("NO_PROXY", "no_proxy")}}
         if ficha["base"]:
             rol = base_de(self.slug)
             env["DATABASE_URL"] = f"postgres://{rol}:{self.d['clave_base']}@postgres:5432/{base}"
         return env
+
+
+def clave_ia(secreto: str) -> str:
+    """Con la que la aplicación pide IA. Sale de su secreto: no hay otra cosa que guardar."""
+    return "ia_" + hashlib.sha256(f"ia:{secreto}".encode()).hexdigest()[:40]
 
 
 def escribir(path: Path, d, modo: int = 0o644) -> None:
@@ -734,7 +743,7 @@ def resumen() -> list[dict]:
         web = bool(v and v["ficha"]["tipo"] == "web")
         estado = "apagada" if app.d.get("apagada") else "bien" if v and (not web or vivos.get(contenedor(app.slug)) == "running") else "caida" if v else "nueva"
         out.append({"slug": app.slug, "nombre": app.d.get("nombre") or app.slug, "puerto": app.d["puerto"], "acceso": app.d.get("acceso", "pase"),
-                    "tipo": v["ficha"]["tipo"] if v else "", "carpeta": v["ficha"].get("carpeta", "") if v else "", "actual": app.d.get("actual"), "estado": estado,
+                    "tipo": v["ficha"]["tipo"] if v else "", "ia": hashlib.sha256(clave_ia(app.d["secreto"]).encode()).hexdigest() if web else "", "carpeta": v["ficha"].get("carpeta", "") if v else "", "actual": app.d.get("actual"), "estado": estado,
                     "versiones": [{"n": x["n"], "version": x["ficha"]["version"], "cambio": x["ficha"]["cambio"], "cuando": x["cuando"]}
                                   for x in reversed(app.d["versiones"])],
                     "respaldos": respaldos(app.slug)[:12], "trabajo": trabajos.get(app.slug)})

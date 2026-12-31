@@ -161,6 +161,7 @@ const ICON = {
   chev: '<path d="M9 6l6 6-6 6"/>',
   play: '<path d="M8 5l11 7-11 7z"/>',
   terminal: '<path d="M3 5h18v14H3zM7 9l3 3-3 3M12.5 15H17"/>',
+  spark: '<path d="M12 3.5l2 6.5 6.5 2-6.5 2-2 6.5-2-6.5-6.5-2 6.5-2z"/>',
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   reload: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/>',
@@ -677,7 +678,7 @@ export class TeamView {
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
       doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
-      bases: () => this.vBases(s), base: () => this.vBase(s), basetable: () => this.vBaseTable(s), inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), inusewhere: () => this.vInUseWhere(s), server: () => this.vServer(s), serveradd: () => this.vServerAdd(s), inushare: () => this.vInUseShare(s),
+      projectai: () => this.vProjectAI(s), bases: () => this.vBases(s), base: () => this.vBase(s), basetable: () => this.vBaseTable(s), inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), inusewhere: () => this.vInUseWhere(s), server: () => this.vServer(s), serveradd: () => this.vServerAdd(s), inushare: () => this.vInUseShare(s),
       minutes: () => this.vMinutes(s), minute: () => this.vMinute(s),
     }[s.kind];
     const out = fn ? fn() : { title: T("Equipo"), body: [] };
@@ -1360,6 +1361,7 @@ export class TeamView {
       row("note", T("Notas"), T("Lo que el equipo va anotando del proyecto"), go("notes")),
       row("bars", T("Consumo"), T("Cuánto usó cada agente"), go("usage")),
       p.database && can("bases") ? row("dir", T("Datos"), T("Las tablas de su base y lo que tienen"), () => this.projectBase(slug, p.name)) : null,
+      p.server ? row("spark", T("Inteligencia artificial"), T("Qué puede usar esta aplicación, y cuánto la usó"), () => this.push({ kind: "projectai", id: slug, name: p.name })) : null,
       row("chat", T("Reuniones anteriores"), T("Qué se habló y qué se decidió"), () => this.push({ kind: "minutes", id: slug })),
       can("project_file") ? row("download", T("Descargar"), T("Todo el proyecto en un ZIP"), () => this.d.toast(T("Armando el ZIP: la descarga empieza sola.")), "a", { href: `/api/project/${encodeURIComponent(slug)}/zip`, download: `${slug}.zip` }) : null,
       acts ? row("pencil", T("Cambiar el nombre"), p.name, () => { this.drafts.set(`name:${slug}`, p.name); this.render(); this.body.scrollTo({ top: 0 }); const i = this.body.querySelector(".pj-name input"); i?.focus(); i?.select(); }) : null,

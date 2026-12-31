@@ -402,7 +402,7 @@ class Runner:
                 if re.fullmatch(r"[A-Z][A-Z0-9_]{0,40}", str(k)):
                     env[str(k)] = str(v)
             if sandbox.enabled():
-                env.update(sandbox.env_file_vars(base))          # DATABASE_URL de `equipo base-de-datos`
+                env.update({k: v for k, v in sandbox.env_file_vars(base, sandbox.PROJECT_VARS).items() if k != "DATABASE_URL_TEST"})
             lf = self.logfile(slug)
             lf.parent.mkdir(parents=True, exist_ok=True)
             if cfg.get("setup"):

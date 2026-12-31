@@ -225,7 +225,7 @@ def run(cmd: list[str], workdir: str | Path, *, timeout: float = 300, env: dict 
         except subprocess.TimeoutExpired as e:
             return Result(-9, _txt(e.stdout), _txt(e.stderr), True)
     check()
-    env = {**env_file_vars(Path(workdir), ("DATABASE_URL", "DATABASE_URL_TEST")), **(env or {})}
+    env = {**env_file_vars(Path(workdir), PROJECT_VARS), **(env or {})}
     name = name or f"hmi-run-{os.getpid()}-{int(time.time() * 1000) % 10**9}"
     full = run_args(workdir, name=name, env=env, opencode=opencode, read=read, mounts=mounts) + list(cmd)
     if give_up:
@@ -451,11 +451,27 @@ def database(slug: str, *also: Path) -> None:
                     write_env_var(folder, k, v)
 
 
+# Lo que HMI deja en el .env de un proyecto y pasa a sus contenedores
+PROJECT_VARS = ("DATABASE_URL", "DATABASE_URL_TEST", "AI_BASE_URL", "AI_API_KEY")
+AI_URL = "http://hmi:8790/ia/v1"          # mcp_server.INTERNAL_PORT: el único puerto de HMI al que llegan
+
+
 def provide(slug: str) -> None:
-    """Antes de trabajar en un proyecto o de prenderlo: si es de los que llevan base, que la tenga."""
-    from . import projects
-    if enabled() and projects.exists(slug) and projects._cfg(projects.path_of(slug), "db") == "postgres":
+    """Antes de trabajar en un proyecto o de prenderlo: que tenga lo suyo, la base si la lleva y la clave para la IA."""
+    from . import app_ai, preview, projects
+    if not enabled() or not projects.exists(slug):
+        return
+    base = projects.path_of(slug)
+    if projects._cfg(base, "db") == "postgres":
         database(slug)
+    if settings.stack and preview.config(slug).get("command"):         # con servidor: también puede usar la IA (app_ai.py)
+        want = {app_ai.BASE: AI_URL, app_ai.KEY: app_ai.key_for(slug)}
+        have = env_file_vars(base, app_ai.VARS)
+        if have and have.get(app_ai.BASE) != AI_URL:                   # ya usaba otra, con su propia clave: es suya
+            return
+        for k, v in want.items():
+            if have.get(k) != v:
+                write_env_var(base, k, v)
 
 
 def drop_database(slug: str) -> None:
@@ -497,6 +513,9 @@ def ensure_database(slug: str) -> str:
 def write_env_var(project: Path, key: str, value: str) -> None:
     """Pone KEY=valor en el .env del proyecto (que no va a git) sin tocar las otras líneas."""
     env = project / ".env"
+    if any(f.is_symlink() and not f.resolve().is_relative_to(project.resolve()) for f in (env, project / ".gitignore")):
+        log.warning("%s: su .env o su .gitignore apuntan afuera del proyecto; no los toco", project.name)
+        return
     lines = env.read_text().splitlines() if env.is_file() else []
     lines = [ln for ln in lines if not ln.startswith(f"{key}=")] + [f"{key}={value}"]
     env.write_text("\n".join(lines) + "\n")
