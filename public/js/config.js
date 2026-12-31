@@ -15,7 +15,7 @@ import { skeleton } from "./skeleton.js";
 const I = (d) => `<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const ICON = {
   hmi: I('<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4M7 12l3-3 2 2 4-4"/>'),
-  casa: I('<path d="M4 11.2 12 4l8 7.2M6.2 9.6V20h11.6V9.6M10 20v-5.4h4V20"/>'),
+  casa: I('<rect x="4" y="4.5" width="16" height="6.5" rx="1.6"/><rect x="4" y="13" width="16" height="6.5" rx="1.6"/><path d="M7.5 7.8h.01M7.5 16.2h.01M11 7.8h5.5M11 16.2h5.5"/>'),
   chip: I('<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>'),
   net: I('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17"/>'),
   up: I('<path d="M12 19V6M6.5 11.5 12 6l5.5 5.5M5 21h14"/>'),
@@ -49,8 +49,8 @@ export function installConfig(TeamView, k) {
   /** Las máquinas, si el rol puede verlas. */
   P._mcMine = function () { return (can("machine") && this._machines) || []; };
 
-  /** Con una sola casa alcanza con «Aplicaciones»; con varias, cada una con su nombre. */
-  P.houseTitle = function (c) { return c.name || (this._casa.casas.length > 1 ? this.houseName(c) : T("Aplicaciones")); };
+  /** Con una sola alcanza con «Infra»; con varias, cada una con su nombre. */
+  P.houseTitle = function (c) { return c.name || (this._casa.casas.length > 1 ? this.houseName(c) : "Infra"); };
 
   // ------------------------------------------------------------ cómo está cada cosa
   /** Cada caja: { id, icon, name, sub, state: [texto, tono], bad: qué anda mal, meters }. */
@@ -65,7 +65,7 @@ export function installConfig(TeamView, k) {
       const far = ms.find((m) => m.id === c.id), mine = this._casa.apps.filter((a) => a.casa === c.id), n = mine.filter((a) => a.versions.length).length, down = mine.filter((a) => a.state === "caida").map((a) => a.name);
       const where = c.local ? T("En la misma máquina que HMI") : host(c.address), name = this.houseTitle(c);
       const wrong = c.error ? (all.length > 1 ? T`${name} no responde` : T("Las aplicaciones no responden")) : down.length ? T`No arranca: ${down.join(", ")}` : far?.error || (far && this.machineLow(far)) ? T("La máquina de las aplicaciones necesita atención") : "";
-      out.push({ id: c.id, icon: "casa", name, sub: [name === T("Aplicaciones") || c.name ? where : T("Aplicaciones"), c.error ? "" : T`${n} en uso`].filter(Boolean).join(" · "),
+      out.push({ id: c.id, icon: "casa", name, sub: [T("Tus aplicaciones"), name === "Infra" || c.name ? where : "", c.error ? "" : T`${n} en uso`].filter(Boolean).join(" · "),
         meters: far && !far.error ? this.machineMeters(far) : [], state: wrong ? [T("Para revisar"), "bad"] : [T("Funciona"), "ok"], bad: wrong });
     }
     for (const n of this.nodes || []) {
@@ -114,7 +114,7 @@ export function installConfig(TeamView, k) {
     const own = all.filter((b) => !b.model), models = all.filter((b) => b.model), accounts = m?.accounts?.length || 0;
     return { title: T("Servidores"), action, body: [
       h("div.cfg-boxes", own.map((b) => this._box(b))),
-      c && !c.connected && can("casa_connect") ? grp("", tap("casa", T("Elegir dónde viven tus aplicaciones"), T("Para que las que te gusten queden siempre prendidas"), () => this.push({ kind: "inuseset" }))) : null,
+      c && !c.connected && can("casa_connect") ? grp("", tap("casa", T("Instalar o conectar Infra"), T("Para que las que te gusten queden siempre prendidas"), () => this.push({ kind: "inuseset" }))) : null,
       h("h3.more__label", T("Modelos")),
       this.nodes ? h("div.cfg-boxes", models.map((b) => this._box(b))) : skeleton("cards", 1),
       m ? grp("", tap("net", T("Modelos de internet"), accounts ? T`Cuentas: ${m.accounts.map((a) => a.name).join(", ")}` : T("Los gratis de OpenCode y tus cuentas con clave"), () => this.push({ kind: "server", id: "net" }))) : null,
@@ -135,7 +135,7 @@ export function installConfig(TeamView, k) {
     if (s.id === "net") return { title: T("Modelos de internet"), body: [this.oc ? this._internet(this.oc) : skeleton("rows", 3)].flat() };
     if (/^casa/.test(s.id)) {
       const c = all?.casas.find((x) => x.id === s.id);
-      if (!c) return { title: T("Aplicaciones"), body: all ? this.empty(T("Ese servidor ya no está.")) : skeleton("cards", 2) };
+      if (!c) return { title: "Infra", body: all ? this.empty(T("Ese servidor ya no está.")) : skeleton("cards", 2) };
       const far = ms.find((x) => x.id === c.id), apps = all.apps.filter((a) => a.casa === c.id && a.versions.length);
       return { title: this.houseTitle(c), sub: c.local ? T("En la misma máquina que HMI") : host(c.address), body: [
         c.error ? h("div.tv-card.iu-fail", h("p", c.error)) : null,
@@ -156,7 +156,7 @@ export function installConfig(TeamView, k) {
     const c = this._casa;
     return { title: T("Agregar un servidor"), body: [h("p.tv-hint", T("¿Para qué es?")), grp("",
       can("node_add") ? tap("chip", T("Para modelos"), T("Una computadora con llama.cpp, Ollama, LM Studio o similar"), () => { s.what = "models"; this.nodeForm = {}; this.render(); }) : null,
-      can("casa_connect") ? tap("casa", T("Para aplicaciones"), c?.connected ? T("Sumar otra máquina donde queden andando") : T("Donde quedan andando las que usás todos los días"), () => this.push({ kind: "inuseset" })) : null)] };
+      can("casa_connect") ? tap("casa", T("Para aplicaciones (Infra)"), c?.connected ? T("Sumar otra máquina donde queden andando") : T("Donde quedan andando las que usás todos los días"), () => this.push({ kind: "inuseset" })) : null)] };
   };
 
   // ------------------------------------------------------------ Agentes

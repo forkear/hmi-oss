@@ -130,4 +130,5 @@ def test_la_ayuda_nombra_todos_los_comandos_de_la_casa():
     pares = re.findall(r"^  ([a-z-]+)\|([a-z-]+)\)", casa[casa.index("\ncase "):], flags=re.M) + [("logs", "logs")]
     assert len(pares) >= 10
     for es, en in pares:
-        assert f'"casa {es}" "apps {en}"' in ayuda, es
+        assert f'"infra {es}" "infra {en}"' in ayuda, es
+    assert "apps|casa) echo infra ;;" in ayuda                       # los nombres de antes siguen andando

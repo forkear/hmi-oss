@@ -13,7 +13,7 @@ en_castellano() {
     help|-h|--help) echo ayuda ;;   status) echo estado ;;        start) echo arrancar ;;     stop) echo parar ;;
     restart) echo reiniciar ;;      update|upgrade) echo actualizar ;; rollback) echo volver ;; versions) echo versiones ;;
     backup) echo respaldar ;;       backups) echo respaldos ;;    restore) echo restaurar ;;  clean) echo limpiar ;;
-    password|contraseña) echo contrasena ;;  import-from) echo importar-desde ;;  two-factor|2fa) echo doble-factor ;;  apps) echo casa ;;  model) echo modelo ;;  *) echo "$1" ;;
+    password|contraseña) echo contrasena ;;  import-from) echo importar-desde ;;  two-factor|2fa) echo doble-factor ;;  apps|casa) echo infra ;;  model) echo modelo ;;  *) echo "$1" ;;
   esac
 }
 
@@ -21,13 +21,13 @@ QUE="$(en_castellano "${1:-ayuda}")"
 # En una máquina que solo tiene las aplicaciones, los comandos de siempre son los de ellas
 if [ ! -f deploy/.env ] && [ -f casa/.env ]; then
   case "$QUE" in
-    casa) shift ;;
+    infra) shift ;;
     actualizar) git pull --ff-only ;;
     ayuda) set -- estado ;;
   esac
   exec deploy/casa.sh "$@"
 fi
-[ -f deploy/.env ] || [ "$QUE" = casa ] || { cartel dormida "$(L "HMI $VERSION · todavía no está instalada: corré ./instalar" "HMI $VERSION · not installed yet: run ./install")"; exit 1; }
+[ -f deploy/.env ] || [ "$QUE" = infra ] || { cartel dormida "$(L "HMI $VERSION · todavía no está instalada: corré ./instalar" "HMI $VERSION · not installed yet: run ./install")"; exit 1; }
 DC=(docker compose -f deploy/compose.yaml --env-file deploy/.env)
 
 # Una línea por servicio: nombre|estado|desde cuándo
@@ -61,17 +61,17 @@ ayuda() {
   cmd "$(L "reiniciar [servicio]" "restart [service]")" "$(L "todo, o uno solo" "restart everything, or just one")"
   grupo "$(L "Tus aplicaciones" "Your applications")"
   if [ -f casa/.env ]; then
-    cmd "$(L "casa estado" "apps status")" "$(L "cuáles están andando" "which ones are running")"
-    cmd "$(L "casa logs" "apps logs")" "$(L "los mensajes, en vivo" "the messages, live")"
-    cmd "$(L "casa arrancar" "apps start")" "$(L "prende la casa y tus aplicaciones" "start the applications' home and your applications")"
-    cmd "$(L "casa parar" "apps stop")" "$(L "las apaga a todas, también las que alguien esté usando" "stop them all, even the ones in use")"
-    cmd "$(L "casa reiniciar" "apps restart")" "$(L "solo la casa; tus aplicaciones siguen andando" "just the applications' home; your applications keep running")"
-    cmd "$(L "casa actualizar" "apps update")" "$(L "a la versión de esta carpeta (./hmictl actualizar ya lo hace)" "to this folder's version (./hmictl update already does it)")"
-    cmd "$(L "casa renovar" "apps renew")" "$(L "baja Python, Node y Postgres al día" "get up-to-date Python, Node and Postgres")"
-    cmd "$(L "casa clave" "apps key")" "$(L "para conectarla desde otra HMI" "to connect it from another HMI")"
-    cmd "$(L "casa cambiar-clave" "apps new-key")" "$(L "pone otra, si alguien la vio" "set a new key, if someone saw it")"
+    cmd "$(L "infra estado" "infra status")" "$(L "cuáles están andando" "which ones are running")"
+    cmd "$(L "infra logs" "infra logs")" "$(L "los mensajes, en vivo" "the messages, live")"
+    cmd "$(L "infra arrancar" "infra start")" "$(L "prende Infra y tus aplicaciones" "start Infra and your applications")"
+    cmd "$(L "infra parar" "infra stop")" "$(L "las apaga a todas, también las que alguien esté usando" "stop them all, even the ones in use")"
+    cmd "$(L "infra reiniciar" "infra restart")" "$(L "solo Infra; tus aplicaciones siguen andando" "just Infra; your applications keep running")"
+    cmd "$(L "infra actualizar" "infra update")" "$(L "a la versión de esta carpeta (./hmictl actualizar ya lo hace)" "to this folder's version (./hmictl update already does it)")"
+    cmd "$(L "infra renovar" "infra renew")" "$(L "baja Python, Node y Postgres al día" "get up-to-date Python, Node and Postgres")"
+    cmd "$(L "infra clave" "infra key")" "$(L "para conectarla desde otra HMI" "to connect it from another HMI")"
+    cmd "$(L "infra cambiar-clave" "infra new-key")" "$(L "pone otra, si alguien la vio" "set a new key, if someone saw it")"
   else
-    cmd "$(L "casa instalar" "apps install")" "$(L "dónde quedan andando las que usás todos los días" "where the ones you use every day keep running")"
+    cmd "$(L "infra instalar" "infra install")" "$(L "dónde quedan andando las que usás todos los días" "where the ones you use every day keep running")"
   fi
   grupo "$(L "Un modelo en esta máquina (con placa de video)" "A model on this machine (with a graphics card)")"
   cmd "$(L "modelo instalar" "model install")" "$(L "elige el que le entra, lo baja y HMI lo usa" "pick the one that fits, download it, and HMI uses it")"
@@ -111,7 +111,7 @@ case "$(en_castellano "${1:-ayuda}")" in
   parar)      "${DC[@]}" stop ;;
   reiniciar)  "${DC[@]}" restart ${2:-} ;;
   logs)       "${DC[@]}" logs --tail 200 -f ${2:-} ;;
-  casa)       exec deploy/casa.sh "${@:2}" ;;
+  infra)      exec deploy/casa.sh "${@:2}" ;;
   modelo)     exec deploy/modelo.sh "${@:2}" ;;
   doctor)     if [ -t 1 ]; then docker exec -it hmi-app /opt/hmi/deploy/entry.sh doctor; else docker exec hmi-app /opt/hmi/deploy/entry.sh doctor; fi ;;
   contrasena)          # con la app parada: si no, pisaría las sesiones que se cierran

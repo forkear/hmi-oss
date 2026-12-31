@@ -14,7 +14,6 @@ const STEPS = [["empezar", T("Preparando el paquete")], ["preparar", T("Instalan
   ["respaldar", T("Guardando una copia de tus datos")], ["cambiar", T("Dejándola lista")]];
 const ORDER = { empezar: 0, recibir: 0, preparar: 1, probar: 2, respaldar: 3, cambiar: 4 };
 const WHY = { diario: T("la del día"), antes: T("antes de un cambio"), manual: T("la pediste"), final: T("al quitarla") };
-const HOUSE = '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4l8 7.2M6.2 9.6V20h11.6V9.6M10 20v-5.4h4V20"/></svg>';
 const SERVER = '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4.5" width="16" height="6.5" rx="1.6"/><rect x="4" y="13" width="16" height="6.5" rx="1.6"/><path d="M7.5 7.8h.01M7.5 16.2h.01M11 7.8h5.5M11 16.2h5.5"/></svg>';
 const SHARE = '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.4"/><circle cx="17.5" cy="5.5" r="2.4"/><circle cx="17.5" cy="18.5" r="2.4"/><path d="m8.2 10.8 7.2-4.1M8.2 13.2l7.2 4.1"/></svg>';
 const when = (t) => new Date(t * 1000).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -150,7 +149,7 @@ export function installInUse(TeamView, k) {
     if (!a && c.lost[slug]) return h("div.tv-card.iu-fail", h("p", T`Está en uso en ${this.houseName(this._csHouse(c.lost[slug]))}, que ahora no responde.`));
     if (!a) {
       if (!can("casa_do")) return null;
-      return h("div.tv-actions.iu-row", this.btn(h("span", { html: HOUSE }, T("Usar todos los días")), "", () => this._csPublish(slug),
+      return h("div.tv-actions.iu-row", this.btn(h("span", { html: SERVER }, T("Usar todos los días")), "", () => this._csPublish(slug),
         { title: T("Queda siempre prendida, con su dirección y sus propios datos") }));
     }
     const cur = a.versions.find((v) => v.n === a.current), last = p.history?.[0]?.hash;
@@ -356,12 +355,12 @@ export function installInUse(TeamView, k) {
       this.render();
     };
     return {
-      title: c?.connected ? T("Servidor de aplicaciones") : T("Dónde viven tus aplicaciones"),
+      title: c?.connected ? T("Sumar otra Infra") : T("Infra: dónde viven tus aplicaciones"),
       body: [
         h("p.tv-hint", c?.connected ? T`Hoy viven en: ${c.casas.map((x) => this.houseName(x)).join(", ")}. Si sumás otro lugar, al poner algo en uso elegís en cuál queda.`
           : T("HMI es el taller. Lo que te gusta y querés usar todos los días se muda a un lugar aparte, que sigue andando aunque HMI esté apagada o actualizándose.")),
-        c?.casas.some((x) => x.local) ? null : this.section(T("En la misma máquina que HMI"), h("p.tv-hint", T("Lo más simple. En la carpeta de HMI, una sola vez:")), cmd(T("./hmictl casa instalar")), h("p.tv-hint", T("Se conecta sola."))),
-        this.section(T("En otra máquina"), h("p.tv-hint", T("Una con Linux que quede siempre prendida; no necesita placa de video. Bajá HMI ahí y corré:")), cmd(T("./instalar --aplicaciones")),
+        c?.casas.some((x) => x.local) ? null : this.section(T("En la misma máquina que HMI"), h("p.tv-hint", T("Lo más simple. En la carpeta de HMI, una sola vez:")), cmd(T("./hmictl infra instalar")), h("p.tv-hint", T("Se conecta sola."))),
+        this.section(T("En otra máquina"), h("p.tv-hint", T("Una con Linux que quede siempre prendida; no necesita placa de video. Bajá HMI ahí y corré:")), cmd(T("./instalar --infra")),
           h("p.tv-hint", T("Al terminar muestra una dirección y una clave: escribilas acá.")),
           field(T("Dirección"), h("input.tv-input", { value: st.address, placeholder: "https://192.168.1.50:8490", autocomplete: "off", autocapitalize: "off", spellcheck: "false", inputmode: "url", on: { input: (e) => { st.address = e.target.value; } } })),
           field(T("Clave"), h("input.tv-input", { value: st.key, autocomplete: "off", autocapitalize: "off", spellcheck: "false", on: { input: (e) => { st.key = e.target.value; } } })),

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # La casa de las aplicaciones: donde queda andando lo que se publica desde HMI. En la misma máquina o en otra.
-#   ./hmictl casa …                 (en una máquina con HMI)
+#   ./hmictl infra …                 (en una máquina con HMI)
 #   ./instalar --aplicaciones       (en una máquina que solo va a tener las aplicaciones)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,7 +13,7 @@ falta() { [ -n "$(de "$1")" ] || poner "$1" "$2"; }
 ok()    { printf '   %s✓%s %s\n' "$C" "$O" "$1"; }
 falla() { printf '   %s✗%s %s\n' "$M" "$O" "$1" >&2; exit 1; }
 DC=(docker compose -f casa/compose.yaml --env-file "$CENV")
-instalada() { [ -f "$CENV" ] || falla "$(L "las aplicaciones todavía no tienen dónde vivir en esta máquina: ./hmictl casa instalar" "this machine has no place for the applications yet: ./hmictl apps install")"; }
+instalada() { [ -f "$CENV" ] || falla "$(L "las aplicaciones todavía no tienen dónde vivir en esta máquina: ./hmictl infra instalar" "this machine has no place for the applications yet: ./hmictl infra install")"; }
 
 ips() {          # las de esta máquina, sin las redes internas de Docker; la de la VPN, al final
   ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(br-|docker|veth|virbr|podman)/ {split($4,a,"/"); print (a[1] ~ /^100\./ ? 1 : 0), a[1]}' | sort -s -k1,1 | cut -d' ' -f2 || true
@@ -69,7 +69,7 @@ case "${1:-estado}" in
     [ -z "$NOMBRES" ] || poner CASA_NOMBRES "$NOMBRES"
     echo "   $(L "Armo las imágenes (la primera vez tarda unos minutos)…" "Building the images (the first time takes a few minutes)…")"
     armar; levantar
-    ok "$(L "la casa de las aplicaciones está en marcha, en $CARPETA" "the applications' home is running, in $CARPETA")"
+    ok "$(L "Infra está en marcha, en $CARPETA" "Infra is running, in $CARPETA")"
     # con HMI en esta misma máquina, se conecta sola
     if [ "$CENV" = casa/.env ] && [ -f deploy/.env ] \
        && docker exec hmi-app /opt/hmi/deploy/entry.sh python -m hmi.casa "https://host.docker.internal:$(de CASA_API)" "$(clave)" >/dev/null 2>&1; then
@@ -89,7 +89,7 @@ case "${1:-estado}" in
   clave|key)          instalada; mostrar_clave ;;
   cambiar-clave|new-key)
     instalada
-    nueva="$(docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta clave-nueva)" || falla "$(L "no pude cambiarla: ¿está en marcha? ./hmictl casa arrancar" "I couldn't change it: is it running? ./hmictl apps start")"
+    nueva="$(docker exec "$(de CASA_PREFIJO)-puerta" python -m casa.puerta clave-nueva)" || falla "$(L "no pude cambiarla: ¿está en marcha? ./hmictl infra arrancar" "I couldn't change it: is it running? ./hmictl infra start")"
     ok "$(L "clave cambiada: la de antes ya no sirve. Las aplicaciones y quienes las usan siguen igual" "key changed: the old one no longer works. The applications and the people using them are not affected")"
     if [ -f deploy/.env ] && docker exec hmi-app /opt/hmi/deploy/entry.sh python -m hmi.casa "$nueva" >/dev/null 2>&1; then
       ok "$(L "la HMI de esta máquina ya usa la nueva" "the HMI on this machine already uses the new one")"
@@ -101,5 +101,5 @@ case "${1:-estado}" in
   # también las aplicaciones: son contenedores aparte, que por eso no se cortan al actualizar la casa
   parar|stop)         instalada; "${DC[@]}" stop -t 5; docker ps -q --filter "label=casa=$(de CASA_PREFIJO)" | xargs -r docker stop >/dev/null ;;
   logs)               instalada; "${DC[@]}" logs --tail 100 -f "${@:2}" ;;
-  *) echo "$(L "Uso: ./hmictl casa [instalar | estado | clave | cambiar-clave | actualizar | renovar | arrancar | parar | reiniciar | logs]" "Usage: ./hmictl apps [install | status | key | new-key | update | renew | start | stop | restart | logs]")" >&2; exit 2 ;;
+  *) echo "$(L "Uso: ./hmictl infra [instalar | estado | clave | cambiar-clave | actualizar | renovar | arrancar | parar | reiniciar | logs]" "Usage: ./hmictl infra [install | status | key | new-key | update | renew | start | stop | restart | logs]")" >&2; exit 2 ;;
 esac

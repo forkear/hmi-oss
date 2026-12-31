@@ -58,8 +58,8 @@ sana || falla "$(L "la versión nueva no responde" "the new version isn't respon
 ETAPA=lista; tardo
 limpiar_imagenes >/dev/null 2>&1 || true          # las que quedaron sin nombre; la de antes sigue, por si hay que volver
 if [ -f casa/.env ]; then        # lo publicado sigue andando mientras tanto; si no se puede, no es motivo para volver atrás
-  paso "$(L "Actualizo la casa de las aplicaciones" "Updating the applications' home")"
-  deploy/casa.sh actualizar || printf '%s!%s %s\n' "$G" "$O" "$(L "no se pudo: probá con ./hmictl casa actualizar" "it didn't work: try ./hmictl apps update")"
+  paso "$(L "Actualizo Infra" "Updating Infra")"
+  deploy/casa.sh actualizar || printf '%s!%s %s\n' "$G" "$O" "$(L "no se pudo: probá con ./hmictl infra actualizar" "it didn't work: try ./hmictl infra update")"
 fi
 deploy/modelo.sh renovar || true            # si esta máquina tiene su modelo: lo ya bajado queda
 estado_app listo "$(L "HMI actualizada." "HMI updated.")"

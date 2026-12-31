@@ -56,7 +56,7 @@ class CasaError(Exception):
 
 def _errors() -> dict[str, str]:
     return {
-        "clave": T("La casa no acepta esa clave. Mirala de nuevo con ./hmictl casa clave."), "encargado": T("La casa está arrancando: probá en un minuto."),
+        "clave": T("Infra no acepta esa clave. Mirala de nuevo con ./hmictl infra clave."), "encargado": T("Infra está arrancando: probá en un minuto."),
         "ocupada": T("Ya hay algo en marcha con esa aplicación."), "disco": T("En la máquina de las aplicaciones queda poco lugar en el disco."),
         "sin_puertos": T("No hay lugar para más aplicaciones: quitá alguna que no uses."), "lleno": T("No hay lugar para más aplicaciones: quitá alguna que no uses."),
         "grande": T("El proyecto es demasiado grande para publicarlo (más de 1 GB)."), "sin_index": T("No encontré la página principal (index.html)."),
@@ -65,11 +65,11 @@ def _errors() -> dict[str, str]:
         "guarda": T("No se puede guardar ese archivo de la aplicación."), "base": T("Falló la base de datos."), "datos": T("No se pudieron copiar los datos."),
         "respaldo": T("No se pudo hacer la copia de los datos."), "paquete": T("El paquete del proyecto no se pudo abrir."),
         "sin_servicio": T("En esa máquina falta el servicio que la cuida: corré ahí sudo deploy/instalar-servidor.sh"), "ocupado": T("La máquina ya está con otro pedido."),
-        "no_existe": T("Esa aplicación no está publicada."), "version": T("Esa versión ya no está guardada."), "ficha": T("La casa no entiende este proyecto: puede que haya que actualizarla.")}
+        "no_existe": T("Esa aplicación no está publicada."), "version": T("Esa versión ya no está guardada."), "ficha": T("Infra no entiende este proyecto: puede que haya que actualizarla.")}
 
 
 def message(code: str) -> str:
-    return _errors().get(code) or T("Algo falló en la casa ({0}).", code or "?")
+    return _errors().get(code) or T("Algo falló en Infra ({0}).", code or "?")
 
 
 # ---------------------------------------------------------------- la conexión
@@ -93,7 +93,7 @@ def houses() -> list[dict]:
 def house(which: str) -> dict:
     d = next((x for x in houses() if x["id"] == which), None)
     if not d:
-        raise CasaError(T("Esa casa ya no está conectada."))
+        raise CasaError(T("Esa Infra ya no está conectada."))
     return d
 
 
@@ -160,7 +160,7 @@ def _of(slug: str, which: str = "") -> dict:
         return house(which)
     all_ = houses()
     if not all_:
-        raise CasaError(T("Todavía no hay una casa conectada."))
+        raise CasaError(T("Todavía no hay una Infra conectada."))
     at = _known().get(slug)
     d = next((x for x in all_ if at and x["id"] == at[0]), None) or (all_[0] if len(all_) == 1 else None)
     if not d:
@@ -176,7 +176,7 @@ def _address(text: str) -> tuple[str, int]:
     except ValueError:
         port = 0
     if u.scheme != "https" or not u.hostname or not port or u.username or not re.fullmatch(r"[A-Za-z0-9.:-]{1,200}", u.hostname):
-        raise CasaError(T("Esa dirección no parece la de una casa. Es como https://192.168.1.50:8490"))
+        raise CasaError(T("Esa dirección no parece la de una Infra. Es como https://192.168.1.50:8490"))
     return u.hostname, port
 
 
@@ -193,7 +193,7 @@ def _peer_cert(host: str, port: int, fp: str) -> str:
         raise CasaError(T("Ahí no contesta nadie. Fijate que la máquina esté prendida y la dirección bien escrita.")) from None
     pub = x509.load_der_x509_certificate(der).public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
     if hashlib.sha256(pub).hexdigest()[:32] != fp:
-        raise CasaError(T("La clave no es la de esa casa: copiala de nuevo."))
+        raise CasaError(T("La clave no es la de esa Infra: copiala de nuevo."))
     return ssl.DER_cert_to_PEM_cert(der)
 
 
@@ -213,7 +213,7 @@ def _ask(method: str, path: str, d: dict, timeout: float = 20, **kw) -> dict:
         with _client(d, timeout) as c:
             out = c.request(method, path, **kw).json()
     except (httpx.HTTPError, ValueError, OSError):
-        raise CasaError(T("La casa de las aplicaciones no responde. Lo publicado puede seguir andando igual.")) from None
+        raise CasaError(T("Infra no responde. Lo publicado puede seguir andando igual.")) from None
     if not isinstance(out, dict) or not out.get("ok"):
         out = out if isinstance(out, dict) else {}
         raise CasaError(message(str(out.get("error") or "")))
@@ -288,7 +288,7 @@ def rekey(key: str) -> dict:
     m = _KEY.fullmatch(key.strip())
     d = next((x for x in houses() if m and x.get("fp") == m[2]), None)
     if not d:
-        raise CasaError(T("Todavía no hay una casa conectada."))
+        raise CasaError(T("Todavía no hay una Infra conectada."))
     return connect(d["url"], key)
 
 
@@ -350,7 +350,7 @@ def sheet(slug: str) -> dict:
     try:
         return revisar(d)
     except FichaError as e:
-        raise CasaError(T("Este proyecto tiene algo que la casa no acepta: {0}", e)) from None
+        raise CasaError(T("Este proyecto tiene algo que Infra no acepta: {0}", e)) from None
 
 
 _publishing = threading.Lock()
@@ -359,7 +359,7 @@ _publishing = threading.Lock()
 def publish(slug: str, which: str = "") -> None:
     """Manda el último guardado. Lo que sigue (probar, respaldar, cambiar) lo hace la casa y se ve en `listing`."""
     if not houses():
-        raise CasaError(T("Todavía no hay una casa conectada."))
+        raise CasaError(T("Todavía no hay una Infra conectada."))
     at = _known().get(slug)
     if which and at and at[1] and at[0] != which and any(x["id"] == at[0] for x in houses()):
         raise CasaError(T("Ya está en uso en {0}. Para mudarla, primero dejá de usarla ahí.", label(house(at[0]))))
@@ -500,7 +500,7 @@ def purge(slug: str, aware: bool, keep: bool) -> str:
             app = _find(slug, d, 8)
         except CasaError:
             if _known().get(slug) == (d["id"], True):
-                raise CasaError(T("Está en uso, y la casa de las aplicaciones no responde: no se borró nada. Probá cuando esté prendida.")) from None
+                raise CasaError(T("Está en uso, e Infra no responde: no se borró nada. Probá cuando esté prendida.")) from None
             continue
         used = bool(app and app["versiones"])
         if used and not aware:
@@ -555,7 +555,7 @@ def act(slug: str, action: str, msg: dict) -> dict:
     return {}
 
 
-if __name__ == "__main__":          # ./hmictl casa instalar (dirección y clave) o cambiar-clave (la nueva), con HMI en la misma máquina
+if __name__ == "__main__":          # ./hmictl infra instalar (dirección y clave) o cambiar-clave (la nueva), con HMI en la misma máquina
     import sys
     try:
         rekey(sys.argv[1]) if len(sys.argv) == 2 else connect(sys.argv[1], sys.argv[2])

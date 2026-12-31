@@ -250,13 +250,14 @@ def test_cada_comando_anda_en_los_dos_idiomas():
 
 def test_los_mensajes_nombran_los_comandos_en_su_idioma():
     pairs = commands()
-    real, spanish = set(pairs.values()) | {"logs", "doctor"}, set(pairs.values())
+    same = {"logs", "doctor", "infra"}                               # se llaman igual en los dos
+    real, spanish = set(pairs.values()) | same, set(pairs.values()) - same
     texts = [(k, v) for d in (js_dict("en"), i18n.catalog("en")) for k, v in d.items()]
     for f in SCRIPTS:
         texts += re.findall(r'L "((?:[^"\\]|\\.)*)" "((?:[^"\\]|\\.)*)"', f.read_text())
     used = lambda t: set(re.findall(r"\./hmictl ([a-z-]+)", t))  # noqa: E731
     for es, en in texts:
-        assert used(es) <= real and not used(en) & spanish and used(en) <= set(pairs) | {"logs", "doctor"}, (es, en)
+        assert used(es) <= real and not used(en) & spanish and used(en) <= set(pairs) | same, (es, en)
         assert "./instalar" not in en, en
 
 

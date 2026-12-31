@@ -26,7 +26,7 @@ if [ -n "$APPS" ]; then          # un archivo aparte: el de la HMI no se toca
   PREFIJO="${PREFIJO:-app-}"; CENV="$HERE/../casa/.env"
   [ -f "$CERT" ] && [ -f "$KEY" ] || { echo "$(L "Faltan --cert o --key (o no existen los archivos)." "--cert or --key is missing (or the files don't exist).")" >&2; exit 2; }
   [[ "$APPS" =~ ^[a-z0-9.-]+$ ]] && [[ "$PREFIJO" =~ ^[a-z0-9-]+$ ]] || { echo "$(L "dominio o prefijo inválido" "invalid domain or prefix")" >&2; exit 2; }
-  [ -f "$CENV" ] || { echo "$(L "Primero: ./hmictl casa instalar" "First: ./hmictl apps install")" >&2; exit 1; }
+  [ -f "$CENV" ] || { echo "$(L "Primero: ./hmictl infra instalar" "First: ./hmictl infra install")" >&2; exit 1; }
   command -v nginx >/dev/null || { echo "$(L "No está nginx instalado." "nginx isn't installed.")" >&2; exit 1; }
   PUERTO="$(sed -n 's/^CASA_PUERTO_NGINX=//p' "$CENV" | tail -1)"
   CONF=/etc/nginx/conf.d/hmi-aplicaciones.conf; VIEJO="$(mktemp)"; [ -f "$CONF" ] && cp "$CONF" "$VIEJO"
@@ -39,7 +39,7 @@ if [ -n "$APPS" ]; then          # un archivo aparte: el de la HMI no se toca
   fi
   rm -f "$VIEJO"; systemctl reload nginx 2>/dev/null || nginx -s reload
   sed -i '/^CASA_DOMINIO=/d;/^CASA_NOMBRES=/d' "$CENV"; printf 'CASA_DOMINIO=%s\nCASA_NOMBRES=%s\n' "$APPS" "$PREFIJO" >> "$CENV"
-  echo "$(L "Listo: https://${PREFIJO}<aplicación>.$APPS. Ahora: ./hmictl casa arrancar" "Done: https://${PREFIJO}<application>.$APPS. Now: ./hmictl apps start")"
+  echo "$(L "Listo: https://${PREFIJO}<aplicación>.$APPS. Ahora: ./hmictl infra arrancar" "Done: https://${PREFIJO}<application>.$APPS. Now: ./hmictl infra start")"
   exit 0
 fi
 PREFIJO="${PREFIJO:-p-}"

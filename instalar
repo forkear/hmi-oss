@@ -35,7 +35,7 @@ while [ $# -gt 0 ] && [ -z "$MAL" ]; do
     --carpeta|--folder) HMI_HOME="$2"; shift 2 ;;
     --puerto|--port) PORT="$2"; shift 2 ;;
     --si|--yes|-y) YES=1; shift ;;
-    --aplicaciones|--apps) SOLO_APPS=1; shift ;;
+    --infra|--aplicaciones|--apps) SOLO_APPS=1; shift ;;
     --idioma|--lang|--language) export HMI_LANG="$2"; shift 2 ;;
     --respuestas|--answers) ANSWERS="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"; YES=1; shift 2 ;;
     -h|--help|--ayuda) AYUDA=1; shift ;;
@@ -69,7 +69,7 @@ Installs HMI. You can run it again: it deletes nothing.
   --lang es|en          the language of the terminal and of new accounts
   --yes, -y             don't ask before running commands
   --answers FILE.yaml   no questions: everything comes from the file
-  --apps                only the place where the applications you use every day live
+  --infra               only the place where the applications you use every day live
 FIN
   else cat <<'FIN'
 Instala la HMI. Se puede correr de nuevo: no borra nada.
@@ -81,7 +81,7 @@ Instala la HMI. Se puede correr de nuevo: no borra nada.
   --idioma es|en            el idioma de la terminal y de las cuentas nuevas
   --si, -y                  no preguntar antes de correr comandos
   --respuestas ARCHIVO.yaml sin preguntas: todo sale del archivo
-  --aplicaciones            solo el lugar donde viven las aplicaciones que usás todos los días
+  --infra                   solo el lugar donde viven las aplicaciones que usás todos los días
 FIN
   fi
   exit 0

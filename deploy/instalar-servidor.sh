@@ -29,7 +29,7 @@ case "${1:-}" in
     rm -f "$EN/$U.service" "$EN/$U.path" "$EN/$U.timer" "$PUESTO" /etc/hmi-servidor.conf; systemctl daemon-reload ;;
   "")
     [ "$(id -u)" = 0 ] || { echo "$(L "Correlo con sudo." "Run it with sudo.")" >&2; exit 1; }
-    [ "${#CARPETAS[@]}" -gt 0 ] || { echo "$(L "acá no está instalada HMI ni la casa de las aplicaciones" "neither HMI nor the applications' home is installed here")" >&2; exit 1; }
+    [ "${#CARPETAS[@]}" -gt 0 ] || { echo "$(L "acá no está instalada HMI ni Infra" "neither HMI nor Infra is installed here")" >&2; exit 1; }
     [ "$DUENO" != root ] || { echo "$(L "la carpeta de HMI tiene que ser de un usuario, no de root" "HMI's folder has to belong to a user, not to root")" >&2; exit 1; }
     for c in "$REPO" "${CARPETAS[@]}"; do case "$c" in /*) ;; *) echo "$c?" >&2; exit 1 ;; esac
       case "$c" in *[\"%\\\ ]*|*$'\n'*) echo "$(L "la ruta tiene caracteres que systemd no acepta" "the path has characters systemd doesn't accept")" >&2; exit 1 ;; esac; done
