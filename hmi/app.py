@@ -43,7 +43,7 @@ from .runtime import (Client, codes, context_info, current_user, forgetter, heal
                       pending_results, send_result,
                       passwords, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_ai, app_update, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
+from . import agents, app_ai, app_update, backups, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
 from . import languages, project_draft, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
@@ -104,6 +104,7 @@ async def lifespan(_app: FastAPI):
     asyncio.create_task(renew_casa())
     if settings.stack:
         asyncio.create_task(first_model())
+        asyncio.create_task(backup_clock())
     name_watcher = asyncio.create_task(watch_identity())
     # HMI_TEAM_WATCH=0: sin vigía del equipo (instancias de prueba: no commitean ni avisan al agente real)
     team_watcher = asyncio.create_task(watch_team()) if os.environ.get("HMI_TEAM_WATCH", "1") != "0" else None
@@ -785,6 +786,8 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(project_view(client, kind, msg))
             elif kind in ("casa", "casa_open", "casa_share", "casa_do", "casa_connect"):
                 asyncio.create_task(casa_view(client, kind, msg))
+            elif kind in ("backups", "backups_set", "backups_now", "backups_look", "backups_recover"):
+                asyncio.create_task(backups_view(client, kind, msg))
             elif kind in ("local_model", "local_find", "local_set", "local_remove"):
                 asyncio.create_task(local_view(client, kind, msg))
             elif kind in ("project_ai", "project_ai_set"):
@@ -890,7 +893,6 @@ async def send_versions(client: Client, check: bool = False) -> None:
         data["update"] = await asyncio.to_thread(app_update.state)
         data["hermes_update"] = await asyncio.to_thread(app_update.hermes)
         data["syndicoder_update"] = await asyncio.to_thread(app_update.tool, "syndicoder")
-        data["full_backup"] = await asyncio.to_thread(app_update.full_backup)
     await client.send({"type": "versions", **data})
 
 
@@ -2460,6 +2462,50 @@ async def local_view(client: Client, kind: str, msg: dict) -> None:
     await client.send({**out, **await asyncio.to_thread(local_model.screen)})
     if kind == "local_set":
         _wake_model.set()
+
+
+async def backups_view(client: Client, kind: str, msg: dict) -> None:
+    """Las copias en otro disco: verlas, elegir dónde y cada cuánto, hacer una ahora o recuperar. Solo el Dueño (hmi/backups.py)."""
+    out = {"type": "backups"}
+    try:
+        if kind == "backups_set":
+            await asyncio.to_thread(backups.save, msg)
+        elif kind == "backups_now":
+            await asyncio.to_thread(app_update.ask, "copia")
+        elif kind == "backups_look":
+            await asyncio.to_thread(backups.look, str(msg.get("place") or "")[:250])
+        elif kind == "backups_recover":
+            await asyncio.to_thread(backups.recover, *(str(msg.get(k) or "")[:250] for k in ("place", "which", "key")))
+        elif msg.get("look") is True and not await asyncio.to_thread(backups.running):
+            was = await asyncio.to_thread(backups.seen_at)
+            await asyncio.to_thread(app_update.ask, "copia-lugares")
+            for _ in range(20):                                       # la lista de discos de ahora, no la de la vez pasada
+                await asyncio.sleep(0.25)
+                if await asyncio.to_thread(backups.seen_at) != was:
+                    break
+    except (backups.BackupError, app_update.UpdateError, OSError) as e:
+        if kind != "backups":
+            out["error"] = str(e)
+    await client.send({**out, **await asyncio.to_thread(backups.screen)})
+
+
+async def backup_clock() -> None:
+    """Hace el backup cuando toca, y avisa si no salió: una vez por falla, no cada vez que se reintenta."""
+    from . import push
+    while True:
+        await asyncio.sleep(120)
+        try:
+            now, watching = time.time(), any(room.clients for room in hub.rooms.values())
+            if await asyncio.to_thread(backups.due, now, watching):
+                await asyncio.to_thread(app_update.ask, "copia")
+            text = await asyncio.to_thread(backups.to_tell, now)
+            if text and time.time() - (state.data.get("backup_told") or 0) > 20 * 3600:
+                state.update(backup_told=time.time())
+                await push.notify_all(T("El backup no se pudo hacer"), text, {"kind": "backup"}, need="backups")
+        except app_update.UpdateError as e:
+            log.info("backup: %s", e)
+        except Exception:  # noqa: BLE001 — se vuelve a mirar en un rato
+            log.exception("backup")
 
 
 async def ai_view(client: Client, kind: str, msg: dict) -> None:

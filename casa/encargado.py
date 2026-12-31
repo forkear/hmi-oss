@@ -499,6 +499,144 @@ def reponer(app: App, cual: str) -> None:
         _tubo(["gzip", "-dc", str(p / "base.sql.gz")], _psql_de(nombre, nombre))
 
 
+# ---------------------------------------------------------------- todo, para llevarlo a otro disco (deploy/copias.sh)
+
+def exportar(dest: Path) -> list[str]:
+    """Un tar con cada aplicación: su ficha con las claves, la versión que se usa y una copia de sus datos hecha recién.
+    Devuelve las que no se pudo copiar: una rota no deja sin copia a las demás."""
+    mal = []
+    with tarfile.open(dest, "w") as t:
+        for app in todas():
+            with _candados.setdefault(app.slug, threading.Lock()):
+                app = App(app.slug)
+                v = app.version()
+                if not v:
+                    continue
+                if v["ficha"]["tipo"] == "web":
+                    try:
+                        copia = HOME / "respaldos" / app.slug / respaldar(app, "copia")
+                    except Falla as e:
+                        log.warning("exportar %s: %s %s", app.slug, e, e.detalle[-300:])
+                        mal.append(app.slug)
+                        continue
+                    try:
+                        t.add(copia, f"{app.slug}/copia")
+                    finally:
+                        borrar(copia)
+                t.add(app.codigo(v["n"]), f"{app.slug}/codigo")
+                t.add(app.dir / "app.json", f"{app.slug}/app.json")
+        pases = HOME / "puerta" / "pases.json"                 # los teléfonos que ya entraban siguen entrando
+        if pases.is_file() and not pases.is_symlink():
+            t.add(pases, "pases.json")
+    return mal
+
+
+def importar(tar: Path) -> list[str]:
+    """Lo que hizo `exportar`. Una que ya está acá se reemplaza, con su copia de antes guardada. Devuelve las que no se pudo."""
+    raiz, mal = HOME / ".importar", []
+    borrar(raiz)
+    raiz.mkdir(mode=0o700)
+    try:
+        with tarfile.open(tar) as t:
+            t.extractall(raiz, filter="tar")                   # «data» no deja los enlaces a /data y a Python que tiene el código
+        for d in sorted(p for p in raiz.iterdir() if p.is_dir() and SLUG.fullmatch(p.name)):
+            with _candados.setdefault(d.name, threading.Lock()):
+                try:
+                    _importar_una(d)
+                except Exception as e:  # noqa: BLE001 — una que no anda no frena a las demás
+                    log.warning("importar %s: %s %s", d.name, e, getattr(e, "detalle", "")[-300:])
+                    mal.append(d.name)
+        pases = raiz / "pases.json"
+        if pases.is_file() and not (HOME / "puerta" / "pases.json").exists():
+            shutil.copyfile(pases, HOME / "puerta" / "pases.json")
+            os.chown(HOME / "puerta" / "pases.json", UID, GID)
+            os.chmod(HOME / "puerta" / "pases.json", 0o600)
+    finally:
+        borrar(raiz)
+    anunciar()
+    return mal
+
+
+def _importar_una(d: Path) -> None:
+    viene, app = json.loads((d / "app.json").read_text()), App(d.name)
+    v = next(x for x in viene["versiones"] if x["n"] == viene["actual"])
+    v = {**v, "ficha": revisar(v["ficha"])}
+    nueva = not app.existe                                     # la que ya está sigue con sus claves y su puerto: solo vuelven el código y los datos
+    if nueva:
+        with _alta:
+            otras = todas()
+            puerto = viene.get("puerto") if viene.get("puerto") not in {a.d.get("puerto") for a in otras} else _puerto(app)
+            app.d = {"slug": app.slug, "puerto": puerto, "red": _numero(app), "creada": viene.get("creada") or time.time(), "versiones": [], "ultima": 0,
+                     **{k: viene[k] for k in ("secreto", "clave_base", "acceso", "nombre")}}
+            app.guardar()
+    v["n"] = app.d["ultima"] + 1
+    app.d["versiones"] = [*app.d["versiones"], v]
+    codigo, copia = app.codigo(v["n"]), HOME / "respaldos" / app.slug / f"{time.strftime('%Y%m%d-%H%M%S')}-copia"
+    try:
+        codigo.parent.mkdir(parents=True, exist_ok=True)
+        borrar(codigo)
+        shutil.move(d / "codigo", codigo)
+        for base, dirs, files in os.walk(codigo):
+            os.chown(base, UID, GID)
+            for x in dirs + files:
+                os.lchown(os.path.join(base, x), UID, GID)
+        if v["ficha"]["tipo"] == "sitio":
+            docker("rm", "-f", contenedor(app.slug))
+        else:
+            copia.parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(copia.parent, 0o711)
+            shutil.move(d / "copia", copia)
+            os.chown(copia, UID, GID)
+            for x in copia.iterdir():
+                os.chown(x, UID, GID)
+            if v["ficha"]["base"]:
+                crear_base(base_de(app.slug), base_de(app.slug), app.d["clave_base"])
+            cambiar(app, v["n"], lambda _: None, copia.name)
+    except BaseException:
+        borrar(codigo)
+        if nueva:
+            _desarmar(app)
+        raise                                                  # si ya estaba, app.json no se tocó: sigue la de antes
+    finally:
+        borrar(copia)
+    app.d.update(actual=v["n"], ultima=v["n"], apagada=False)
+    quedan = sorted(app.d["versiones"], key=lambda x: x["n"])
+    for x in quedan[:-VERSIONES]:
+        borrar(app.codigo(x["n"]))
+    app.d["versiones"] = quedan[-VERSIONES:]
+    app.guardar()
+    if viene.get("apagada"):
+        apagar(app.slug, True)
+
+
+def orden(cual: str) -> int:
+    """`exportar` y `importar`, por la entrada y la salida. Los hace el Encargado que está andando, que es el que sabe qué está ocupado."""
+    import socket
+    import sys
+    f = HOME / f".{cual}.tar"
+    try:
+        if cual == "importar":
+            with f.open("wb") as out:
+                shutil.copyfileobj(sys.stdin.buffer, out)
+        with socket.socket(socket.AF_UNIX) as s:
+            s.connect(str(HOME / "puerta" / "encargado.sock"))
+            s.sendall(json.dumps({"op": cual}).encode() + b"\n")
+            r = json.loads(s.makefile().readline())
+        if not r.get("ok"):
+            print(r.get("error"), r.get("detalle") or "", file=sys.stderr)
+            return 1
+        if cual == "exportar":
+            with f.open("rb") as x:
+                shutil.copyfileobj(x, sys.stdout.buffer)
+            if r["mal"]:
+                print("FALTA", *r["mal"], file=sys.stderr)
+        else:
+            print(" ".join(r["mal"]))
+        return 0
+    finally:
+        f.unlink(missing_ok=True)
+
+
 # ---------------------------------------------------------------- publicar
 
 def _numero(app: App) -> int:
@@ -853,6 +991,10 @@ def atender(p: dict) -> dict:
             with contextlib.suppress(Falla):                   # ocupada: la próxima vez
                 trabajar(s, _con_paso(renovar), s)
         return {"apps": van}
+    if op == "exportar":
+        return {"mal": exportar(HOME / ".exportar.tar")}
+    if op == "importar":
+        return {"mal": importar(HOME / ".importar.tar")}
     App(slug)                                                  # valida el nombre
     if op == "publicar":
         if not ENTRADA.fullmatch(str(p.get("archivo") or "")):
@@ -947,4 +1089,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] in (["exportar"], ["importar"]):
+        os.umask(0o077)
+        sys.exit(orden(sys.argv[1]))
     main()

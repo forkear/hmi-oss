@@ -58,6 +58,8 @@ FROM ${HERMES_IMAGE}
 LABEL hmi.image=1
 WORKDIR /opt/hmi
 COPY requirements.txt .
+# gpg: los backups en otro disco van cifrados en un formato que se abre también sin la HMI
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends gpg gpg-agent >/dev/null && rm -rf /var/lib/apt/lists/*
 # El reconocimiento de voz local usa faster-whisper (el mismo modelo de Whisper, sin PyTorch: ~1,5 GB menos)
 RUN pip install --no-cache-dir -r requirements.txt
 

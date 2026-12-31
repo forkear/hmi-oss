@@ -2,7 +2,7 @@
    MÁS — cinco entradas y todo adentro (TeamView, pestaña "settings")
    · Servidores: cada caja (HMI, las aplicaciones, los modelos) con su estado; tocarla la configura.
    · Agentes: el principal, qué modelo usa cada uno, skills, voces y lo programado.
-   · Actualizaciones: HMI, OpenCode, Hermes y el sistema de cada máquina, más las copias.
+   · Actualizaciones: HMI, OpenCode, Hermes y el sistema de cada máquina.
    · Personas (usersSection, team.js) y Este dispositivo (fondo, vidrio, avisos).
    Lo que ya existía sigue en su archivo (settings.js, system.js, inuse.js, voices.js, skills.js): acá solo se ordena.
    Cada cosa tiene un único lugar; desde otro lado se llega con un acceso, no con una copia.
@@ -44,6 +44,7 @@ export function installConfig(TeamView, k) {
   P.cfgAsk = function () {
     this._nodesAsked = true;
     this._csAsked = Date.now();
+    if (can("backups")) this.bkAsk();
     for (const type of ["system", "versions", "nodes", "opencode", ...(can("casa") ? ["casa"] : []), ...(can("machine") ? ["machine"] : [])]) this.d.send({ type });
   };
 
@@ -90,8 +91,9 @@ export function installConfig(TeamView, k) {
 
   /** Para la portada de Más: qué anda mal y una línea por entrada. */
   P.overview = function () {
+    const save = this.backupLine();
     const boxes = this.boxes(), ready = !!(this.d.system?.health() && this.nodes), bad = boxes.filter((b) => b.bad), up = this.pending();
-    return { ready, bad: bad.map((b) => ({ id: b.id, text: b.bad })),
+    return { ready, backups: save, bad: bad.map((b) => ({ id: b.id, text: b.bad })),
       servers: !ready ? "" : bad.length ? bad.map((b) => b.bad).join(" · ") : T`${boxes.length} funcionando`,
       updates: !this.d.system?.versions() ? "" : up.length ? T`Para instalar: ${up.join(", ")}` : T("Todo al día"), pending: up.length };
   };
@@ -185,7 +187,7 @@ export function installConfig(TeamView, k) {
   // ------------------------------------------------------------ Actualizaciones
   P.vUpdates = function () {
     const box = this.d.system?.box || {}, ms = this._mcMine();
-    return { title: T("Actualizaciones"), body: [box.versions, ms.map((m) => this.machineUpdates(m, ms.length > 1)), box.backup] };
+    return { title: T("Actualizaciones"), body: [box.versions, ms.map((m) => this.machineUpdates(m, ms.length > 1))] };
   };
 
   // ------------------------------------------------------------ Este dispositivo

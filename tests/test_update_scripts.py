@@ -319,3 +319,30 @@ def test_los_comandos_en_ingles_hacen_lo_mismo(hmi):
     es, en = (hmi.run("./hmictl", c, HMI_LANG="es") for c in ("respaldos", "backups"))
     out = lambda r: getattr(r, "stdout", r)  # noqa: E731
     assert out(es) == out(en) and "hmi-" in out(en)
+
+
+def test_a_copy_for_another_disk(hmi):
+    """La que se lleva copias.sh: lleva lo elegido y la clave, no cómo iba; y al volver queda la configuración de esta máquina."""
+    d = hmi.home / "copias"
+    d.mkdir()
+    for n in ("config", "clave", "estado", "clave-pedido", "hay.json"):
+        (d / n).write_text(n)
+    name = hmi.repo.parent / "nombre"
+    hmi.run("deploy/respaldo.sh", "crear", "-copia", HMI_NOMBRE_EN=str(name))
+    n = name.read_text().strip()
+    (hmi.home / "data" / "users.json").write_text("roto")
+    env = (hmi.repo / "deploy" / ".env").read_text() + "HMI_PORT=1234\n"
+    (hmi.repo / "deploy" / ".env").write_text(env)
+    hmi.run("deploy/respaldo.sh", "restaurar", n, HMI_MI_ENV="1")
+    assert (hmi.home / "data" / "users.json").read_text() == "original" and (hmi.repo / "deploy" / ".env").read_text() == env
+    assert sorted(p.name for p in d.iterdir()) == ["clave", "config"]
+
+
+def test_a_backup_without_a_key_or_a_disk_stops_nothing(hmi):
+    d = hmi.home / "copias"
+    d.mkdir()
+    hmi.run("deploy/copias.sh", "hacer", ok=False)
+    assert "paso=sin_clave" in (d / "estado").read_text()
+    (d / "clave").write_text("x")
+    hmi.run("deploy/copias.sh", "hacer", ok=False)
+    assert "situacion=fallo" in (d / "estado").read_text() and "stop hmi" not in (hmi.log.read_text() if hmi.log.exists() else "")

@@ -2211,5 +2211,10 @@ a.tv-btn { text-decoration: none; }
 .lm-num { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; }
 .lm-num code { margin-left: 8px; color: var(--muted); font-size: 12.5px; }
 .lm-num .tv-input { width: 92px; flex: none; text-align: right; }
+.bk-key code { display: block; margin: 10px 0; padding: 12px; border-radius: 10px; background: rgba(0, 0, 0, 0.35); font-size: 17px; letter-spacing: 0.5px; text-align: center; overflow-wrap: anywhere; user-select: all; }
+.bk-key .tv-actions { margin-top: 10px; }
+.lm-num .bk-hour { width: 104px; }
+.bk-form { display: grid; gap: 10px; }
+.bk-form p { margin: 0; }
 .lm-extra { display: block; margin: 14px 0; }
 .lm-extra textarea { width: 100%; margin-top: 8px; font-family: var(--mono, monospace); font-size: 13.5px; }

@@ -53,6 +53,7 @@ export function installSettings(TeamView, k) {
     if (page === "servers") return this.vServers();
     if (page === "agents") return this.vAgentsCfg();
     if (page === "updates") return this.vUpdates();
+    if (page === "backups") return this.vBackups();
     if (page === "device") return this.vDevice();
     if (page === "main") return this.vMain();
     if (page === "notify") return this.vNotify();

@@ -2067,6 +2067,7 @@ function drawMore() {
   text.textContent = o.bad.length ? o.bad.map((b) => b.text).join(" · ") : "";
   box.onclick = () => openServer(o.bad.length === 1 ? o.bad[0].id : "");
   if (o.servers && !o.bad.length) $("moreServers").textContent = o.servers;
+  if (o.backups) { $("moreBackups").textContent = o.backups.text; $("moreBackups").classList.toggle("is-new", o.backups.bad); }
   if (o.updates) { $("moreUpdates").textContent = o.updates; $("moreUpdates").classList.toggle("is-new", !!o.pending); }
 }
 
@@ -2168,6 +2169,7 @@ for (const t of ["meeting", "meeting_line", "meeting_phase", "meeting_proposals"
 }
 for (const t of ["meeting_view", "meeting_clip", "meeting_changed"]) handlers[t] = (m) => teamView.onMinutes(m);
 for (const t of ["casa", "casa_open", "casa_share", "casa_do", "casa_connect"]) handlers[t] = (m) => teamView.onInUse(m);
+handlers.backups = (m) => teamView.onBackups(m);
 for (const t of ["local_model", "local_found"]) handlers[t] = (m) => teamView.onLocalModel(m);
 handlers.project_ai = (m) => teamView.onProjectAI(m);
 for (const t of ["bases", "base_look"]) handlers[t] = (m) => teamView.onBases(m);

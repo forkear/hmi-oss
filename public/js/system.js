@@ -65,7 +65,7 @@ export class SystemView {
     this.checking = false;
     this.clean = null;         // liberar espacio: { step: checking | check | running | done | error, … }
     this._last = {};
-    this.box = Object.fromEntries(["hero", "versions", "jobs", "care", "backup"].map((k) => [k, h("div.sy")]));
+    this.box = Object.fromEntries(["hero", "versions", "jobs", "care"].map((k) => [k, h("div.sy")]));
     this.on = false;
   }
 
@@ -106,7 +106,7 @@ export class SystemView {
   confirm(id) { this.ask = id; this.render(); Object.values(this.box).map((b) => b.isConnected && b.querySelector(".sy-ask button")).find(Boolean)?.focus({ preventScroll: true }); }
 
   render() {
-    const parts = { hero: this.hero(), versions: this.versions(), jobs: this.jobs(), care: this.care(), backup: this.backup() };
+    const parts = { hero: this.hero(), versions: this.versions(), jobs: this.jobs(), care: this.care() };
     for (const [k, nodes] of Object.entries(parts)) {
       const box = h("div", nodes), html = box.innerHTML;
       if (this._last[k] === html) continue;             // nada nuevo: no se toca (ni el foco ni el scroll)
@@ -341,17 +341,5 @@ export class SystemView {
       return this.config ? h("pre.sys-config", { tabindex: "0" }, this.config) : skeleton("text", 6);
     }));
     return rows.length ? this.group("Hermes", rows) : null;
-  }
-
-  backup() {
-    const rows = [], full = this.ver?.full_backup;                          // null: la máquina no lo informó
-    if (full != null) {
-      const old = Date.now() / 1000 - full > 7 * 86400;
-      rows.push(this.fold("backup", "box", T("Copia completa"), full ? T`Con tus proyectos · ${ago(full)}` : T("Con tus proyectos · todavía no hay ninguna"),
-        old ? chip(T("Conviene hacerla"), "new") : chip(T("Al día"), "ok"), () => [
-          h("p", T("Al actualizar se copian los datos de la HMI, no tus proyectos. Para guardar todo, corré en la máquina, en la carpeta de la HMI:")),
-          h("div.sy-cmd", h("code", T("./hmictl respaldar")))]));
-    }
-    return rows.length ? this.group(T("Copias de seguridad"), rows) : null;
   }
 }

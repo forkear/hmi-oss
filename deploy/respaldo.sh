@@ -22,6 +22,7 @@ CASA="$(env_de HMI_HOME)"
 RESP="${HMI_RESPALDOS:-$(env_de HMI_RESPALDOS)}"; RESP="${RESP:-$CASA-respaldos}"
 SIN=(--exclude=./.cache --exclude=./respaldos --exclude=./actualizador --exclude=./modelo --exclude=./voices
      --exclude=./sandbox/cache --exclude=./sandbox/opencode-cache --exclude=./sandbox/scratch
+     --exclude=./copias/estado --exclude=./copias/pedido --exclude=./copias/clave-pedido --exclude='./copias/*.json'
      --exclude='./equipo/*/.venv' --exclude='./equipo/*/node_modules')
 GUARDAR=3
 
@@ -122,7 +123,7 @@ listar() {
 
 restaurar() {
   local nombre="${1:-}" d nueva vieja de imagen puesta r f rapido=""
-  [[ "$nombre" =~ ^hmi-[0-9]{8}-[0-9]{6}(-auto)?$ ]] && f="$(archivo_de "$RESP/$nombre")" || { echo "$(L "Uso: ./hmictl restaurar NOMBRE. Los que hay:" "Usage: ./hmictl restore NAME. Available:")" >&2; listar >&2; exit 2; }
+  [[ "$nombre" =~ ^hmi-[0-9]{8}-[0-9]{6}(-auto|-copia)?$ ]] && f="$(archivo_de "$RESP/$nombre")" || { echo "$(L "Uso: ./hmictl restaurar NOMBRE. Los que hay:" "Usage: ./hmictl restore NAME. Available:")" >&2; listar >&2; exit 2; }
   d="$RESP/$nombre"; de="$(sed -n 's/^carpeta=//p' "$d/info")"
   [ "$de" = "$CASA" ] || falla "$(L "ese respaldo es de $de y la HMI está en $CASA: instalala en esa misma carpeta (./instalar --carpeta $de)" "that backup is from $de and HMI is in $CASA: install it in that same folder (./install --folder $de)")"
   ! es_rapido "$d" || rapido=1
@@ -149,8 +150,10 @@ restaurar() {
   mkdir -p "$CASA/importar" "$CASA/sandbox/proxy"
   imagen="${HMI_VOLVER_IMAGEN:-$(env_de HMI_IMAGE)}"
   puesta="$([ -n "${HMI_VOLVER_IMAGEN:-}" ] || env_de HMI_COMMIT)"      # se cambian los datos, no el programa
-  cp "$d/env" deploy/.env; chmod 600 deploy/.env; poner_env HMI_IMAGE "$imagen"
-  [ -z "$puesta" ] || poner_env HMI_COMMIT "$puesta"
+  if [ "${HMI_MI_ENV:-}" != 1 ]; then        # desde otro disco (copias.sh) puede venir de otra máquina: ahí queda la configuración de esta
+    cp "$d/env" deploy/.env; chmod 600 deploy/.env; poner_env HMI_IMAGE "$imagen"
+    [ -z "$puesta" ] || poner_env HMI_COMMIT "$puesta"
+  fi
   # la carpeta es otra (la de antes cambió de nombre): los contenedores tienen que volver a montarla
   "${DC[@]}" up -d --force-recreate postgres >/dev/null 2>&1 || true
   if [ -n "$rapido" ]; then :          # las bases de los proyectos siguen con su código (la copia está en el respaldo)

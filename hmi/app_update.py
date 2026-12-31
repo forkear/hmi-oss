@@ -22,7 +22,7 @@ SITUATIONS = ("al_dia", "hay", "sin_datos", "actualizando", "listo", "fallo")
 STALE = 3 * 86400            # el servicio mira una vez por día: si hace más que no escribe, no está
 PICKUP = 45                  # lo que puede tardar en tomar un pedido
 MAX_RUN = 5400
-WORDS = ("mirar", "actualizar", "hermes", "hermes-volver", "syndicoder", "syndicoder-volver", "modelo")
+WORDS = ("mirar", "actualizar", "hermes", "hermes-volver", "syndicoder", "syndicoder-volver", "modelo", "copia", "copia-lugares", "copia-ver", "copia-recuperar")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
@@ -101,15 +101,6 @@ def hermes() -> dict:
     return tool("hermes")
 
 
-def full_backup() -> int | None:
-    """Cuándo se hizo la última copia completa (con los proyectos): 0 = nunca, None = no se sabe. La anota respaldo.sh."""
-    try:
-        text = (folder() / "completo").read_text()[:20].strip() if settings.stack else ""
-    except (OSError, ValueError):
-        return None
-    return int(text) if text.isdecimal() else None
-
-
 def _asked() -> tuple[str, float] | None:
     p = folder() / "pedido"
     try:
@@ -126,6 +117,9 @@ def ask(word: str) -> None:
         raise UpdateError(T("la máquina no tiene el servicio para actualizar desde la app: corré ./instalar una vez"))
     if "actualizando" in (now["status"], hermes()["status"], tool("syndicoder")["status"]):
         raise UpdateError(T("ya se está actualizando"))
+    from . import backups
+    if backups.running():
+        raise UpdateError(T("se está haciendo un backup: probá en unos minutos"))
     d = folder()
     tmp = d / f".pedido.{os.getpid()}"
     d.mkdir(exist_ok=True)
