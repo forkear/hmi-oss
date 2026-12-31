@@ -281,6 +281,12 @@ def _notify_mode() -> str:
     return state.data.get("team_notify") or "principal"
 
 
+def _coders() -> list[dict]:
+    """Con qué se puede programar, y si está instalado."""
+    from . import coders
+    return [{"id": c.id, "label": c.label, "url": c.url, "ok": c.id == coders.DEFAULT or c.available()} for c in coders.listing()]
+
+
 TEAM_LIMIT = 250            # tareas que viajan en el panel (la lista las muestra de a 20)
 
 
@@ -308,6 +314,9 @@ def team(home: Path | None = None) -> dict:
         p["last"] = {"title": last["title"], "at": last["completed"]} if last else None
         p["voice"] = voices.label(**voices.current(p["id"]))
         p["opencode"] = agent_opencode(p["id"]) if not p["main"] else ""
+        if not p["main"]:
+            from . import coders
+            p["coder"] = coders.of(p["id"]).id
         if not p["main"]:                          # lo que se muestra es con lo que programa de verdad
             from .worker import model_for, model_now
             try:
@@ -332,6 +341,7 @@ def team(home: Path | None = None) -> dict:
         p["waiting"] = sum(t["status"] in ("blocked", "review", "triage") for t in mine)  # espera una decisión tuya
     from .team_actions import ROLES, SOULS, trash_listing
     return {"profiles": people, "tasks": items, "updated": int(time.time()),
+            "coders": _coders(),
             "roles": [{"id": k, "label": v["label"], "description": v["description"], "soul": SOULS[k]}
                       for k, v in ROLES.items()],
             "trash": trash_listing(), "projects": project_listing(), "langs_missing": [x["id"] for x in languages.listing() if x.get("mb")],

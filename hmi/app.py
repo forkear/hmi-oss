@@ -804,7 +804,7 @@ async def ws_endpoint(ws: WebSocket):
                 asyncio.create_task(opencode_model(client, str(msg.get("model") or "")[:200]))
             elif kind == "opencode_test":
                 asyncio.create_task(opencode_test(client, str(msg.get("model") or "")[:200]))
-            elif kind in ("opencode_probe", "opencode_server_add", "opencode_server_remove", "agent_opencode",
+            elif kind in ("opencode_probe", "opencode_server_add", "opencode_server_remove", "agent_opencode", "agent_coder",
                           "opencode_account_add", "opencode_account_remove"):
                 asyncio.create_task(opencode_servers(client, kind, msg))
             elif kind == "voices":
@@ -2173,6 +2173,13 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
         elif kind == "opencode_account_remove":
             await team.remove_account(s("provider", 40))
             message = "Cuenta quitada."
+        elif kind == "agent_coder":
+            from . import coders
+            name = team_actions.check_name(s("agent", 40))
+            if name not in await asyncio.to_thread(team_actions.existing_profiles):
+                raise team_actions.TeamError(T("ese subagente no existe"))
+            c = await asyncio.to_thread(coders.choose, name, s("coder", 40))
+            message = T("{0} programa con {1}.", agents.label(name), c.label) + " " + T("Vale desde su próxima tarea.")
         else:
             r = await team_actions.set_agent_opencode(s("agent", 40), s("model", 200), client.user)
             message = T("{0} programa con {1}.", agents.label(r['name']), r['model'] or T("el modelo predeterminado"))
@@ -2182,7 +2189,7 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
         await client.send({"type": "team_done", "action": kind, "ok": False, "message": str(e)})
         return
     await client.send({"type": "team_done", "action": kind, "ok": True, "message": message})
-    await send_opencode(client, refresh=kind not in ("agent_opencode", "opencode_account_add"))
+    await send_opencode(client, refresh=kind not in ("agent_opencode", "agent_coder", "opencode_account_add"))
     await hub.broadcast(await asyncio.to_thread(team.message))
 
 

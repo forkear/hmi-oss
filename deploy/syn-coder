@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# syn-coder: el chat de Syndicoder (MIT, https://github.com/SampleBias/Syndicoder) en la carpeta donde estás, con el modelo de tu HMI.
+# Corre en un contenedor que ve solo esa carpeta.   ·   Syndicoder's chat in the current folder, using your HMI's model.
+set -euo pipefail
+AQUI="$PWD"
+cd "$(dirname "$(readlink -f "$0")")/.."
+. deploy/lib.sh
+[ -n "$IDIOMA" ] || case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in es*) ;; *) IDIOMA=en ;; esac
+no() { echo "$1" >&2; exit 1; }
+DONDE="$(cd "$AQUI" && pwd -P)"
+CASA="$(readlink -f "$HOME")"
+case "$CASA/" in "$DONDE"/*|"${DONDE%/}"/*) no "$(L "Entrá primero a la carpeta de un proyecto: acá vería todos tus archivos." "Go into a project's folder first: here it would see all your files.")" ;; esac
+case "$DONDE" in /etc*|/usr*|/bin*|/sbin*|/lib*|/boot*|/dev*|/proc*|/sys*|/run*|/var|/var/lib*|"$CASA"/.*) no "$(L "En esta carpeta no: es del sistema o tiene claves." "Not in this folder: it belongs to the system or holds keys.")" ;; esac
+HMI="$(env_de HMI_HOME)"; HMI="$(readlink -f "${HMI:-/nada}" || echo /nada)"
+case "$HMI/" in "$DONDE"/*) no "$(L "Entrá a un proyecto: acá están los datos y las claves de HMI." "Go into a project: HMI's data and keys are here.")" ;; esac
+case "$DONDE/" in "$HMI"/equipo/*) ;; "$HMI"/*) no "$(L "En esta carpeta no: tiene datos de HMI. Tus proyectos están en $HMI/equipo/proyectos" "Not in this folder: it holds HMI's data. Your projects are in $HMI/equipo/proyectos")" ;; esac
+case "$DONDE" in *:*) no "$(L "El nombre de la carpeta no puede llevar dos puntos." "The folder's name can't have a colon.")" ;; esac
+[ -n "$(docker image inspect --format '{{index .Config.Labels "hmi.syndicoder"}}' hmi-sandbox:1 2>/dev/null || true)" ] \
+  || no "$(L "Syndicoder no está instalado: corré ./hmictl actualizar" "Syndicoder isn't installed: run ./hmictl update")"
+DATOS="$(docker exec hmi-app /opt/hmi/deploy/entry.sh python -m hmi.coders.syndicoder 2>/dev/null)" \
+  || no "$(L "HMI no está en marcha: ./hmictl arrancar" "HMI isn't running: ./hmictl start")"
+[ -n "$DATOS" ] || no "$(L "No hay un modelo que pueda usar: sumá un servidor en Más → Servidores." "There's no model it can use: add a server in More → Servers.")"
+PASAR=()                                    # por el entorno: así la clave no queda a la vista en la lista de procesos
+while IFS='=' read -r k v; do
+  case "$k" in SYN_CODER_*) export "$k=$v"; PASAR+=(-e "$k") ;; esac
+done <<<"$DATOS"
+TTY=(); [ ! -t 0 ] || [ ! -t 1 ] || TTY=(-t)
+exec docker run --rm --init -i "${TTY[@]}" --network hmi-sandbox --cap-drop ALL --security-opt no-new-privileges \
+  --memory 2g --pids-limit 512 --user "$(id -u):$(id -g)" --label hmi-syn-coder=1 \
+  -e TERM="${TERM:-xterm-256color}" "${PASAR[@]}" -v "$DONDE:$DONDE" -w "$DONDE" hmi-sandbox:1 syn-coder "$@"

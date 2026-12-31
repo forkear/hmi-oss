@@ -4,6 +4,15 @@
 #
 # Se construye en cada máquina con su usuario y sus rutas (sandbox/setup.sh), para que las carpetas de los
 # proyectos tengan la MISMA ruta adentro y afuera: las tareas, los comandos y los mensajes no se traducen.
+# Syndicoder (MIT, https://github.com/SampleBias/Syndicoder): el autor no publica el programa armado, se arma acá con la versión anotada
+FROM rust:1-slim-trixie AS syndicoder
+ARG SYNDICODER=""
+RUN mkdir -p /out; [ -z "$SYNDICODER" ] || { set -e; \
+    apt-get update; apt-get install -y --no-install-recommends git ca-certificates; \
+    git init -q /src; cd /src; git fetch -q --depth 1 https://github.com/SampleBias/Syndicoder "$SYNDICODER"; git checkout -q FETCH_HEAD; \
+    cargo build --release --locked -j 2; \
+    mkdir -p /out/bin /out/share/doc/syndicoder; cp target/release/syn-coder /out/bin/; cp LICENSE /out/share/doc/syndicoder/; }
+
 FROM nikolaik/python-nodejs:python3.13-nodejs22-slim
 LABEL hmi.image=1
 
@@ -44,6 +53,10 @@ RUN pip install --no-cache-dir pytest
 # OpenCode (MIT) dentro de la imagen cuando se instala con el stack; si no, se monta el de la máquina.
 ARG OPENCODE_VERSION=""
 RUN if [ -n "$OPENCODE_VERSION" ]; then npm install -g "opencode-ai@$OPENCODE_VERSION" && npm cache clean --force; fi
+
+ARG SYNDICODER=""
+COPY --from=syndicoder /out/ /usr/local/
+LABEL hmi.syndicoder=$SYNDICODER
 
 RUN printf 'ignore-scripts=true\naudit=true\nfund=false\nupdate-notifier=false\n' > /usr/local/etc/npmrc \
  && git config --system init.defaultBranch main \

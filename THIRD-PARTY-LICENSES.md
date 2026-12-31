@@ -12,6 +12,7 @@ Generado el · Generated on 2026-12-28.
 |---|---|---|---|
 | [Hermes Agent](https://github.com/NousResearch/hermes-agent) | MIT | el agente: conversaciones, perfiles, memoria, tablero de tareas | the agent: conversations, profiles, memory, task board |
 | [OpenCode](https://github.com/sst/opencode) | MIT | los subagentes programan y revisan código con él | the subagents program and review code with it |
+| [Syndicoder](https://github.com/SampleBias/Syndicoder) | MIT | un programador liviano para modelos locales, de S4MPL3BI4S: se elige en cada agente y como chat en la terminal | a lightweight coding tool for local models, by S4MPL3BI4S: chosen per agent, and as a chat in the terminal |
 | [xterm.js](https://xtermjs.org) | MIT | la terminal de los programas de consola | the terminal for console programs |
 | [three.js](https://threejs.org) | MIT | el mapa 3D del estado y la constelación de la memoria | the 3D status map and the memory constellation |
 | [Cinzel (tipografía)](https://github.com/NDISCOVER/Cinzel) | SIL Open Font License 1.1 | títulos de la app | titles of the app (typeface) |
@@ -140,6 +141,32 @@ registered client credentials.
 MIT License
 
 Copyright (c) 2025 opencode
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Syndicoder — syndicoder.txt
+
+```
+MIT License
+
+Copyright (c) 2026 S4MPL3BI4S
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -140,3 +140,15 @@ def test_a_task_with_an_online_model_goes_to_the_usual_one(servers, monkeypatch,
     r = worker.run_task(job, {"id": "t1", "title": "x", "workspace": str(w), "body": "mirá esto"})
     assert r["ok"] and job.coder == "opencode" and len(ran) == 1 and "mirá esto" in ran[0][1]
     assert any("OpenCode" in text for _, text in job.said)
+
+
+def test_by_hand_in_the_terminal(servers, monkeypatch):
+    from hmi import model_down, terminal
+    monkeypatch.setattr(model_down, "down", lambda m: None)
+    assert terminal.chat_env("dueno")["SYN_CODER_MODEL"] == "qwen"
+    other = terminal.chat_env("dev")                      # ese servidor tiene clave: no se le muestra
+    assert "k1" not in str(other) and other["HMI_NO_SYN"]
+    monkeypatch.setattr(model_down, "down", lambda m: {"kind": "down"} if m == "casa/qwen" else None)
+    assert terminal.chat_env("dueno")["SYN_CODER_MODEL"] == "org/otro"
+    monkeypatch.setattr(sandbox, "image_label", lambda n: "")
+    assert list(terminal.chat_env("dueno")) == ["HMI_NO_SYN"]

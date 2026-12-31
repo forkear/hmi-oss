@@ -2026,7 +2026,7 @@ export class TeamView {
     } else if (tab === "models") {
       content = this.modelTrack(p);
     } else {
-      content = [this.agentRole(p), this.agentModel(p), this.agentEffort(p), this.agentEyes(p), voice, this.dangerZone(p)];   // Programa con · Mira con
+      content = [this.agentRole(p), this.agentModel(p), this.agentCoder(p), this.agentEffort(p), this.agentEyes(p), voice, this.dangerZone(p)];   // Programa con · Mira con
     }
     return { title: display(p), sub: p.runs?.model || p.model, body: [...top, tabs, ...[content].flat(Infinity)] };
   }
@@ -2241,6 +2241,21 @@ export class TeamView {
         this.btn(this.ocTesting === effective ? T("Probando…") : T("Probar"), "", () => this.test(effective), { disabled: this.ocTesting === effective }),
         changed ? this.btn(T("Guardar"), "tv-btn--primary", () => { this.d.send({ type: "agent_opencode", agent: p.id, model: chosen || "" }); this.drafts.delete(key); }) : null),
       this.testResult(effective));
+  }
+
+  /** El programa con que escribe el código. El modelo se elige aparte. */
+  agentCoder(p) {
+    const list = this.data?.coders || [], now = list.find((c) => c.id === p.coder);
+    if (list.length < 2 || !now) return null;
+    return this.section(T("Herramienta para programar"),
+      h("div.tv-filter", { role: "group", "aria-label": T`Con qué herramienta programa ${display(p)}` },
+        list.map((c) => h("button.tv-fchip", { type: "button", "aria-pressed": String(c.id === p.coder), disabled: !can("agent_coder") || (!c.ok && c.id !== p.coder),
+          on: { click: () => { if (c.id !== p.coder) { p.coder = c.id; this.d.send({ type: "agent_coder", agent: p.id, coder: c.id }); this.render(); } } } }, c.label))),
+      now.id === "opencode"
+        ? h("p.tv-hint", T("OpenCode es la de siempre: usa todas las herramientas de HMI."))
+        : [h("p.tv-hint", T("Syndicoder es liviano y está hecho para modelos que corren en tu casa. Es experimental: no mira imágenes, no saca capturas, no usa la base de datos ni los planos."), " ",
+            T("Si no puede con una tarea, por el modelo o por el tipo de proyecto, la hace OpenCode y te avisa.")),
+          h("p.tv-hint", T("Lo creó S4MPL3BI4S y es de código abierto (MIT):"), " ", h("a", { href: now.url, target: "_blank", rel: "noopener" }, "github.com/SampleBias/Syndicoder"))]);
   }
 
   /** Cambiarle el rol: con qué instrucciones trabaja y si puede modificar archivos. */

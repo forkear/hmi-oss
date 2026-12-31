@@ -28,6 +28,8 @@ COMPONENTS = [
     ("Hermes Agent", "MIT", "el agente: conversaciones, perfiles, memoria, tablero de tareas",
      "https://github.com/NousResearch/hermes-agent", "hermes-agent.txt"),
     ("OpenCode", "MIT", "los subagentes programan y revisan código con él", "https://github.com/sst/opencode", "opencode.txt"),
+    ("Syndicoder", "MIT", "un programador liviano para modelos locales, de S4MPL3BI4S: se elige en cada agente y como chat en la terminal",
+     "https://github.com/SampleBias/Syndicoder", "syndicoder.txt"),
     ("xterm.js", "MIT", "la terminal de los programas de consola", "https://xtermjs.org", "xterm.js.txt"),
     ("three.js", "MIT", "el mapa 3D del estado y la constelación de la memoria", "https://threejs.org", "three.js.txt"),
     ("Cinzel (tipografía)", "SIL Open Font License 1.1", "títulos de la app", "https://github.com/NDISCOVER/Cinzel",
@@ -55,6 +57,7 @@ COMPONENTS = [
 WHAT_EN = {
     "Hermes Agent": "the agent: conversations, profiles, memory, task board",
     "OpenCode": "the subagents program and review code with it",
+    "Syndicoder": "a lightweight coding tool for local models, by S4MPL3BI4S: chosen per agent, and as a chat in the terminal",
     "xterm.js": "the terminal for console programs",
     "three.js": "the 3D status map and the memory constellation",
     "Cinzel (tipografía)": "titles of the app (typeface)",

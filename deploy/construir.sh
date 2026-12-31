@@ -22,7 +22,14 @@ fi
 if [ "$QUE" != app ]; then
   CASA="${HMI_HOME:-$(env_de HMI_HOME)}"
   [ -n "$CASA" ] || { echo "$(L "falta HMI_HOME" "HMI_HOME is missing")" >&2; exit 1; }
-  docker build -q -t hmi-sandbox:1 --build-arg HOST_HOME="$CASA" --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" \
-    --build-arg OPENCODE_VERSION="$(version_de OPENCODE_VERSION)" sandbox >/dev/null
-  echo "hmi-sandbox:1 ($(L "trabajo de los agentes, con" "where the agents work, with") OpenCode $(version_de OPENCODE_VERSION))"
+  trabajo() {
+    docker build -q -t hmi-sandbox:1 --build-arg HOST_HOME="$CASA" --build-arg HOST_UID="$(id -u)" --build-arg HOST_GID="$(id -g)" \
+      --build-arg OPENCODE_VERSION="$(version_de OPENCODE_VERSION)" --build-arg SYNDICODER="$1" sandbox >/dev/null
+  }
+  CON=" + Syndicoder"
+  if ! trabajo "$(version_de SYNDICODER)"; then           # es opcional: si no se pudo armar, la HMI sigue sin él
+    CON=""; trabajo ""
+    echo "$(L "Syndicoder no se pudo armar: la HMI anda igual, con OpenCode" "Syndicoder couldn't be built: HMI works the same, with OpenCode")" >&2
+  fi
+  echo "hmi-sandbox:1 ($(L "trabajo de los agentes, con" "where the agents work, with") OpenCode $(version_de OPENCODE_VERSION)$CON)"
 fi

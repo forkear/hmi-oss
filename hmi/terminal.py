@@ -51,6 +51,7 @@ PS0=$'\e]777;hmi;run\a'
 PROMPT_COMMAND='__hmi=$?; [[ $PWD == "$HMI_BASE" ]]; printf "\e]777;hmi;idle;%s;%s\a" "$__hmi" "$?"'
 bind 'set bell-style none'; bind 'set enable-bracketed-paste off'
 alias ls='ls --color=auto' grep='grep --color=auto' ll='ls -la'
+syn-coder() { if [[ -n $SYN_CODER_BASE_URL ]]; then command syn-coder "$@"; else echo "$HMI_NO_SYN"; return 1; fi; }
 """
 
 
@@ -107,6 +108,16 @@ def declared(base: Path, command: str) -> str:
     raise TerminalError(T("tu cuenta puede ejecutar el programa y sus ejemplos, pero no otros comandos"))
 
 
+def chat_env(role: str) -> dict:
+    """Para escribir `syn-coder` en la terminal: usa el modelo del equipo. Las claves de los servidores, solo para quien los maneja."""
+    from . import coders
+    from .coders import syndicoder
+    if not coders.get("syndicoder").available():
+        return {"HMI_NO_SYN": T("{0} no está instalado: actualizá la HMI", "Syndicoder")}
+    return syndicoder.for_person(role == "dueno") or {
+        "HMI_NO_SYN": T("Syndicoder necesita un modelo en uno de tus servidores, y ahora no hay ninguno que puedas usar desde acá.")}
+
+
 class Session:
     def __init__(self, slug: str, user: str, free: bool = True):
         self.slug, self.user, self.free = slug, user, free
@@ -139,14 +150,14 @@ class Session:
         for v in list(self.viewers):
             await v.send(msg)                     # si alguien lee lento, el programa espera: no se junta en memoria
 
-    async def start(self, cols: int, rows: int) -> None:
+    async def start(self, cols: int, rows: int, role: str = "") -> None:
         if not sandbox.enabled():
             raise TerminalError(T("la terminal necesita el entorno aislado, y está apagado"))
         await asyncio.to_thread(sandbox.check)
         self.size = (max(20, min(300, cols)), max(5, min(120, rows)))
         if not self.free:
             return
-        await self._launch(["bash", "-c", 'exec 3<<<"$HMI_RC"; exec bash --noprofile --rcfile /dev/fd/3 -i'], {"HMI_RC": RC})
+        await self._launch(["bash", "-c", 'exec 3<<<"$HMI_RC"; exec bash --noprofile --rcfile /dev/fd/3 -i'], {"HMI_RC": RC, **await asyncio.to_thread(chat_env, role)})
         try:
             await asyncio.wait_for(self.ready.wait(), 30)
         except asyncio.TimeoutError:
@@ -160,7 +171,7 @@ class Session:
         base = projects.path_of(self.slug)
         await asyncio.to_thread(sandbox.kill, self.name)
         safe = [p for p in (base / ".git", base / projects.META) if p.is_dir() and not p.is_symlink()]
-        env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "PYTHONUNBUFFERED": "1", "HMI_BASE": str(base.resolve()), **extra, **sandbox.env_file_vars(base)}
+        env = {"TERM": "xterm-256color", "COLORTERM": "truecolor", "PYTHONUNBUFFERED": "1", "HMI_BASE": str(base.resolve()), **sandbox.env_file_vars(base), **extra}      # lo nuestro manda sobre el .env del proyecto
         args = sandbox.run_args(base, name=self.name, env=env, tty=True, keep=safe) + cmd
         self.fd, inner = pty.openpty()
         self.resize(*self.size)
@@ -368,7 +379,7 @@ async def open_(client, slug: str, cols: int, rows: int) -> None:
                 await old.close()
             s = sessions[key] = Session(slug, client.user, may)
             try:
-                await s.start(cols, rows)
+                await s.start(cols, rows, client.role)
             except BaseException:
                 sessions.pop(key, None)
                 raise

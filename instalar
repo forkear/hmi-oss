@@ -181,6 +181,16 @@ paso "$(L "Imágenes (la primera vez tarda unos minutos)" "Images (the first tim
 export HMI_HOME
 deploy/construir.sh todo | while read -r l; do ok "$l"; done
 
+# El comando syn-coder para usar en la terminal de esta máquina. Si ya hay otro con ese nombre, no se toca
+if [ -n "$(docker image inspect --format '{{index .Config.Labels "hmi.syndicoder"}}' hmi-sandbox:1 2>/dev/null || true)" ]; then
+  CMD="$HOME/.local/bin/syn-coder"
+  if [ ! -e "$CMD" ] || [ -L "$CMD" ] && case "$(readlink "$CMD" 2>/dev/null || true)" in ""|*/deploy/syn-coder) true ;; *) false ;; esac; then
+    if mkdir -p "$HOME/.local/bin" && ln -sfn "$PWD/deploy/syn-coder" "$CMD"; then
+      ok "$(L "syn-coder: el chat de Syndicoder, para usar en la carpeta de un proyecto" "syn-coder: Syndicoder's chat, to use in a project's folder")"
+    fi
+  fi
+fi
+
 # ---------------------------------------------------------------- 3. asistente
 IPS=""
 if [ "$OS" = Darwin ]; then

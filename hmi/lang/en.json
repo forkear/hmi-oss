@@ -680,6 +680,8 @@
  "La tarea no tiene una carpeta de trabajo.": "The task has no work folder.",
  "{0} dio error: ": "{0} returned an error: ",
  "{0}. Programa con {1}.": "{0}. Programming with {1}.",
+ "Vale desde su próxima tarea.": "It applies from their next task.",
+ "Syndicoder necesita un modelo en uno de tus servidores, y ahora no hay ninguno que puedas usar desde acá.": "Syndicoder needs a model on one of your servers, and right now there's none you can use from here.",
  "esa herramienta no existe": "that tool doesn't exist",
  "{0} no está instalado: actualizá la HMI": "{0} isn't installed: update HMI",
  "{0} no está instalado": "{0} isn't installed",

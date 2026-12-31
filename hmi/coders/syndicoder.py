@@ -70,6 +70,19 @@ def env_for(model: str, timeout: float = 0) -> dict:
     return out
 
 
+def for_person(secrets: bool = True) -> dict:
+    """Para usarlo a mano: el modelo del equipo o, si ese no puede, el primero de un servidor que atienda. Vacío: no hay con cuál.
+    Sin `secrets`, solo servidores sin clave: en la terminal se puede leer."""
+    from .. import model_down
+    cfg = _config()
+    every = [f"{pid}/{mid}" for pid, p in (cfg.get("provider") or {}).items() if isinstance(p, dict) for mid in p.get("models") or {}]
+    for model in dict.fromkeys([str(cfg.get("model") or ""), *every]):
+        at = endpoint(model)
+        if at and (secrets or at["key"] == "local") and not model_down.down(model):
+            return env_for(model)
+    return {}
+
+
 def folder(workdir: str | Path) -> Path:
     """Los diarios de esa carpeta de trabajo."""
     from ..config import settings
@@ -235,3 +248,8 @@ class Syndicoder(Coder):
             return _journals(workspace)[-1].stat().st_mtime if workspace else 0.0
         except (OSError, IndexError):
             return 0.0
+
+
+if __name__ == "__main__":                            # deploy/syn-coder: lo necesario para usarlo desde la computadora
+    for k, v in for_person().items():
+        print(f"{k}={v}")
