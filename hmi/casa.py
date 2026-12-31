@@ -397,6 +397,10 @@ def _each(fn, all_: list[dict]) -> list:
         return [f.result() for f in [pool.submit(copy_context().run, fn, d) for d in all_]]
 
 
+def machine(which: str) -> dict:
+    return _ask("GET", "/api/maquina", house(which), timeout=5)["maquina"]
+
+
 def machines() -> list[dict]:
     """La de HMI y la de cada casa que esté en otra."""
     all_ = houses()

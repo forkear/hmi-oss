@@ -21,7 +21,7 @@ import { Notifier } from "./notify.js";
 import { swipeBack } from "./swipeback.js";
 import { APP_NAME, names, mainName } from "./names.js";
 
-let pulseView = null;        // panel Estado (pulse.js), se carga al abrirlo
+let pulseView = null, pulseLoad = null;        // panel Estado (pulse-dash.js), se carga al abrirlo
 
 const $ = (id) => document.getElementById(id);
 const el = {
@@ -2137,7 +2137,6 @@ handlers.team = (m) => teamView.update(m);
 handlers.task_draft = handlers.project_draft = (m) => teamView.onDraft(m);
 
 // ---------------------------------------------------------------- Estado del sistema
-const pulseViews = {};       // "map" (las dos animaciones, con Three.js) y "dash" (el tablero): cada una se carga al usarla
 function openPulse(open) {
   const root = $("pulse");
   if (!open) {
@@ -2145,37 +2144,21 @@ function openPulse(open) {
     return;
   }
   root.hidden = false;
-  const style = pulseStyle(), kind = style === "dash" ? "dash" : "map";
-  root.dataset.view = kind;
-  pulseViews[kind] ??= (kind === "dash" ? import("./pulse-dash.js").then((m) => m.DashView) : import("./pulse.js").then((m) => m.PulseView)).then((View) => new View(root, {
-    send, style,
+  pulseLoad ??= import("./pulse-dash.js").then((m) => new m.DashView(root, {
+    send,
     openTask: (id, live) => { setSection("tasks"); teamView.push({ kind: live ? "live" : "task", id }); },
     stopTask: (id, text) => send({ type: "team_task", id, action: "stop", text }),
     talkTo: () => setSection("chat"),
-    openSystem: () => openServer("hmi"),
-  })).catch((e) => { delete pulseViews[kind]; toast(T`No se pudo abrir el mapa: ${e.message}`); });
-  pulseViews[kind].then((v) => {
-    if (!v || root.hidden || root.dataset.view !== kind) return;
-    if (pulseView !== v) pulseView?.show(false);
+    openTasks: () => setSection("tasks"),
+    openSystem: (id) => openServer(id || "hmi"),
+  })).catch((e) => { pulseLoad = null; toast(T`No se pudo abrir Estado: ${e.message}`); });
+  pulseLoad.then((v) => {
+    if (!v || root.hidden) return;
     pulseView = v;
-    v.setStyle?.(style);
     v.setMainActivity(document.documentElement.dataset.act || "idle");
     v.show(true);
   });
 }
-/** Cómo se ve Estado (por dispositivo): "net" = simple, "dash" = tablero, "space" = naves. Se elige en Más. */
-function pulseStyle() { const s = store.get("pulseStyle", "net"); return ["space", "dash"].includes(s) ? s : "net"; }
-const pulsePicks = $("pulseStyles");       // su pantalla la saca y la pone de la página
-function syncPulseStyle() {
-  for (const b of pulsePicks.children) b.setAttribute("aria-pressed", String(b.dataset.style === pulseStyle()));
-}
-pulsePicks.addEventListener("click", (e) => {
-  const b = e.target.closest("[data-style]");
-  if (!b) return;
-  store.set("pulseStyle", b.dataset.style);
-  syncPulseStyle();
-});
-syncPulseStyle();
 initLook(store);
 handlers.pulse = (m) => pulseView?.setData(m);
 handlers.team_task_detail = (m) => teamView.setTask(m.id, m.task);

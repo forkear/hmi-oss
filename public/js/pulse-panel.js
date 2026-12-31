@@ -1,5 +1,4 @@
-// Lo que comparten las tres formas de ver "Estado" (pulse.js: las dos animaciones; pulse-dash.js: el tablero): cómo se
-// llama cada estado, los chips de arriba, la actividad y la ficha de lo que se toca. Sin Three.js.
+// "Estado" (pulse-dash.js): cómo se llama cada cosa y la ficha de lo que se toca.
 
 import { T, LOCALE } from "./i18n.js";
 import { mainName } from "./names.js";
@@ -7,18 +6,8 @@ import { tokens } from "./usage.js";
 
 export const MAIN_COLORS = { idle: "#00f0ff", listening: "#39ff88", thinking: "#fcee0a", working: "#ff9b3d", speaking: "#b48cff", sleeping: "#4b5873" };
 export const MAIN_LABELS = { idle: T("en espera"), listening: T("escuchando"), thinking: T("pensando"), working: T("usando herramientas"), speaking: T("hablando"), sleeping: T("durmiendo") };
-export const STATE = {           // estado del agente → [color fijo o null (usa su tono), brillo, parpadeo Hz, texto]
-  libre: [null, 0.35, 0, T("libre")],
-  arrancando: [null, 0.75, 0.6, T("arrancando")],
-  trabajando: [null, 1, 0.9, T("trabajando")],
-  quieto: ["#ffb020", 0.8, 0.35, T("quieto")],
-  esperando: ["#4d8dff", 0.6, 0.3, T("espera lugar")],
-  trabado: ["#ff2a6d", 1, 1.2, T("sin señales")],
-  bucle: ["#ff2a6d", 1.1, 3, T("en bucle")],
-  bloqueado: ["#ff5050", 0.55, 0, T("bloqueado")],
-};
-export const TASK_COLORS = { running: null, claimed: null, ready: "#4d8dff", todo: "#4d8dff", triage: "#ff2a6d", scheduled: "#4d8dff",
-  blocked: "#ff2a6d", review: "#fcee0a", done: "#39ff88" };
+export const STATE = { libre: T("libre"), arrancando: T("arrancando"), trabajando: T("trabajando"), quieto: T("quieto"), esperando: T("espera lugar"),
+  trabado: T("sin señales"), bucle: T("en bucle"), bloqueado: T("bloqueado") };
 export const TASK_LABELS = { running: T("trabajando"), claimed: T("tomada"), ready: T("lista"), todo: T("en cola"), triage: T("por definir (se trabó dos veces)"),
   scheduled: T("programada"), blocked: T("bloqueada"), review: T("a revisar"), done: T("terminada") };
 export const PULSE_TEXT = { ok: T("avanza"), quieto: T("quieto"), espera: T("espera lugar"), trabado: T("sin señales"), bucle: T("en bucle") };
@@ -63,17 +52,12 @@ export class PulsePanel {
     this.root = root;
     this.d = deps;
     this.card = root.querySelector("#pvCard");
-    this.feed = root.querySelector("#pvFeed");
-    this.strip = root.querySelector("#pvStrip");
     this.sub = root.querySelector("#pvSub");
     this.open = false;
     this.data = null;
     this.selected = null;
     this.mainAct = "idle";
   }
-
-  /** La ficha se abrió o se cerró: cada vista acomoda lo suyo. */
-  _offset() {}
 
   _index(m) {
     this.byTask = new Map((m.tasks || []).map((t) => [t.id, t]));
@@ -104,76 +88,14 @@ export class PulsePanel {
   _sub() {
     const m = this.data;
     const subs = (m.agents || []).filter((a) => !a.main);
-    const working = subs.filter((a) => ["trabajando", "arrancando", "quieto", "trabado", "bucle"].includes(a.state)).length;
+    const working = subs.filter((a) => WORKING.includes(a.state)).length;
     this.sub.textContent = T`${subs.length} agentes · ${working} trabajando · ${clock(m.at)}`;
-  }
-
-  _strip() {
-    const m = this.data;
-    const runs = (m.tasks || []).filter((t) => t.run);
-    const count = (p) => runs.filter((t) => t.run.pulse === p).length;
-    const chips = [];
-    const chip = (cls, text, attrs = {}) => {
-      const c = mk(attrs.svc || attrs.feed ? "button" : "span", `pv-chip ${cls}`, text);
-      if (attrs.svc) { c.type = "button"; c.dataset.svc = attrs.svc; }
-      if (attrs.feed) { c.type = "button"; c.dataset.feed = "1"; }
-      chips.push(c);
-    };
-    chip("pv-chip--ok", T`● ${count("ok")} avanzan`);
-    if (count("espera")) chip("", T`◷ ${count("espera")} esperando lugar`);
-    if (count("quieto")) chip("pv-chip--warn", T`◐ ${count("quieto")} quieto${count("quieto") > 1 ? "s" : ""}`);
-    const bad = count("trabado") + count("bucle");
-    if (bad) chip("pv-chip--bad", T`▲ ${bad} sin señales`);
-    const queued = (m.tasks || []).filter((t) => ["ready", "todo", "scheduled"].includes(t.status) && !t.paused).length;
-    if (queued) chip("", T`${queued} en cola`);
-    const paused = (m.tasks || []).filter((t) => t.paused).length;
-    if (paused) chip("", T`❚❚ ${paused} en pausa`);
-    const blocked = (m.tasks || []).filter((t) => t.status === "blocked" || t.status === "triage").length;
-    if (blocked) chip("pv-chip--bad", T`${blocked} bloqueada${blocked > 1 ? "s" : ""}`);
-    const svc = m.services || [];
-    const down = svc.filter((s) => !s.ok);
-    chip(down.length ? "pv-chip--bad" : "pv-chip--ok", down.length ? T`${down.length} servicio${down.length > 1 ? "s" : ""} caído${down.length > 1 ? "s" : ""}` : T`servicios ${svc.length}/${svc.length}`);
-    const alarms = (m.events || []).filter((e) => e.alarm && m.at - e.at < 3600).length;
-    chip(alarms ? "pv-chip--bad" : "", alarms ? T`Actividad · ${alarms} alerta${alarms > 1 ? "s" : ""}` : T("Actividad"), { feed: true });
-    this.strip.replaceChildren(...chips);
-  }
-
-  _feed() {
-    const list = this.feed.querySelector(".pv-feed__list");
-    const ev = this.data?.events || [];
-    if (!ev.length) { list.replaceChildren(mk("p", "pv-feed__empty", T("Sin movimiento en el tablero todavía."))); return; }
-    list.replaceChildren(...ev.map((e) => {
-      const r = mk("button", `pv-ev${e.alarm ? " is-alarm" : ""} pv-ev--${e.kind}`);
-      r.type = "button";
-      r.dataset.task = e.task;
-      const who = this.byAgent?.get(e.agent)?.name || e.agent || "";
-      r.append(mk("time", "pv-ev__at", clock(e.at)),
-        mk("span", "pv-ev__what", `${who ? `${who[0].toUpperCase()}${who.slice(1)} · ` : ""}${e.label}`),
-        mk("span", "pv-ev__title", e.title));
-      if (e.detail) r.append(mk("span", "pv-ev__detail", e.detail));
-      return r;
-    }));
-  }
-
-  /** Lo último que se escuchó: el paso de alguno que trabaja (se van turnando) o el último movimiento. */
-  _radio() {
-    const p = mk("p", "pv-deck__radio");
-    const on = (this.data.tasks || []).filter((t) => t.run?.tool || t.run?.opencode);
-    if (on.length) {
-      const t = on[Math.floor(this.data.at / 5) % on.length], who = this.byAgent.get(t.agent)?.name || t.agent || "";
-      p.append(mk("b", "", who), ` ${t.run.tool ? `${verb(t.run.tool)}${t.run.tool_args ? ` ${t.run.tool_args}` : ""}` : T("OpenCode programando")}`);
-      return p;
-    }
-    const e = this.data.events?.[0];
-    if (e) p.append(mk("b", "", `${clock(e.at)} ${this.byAgent.get(e.agent)?.name || ""}`), ` ${e.label}: ${e.title}`);
-    else p.append(T("Sin movimiento en el tablero todavía."));
-    return p;
   }
 
   // ------------------------------------------------------------ ficha
   _card() {
     const id = this.selected;
-    if (!id || !this.data) { this.card.hidden = true; this._offset(false); return; }
+    if (!id || !this.data) { this.card.hidden = true; return; }
     const c = this.card;
     const rows = [];
     const row = (k, v, cls = "") => { if (v != null && v !== "") rows.push([k, v, cls]); };
@@ -204,13 +126,13 @@ export class PulsePanel {
       row(T("Ahora"), MAIN_LABELS[this.mainAct] || this.mainAct);
       this._engineRows(row, "default", me);
       const subs = (this.data.agents || []).filter((a) => !a.main);
-      row(T("Equipo"), subs.map((a) => `${a.name} (${this._agentState(a)[3]})`).join(" · ") || T("sin subagentes"));
+      row(T("Equipo"), subs.map((a) => `${a.name} (${this._agentState(a)})`).join(" · ") || T("sin subagentes"));
     } else if (id.startsWith("agent:")) {
       const a = this.byAgent.get(id.slice(6)) || {};
       title = a.name ? a.name[0].toUpperCase() + a.name.slice(1) : id.slice(6);
       sub = a.description || "";
       tone = a.state;
-      row(T("Estado"), this._agentState(a)[3], `is-${a.state}`);
+      row(T("Estado"), this._agentState(a), `is-${a.state}`);
       const t = a.task && this.byTask.get(a.task);
       if (t) { row(T("Tarea"), t.title); runRows(t); }
       row(T("En cola"), a.queued ? String(a.queued) : "");
@@ -277,7 +199,6 @@ export class PulsePanel {
     c.dataset.tone = tone || "";
     c.replaceChildren(head, dl, ...(actions.length ? [bar] : []));
     c.hidden = false;
-    this._offset(true);
   }
 
   _engineRows(row, id, a) {

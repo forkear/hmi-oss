@@ -1,6 +1,6 @@
 """Estado del sistema: quién trabaja, en qué, si avanza de verdad, y cómo están los servicios.
 
-Lo usa el panel "Estado" (mapa 3D) mientras alguien lo mira (`pulse_watch`). Todo es de solo lectura.
+Lo usa el panel "Estado" mientras alguien lo mira (`pulse_watch`). Todo es de solo lectura.
 
 Para cada tarea en curso se cruza:
   - kanban.db → la ejecución actual (pid del trabajador, último latido de Hermes, cuándo empezó);
@@ -259,15 +259,15 @@ def forget() -> None:
 
 
 def telemetry(home: Path | None = None) -> dict:
-    """Números de la consola: llamadas al modelo por minuto en la última hora, lo hecho en 24 h, la máquina y con qué
+    """Números de la consola: llamadas al modelo por minuto en la última hora, lo hecho en 24 h y con qué
     modelo trabaja cada uno. Si algo no se puede leer, falta ese dato y el resto sigue."""
     global _telemetry
     if _telemetry and time.time() - _telemetry[0] < TELEMETRY_TTL:
         return _telemetry[1]
-    from . import machine, services as net, team, usage
+    from . import services as net, team, usage
     home = home or settings.hermes_home
     now = int(time.time())
-    out: dict = {"hour": [0] * 60, "tokens": None, "calls": None, "done": None, "by": {}, "engines": {}, "roles": {}, "machine": {},
+    out: dict = {"hour": [0] * 60, "tokens": None, "calls": None, "done": None, "by": {}, "engines": {}, "roles": {},
                  "hour_by": {}, "day": {"home": [0] * 24, "net": [0] * 24}, "talk": []}
     by = lambda a: out["by"].setdefault(a, {"tokens": 0, "done": 0})      # noqa: E731
     try:
@@ -310,11 +310,6 @@ def telemetry(home: Path | None = None) -> dict:
             log.debug("estado: terminadas: %s", e)
         finally:
             con.close()
-    try:
-        disk = shutil.disk_usage(settings.data_dir)
-        out["machine"] = {**machine.status(), "disk": {"used": round(100 * disk.used / disk.total), "free_gb": round(disk.free / 1e9)}}
-    except Exception:  # noqa: BLE001
-        log.debug("estado: máquina", exc_info=True)
     for p in team.profiles(home):
         try:
             out["roles"][p["id"]] = team.role_of(p)
@@ -339,6 +334,50 @@ def _talk(con: sqlite3.Connection, since: float) -> list[dict]:
             key = (before or who.get(boss or "", boss or "person"), agent)
             pairs[key] = pairs.get(key, 0) + 1
     return [{"from": a, "to": b, "n": n} for (a, b), n in sorted(pairs.items(), key=lambda x: -x[1])]
+
+
+# ---------------------------------------------------------------- las máquinas: la de HMI y la de cada Infra que esté en otra
+_far: dict[str, dict] = {}                # id de la casa → {at, asking, read}
+MACHINE_TTL = 5
+
+
+def _disk(total: int, free: int) -> dict:
+    return {"used": round(100 * (total - free) / total), "free_gb": round(free / 1e9)} if total else {}
+
+
+def _ask_far(which: str) -> None:
+    from . import casa
+    read: dict = {"ok": False}
+    try:
+        m = casa.machine(which)
+        read = {"ok": True, **(m.get("uso") or {}), "disk": _disk(m.get("disco") or 0, m.get("libre") or 0)}
+        if not read.get("memory") and m.get("memoria"):                      # una Infra sin actualizar no manda el resto
+            used = m["memoria"] - m.get("memoria_libre", 0)
+            read["memory"] = {"total_gb": round(m["memoria"] / 1e9, 1), "used_gb": round(used / 1e9, 1), "used": round(100 * used / m["memoria"])}
+    except Exception as e:  # noqa: BLE001
+        log.debug("estado: la máquina de %s: %s", which, e)
+    _far[which] = {"at": time.time(), "asking": False, "read": read}
+
+
+def machines() -> list[dict]:
+    """Cómo está cada máquina ahora. A las de afuera se les pregunta aparte: una apagada no demora la pantalla."""
+    from casa import medir
+
+    from . import casa
+    out: list[dict] = []
+    try:
+        disk = shutil.disk_usage(settings.data_dir)
+        houses = casa.houses()
+        out.append({"id": "hmi", "name": "HMI", "infra": any(map(casa._local, houses)), "ok": True, **medir.status(), "disk": _disk(disk.total, disk.free)})
+        for i, d in enumerate(far := [d for d in houses if not casa._local(d)], 1):
+            seen = _far.setdefault(d["id"], {"at": 0, "asking": False, "read": {"ok": None}})
+            if not seen["asking"] and time.time() - seen["at"] > MACHINE_TTL:
+                seen["asking"] = True
+                threading.Thread(target=_ask_far, args=(d["id"],), daemon=True).start()
+            out.append({"id": d["id"], "name": d.get("name") or (f"Infra {i}" if len(far) > 1 else "Infra"), "infra": True, **seen["read"]})
+    except Exception:  # noqa: BLE001
+        log.debug("estado: máquinas", exc_info=True)
+    return out
 
 
 # ---------------------------------------------------------------- carga de los modelos, en vivo

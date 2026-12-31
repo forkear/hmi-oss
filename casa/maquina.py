@@ -11,6 +11,8 @@ import shutil
 import time
 from pathlib import Path
 
+from . import medir
+
 ORDENES = ("mirar", "actualizar", "reiniciar", "automaticas")
 SITUACIONES = ("bien", "trabajando", "reiniciando", "fallo")
 VIEJO = 2 * 86400                                              # anota cada 6 horas: si hace más que no escribe, no está
@@ -21,7 +23,7 @@ TOPE = 7200
 def _ahora(carpeta: Path) -> dict:
     """Lo que se mide en el momento, sin permiso de nadie. En un contenedor, /proc da la memoria de la máquina entera."""
     d = shutil.disk_usage(carpeta)
-    out = {"disco": d.total, "libre": d.free}
+    out = {"disco": d.total, "libre": d.free, "uso": medir.status()}
     try:
         m = {k: int(v.split()[0]) * 1024 for k, v in (ln.split(":", 1) for ln in Path("/proc/meminfo").read_text().splitlines())}
         out.update(memoria=m["MemTotal"], memoria_libre=m["MemAvailable"])

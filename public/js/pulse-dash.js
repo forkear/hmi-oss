@@ -1,9 +1,9 @@
-// "Estado", estilo Tablero: todo el sistema de un vistazo, plano y en vivo (sin Three.js).
+// "Estado": todo el sistema de un vistazo y en vivo.
 //   Arriba     cuántos trabajan, a qué velocidad escriben los modelos, los tokens del día y en qué etapa están las tareas.
-//   En vivo    agente principal → agentes → modelos. Una línea corre mientras hay trabajo; cada tarea que se crea, se
+//   En vivo    agente principal → los que trabajan ahora → los modelos que usan. Una línea corre mientras hay trabajo; cada tarea que se crea, se
 //              termina o pasa de un agente a otro es una señal que viaja.
 //   Debajo     carga de cada modelo, la última hora agente por agente, tokens por hora, quién le pasa trabajo a quién,
-//              la máquina y los últimos movimientos.
+//              las máquinas (HMI y cada Infra) y los últimos movimientos.
 // Los datos llegan cada 2,5 s (hmi/pulse.py). Las fichas y los textos son los de pulse-panel.js.
 
 import { T, LOCALE } from "./i18n.js";
@@ -13,6 +13,9 @@ import { skeleton } from "./skeleton.js";
 import { PulsePanel, MAIN_COLORS, MAIN_LABELS, WORKING, verb, hue, ago, clock, mk } from "./pulse-panel.js";
 
 const NS = "http://www.w3.org/2000/svg";
+const CROWD = 12;                    // agentes que se dibujan a la vez; el resto se cuenta
+const LINGER = 9;                    // s que se queda a la vista el que acaba de terminar
+const TROUBLE = ["trabado", "bucle"];
 const HISTORY = 48;                  // lecturas que guarda cada línea chica: 2 minutos
 const still = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const cap = (x) => (x ? x[0].toUpperCase() + x.slice(1) : "");
@@ -60,11 +63,13 @@ export class DashView extends PulsePanel {
     this.box.replaceChildren(skeleton("tiles", 1, "box", 1, "items", 3));
     this.hist = new Map();
     this.links = new Map();          // "main>agent:x" → camino
+    this.lately = new Map();         // quién trabajaba y en qué, para despedirlo al terminar
     this.signals = [];
     this.box.addEventListener("click", (e) => {
       const b = e.target.closest("[data-go]");
       if (b) this.select(b.dataset.go);
-      else if (e.target.closest("[data-sys]")) this.d.openSystem();
+      else if (e.target.closest("[data-all]")) this.d.openTasks();
+      else if (e.target.closest("[data-sys]")) this.d.openSystem(e.target.closest("[data-sys]").dataset.sys);
     });
     for (const t of ["pointermove", "pointerdown"]) this.box.addEventListener(t, (e) => this._hover(e));
     this.box.addEventListener("pointerleave", () => this._tip(null));
@@ -95,19 +100,19 @@ export class DashView extends PulsePanel {
       <div class="pd-p pd-pipe" role="group" aria-label="${T("Tareas por etapa")}"></div>
       ${panel("flow", T("En vivo"), `<div class="pd-flow"><svg class="pd-wires" aria-hidden="true"><g></g><g></g></svg>
         <div class="pd-col pd-col--main"><button type="button" class="pd-main" data-go="main">${FACE}<b></b><small></small></button></div>
-        <div class="pd-col pd-col--agents"></div><div class="pd-col pd-col--srv"></div></div>`)}
+        <div class="pd-mid"><div class="pd-col pd-col--agents"></div><button type="button" class="pd-more" data-all hidden></button><p class="pd-quiet" hidden></p></div><div class="pd-col pd-col--srv"></div></div>`)}
       ${panel("load", T("Carga de los modelos"), '<div class="pd-list"></div>')}
       ${panel("lanes", T("Última hora, por agente"), `<div class="pd-lanes"></div><div class="pd-axis"><span>${T("hace 60 min")}</span><span>30</span><span>${T("ahora")}</span></div>`)}
       ${panel("day", T("Tokens por hora"), `<div class="pd-bars"></div><div class="pd-axis pd-axis--day"></div>
         <div class="pd-legend"><span><i class="is-home"></i>${T("En casa")}</span><span><i class="is-net"></i>${T("En internet")}</span></div>`)}
       ${panel("talk", T("Quién le pasa trabajo a quién"), '<div class="pd-list pd-talk"></div>')}
-      ${panel("sys", T("La máquina"), `<div class="pd-meters"></div><button type="button" class="pd-svcs" data-sys aria-label="${T("Servicios: abrir Sistema")}"></button>`)}
+      ${panel("sys", T("Las máquinas"), `<div class="pd-machs"></div><button type="button" class="pd-svcs" data-sys="hmi" aria-label="${T("Servicios: abrir Sistema")}"></button>`)}
       ${panel("log", T("Últimos movimientos"), '<div class="pd-log"></div>')}
     </div><div class="pd-tip" role="status" hidden></div>`;
     const q = (s) => this.box.querySelector(s);
-    this.el = { flow: q(".pd-flow"), wires: q(".pd-wires"), main: q(".pd-main"), agents: q(".pd-col--agents"), srv: q(".pd-col--srv"), pipe: q(".pd-pipe"),
+    this.el = { flow: q(".pd-flow"), wires: q(".pd-wires"), main: q(".pd-main"), agents: q(".pd-col--agents"), more: q(".pd-more"), quiet: q(".pd-quiet"), srv: q(".pd-col--srv"), pipe: q(".pd-pipe"),
       load: q(".pd-p--load .pd-list"), lanes: q(".pd-lanes"), bars: q(".pd-bars"), day: q(".pd-axis--day"), talk: q(".pd-talk"),
-      meters: q(".pd-meters"), svcs: q(".pd-svcs"), log: q(".pd-log"), tip: q(".pd-tip") };
+      machs: q(".pd-machs"), svcs: q(".pd-svcs"), log: q(".pd-log"), tip: q(".pd-tip") };
     this.tile = Object.fromEntries([...this.box.querySelectorAll("[data-tile]")].map((e) => [e.dataset.tile, e]));
     this.hint = Object.fromEntries([...this.box.querySelectorAll("[data-hint]")].map((e) => [e.dataset.hint, e]));
     new ResizeObserver(() => this._wires()).observe(this.el.flow);
@@ -237,8 +242,35 @@ export class DashView extends PulsePanel {
   }
 
   // ------------------------------------------------------------ el sistema en vivo
+  /** Los que tienen una tarea en marcha (o esperando su modelo) y, por unos segundos, los que recién terminaron. */
+  _live(m) {
+    const on = this.subs.filter((a) => WORKING.includes(a.state) || a.state === "esperando");
+    for (const a of on) this.lately.set(a.id, { at: m.at, task: a.task });
+    for (const [id, x] of this.lately) if (m.at - x.at > LINGER || !this.byAgent.has(id)) this.lately.delete(id);
+    const shown = this.subs.filter((a) => this.lately.has(a.id));
+    if (shown.length > CROWD) shown.sort((a, b) => TROUBLE.includes(b.state) - TROUBLE.includes(a.state));   // si no entran todos, primero los que tienen un problema
+    this.gone = new Set(shown.filter((a) => !on.includes(a)).map((a) => a.id));
+    this.live = shown.slice(0, CROWD);
+    this.rest = shown.length - this.live.length;
+    return on;
+  }
+
+  /** Con qué trabaja: el servidor que lo está atendiendo, que puede no ser el suyo si se lo prestaron. */
+  _brains(m) {
+    for (const a of this.live) {
+      const id = `agent:${a.id}`, at = (m.load || []).find((l) => l.agents.includes(a.id));
+      if (!at || this.servers.find((s) => s.id === this.brainOf.get(id))?.label === at.name) continue;
+      let s = this.servers.find((x) => x.label === at.name);
+      if (!s) this.servers.push(s = { id: `srv:${at.local ? "casa" : "red"}:${at.name}`, label: at.name, local: at.local, ok: at.ok, users: [a.id], models: new Set(at.models) });
+      this.brainOf.set(id, s.id);
+    }
+    const using = new Set(["main", ...this.live.map((a) => `agent:${a.id}`)].map((x) => this.brainOf.get(x)));
+    return this.servers.filter((s) => using.has(s.id));
+  }
+
   _flow(m) {
-    sync(this.el.agents, this.subs, (a) => a.id, (a) => {
+    const on = this._live(m), brains = this._brains(m);
+    sync(this.el.agents, this.live, (a) => a.id, (a) => {
       const b = mk("button", "pd-ag");
       b.type = "button";
       b.dataset.go = `agent:${a.id}`;
@@ -246,36 +278,39 @@ export class DashView extends PulsePanel {
       b.append(mk("i"), mk("b"), mk("small"), mk("span"));
       return b;
     }, (e, a) => {
-      const t = a.task && this.byTask.get(a.task), r = t?.run, eng = m.telemetry?.engines?.[a.id], did = m.telemetry?.by?.[a.id];
+      const gone = this.gone.has(a.id), did = gone && this.lately.get(a.id).task, last = did && (m.events || []).find((x) => x.task === did);
+      const t = this.byTask.get(gone ? did : a.task), r = !gone && t?.run, eng = m.telemetry?.engines?.[a.id];
       const [, name, state, line] = e.children;
-      e.dataset.tone = a.state || "libre";
+      e.dataset.tone = gone ? "listo" : a.state;
       name.textContent = this._name(a.id);
-      state.textContent = this._agentState(a)[3];
-      if (r?.started && a.state !== "esperando") { state.prepend(mk("time"), " · "); state.firstChild.dataset.since = r.started; }
-      else if (a.queued) state.append(T` · ${a.queued} en cola`);
-      const swap = eng?.state === "sub", off = eng?.state === "bad";
-      e.classList.toggle("is-swap", swap || off);
-      line.textContent = swap ? T`No usa ${eng.wants}: ${eng.why}` : off && !t ? eng.note : t ? (r?.tool ? `${verb(r.tool)} ${r.tool_args || ""}` : a.state === "esperando" && t.now?.text ? t.now.text : t.title)
-        : did ? [did.done ? T`${did.done} hechas` : "", T`${tokens(did.tokens)} tokens`].filter(Boolean).join(" · ") : T("sin actividad");
-      e.title = [t?.title, swap || off ? eng.note : eng?.model].filter(Boolean).join(" · ");
+      state.textContent = gone ? last?.label || T("libre") : this._agentState(a);
+      if (r?.started && a.state !== "esperando") { state.replaceChildren(mk("time"), ...(a.state === "trabajando" ? [] : [` · ${this._agentState(a)}`])); state.firstChild.dataset.since = r.started; }
+      line.replaceChildren(mk("em", "", t?.title || last?.title || ""), mk("small", "", r?.tool ? `${verb(r.tool)} ${r.tool_args || ""}` : a.state === "esperando" && t?.now?.text || ""));
+      e.title = [t?.title, eng?.state === "sub" ? T`No usa ${eng.wants}: ${eng.why}` : eng?.model].filter(Boolean).join(" · ");
     });
+    this.el.more.hidden = !this.rest;
+    this.el.more.textContent = T`y ${this.rest} más trabajando`;
+    this.el.quiet.hidden = this.live.length > 0;
+    this.el.quiet.textContent = this.subs.length ? T("Nadie trabaja ahora") : T("Todavía no hay agentes en el equipo");
     const load = new Map((m.load || []).map((s) => [s.name, s]));
-    sync(this.el.srv, this.servers, (s) => s.id, (s) => {
+    sync(this.el.srv, brains, (s) => s.id, (s) => {
       const b = mk("button", `pd-srv ${s.local ? "is-home" : "is-net"}`);
       b.type = "button";
       b.dataset.go = s.id;
       b.append(mk("b"), mk("small"), mk("div", "pd-seats"), mk("span"));
       return b;
     }, (e, s) => {
-      const l = load.get(s.label), [name, model, seats, note] = e.children, models = [...s.models].join(" · ");
+      const l = load.get(s.label), [name, model, seats, note] = e.children;
+      const here = new Set(["default", ...this.live.map((a) => a.id)].filter((id) => this.brainOf.get(id === "default" ? "main" : `agent:${id}`) === s.id)
+        .map((id) => m.telemetry?.engines?.[id]).filter((x) => x && (x.server || x.model) === s.label).map((x) => x.model));
+      const models = [...(here.size ? here : s.models)].join(" · ");
       e.classList.toggle("is-bad", !s.ok);
       name.textContent = s.label;
       model.textContent = models === s.label ? "" : models;
       this._seats(seats, l?.seats || []);
       note.textContent = !s.ok ? s.note || T("no responde") : l?.speed ? T`${num(l.speed)} tokens/s` : s.local ? T("en casa") : T("en internet");
     });
-    const on = this.subs.filter((a) => WORKING.includes(a.state));
-    this.hint.flow.textContent = m.main?.meeting ? T("Reunión en curso") : on.length ? on.map((a) => this._name(a.id)).join(" · ") : this.subs.length ? T("Todo tranquilo: nadie trabaja ahora") : T("Todavía no hay agentes en el equipo");
+    this.hint.flow.textContent = m.main?.meeting ? T("Reunión en curso") : on.length ? T`${on.length} de ${this.subs.length} agentes` : "";
   }
 
   /** Los lugares de un servidor: lleno = atendiendo; lo que sube adentro es la memoria del pedido. */
@@ -307,8 +342,8 @@ export class DashView extends PulsePanel {
         : `M${p.r} ${p.y}C${p.r + mid} ${p.y} ${q.l - mid} ${q.y} ${q.l} ${q.y}`);
       w.setAttribute("class", `${cls}${on ? " is-on" : ""}`);
     };
-    for (const a of this.subs) {
-      const id = `agent:${a.id}`, on = ["trabajando", "arrancando"].includes(a.state), srv = this.brainOf.get(id);
+    for (const a of this.live) {
+      const id = `agent:${a.id}`, on = !this.gone.has(a.id) && ["trabajando", "arrancando"].includes(a.state), srv = this.brainOf.get(id);
       wire("main", id, "pd-w", on);
       if (srv) wire(id, srv, `pd-w pd-w--${srv.startsWith("srv:casa") ? "home" : "net"}`, on);
     }
@@ -395,7 +430,12 @@ export class DashView extends PulsePanel {
   // ------------------------------------------------------------ gráficos
   /** Un renglón por agente, un cuadro por minuto: se ve quién trabajó, cuándo y si fue a la vez que otro. */
   _lanes(m) {
-    const by = m.telemetry?.hour_by || {}, ids = ["default", ...this.subs.map((a) => a.id)].filter((id) => by[id]?.some(Boolean));
+    const by = m.telemetry?.hour_by || {};
+    let ids = ["default", ...this.subs.map((a) => a.id)].filter((id) => by[id]?.some(Boolean));
+    if (ids.length > CROWD) {
+      const sum = (id) => by[id].reduce((a, b) => a + b, 0), busiest = new Set([...ids].sort((a, b) => sum(b) - sum(a)).slice(0, CROWD));
+      ids = ids.filter((id) => busiest.has(id));
+    }
     const top = Math.max(3, ...ids.flatMap((id) => by[id]));
     sync(this.el.lanes, ids, (id) => id, (id) => {
       const d = mk("div", "pd-lane");
@@ -446,16 +486,37 @@ export class DashView extends PulsePanel {
     this.hint.talk.textContent = list.length ? T("tareas en 24 h") : T("sin tareas nuevas en 24 h");
   }
 
+  /** Una ficha por máquina: la de HMI y la de cada Infra que esté en otra. Si están en la misma, es una sola. */
   _machine(m) {
-    const k = m.telemetry?.machine || {}, mem = k.memory || {};
-    const list = [
-      ["cpu", T("Procesador"), k.cpu, "%", 90, ""],
-      ["mem", T("Memoria"), mem.used, "%", 92, mem.total_gb ? T`${num(mem.used_gb, 1)} de ${num(mem.total_gb, 1)} GB` : ""],
-      ["disk", T("Disco"), k.disk?.used, "%", 92, k.disk ? T`${num(k.disk.free_gb)} GB libres` : ""],
-      ["temp", T("Temperatura"), k.temp, "°", 88, ""],
-    ].filter((x) => x[2] != null);
-    sync(this.el.meters, list, (x) => x[0], (x) => {
-      const d = mk("div", "pd-meter"), bar = mk("div", "pd-meter__bar");
+    const all = m.machines || [];
+    sync(this.el.machs, all, (x) => x.id, (x) => {
+      const b = mk("button", "pd-mach"), head = mk("span", "pd-mach__h");
+      b.type = "button";
+      b.dataset.sys = x.id;
+      head.append(mk("b"), mk("small"));
+      b.append(head, mk("span", "pd-meters"));
+      return b;
+    }, (e, x) => {
+      const [name, note] = e.firstChild.children, mem = x.memory || {}, disk = x.disk || {};
+      name.textContent = x.id === "hmi" && x.infra ? T("HMI e Infra") : x.name;
+      note.textContent = x.ok === false ? T("No contesta") : x.ok == null ? T("Leyendo…") : x.id === "hmi" ? (x.infra ? T("en la misma máquina") : T("donde trabajan los agentes")) : T("donde viven tus aplicaciones");
+      e.classList.toggle("is-bad", x.ok === false);
+      this._meters(e.lastChild, x.ok ? [
+        ["cpu", T("Procesador"), x.cpu, "%", 90, x.cores ? T`${x.cores} núcleos` : ""],
+        ["temp", T("Temperatura"), x.temp, "°", 88, ""],
+        ["mem", T("Memoria"), mem.used, "%", 92, mem.total_gb ? T`${num(mem.used_gb, 1)} de ${num(mem.total_gb, 1)} GB` : ""],
+        ["disk", T("Disco"), disk.used, "%", 92, disk.free_gb != null ? T`${num(disk.free_gb)} GB libres` : ""],
+      ].filter((k) => k[2] != null) : []);
+    });
+    const svc = m.services || [], down = svc.filter((s) => !s.ok);
+    this.el.svcs.replaceChildren(...svc.map((s) => mk("span", s.ok ? "" : "is-bad", `${s.ok ? "●" : "▲"} ${s.label}`)));
+    const off = down.length + all.filter((x) => x.ok === false).length;
+    this.hint.sys.textContent = off ? T`${off} sin responder` : svc.length ? T("todo responde") : "";
+  }
+
+  _meters(box, list) {
+    sync(box, list, (x) => x[0], (x) => {
+      const d = mk("span", "pd-meter"), bar = mk("span", "pd-meter__bar");
       bar.append(mk("i"));
       d.append(mk("small", "", x[1]), mk("b"), bar, mk("em"));
       return d;
@@ -466,9 +527,6 @@ export class DashView extends PulsePanel {
       e.children[2].firstChild.style.transform = `scaleX(${Math.min(1, v / 100)})`;
       e.children[3].textContent = bad ? `▲ ${note || T("alto")}` : note;
     });
-    const svc = m.services || [], down = svc.filter((s) => !s.ok);
-    this.el.svcs.replaceChildren(...svc.map((s) => mk("span", s.ok ? "" : "is-bad", `${s.ok ? "●" : "▲"} ${s.label}`)));
-    this.hint.sys.textContent = down.length ? T`${down.length} sin responder` : svc.length ? T("todo responde") : "";
   }
 
   _log(m, first) {

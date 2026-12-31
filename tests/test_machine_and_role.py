@@ -6,19 +6,25 @@ import dataclasses
 import pytest
 import yaml
 
-from hmi import crew, machine as M, team_actions as A, worker
+from casa import medir as M
+from hmi import crew, team_actions as A, worker
 
 
 def test_reads_the_machine(tmp_path, monkeypatch):
     monkeypatch.setattr(M, "PROC", tmp_path / "proc")
     monkeypatch.setattr(M, "SYS", tmp_path / "sys")
     monkeypatch.setattr(M, "_last", None)
-    assert M.status() == {"memory": {}, "cpu": None, "temp": None}          # nada que leer: no se inventa
+    monkeypatch.setattr(M.time, "sleep", lambda s: None)
+    reloj = [1000.0]
+    monkeypatch.setattr(M.time, "monotonic", lambda: reloj[0])
+    assert {k: v for k, v in M.status().items() if k != "cores"} == {"memory": {}, "cpu": None, "temp": None}          # nada que leer: no se inventa
     (tmp_path / "proc").mkdir()
     (tmp_path / "proc/meminfo").write_text("MemTotal: 8000000 kB\nMemFree: 100 kB\nMemAvailable: 2000000 kB\n")
     (tmp_path / "proc/stat").write_text("cpu 100 0 100 700 100 0 0 0 0 0\n")
-    assert M.memory() == {"total_gb": 8.2, "used_gb": 6.1, "used": 75} and M.cpu() == 20
+    assert M.memory() == {"total_gb": 8.2, "used_gb": 6.1, "used": 75} and M.cpu() == 0          # recién mirada: nada se movió
     (tmp_path / "proc/stat").write_text("cpu 150 0 150 700 100 0 0 0 0 0\n")
+    assert M.cpu() == 0                                                      # dos preguntas seguidas: la misma respuesta
+    reloj[0] += 5
     assert M.cpu() == 100                                                    # desde la consulta anterior
     for i, (name, temp) in enumerate([("iwlwifi_1", 99000), ("coretemp", 53000)]):
         d = tmp_path / f"sys/class/hwmon/hwmon{i}"

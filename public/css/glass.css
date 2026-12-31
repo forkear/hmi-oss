@@ -35,7 +35,7 @@ html[data-glass="simple"] { --blur: none; --g: rgba(8, 19, 35, 0.9); --g-bar: rg
 @media (prefers-reduced-transparency: reduce) { html[data-bg] { --blur: none; --g: #0a1524; --g-bar: #050b15; --g-solid: #070e1a; --panel-2: #101d32; } }
 
 /* ---------- el fondo, pantalla por pantalla ---------- */
-body, .app, .tv, .page, .memview, .login, .pulse[data-view="dash"] {
+body, .app, .tv, .page, .memview, .login, .pulse {
   background: linear-gradient(var(--veil), var(--veil)), var(--wall) 56% 50% / cover no-repeat, var(--bg);
 }
 .tv:not([data-root="1"]) { --veil: rgba(2, 6, 12, 0.76); }          /* adentro hay formularios y párrafos sueltos */
@@ -44,7 +44,7 @@ body, .app, .tv, .page, .memview, .login, .pulse[data-view="dash"] {
 .tv:has(.tv-chart, .org-perf) { --veil: rgba(2, 6, 12, 0.8); }          /* los gráficos se leen sin la imagen compitiendo */
 html[data-bg="nada"] :is(.tv, .memview, .login) { --veil: transparent; }
 .memview { --veil: rgba(2, 6, 12, 0.72); }
-.pulse[data-view="dash"] { --veil: rgba(2, 6, 12, 0.5); }
+.pulse { --veil: rgba(2, 6, 12, 0.5); }
 /* lo que se lee largo: código, terminal, guías */
 .tv:has(.tv-md--doc, .tv-help__toc) { --veil: rgba(2, 5, 10, 0.86); }
 .tv:has(.tv-code, .tm, .tv-dl) { --veil: rgba(2, 5, 10, 0.93); }

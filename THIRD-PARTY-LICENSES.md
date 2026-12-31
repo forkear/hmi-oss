@@ -14,7 +14,7 @@ Generado el · Generated on 2026-12-28.
 | [OpenCode](https://github.com/sst/opencode) | MIT | los subagentes programan y revisan código con él | the subagents program and review code with it |
 | [Syndicoder](https://github.com/SampleBias/Syndicoder) | MIT | un programador liviano para modelos locales, de S4MPL3BI4S: se elige en cada agente y como chat en la terminal | a lightweight coding tool for local models, by S4MPL3BI4S: chosen per agent, and as a chat in the terminal |
 | [xterm.js](https://xtermjs.org) | MIT | la terminal de los programas de consola | the terminal for console programs |
-| [three.js](https://threejs.org) | MIT | el mapa 3D del estado y la constelación de la memoria | the 3D status map and the memory constellation |
+| [three.js](https://threejs.org) | MIT | el robot en 3D y las piezas para imprimir | the 3D robot and the printable parts |
 | [Cinzel (tipografía)](https://github.com/NDISCOVER/Cinzel) | SIL Open Font License 1.1 | títulos de la app | titles of the app (typeface) |
 | [squid](https://www.squid-cache.org) | GPL-2.0-or-later | proxy de salida del entorno aislado (corre en su propio contenedor, como programa aparte; se instala desde los paquetes de la distribución, con su licencia y su código fuente disponibles) | outgoing proxy of the isolated environment (it runs in its own container, as a separate program; it's installed from the distribution's packages, with its license and source code available) |
 | [Chromium](https://www.chromium.org) | BSD-3-Clause y otras | capturas de pantalla y PDF, dentro de la imagen de trabajo | screenshots and PDF, inside the work image |

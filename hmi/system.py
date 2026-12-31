@@ -85,8 +85,8 @@ def all_models() -> dict[str, dict]:
 
 async def status() -> dict:
     """Estado de Hermes + tareas programadas, resumido para la app."""
-    from . import machine
-    out: dict = {"ok": False, "machine": machine.status()}
+    from casa import medir
+    out: dict = {"ok": False, "machine": await asyncio.to_thread(medir.status)}
     async with _client() as c:
         try:
             r = await c.get("/health/detailed")

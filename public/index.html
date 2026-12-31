@@ -293,8 +293,9 @@
         <span class="more__main"><b>Personas</b><small>Quién entra y qué puede hacer</small></span>
       </button>
       <button type="button" class="more__item" data-page="device">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" fill="none"/><path d="M11 18h2" fill="none"/></svg>
-        <span class="more__main"><b>Este dispositivo</b><small>Fondo, vidrio, cómo se ve Estado y avisos</small></span>
+        <svg class="is-phone" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" fill="none"/><path d="M11 18h2" fill="none"/></svg>
+        <svg class="is-computer" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2" fill="none"/><path d="M12 16v4M8 20h8" fill="none"/></svg>
+        <span class="more__main"><b>Este dispositivo</b><small>Fondo, vidrio y avisos</small></span>
       </button>
       </div>
       <p class="more__label">Para consultar</p>
@@ -341,15 +342,6 @@
           <button type="button" data-style="auto">Automático</button>
           <button type="button" data-style="full">Completo</button>
           <button type="button" data-style="simple">Simple</button>
-        </div>
-      </div>
-      <div class="more__item more__item--pick">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12h4l2.5-6 4 12 2.5-6h6" fill="none"/></svg>
-        <span class="more__main"><b id="pulseStyleTitle">Cómo se ve Estado</b><small>Dos animaciones o un tablero</small></span>
-        <div class="more__pick" id="pulseStyles" role="group" aria-labelledby="pulseStyleTitle">
-          <button type="button" data-style="net">Simple<small>Agentes, tareas y mensajes</small></button>
-          <button type="button" data-style="dash">Tablero<small>Gráficos y datos en vivo</small></button>
-          <button type="button" data-style="space">Espacial<small>Naves y salto de llegada</small></button>
         </div>
       </div>
     </div>
@@ -435,33 +427,15 @@
   <!-- Equipo: pantalla propia (team.js): proyectos, tareas, agentes y OpenCode -->
   <div class="tv" id="teamApp" role="dialog" aria-modal="true" aria-label="Equipo" hidden></div>
 
-  <!-- Estado del sistema: mapa 3D (public/js/pulse.js) o tablero (public/js/pulse-dash.js); se carga al abrir el elegido -->
+  <!-- Estado del sistema (public/js/pulse-dash.js); se carga al abrirlo -->
   <section class="pulse" id="pulse" aria-labelledby="pvTitle" hidden>
-    <canvas class="pulse__canvas" id="pvCanvas" aria-label="Mapa del sistema: arrastrá para girar, pellizcá para acercar, dos dedos para moverte, tocá un nodo para ir hasta él"></canvas>
-    <div class="pulse__labels" id="pvLabels"></div>
     <div class="pd" id="pvDash"></div>
     <header class="pv-head">
-      <span class="pv-head__ghost" aria-hidden="true"></span>
       <div class="pv-head__mid">
         <h2 class="pv-head__title" id="pvTitle">Estado del sistema</h2>
         <p class="pv-head__sub" id="pvSub">Leyendo…</p>
       </div>
-      <button class="icon-btn" id="pvFeedBtn" type="button" aria-label="Actividad del tablero" title="Actividad">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h13" fill="none"/></svg>
-      </button>
     </header>
-    <div class="pv-strip" id="pvStrip" role="status"></div>
-    <div class="pv-nav" id="pvNav" role="toolbar" aria-label="Cámara del mapa">
-      <button type="button" class="pv-nav__btn" data-nav="home" title="Vista general (doble toque en el mapa)" aria-label="Vista general"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="2.2"/></svg><small>General</small></button>
-      <button type="button" class="pv-nav__btn" data-nav="tour" title="Seguir a los que trabajan" aria-label="Seguir a los que trabajan"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v5M12 16.5v5M2.5 12h5M16.5 12h5"/></svg><small>Seguir</small></button>
-      <button type="button" class="pv-nav__btn" data-nav="spin" title="Girar solo" aria-label="Girar solo"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="3.8"/><path d="M17 17.5l-3.2-1.8 3.2-1.9"/></svg><small>Girar</small></button>
-      <button type="button" class="pv-nav__btn" data-nav="labels" title="Mostrar u ocultar los carteles" aria-label="Carteles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v9H11l-4 4v-4H4zM8 9.5h8M8 12h5"/></svg><small>Carteles</small></button>
-    </div>
-    <div class="pv-deck" id="pvDeck" role="group" aria-label="Consola del equipo"></div>
-    <aside class="pv-feed" id="pvFeed" aria-label="Actividad del tablero" hidden>
-      <div class="pv-feed__head"><b>Actividad</b><button type="button" class="pv-card__x" id="pvFeedClose" aria-label="Cerrar">✕</button></div>
-      <div class="pv-feed__list"></div>
-    </aside>
     <aside class="pv-card" id="pvCard" aria-live="polite" hidden></aside>
   </section>
 

@@ -31,7 +31,7 @@ COMPONENTS = [
     ("Syndicoder", "MIT", "un programador liviano para modelos locales, de S4MPL3BI4S: se elige en cada agente y como chat en la terminal",
      "https://github.com/SampleBias/Syndicoder", "syndicoder.txt"),
     ("xterm.js", "MIT", "la terminal de los programas de consola", "https://xtermjs.org", "xterm.js.txt"),
-    ("three.js", "MIT", "el mapa 3D del estado y la constelación de la memoria", "https://threejs.org", "three.js.txt"),
+    ("three.js", "MIT", "el robot en 3D y las piezas para imprimir", "https://threejs.org", "three.js.txt"),
     ("Cinzel (tipografía)", "SIL Open Font License 1.1", "títulos de la app", "https://github.com/NDISCOVER/Cinzel",
      "cinzel-ofl.txt"),
     ("squid", "GPL-2.0-or-later", "proxy de salida del entorno aislado (corre en su propio contenedor, como programa "
@@ -59,7 +59,7 @@ WHAT_EN = {
     "OpenCode": "the subagents program and review code with it",
     "Syndicoder": "a lightweight coding tool for local models, by S4MPL3BI4S: chosen per agent, and as a chat in the terminal",
     "xterm.js": "the terminal for console programs",
-    "three.js": "the 3D status map and the memory constellation",
+    "three.js": "the 3D robot and the printable parts",
     "Cinzel (tipografía)": "titles of the app (typeface)",
     "squid": "outgoing proxy of the isolated environment (it runs in its own container, as a separate program; it's installed "
              "from the distribution's packages, with its license and source code available)",

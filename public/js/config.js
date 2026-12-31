@@ -3,7 +3,7 @@
    · Servidores: cada caja (HMI, las aplicaciones, los modelos) con su estado; tocarla la configura.
    · Agentes: el principal, qué modelo usa cada uno, skills, voces y lo programado.
    · Actualizaciones: HMI, OpenCode, Hermes y el sistema de cada máquina, más las copias.
-   · Personas (usersSection, team.js) y Este dispositivo (fondo, vidrio, Estado, avisos).
+   · Personas (usersSection, team.js) y Este dispositivo (fondo, vidrio, avisos).
    Lo que ya existía sigue en su archivo (settings.js, system.js, inuse.js, voices.js, skills.js): acá solo se ordena.
    Cada cosa tiene un único lugar; desde otro lado se llega con un acceso, no con una copia.
    ============================================================ */

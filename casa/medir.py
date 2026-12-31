@@ -1,15 +1,18 @@
-"""Cómo está la máquina donde corre la HMI: memoria, procesador y temperatura. Se lee de /proc y /sys, que desde el
+"""Cómo está la máquina: memoria, procesador y temperatura. Lo usan HMI y la casa, cada una para la suya. Se lee de /proc y /sys, que desde el
 contenedor muestran los de la máquina (en una VM o en Mac, los de la VM). Lo que no se puede saber no se informa."""
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 
 PROC, SYS = Path("/proc"), Path("/sys")
 CPU_CHIPS = ("coretemp", "k10temp", "zenpower", "cpu_thermal", "cpu-thermal", "soc_thermal")
 CPU_ZONES = ("x86_pkg_temp", "cpu-thermal", "cpu_thermal", "soc-thermal", "soc_thermal")
 
-_last: tuple[int, int] | None = None          # (ocupado, total) de la lectura anterior
+SOON, LATE = 1, 60                            # s: antes no hay qué comparar; después, el promedio ya no es «ahora»
+_last: tuple[int, int, float, int] | None = None          # (ocupado, total, cuándo, %) de la lectura anterior
 
 
 def _read(p: Path) -> str:
@@ -32,17 +35,29 @@ def memory() -> dict:
             "used": round(100 * (total - free) / total)}
 
 
-def cpu() -> int | None:
-    """% de uso desde la consulta anterior (la primera vez, desde que arrancó la máquina)."""
-    global _last
+def _ticks() -> tuple[int, int] | None:
     parts = (_read(PROC / "stat").splitlines() or [""])[0].split()[1:9]
     if len(parts) < 5 or not all(p.isdigit() for p in parts):
         return None
     n = [int(p) for p in parts]
-    now = (sum(n) - n[3] - n[4], sum(n))                   # menos «idle» y «iowait»
-    was = _last if _last and _last[1] < now[1] else (0, 0)
-    _last = now
-    return max(0, min(100, round(100 * (now[0] - was[0]) / (now[1] - was[1]))))
+    return sum(n) - n[3] - n[4], sum(n)                    # menos «idle» y «iowait»
+
+
+def cpu() -> int | None:
+    """% de uso desde la consulta anterior. Si no la hay o es vieja, se mide un momento."""
+    global _last
+    now, at, was = _ticks(), time.monotonic(), _last
+    if not now:
+        return None
+    if was and at - was[2] < SOON:
+        return was[3]
+    if not was or at - was[2] > LATE:
+        time.sleep(0.2)
+        was, now, at = (*now, at, 0), _ticks() or now, time.monotonic()
+    gap = now[1] - was[1]
+    used = max(0, min(100, round(100 * (now[0] - was[0]) / gap))) if gap > 0 else was[3]
+    _last = (*now, at, used)
+    return used
 
 
 def temperature() -> int | None:
@@ -58,4 +73,4 @@ def temperature() -> int | None:
 
 
 def status() -> dict:
-    return {"memory": memory(), "cpu": cpu(), "temp": temperature()}
+    return {"memory": memory(), "cpu": cpu(), "temp": temperature(), "cores": os.cpu_count()}
