@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# opencode (o hmi-opencode, si ya tenías el tuyo): OpenCode (MIT, https://opencode.ai) en la carpeta donde estás, con los modelos de tu HMI.
+# Corre en un contenedor que ve solo esa carpeta.   ·   OpenCode in the current folder, using your HMI's models.
+set -euo pipefail
+AQUI="$PWD"
+cd "$(dirname "$(readlink -f "$0")")/.."
+. deploy/en-carpeta.sh
+DATOS="$(docker exec hmi-app /opt/hmi/deploy/entry.sh python -m hmi.coders.opencode 2>/dev/null)" || apagada
+while IFS='=' read -r que v; do
+  case "$que" in VER) PASAR+=(-v "$v") ;; ENTORNO) PASAR+=(-e "$v") ;; esac
+done <<<"$DATOS"
+MEMORIA=4g
+correr opencode "$@"

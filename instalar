@@ -181,13 +181,25 @@ paso "$(L "Imágenes (la primera vez tarda unos minutos)" "Images (the first tim
 export HMI_HOME
 deploy/construir.sh todo | while read -r l; do ok "$l"; done
 
-# El comando syn-coder para usar en la terminal de esta máquina. Si ya hay otro con ese nombre, no se toca
-if [ -n "$(docker image inspect --format '{{index .Config.Labels "hmi.syndicoder"}}' hmi-sandbox:1 2>/dev/null || true)" ]; then
-  CMD="$HOME/.local/bin/syn-coder"
-  if [ ! -e "$CMD" ] || [ -L "$CMD" ] && case "$(readlink "$CMD" 2>/dev/null || true)" in ""|*/deploy/syn-coder) true ;; *) false ;; esac; then
-    if mkdir -p "$HOME/.local/bin" && ln -sfn "$PWD/deploy/syn-coder" "$CMD"; then
-      ok "$(L "syn-coder: el chat de Syndicoder, para usar en la carpeta de un proyecto" "syn-coder: Syndicoder's chat, to use in a project's folder")"
-    fi
+# Los programas para usar a mano en la terminal de esta máquina. Si ya hay otro con ese nombre, no se toca
+comando() {                                 # comando NOMBRE ARCHIVO
+  local c="$HOME/.local/bin/$1"
+  if [ -L "$c" ]; then case "$(readlink "$c")" in */deploy/"$2") ;; *) return 1 ;; esac; elif [ -e "$c" ]; then return 1; fi
+  mkdir -p "$HOME/.local/bin" && ln -sfn "$PWD/deploy/$2" "$c"
+}
+if [ -n "$(docker image inspect --format '{{index .Config.Labels "hmi.syndicoder"}}' hmi-sandbox:1 2>/dev/null || true)" ] && comando syn-coder syn-coder; then
+  ok "$(L "syn-coder: el chat de Syndicoder, para usar en la carpeta de un proyecto" "syn-coder: Syndicoder's chat, to use in a project's folder")"
+fi
+OTRO=""                                     # el OpenCode de esta persona, si tiene
+for c in $(type -aP opencode || true) "$HOME"/{.npm-global,.opencode,.bun}/bin/opencode; do
+  [ ! -x "$c" ] || [ "$(readlink -f "$c")" = "$(readlink -f deploy/opencode)" ] || OTRO="$c"
+done
+if comando hmi-opencode opencode; then
+  if [ -z "$OTRO" ] && comando opencode opencode; then
+    ok "$(L "opencode: OpenCode con los modelos de tu HMI, para usar en la carpeta de un proyecto" "opencode: OpenCode with your HMI's models, to use in a project's folder")"
+  else
+    c="$HOME/.local/bin/opencode"; [ ! -L "$c" ] || [ "$(readlink -f "$c")" != "$(readlink -f deploy/opencode)" ] || rm -f "$c"
+    ok "$(L "hmi-opencode: OpenCode con los modelos de tu HMI (tu opencode queda como estaba)" "hmi-opencode: OpenCode with your HMI's models (your own opencode stays as it was)")"
   fi
 fi
 

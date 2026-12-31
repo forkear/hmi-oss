@@ -67,3 +67,11 @@ def for_person(user: str, secrets: bool) -> tuple[list[str], dict]:
     if secrets and auth.is_file():
         mounts += ["-v", f"{auth}:{Path.home()}/.local/share/opencode/auth.json:ro"]
     return mounts, {"OPENCODE_DISABLE_AUTOUPDATE": "1"}
+
+
+if __name__ == "__main__":                            # deploy/opencode: lo que se monta y el entorno, para usarlo desde la computadora
+    mounts_, env_ = for_person("esta-computadora", True)
+    for m in mounts_[1::2]:
+        print(f"VER={m}")
+    for k, v in env_.items():
+        print(f"ENTORNO={k}={v}")
