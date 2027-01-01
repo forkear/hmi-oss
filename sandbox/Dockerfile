@@ -57,9 +57,11 @@ RUN for n in python3.13 python3; do [ -e /usr/bin/$n ] || ln -s /usr/local/bin/p
 # pytest para las verificaciones de `equipo programar` en proyectos sin .venv propio.
 RUN pip install --no-cache-dir pytest
 
-# OpenCode (MIT) dentro de la imagen cuando se instala con el stack; si no, se monta el de la máquina.
+# OpenCode (MIT) dentro de la imagen cuando se instala con el stack; si no, se monta el de la máquina. Trae dos copias del programa
+# (200 MB cada una) y al instalarse elige la que va con este procesador: queda solo esa.
 ARG OPENCODE_VERSION=""
-RUN if [ -n "$OPENCODE_VERSION" ]; then npm install -g "opencode-ai@$OPENCODE_VERSION" && npm cache clean --force; fi
+RUN if [ -n "$OPENCODE_VERSION" ]; then set -e; npm install -g "opencode-ai@$OPENCODE_VERSION"; npm cache clean --force; \
+      rm -rf "$(npm root -g)"/opencode-ai/node_modules; opencode --version; fi
 
 ARG SYNDICODER=""
 COPY --from=syndicoder /out/ /usr/local/

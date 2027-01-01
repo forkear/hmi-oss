@@ -61,7 +61,11 @@ COPY requirements.txt .
 # gpg: los backups en otro disco van cifrados en un formato que se abre también sin la HMI
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends gpg gpg-agent >/dev/null && rm -rf /var/lib/apt/lists/*
 # El reconocimiento de voz local usa faster-whisper (el mismo modelo de Whisper, sin PyTorch: ~1,5 GB menos)
-RUN pip install --no-cache-dir -r requirements.txt
+# pyarrow (la memoria larga) trae conectores a las nubes de Amazon, Google y Microsoft que nadie usa: ~90 MB. Se prueba que siga entera.
+RUN pip install --no-cache-dir -r requirements.txt \
+ && cd "$(python -c 'import os, pyarrow; print(os.path.dirname(pyarrow.__file__))')" \
+ && rm -rf tests include libarrow_flight* libarrow_s3* libarrow_gcs* libarrow_azure* _flight.* _s3fs.* _gcsfs.* _azurefs.* \
+ && cd / && python -c "import lancedb, pyarrow.compute, pyarrow.feather, pyarrow.dataset, pyarrow.parquet"
 
 # La HMI
 COPY hmi ./hmi
