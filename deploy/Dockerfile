@@ -38,11 +38,15 @@ RUN test -n "$HERMES_REF" && test -n "$HERMES_COMMIT" \
  && find /opt/hermes/seed -mindepth 1 -maxdepth 1 ! -name installs -exec rm -rf {} + \
  && rm -rf /opt/hermes/install-home /opt/hermes/hermes-agent/tests /opt/hermes/hermes-agent/.git
 # Para usar Claude con su formato propio (guarda en caché lo repetido: sale más barato) Hermes necesita una biblioteca que
-# instala en la primera charla, y acá no podría. «pm gc» borra el entorno de antes, que queda repetido.
+# instala en la primera charla, y acá no podría. «pm gc» borra el entorno de antes, que queda repetido
+# (~480 MB); si lo deja, se borra acá: el que se usa es el que nombra facts.json.
 RUN mkdir /tmp/h && ln -s /opt/hermes/seed/installs /tmp/h/installs && cd /opt/hermes/hermes-agent \
  && export HOME=/tmp/h HERMES_HOME=/tmp/h PATH="/opt/hermes/hermes-agent/.hermes/bin:$PATH" \
  && printf 'from pm import ensure_import\nensure_import("anthropic")\n' > hmi_extra.py && hermes --run-module hmi_extra \
- && echo 'import anthropic' > hmi_extra.py && hermes --run-module hmi_extra && rm hmi_extra.py && hermes pm gc && rm -rf /tmp/h
+ && echo 'import anthropic' > hmi_extra.py && hermes --run-module hmi_extra && hermes pm gc \
+ && for d in /opt/hermes/seed/installs/*/environments/*; do f="${d%/environments/*}/facts.json"; \
+      if grep -q '/environments/[^"]*/venv"' "$f" && ! grep -qF "/environments/${d##*/}/venv\"" "$f"; then rm -rf "$d"; fi; done \
+ && hermes --run-module hmi_extra && rm hmi_extra.py && rm -rf /tmp/h
 # Lo que la HMI no usa (~1,1 GB): las interfaces gráficas de Hermes y sus paquetes de JavaScript, y su ffmpeg,
 # que se reemplaza por el del sistema. pnpm queda: Hermes avisa que la instalación está rota si falta.
 RUN cd /opt/hermes/hermes-agent && rm -rf node_modules web/node_modules ui-tui/node_modules apps website contributors tests-js evals \
