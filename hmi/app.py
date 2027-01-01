@@ -30,25 +30,22 @@ from .i18n import T
 from .auth import COOKIE_NAME
 from .static import PublicFiles
 from .config import settings
-from .conversations import (HIDDEN_SOURCES, clear_current_session, conversation_history, current_session, delete_inactive, history_payload,
-                            new_session_id, push_context, push_session_info, resume_context, session_list,
-                            session_summary, switch_session, agent_info, restore_agent)
+from .conversations import agent_info, conversation_history, history_payload, new_session_id, restore_agent, session_summary, switch_session
 from urllib.parse import quote
 
 from .forget import ForgetError
 from .llm import LLMError
-from .memory import MemoryUnavailable, start_context
+from .memory import MemoryUnavailable
 from .media import serve_headers
-from .runtime import (Client, codes, context_info, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name, speech_lang,
-                      pending_results, send_result,
-                      passwords, sessions, state, stt, tts, users, watch_health, who)
+from .runtime import (Client, codes, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name, speech_lang,
+                      passwords, send_result, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
 from . import agents, app_ai, app_update, backups, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
-from .speech import handle_audio, handle_voice, is_noise_transcript
+from .speech import is_noise_transcript
 from . import first_entry, interests, languages, project_draft, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
 from .vision import VisionError
-from .turn import parse_image, shot_id, start_turn
+from .turn import start_turn
 
 log = logging.getLogger("hmi")
 
@@ -586,311 +583,7 @@ async def ws_endpoint(ws: WebSocket):
             if not users_allowed(client.role, str(kind), str(msg.get("action") or "")):
                 await client.send({"type": "error", "message": T("Tu rol ({0}) no permite eso. Pedíselo a un Dueño o a un Líder.", T(ROLES.get(client.role, client.role)))})
                 continue
-            if kind in ("push_key", "push_subscribe", "push_unsubscribe"):
-                asyncio.create_task(push_action(client, kind, msg))
-                continue
-            if kind in ("users", "user_add", "user_role", "user_remove", "user_password", "me_password", "me_start", "me_note_forget", "tfa_begin", "tfa_on", "tfa_off",
-                        "mcp_key_new", "mcp_key_revoke"):
-                asyncio.create_task(users_action(client, kind, msg))
-                continue
-
-            if kind == "hello":
-                client.tts = bool(msg.get("tts"))
-                client.device = str(msg.get("device") or "")[:40]
-                vp = msg.get("viewport")
-                if isinstance(vp, dict):      # diagnóstico de pantalla (app instalada en el teléfono)
-                    log.info("pantalla del dispositivo: %s", json.dumps(vp, separators=(",", ":"))[:600])
-                history = await conversation_history(state.session_id)
-                await client.send({"type": "ready", "history": history, "build": BUILD,
-                                   "busy": hub.turn is not None,
-                                   "hermes": await hermes.health(),
-                                   "context": state.data.get("context", 0),
-                                   "context_info": context_info(),
-                                   "voice": voices.available(),
-                                   "session": await current_session(),
-                                   "agent": agent_info(),
-                                   "main_name": identity.main_name()})
-                if hub.turn is None:          # medida fresca (la guardada puede venir de antes de un reinicio)
-                    asyncio.create_task(push_context(state.session_id))
-                if users_allowed(client.role, "app_update"):
-                    await client.send({"type": "app_update", **await asyncio.to_thread(app_update.state),
-                                       "hermes": await asyncio.to_thread(app_update.hermes)})
-                await client.send(await setup_state(client))
-                reqs = await requests_payload()
-                await client.send(reqs)
-                await client.send(team_summary(await asyncio.to_thread(team.tasks),
-                                               sum(r["status"] == "pending" for r in reqs["items"])))
-                for late in pending_results(client):
-                    await client.send(late)
-            elif kind == "team_notify":
-                mode = str(msg.get("mode") or "")
-                if mode in NOTIFY_MODES:
-                    state.update(team_notify=mode)
-                    log.info("equipo: avisos → %s", mode)
-                    await hub.broadcast(await asyncio.to_thread(team.message))
-            elif kind == "settings":
-                client.tts = bool(msg.get("tts"))
-            elif kind == "chat":
-                await start_turn(client, str(msg.get("text") or ""), "text", parse_image(msg.get("image")),
-                                 shot_id(msg.get("shot")))
-            elif kind == "audio":
-                asyncio.create_task(handle_audio(client, msg))
-            elif kind == "voice":
-                asyncio.create_task(handle_voice(client, msg))
-            elif kind == "task_draft":
-                asyncio.create_task(draft_task(client, msg))
-            elif kind == "project_draft":
-                asyncio.create_task(draft_project(client, msg))
-            elif kind == "stop":
-                if hub.turn and hub.turn.task:
-                    hub.turn.task.cancel()
-            elif kind == "approve":
-                choice = str(msg.get("choice"))
-                if choice in ("once", "session", "always", "deny") and msg.get("run_id"):
-                    ok, reason = await hermes.approve(str(msg["run_id"])[:200], choice)
-                    await hub.broadcast({"type": "approval_done", "run_id": msg["run_id"],
-                                         "choice": choice, "ok": ok, "error": reason or None})
-            elif kind == "speak":
-                text = str(msg.get("text") or "")[: settings.max_text_chars]
-                audio = await voices.say(text)
-                await client.send({"type": "speech", "id": msg.get("id"),
-                                   "data": base64.b64encode(audio).decode() if audio else None})
-            elif kind == "new_session":
-                if hub.turn:
-                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
-                    continue
-                await switch_session(new_session_id(), [])
-            elif kind == "clear_session":
-                # "Borrar esta conversación": la actual se borra en Hermes (transcripción, imágenes)
-                # y se sigue en una nueva. Decide el servidor: el contador del cliente puede estar atrasado.
-                if hub.turn:
-                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
-                    continue
-                await clear_current_session(client)
-            elif kind == "delete_inactive":
-                if hub.turn:
-                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
-                    continue
-                scope = "own" if msg.get("scope") == "own" else "other"
-                done, failed = await delete_inactive(scope)
-                await client.send({"type": "deleted_many", "count": done, "failed": failed})
-                await client.send({"type": "sessions", "items": await session_list()})
-            elif kind == "sessions":
-                await client.send({"type": "sessions", "items": await session_list()})
-            elif kind in ("open_session", "resume_session", "rename_session", "delete_session"):
-                sid = str(msg.get("id") or "")[:200]
-                sess = await hermes.get_session(sid) if sid else None
-                if not sess:
-                    await client.send({"type": "error", "message": T("No encontré esa conversación.")})
-                    continue
-                if hub.turn and kind != "rename_session":
-                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
-                    continue
-                if kind == "open_session":
-                    history = await conversation_history(sid)
-                    if sess.get("source") == "api_server":
-                        await switch_session(sid, history)
-                    else:   # otros canales: solo lectura, para no cortarles el hilo
-                        summary = next((x for x in await session_list() if x["id"] == sid), session_summary(sess))
-                        await client.send({"type": "preview", "session": summary, "history": history})
-                elif kind == "resume_session":
-                    items = await hermes.history(sid, limit=40)
-                    await switch_session(new_session_id(), [],
-                                         pending_context=resume_context(sess, items),
-                                         resume_title=session_summary(sess)["title"],
-                                         resumed={"title": session_summary(sess)["title"],
-                                                  "label": session_summary(sess)["label"]},
-                                         previous=history_payload(items[-10:]))
-                elif kind == "rename_session":
-                    title = re.sub(r"\s+", " ", str(msg.get("title") or "")).strip()[:80]
-                    if title and await hermes.rename_session(sid, title) and sid == state.session_id:
-                        await push_session_info()
-                elif kind == "delete_session":
-                    if sess.get("source") in HIDDEN_SOURCES:
-                        continue
-                    if not await hermes.delete_session(sid):
-                        await client.send({"type": "error", "message": T("No pude borrar la conversación.")})
-                        continue
-                    log.info("conversación borrada: %s (%s)", sid, sess.get("source"))
-                    await client.send({"type": "deleted", "id": sid})
-                    if sid == state.session_id:
-                        await switch_session(new_session_id(), [])
-                await client.send({"type": "sessions", "items": await session_list()})
-            elif kind == "ping":
-                await client.send({"type": "pong"})
-            elif kind == "system":
-                asyncio.create_task(send_system(client))
-            elif kind == "versions":
-                asyncio.create_task(send_versions(client, bool(msg.get("check"))))
-            elif kind == "app_update":
-                asyncio.create_task(update_app(client))
-            elif kind in ("hermes_update", "hermes_revert"):
-                asyncio.create_task(update_app(client, "hermes" if kind == "hermes_update" else "hermes-volver"))
-            elif kind in ("syndicoder_update", "syndicoder_revert"):
-                asyncio.create_task(update_app(client, "syndicoder" if kind == "syndicoder_update" else "syndicoder-volver"))
-            elif kind in ("opencode_update", "opencode_revert"):
-                asyncio.create_task(change_opencode(client, kind))
-            elif kind == "system_clean":
-                asyncio.create_task(clean_disk(client, bool(msg.get("run"))))
-            elif kind == "system_config":
-                await client.send({"type": "system_config", "text": await asyncio.to_thread(system.config_text)})
-            elif kind == "model_test":
-                asyncio.create_task(test_model(client, str(msg.get("url") or "")[:300], str(msg.get("model") or "")[:300]))
-            elif kind == "main_model":
-                asyncio.create_task(set_main_model(client, str(msg.get("url") or "")[:300], str(msg.get("model") or "")[:300]))
-            elif kind == "main_name":
-                asyncio.create_task(set_main_name(client, str(msg.get("name") or "")[:200]))
-            elif kind == "team_spread":
-                asyncio.create_task(spread_team(client))
-            elif kind == "memory_add":
-                asyncio.create_task(memory_add(client, str(msg.get("text") or "")[:1200]))
-            elif kind == "job":
-                ok = await system.job_action(str(msg.get("id") or ""), str(msg.get("action") or ""))
-                await client.send({"type": "job_done", "id": msg.get("id"), "action": msg.get("action"), "ok": ok})
-                asyncio.create_task(send_system(client, delay=1.5))
-            elif kind == "memory_graph":
-                asyncio.create_task(send_memory_graph(client))
-            elif kind == "memory_search":
-                asyncio.create_task(memory_search(client, str(msg.get("q") or "")))
-            elif kind == "memory_traces":
-                asyncio.create_task(memory_traces(client, str(msg.get("id") or "")[:200]))
-            elif kind == "memory_forget":
-                traces = msg.get("traces") if isinstance(msg.get("traces"), list) else []
-                asyncio.create_task(memory_forget(client, str(msg.get("id") or "")[:200],
-                                                  [str(t)[:100] for t in traces[:50]]))
-            elif kind == "memory_trash":
-                await client.send({"type": "memory_trash", "items": await asyncio.to_thread(forgetter.listing)})
-            elif kind == "memory_restore":
-                asyncio.create_task(memory_restore(client, str(msg.get("id") or "")[:100]))
-            elif kind == "memory_start":
-                # Conversación nueva a partir de un recuerdo: el texto lo busca el servidor (no se confía
-                # en lo que mande el cliente) y va como contexto oculto del primer mensaje.
-                if hub.turn:
-                    await client.send({"type": "error", "message": T("Esperá a que termine de responder.")})
-                    continue
-                try:
-                    found = await memory.node(str(msg.get("id") or "")[:200])
-                except (MemoryUnavailable, OSError, ValueError, RuntimeError) as e:
-                    log.warning("memoria: %s", e)
-                    found = None
-                if not found:
-                    await client.send({"type": "error", "message": T("No encontré ese recuerdo.")})
-                    continue
-                node, related = found
-                await switch_session(new_session_id(), [], pending_context=start_context(node, related),
-                                     memory={"label": node["label"], "text": node["text"][:600],
-                                             "group": node["group"], "kind": node["kind"]})
-            elif kind in ("guideline", "guideline_set", "guideline_draft"):
-                asyncio.create_task(guideline(client, kind, msg))
-            elif kind in ("project_rumbo_set", "rumbo_draft"):
-                asyncio.create_task(project_rumbo(client, kind, msg))
-            elif kind == "summarize_session":
-                asyncio.create_task(summarize_and_continue(client))
-            elif kind == "team":
-                asyncio.create_task(send_team(client, str(msg.get("have") or "")[:40]))
-            elif kind in ("team_create", "team_delete", "team_restore", "team_purge", "team_assign", "team_task", "team_queue", "team_request",
-                          "team_project", "team_project_action", "team_role"):
-                asyncio.create_task(team_do(client, kind, msg))
-            elif kind == "team_start":
-                asyncio.create_task(start_team(client, msg))
-            elif kind.startswith("meeting_"):
-                asyncio.create_task(meeting_live.handle(client, kind, msg))
-            elif kind == "pulse_watch":
-                watch_pulse(client, bool(msg.get("on")))
-            elif kind == "team_watch":
-                watch_task(client, str(msg.get("id") or "")[:60] if msg.get("on") else "")
-            elif kind in ("team_context", "team_context_set", "syndicoder_set"):
-                asyncio.create_task(team_tuning(client, kind, msg))
-            elif kind == "usage":
-                asyncio.create_task(send_usage(client, msg))
-            elif kind == "team_stats":
-                asyncio.create_task(send_team_stats(client, msg))
-            elif kind == "model_log":
-                asyncio.create_task(send_model_log(client, msg))
-            elif kind in ("agent_effort", "agent_effort_set"):
-                asyncio.create_task(agent_effort(client, kind, msg))
-            elif kind in ("nodes", "node_check", "node_add", "node_declare", "node_remove", "node_eyes", "node_rename", "node_load", "node_sharing"):
-                asyncio.create_task(nodes_action(client, kind, msg))
-            elif kind == "team_task_detail":
-                tid = str(msg.get("id") or "")[:60]
-                await client.send({"type": "team_task_detail", "id": tid,
-                                   "task": await asyncio.to_thread(team.task_detail, tid)})
-            elif kind == "team_project_detail":
-                slug = str(msg.get("slug") or "")[:60]
-                await client.send({"type": "team_project_detail", "slug": slug,
-                                   "project": await asyncio.to_thread(projects.detail, slug)})
-            elif kind in ("preview_open", "preview_start", "preview_stop", "preview_logs",
-                          "project_tree", "project_file", "project_diff", "project_photo"):
-                asyncio.create_task(project_view(client, kind, msg))
-            elif kind in ("casa", "casa_open", "casa_share", "casa_do", "casa_connect"):
-                asyncio.create_task(casa_view(client, kind, msg))
-            elif kind in ("backups", "backups_set", "backups_now", "backups_look", "backups_recover"):
-                asyncio.create_task(backups_view(client, kind, msg))
-            elif kind in ("local_model", "local_find", "local_set", "local_remove"):
-                asyncio.create_task(local_view(client, kind, msg))
-            elif kind in ("project_ai", "project_ai_set"):
-                asyncio.create_task(ai_view(client, kind, msg))
-            elif kind in ("bases", "base_look"):
-                asyncio.create_task(bases_view(client, kind, msg))
-            elif kind in ("machine", "machine_do"):
-                asyncio.create_task(machine_view(client, kind, msg))
-            elif kind == "term_who":
-                asyncio.create_task(terminal_who(client, str(msg.get("who") or "")[:10]))
-            elif kind in ("term_in", "term_leave", "term_size"):       # en orden: son teclas
-                await terminal.handle(client, kind, msg)
-            elif kind.startswith("term_"):
-                asyncio.create_task(terminal.handle(client, kind, msg))
-            elif kind == "lang_install":
-                asyncio.create_task(install_language(languages.clean(msg.get("lang"))))
-            elif kind == "agent_voice":
-                await set_agent_voice(client, str(msg.get("agent") or "")[:40], str(msg.get("key") or "")[:200], msg.get("speaker"))
-            elif kind == "skills" or kind.startswith("skill_"):
-                asyncio.create_task(skills_action(client, kind, msg))
-            elif kind in ("services", "service_limit"):
-                asyncio.create_task(services_info(client, kind, msg))
-            elif kind == "opencode":
-                asyncio.create_task(send_opencode(client, refresh=bool(msg.get("refresh"))))
-            elif kind == "opencode_model":
-                asyncio.create_task(opencode_model(client, str(msg.get("model") or "")[:200]))
-            elif kind == "opencode_test":
-                asyncio.create_task(opencode_test(client, str(msg.get("model") or "")[:200]))
-            elif kind in ("opencode_probe", "opencode_server_add", "opencode_server_remove", "agent_opencode", "agent_coder",
-                          "opencode_account_add", "opencode_account_remove"):
-                asyncio.create_task(opencode_servers(client, kind, msg))
-            elif kind == "voices":
-                asyncio.create_task(send_voices(client))
-            elif kind.startswith("import_"):     # Proyectos → Importar (project_import.py)
-                asyncio.create_task(project_importing(client, kind, msg))
-            elif kind == "help":                 # Más → Ayuda: las guías del proyecto que puede leer su rol
-                from . import help as help_docs
-                lang = ui_lang(client.user)
-                await client.send({"type": "help", "docs": await asyncio.to_thread(help_docs.docs, client.role, lang),
-                                   "manual": help_docs.manual(lang) is not None})
-            elif kind == "voice_demo":
-                asyncio.create_task(voice_demo(client, str(msg.get("key") or "")[:200], msg.get("speaker")))
-            elif kind.startswith("voice_service_"):
-                asyncio.create_task(voice_service(client, kind, msg))
-            elif kind in ("vision_test", "vision_save"):
-                asyncio.create_task(vision_model(client, kind, msg))
-            elif kind in ("stt_test", "stt_save"):
-                asyncio.create_task(stt_server(client, kind, msg))
-            elif kind == "ui_lang":
-                await set_ui_lang(client, str(msg.get("lang") or "")[:6])
-            elif kind == "speech_lang":
-                await set_speech_lang(client, str(msg.get("lang") or "")[:6])
-            elif kind == "voice_download":
-                asyncio.create_task(download_voice(client, str(msg.get("key") or "")))
-            elif kind == "voice_delete":
-                try:
-                    voices.remove(str(msg.get("key") or ""))
-                except voices.VoiceError as e:
-                    await client.send({"type": "error", "message": T("No pude borrar la voz: {0}.", e)})
-                asyncio.create_task(send_voices(client))
-            elif kind == "restart_gateway":
-                if hub.turn:
-                    await client.send({"type": "error", "message": T("Esperá a que {0} termine de responder.", agents.label(agents.MAIN))})
-                    continue
-                asyncio.create_task(restart_gateway(client))
+            await orders.handle(client, str(kind), msg)
     except WebSocketDisconnect:
         pass
     finally:
@@ -2851,3 +2544,6 @@ async def project_rumbo(client: Client, kind: str, msg: dict) -> None:
         await client.send({"type": "project_rumbo", "slug": slug, "draft": draft, "text": text})
     except rumbo.RumboError as e:
         await client.send({"type": "project_rumbo", "slug": slug, "error": f"{str(e)[:1].upper()}{str(e)[1:]}."})
+
+
+from . import orders  # noqa: E402 — al final: usa lo de arriba
