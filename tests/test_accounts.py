@@ -7,7 +7,7 @@ import stat
 
 import pytest
 
-from hmi import team
+from hmi import main_model, team
 
 
 @pytest.fixture
@@ -22,6 +22,7 @@ def oc(tmp_path, monkeypatch):
     async def models(refresh=False):
         return listed + [f"{pid}/m{i}" for pid in json.loads(auth.read_text()) for i in range(3)] if auth.exists() else listed
     monkeypatch.setattr(team, "opencode_models", models)
+    monkeypatch.setattr(team.providers, "check", lambda pid, key: ("clave" if "mala" in key else "red" if "corte" in key else "", [], {}))
     return auth, cfg
 
 
@@ -70,3 +71,18 @@ def test_account_messages_are_owner_only():
     from hmi import users
     assert users.required("opencode_account_add") == "dueno"
     assert users.required("opencode_account_remove") == "dueno"
+
+
+@pytest.mark.parametrize("key,says", [("sk-mala-123456", "no acepta"), ("sk-corte-123456", "no pude hablar")])
+def test_a_key_that_does_not_work_is_not_saved(oc, key, says):
+    with pytest.raises(team.OpenCodeError, match=says):
+        run(team.add_account("anthropic", key))
+    assert not oc[0].exists()
+
+
+def test_remove_refuses_the_one_the_main_agent_uses(oc, monkeypatch):
+    run(team.add_account("anthropic", "sk-ant-1234567"))
+    monkeypatch.setattr(main_model, "current", lambda: {"url": "https://api.anthropic.com/v1", "model": "claude-opus-5-6"})
+    with pytest.raises(team.OpenCodeError, match="primero dale otro"):
+        run(team.remove_account("anthropic"))
+    assert team.account_keys() == {"anthropic": "sk-ant-1234567"}

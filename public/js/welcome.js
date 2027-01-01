@@ -31,7 +31,8 @@ export class Welcome {
     this.box = box; this.d = d;
     this.step = ""; this.setup = {}; this.local = null;
     this.first = false;                      // está recorriendo todos los pasos (y no solo el del modelo)
-    this.f = { name: "", pw: "", url: "", key: "" };
+    this.f = { name: "", pw: "", url: "", key: "", netKey: "" };
+    this.where = ""; this.net = { pid: "", model: "", step: "" };      // otra máquina o un servicio de internet, y qué se eligió ahí
     this.likes = new Set(); this.names = {}; this.team = [];
     this.busy = false; this.error = "";
   }
@@ -45,7 +46,7 @@ export class Welcome {
     this.setup = m;
     if (m.temporary && !this.step) { this.first = true; this.open(chosenLang.get() ? "you" : "lang"); return; }
     if (this.step !== "model") return;
-    if (!m.missing) { this.open("ready"); return; }
+    if (!m.missing) { this.net.step = ""; this.open("ready"); return; }
     const l = m.local || {}, was = before.local || {};
     if (this.busy && m.why && m.why !== before.why) { this.busy = false; this.error = T`Lo que encontré no alcanza: ${m.why}.`; }
     if (l.status !== was.status || m.why !== before.why) this.render();
@@ -71,8 +72,54 @@ export class Welcome {
 
   onLocal(m) { this.local = m; if (this.step === "model") { if (m.error) this.error = m.error; this.render(); } }
 
+  /** Llegaron los servicios de internet o sus modelos. */
+  onNet() { if (this.step === "model" && this.where === "net") { if (this.net.step === "key" && this.netNode()) { this.busy = false; this.net.step = ""; } this.render(); } }
+  /** La clave se probó: si no sirve, se dice acá mismo. */
+  onDone(m) {
+    if (this.step !== "model" || m.action !== "opencode_account_add") return false;
+    if (m.ok) this.f.netKey = "";
+    else { this.busy = false; this.net.step = ""; this.error = T`No se pudo: ${m.message}.`; this.render(); }
+    return true;
+  }
+  onMain(m) {
+    if (this.step !== "model" || this.net.step !== "try" || m.ok) return false;      // si anda, avisa setup
+    this.busy = false; this.net.step = ""; this.error = T`No se pudo: ${m.message}.`; this.render();
+    return true;
+  }
+  netNode() { return (this.d.net().online || []).find((n) => n.account === this.net.pid && n.ok && n.models.length); }
+
+  vNet() {
+    const { oc, online } = this.d.net(), list = (oc?.catalog || []).filter((c) => c.id !== "opencode"), back = this.other(T("Está en otra computadora"), () => { this.where = ""; this.error = ""; this.render(); });
+    if (!oc || !online) return h("p.welcome__text", { role: "status" }, T("Un momento…"));
+    if (!list.some((c) => c.id === this.net.pid)) this.net.pid = list.find((c) => (oc.accounts || []).some((a) => a.id === c.id))?.id || list[0]?.id;
+    const c = list.find((x) => x.id === this.net.pid), n = this.netNode(), short = c.name.replace(/ \(.*/, "");
+    const who = this.field(T("¿De quién?"), h("select", { id: "wNet", disabled: this.busy, on: { change: (e) => { this.net = { pid: e.target.value, model: "", step: "" }; this.f.netKey = this.error = ""; this.render(); } } },
+      list.map((x) => h("option", { value: x.id, selected: x.id === c.id }, x.name))));
+    if (!n) return this.form(() => {
+      const key = this.f.netKey.trim();
+      if (key.length < 8) { this.error = T("Pegá la clave completa."); this.render(); return; }
+      this.error = ""; this.busy = true; this.net.step = "key";
+      this.d.send({ type: "opencode_account_add", provider: c.id, key });
+      this.render();
+    }, who, this.field(T("Clave (API key)"), this.input("wNetKey", "netKey", { type: "password", autocomplete: "off", maxlength: 400, placeholder: T("Pegala entera") })),
+    h("p.welcome__text", null, T`La clave se crea en la página de ${short}. `, h("a", { href: this.d.guide(c.id), target: "_blank", rel: "noopener noreferrer" }, T("Cómo conseguirla, paso a paso"))),
+    h("p.welcome__text", null, T`Lo que hablemos sale de tu casa hacia ${short}, y se paga por lo que se use.`),
+    this.err(), this.main(this.busy ? T("Probando la clave…") : T("Conectar"), { disabled: this.busy }), back);
+    const fit = n.models.filter((m) => !n.unfit?.[m]?.main);
+    if (!fit.includes(this.net.model)) this.net.model = fit[0] || "";
+    return this.form(() => {
+      if (!this.net.model) return;
+      this.error = ""; this.busy = true; this.net.step = "try";
+      this.d.send({ type: "main_model", url: n.url, model: this.net.model });
+      this.render();
+    }, who, this.field(T("Modelo"), h("select", { id: "wNetModel", disabled: this.busy, on: { change: (e) => { this.net.model = e.target.value; } } },
+      fit.map((m) => h("option", { value: m, selected: m === this.net.model }, n.info?.[m]?.label || m))), T("Arriba, los más nuevos. Se puede cambiar cuando quieras.")),
+    this.err(), this.busy ? h("p.welcome__text", { role: "status" }, T("Pruebo el modelo: puede tardar un minuto…")) : null,
+    this.main(this.busy ? T("Probando…") : T("Usar este"), { disabled: this.busy }), back);
+  }
+
   onNodes(m) {
-    if (this.step !== "model" || !this.busy) return;
+    if (this.step !== "model" || !this.busy || this.where === "net") return;
     if (m.error) { this.busy = false; this.error = m.error; this.render(); }
     else if (m.message) { this.found = m.message; this.render(); }              // el servidor contesta: ahora HMI prueba el modelo y avisa (setup)
   }
@@ -178,8 +225,9 @@ export class Welcome {
     this.err(), this.busy ? h("p.welcome__text", { role: "status" }, this.found ? T("El servidor contesta. Pruebo el modelo: puede tardar un minuto…") : T("Lo busco…")) : null,
     this.main(this.busy ? T("Probando…") : T("Conectar"), { disabled: this.busy }));
     return h("div", null, this.head(title, T("Es lo que piensa y contesta. Sin uno, no puedo hablar con vos.")), mine,
-      h("section.welcome__box", null, h("h2", null, mine ? T("O en otro lado") : T("¿Dónde está?")),
-        h("p", null, T("Otra computadora con llama.cpp, Ollama o LM Studio, o un servicio de internet compatible con OpenAI. Pruebo que conteste antes de usarlo.")), connect), later);
+      h("section.welcome__box", null, h("h2", null, this.where === "net" ? T("En internet") : mine ? T("O en otro lado") : T("¿Dónde está?")),
+        this.where === "net" ? this.vNet() : [h("p", null, T("En otra computadora con llama.cpp, Ollama o LM Studio. Pruebo que conteste antes de usarlo.")), connect,
+          this.d.can("opencode_account_add") ? this.other(T("Usar uno de internet: Claude, GPT, Gemini…"), () => { this.where = "net"; this.error = ""; this.d.send({ type: "opencode" }); this.d.send({ type: "nodes" }); this.render(); }) : null]), later);
   }
 
   vReady() {

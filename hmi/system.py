@@ -12,6 +12,7 @@ import time
 
 import httpx
 
+from . import providers
 from .i18n import T
 from .config import _hermes_env, settings
 
@@ -171,7 +172,7 @@ async def _measure(m: dict, headers: dict, body: dict) -> dict:
     usage = None
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=120, write=10, pool=5)) as c:
-            async with c.stream("POST", f"{m['url']}/chat/completions", json=body, headers=headers) as r:
+            async with c.stream("POST", f"{m['url']}/chat/completions", json=providers.ask(m["url"], body), headers=headers) as r:
                 if r.status_code == 400 and "stream_options" in body:
                     raise _Retry
                 if r.status_code != 200:

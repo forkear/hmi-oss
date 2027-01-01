@@ -35,14 +35,15 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import yamlfile
+from . import providers, yamlfile
 from .i18n import T
 from .config import settings
 
 log = logging.getLogger("hmi.nodes")
 
-KINDS = {"llamacpp": "llama.cpp", "ollama": "Ollama", "lmstudio": "LM Studio", "mlx": "MLX", "openai": "Compatible OpenAI"}
+KINDS = {"llamacpp": "llama.cpp", "ollama": "Ollama", "lmstudio": "LM Studio", "mlx": "MLX", "openai": "Compatible OpenAI", "internet": "Internet"}
 CACHE_TTL = 60
+ONLINE_TTL = 3600               # los modelos de un servicio de internet cambian cada tantas semanas
 STALE = 600                 # pasado CACHE_TTL y hasta acá, se usa lo último que se supo y se pregunta de nuevo por detrás
 CHARS_PER_TOKEN = 3.4
 _URL = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?(/[A-Za-z0-9._~\-/]*)?$")
@@ -59,7 +60,8 @@ class Node:
     name: str = ""
     kind: str = ""                # llamacpp · ollama · lmstudio · mlx · openai ("" = sin detectar todavía)
     key: str = ""
-    source: str = "manual"        # manual · hermes · opencode
+    source: str = "manual"        # manual · hermes · opencode · cuenta
+    account: str = ""             # el servicio de internet, si es una cuenta (providers.py)
     declared: dict = field(default_factory=dict)      # {"context": int, "sessions": int} cuando el servidor no lo dice
     # lo que se averigua al consultarlo
     ok: bool = False
@@ -92,6 +94,8 @@ class Node:
 
 def norm_url(url: str) -> str:
     url = (url or "").strip().rstrip("/")
+    if providers.of(url):
+        return url
     if not _URL.match(url):
         raise NodeError(T("la dirección tiene que ser como http://192.168.1.30:8080/v1"))
     return url if url.endswith("/v1") else f"{url}/v1"
@@ -165,9 +169,8 @@ def short_model(model: str) -> str:
 
 # ---------------------------------------------------------------- HTTP (se reemplaza en los tests)
 
-def _client(key: str = "") -> httpx.Client:
-    headers = {"Authorization": f"Bearer {key}"} if key else {}
-    return httpx.Client(timeout=httpx.Timeout(6, connect=3), headers=headers)
+def _client(key: str = "", url: str = "") -> httpx.Client:
+    return httpx.Client(timeout=httpx.Timeout(6, connect=3), headers=providers.headers(url, key))
 
 
 def _get(c: httpx.Client, url: str) -> dict | None:
@@ -197,7 +200,7 @@ def _why(e: Exception) -> str:
 def _models(c: httpx.Client, url: str) -> tuple[dict | None, str]:
     """(lo que contestó, "") o (None, por qué no)."""
     try:
-        r = c.get(f"{url}/models")
+        r = c.get(f"{url}/models", **({"params": {"limit": 1000}} if providers.of(url) == "anthropic" else {}))
         d = r.json() if r.status_code == 200 else None
     except httpx.HTTPError as e:
         return None, _why(e)
@@ -205,7 +208,7 @@ def _models(c: httpx.Client, url: str) -> tuple[dict | None, str]:
         return None, "otro"
     if isinstance(d, dict):
         return d, ""
-    return None, {401: "clave", 403: "clave", 503: "cargando"}.get(r.status_code, "otro")      # 503: llama.cpp mientras carga el modelo
+    return None, {401: "clave", 403: "clave", **({400: "clave"} if providers.of(url) == "google" else {}), 503: "cargando"}.get(r.status_code, "otro")      # 503: llama.cpp mientras carga el modelo
 
 
 def _post(c: httpx.Client, url: str, body: dict) -> dict | None:
@@ -329,7 +332,8 @@ ADAPTERS = {"llamacpp": _llamacpp, "ollama": _ollama, "lmstudio": _lmstudio}
 def probe(node: Node) -> Node:
     """Consulta el nodo: si responde, qué modelos tiene, de qué tipo es, contexto y sesiones."""
     t0 = time.monotonic()
-    with _client(node.key) as c:
+    pid = providers.of(node.url)
+    with (_client(node.key, node.url) if pid else _client(node.key)) as c:
         payload, node.why = _models(c, node.url)
         node.tried = time.time()
         node.took = round(time.monotonic() - t0, 2)
@@ -337,6 +341,11 @@ def probe(node: Node) -> Node:
             node.ok, node.error = False, T("no responde (o no es una API compatible con OpenAI)")
             return node
         node.ok, node.error = True, ""
+        if pid:
+            node.kind = "internet"
+            node.models, node.info = providers.models(pid, payload)
+            node.vision = [m for m in node.models if node.info[m].get("vision")]
+            return node
         node.models = sorted({str(m.get("id")) for m in payload.get("data") or [] if isinstance(m, dict) and m.get("id")})[:60]
         if not node.kind:
             node.kind = _detect(c, node, payload)
@@ -414,7 +423,9 @@ def _remember(n: Node) -> None:
 def _discovered() -> list[Node]:
     """Los servidores que ya usan Hermes (principal y subagentes) y OpenCode."""
     import yaml
+    from .team import account_keys
     out: list[Node] = []
+    accounts = account_keys()
     # los de OpenCode no: su servidor sale de su modelo para programar (que ya está entre los de OpenCode)
     homes = ([settings.hermes_home] + sorted((settings.hermes_home / "profiles").glob("*"))
              if (settings.hermes_home / "profiles").is_dir() else [settings.hermes_home])
@@ -424,6 +435,8 @@ def _discovered() -> list[Node]:
         except (OSError, yaml.YAMLError):
             continue
         if m.get("default") == "modelo" and "//modelo:" in str(m.get("base_url")):      # instalada sin elegir modelo (main_model.NONE)
+            continue
+        if providers.of(str(m.get("base_url") or "")) in accounts:      # una cuenta de internet: está en online()
             continue
         if str(m.get("base_url") or "").startswith("http"):
             try:
@@ -484,6 +497,32 @@ def listing(refresh: bool = False) -> list[Node]:
     return out
 
 
+def online(refresh: bool = False) -> list[Node]:
+    """Las cuentas de internet con clave, consultadas. Van aparte de listing() a propósito: nada de lo que HMI decide sola
+    (repartir el trabajo, mirar fotos, el modelo de las aplicaciones) puede terminar mandando datos afuera."""
+    from .team import account_keys
+    have = {d.get("url") for d in _saved()}
+    out, ask = [], []
+    for pid, key in account_keys().items():
+        p = providers.KNOWN.get(pid)
+        if not p or p.get("code_only") or p["url"] in have:
+            continue
+        n = Node(id=pid, url=p["url"], name=p["name"], kind="internet", key=key, source="cuenta", account=pid)
+        hit = _cache.get(n.url)
+        if hit and hit[1].key == key and not refresh and time.time() - hit[0] < (ONLINE_TTL if hit[1].ok else CACHE_TTL):
+            out.append(hit[1])
+            continue
+        ask.append(n)
+        out.append(n)
+    if ask:
+        with ThreadPoolExecutor(min(8, len(ask))) as pool:
+            list(pool.map(lambda x: x[0].run(probe, x[1]), [(contextvars.copy_context(), n) for n in ask]))
+    for n in ask:
+        _remember(n)
+        _cache[n.url] = (time.time(), n)
+    return out
+
+
 def fresh(url: str, age: float = 15) -> Node | None:
     """El servidor preguntándole ahora, si lo que se sabe tiene más de `age` segundos."""
     n = find(url)
@@ -525,7 +564,7 @@ def find(url: str) -> Node | None:
         url = norm_url(url)
     except NodeError:
         return None
-    return next((n for n in listing() if n.url == url), None)
+    return next((n for n in (online() if providers.of(url) else []) + listing() if n.url == url), None)
 
 
 def add(url: str, name: str = "", key: str = "", declared: dict | None = None) -> Node:

@@ -86,7 +86,9 @@ def bad(text: str) -> None:
 
 def model_server() -> tuple[str, str, str, str]:
     """Pide la dirección del servidor de modelos hasta que responda. Devuelve (url, clave, modelo, tipo)."""
-    from . import nodes
+    from . import main_model, nodes
+    if menu(T("¿Qué modelo de IA vas a usar?"), [T("Uno de mi red, que ya está andando"), T("Lo elijo después, en la app (Claude, GPT, Gemini o uno propio)")]) == 1:
+        return main_model.LOCAL_URL, "", main_model.NONE, ""
     print(c(DIM, T("    La HMI no instala servidores de modelos: usa el que ya tengas (llama.cpp, Ollama, "
                    "LM Studio,\n    MLX o una API compatible con OpenAI, en esta máquina, en otra o en la "
                    "nube).")))
@@ -213,8 +215,9 @@ def main() -> int:
 
     title(5, total, T("Resumen"))
     print(T("    Agente principal: {0}", c(BOLD, name)))
+    from .main_model import NONE
     from .nodes import short_model
-    print(T("    Modelos: {0}", url) + (f" · {short_model(model)}" if model else c(GOLD, T(" (sin modelo: configuralo en la app)"))))
+    print(T("    Modelos: {0}", "" if model == NONE else url) + (f" · {short_model(model)}" if model and model != NONE else c(GOLD, T(" (sin modelo: configuralo en la app)"))))
     print(T("    Entrás por: {0}", ', '.join(names) or 'localhost'))
     print(T("    Tu cuenta: {0} (Dueño)", owner))
     if menu(T("¿Lo preparo?"), [T("Sí, preparar"), T("No, salir sin cambios")]) != 0:

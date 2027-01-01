@@ -21,6 +21,7 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 
+from . import providers
 from .config import settings
 from .i18n import T
 
@@ -75,12 +76,7 @@ def _when(until: float) -> str:
 # OpenCode muestra el error pero no la hora en que se renueva el cupo, que viene en la respuesta (retry-after). Ante un
 # rechazo, la HMI hace un pedido mínimo por su cuenta y la lee. Así no hay que conocer las reglas de cada empresa.
 
-SERVICES = {
-    "opencode": "https://opencode.ai/zen/v1", "openrouter": "https://openrouter.ai/api/v1", "deepseek": "https://api.deepseek.com/v1",
-    "openai": "https://api.openai.com/v1", "groq": "https://api.groq.com/openai/v1", "mistral": "https://api.mistral.ai/v1",
-    "xai": "https://api.x.ai/v1", "google": "https://generativelanguage.googleapis.com/v1beta/openai",
-    "anthropic": "https://api.anthropic.com/v1",
-}
+SERVICES = {pid: p["url"] for pid, p in providers.KNOWN.items()}
 BRIEF = 180                             # hasta tantos segundos conviene esperar en vez de cambiar de modelo
 _UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600}
 

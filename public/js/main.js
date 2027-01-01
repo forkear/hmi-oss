@@ -21,6 +21,7 @@ import { Notifier } from "./notify.js";
 import { swipeBack } from "./swipeback.js";
 import { APP_NAME, names, mainName } from "./names.js";
 import { Welcome } from "./welcome.js";
+import { guide } from "./settings.js";
 
 let pulseView = null, pulseLoad = null;        // panel Estado (pulse-dash.js), se carga al abrirlo
 
@@ -1107,7 +1108,7 @@ const handlers = {
   },
   system_config(m) { systemView.setConfig(m.text); },
   model_test(m) { teamView.modelTested(m); },
-  main_model(m) { teamView.mainModelDone(m); },
+  main_model(m) { if (!welcome.onMain(m)) teamView.mainModelDone(m); },
   memory_added(m) { teamView.memoryAdded(m); },
   // Lo que se anotó solo sobre vos: se ve en el momento, y se borra de un toque si entendió mal.
   person_note(m) {
@@ -2262,6 +2263,7 @@ function setupCard(title, text, buttons = [], extra = null) {
   return card;
 }
 const welcome = new Welcome($("welcome"), { send, name: () => mainName(), can, toast, me: () => state.me,
+  net: () => ({ oc: teamView.oc, online: teamView.online }), guide,
   onMe: (u) => { state.me = u; }, more: () => { openPage("servers"); teamView.push({ kind: "localmodel" }); } });
 handlers.started = (m) => welcome.onStarted(m);
 handlers.team_started = (m) => welcome.onTeam(m);
@@ -2277,7 +2279,7 @@ handlers.setup = (m) => {
   const out = [], l = m.local || {}, box = $("setupCards");
   state.noModel = !!m.missing;
   welcome.onSetup(m);
-  const add = [T("Conectar un servidor"), () => { openPage("servers"); teamView.nodeForm = {}; teamView.push({ kind: "serveradd", what: "models" }); }];
+  const add = [T("Conectar uno"), () => { openPage("servers"); teamView.nodeForm = {}; teamView.push({ kind: "serveradd" }); }];
   const get = [T("Elegir el modelo"), () => { openPage("servers"); teamView.push({ kind: "localmodel" }); }];
   teamView._lmState = l; teamView.lmTouch(m.local);
   const going = ["preparando", "bajando", "comprobando", "esperando", "cargando"].includes(l.status);
@@ -2295,7 +2297,7 @@ handlers.setup = (m) => {
   } else if (m.missing && l.status === "fallo") {
     out.push(setupCard(T("No se pudo poner el modelo"), l.message, [get, add]));
   } else if (m.missing) {
-    out.push(setupCard(T("Falta un modelo de IA"), [T("Sin uno no puedo contestar. Conectá el de una máquina con placa de video, o un servicio de internet: el primero que sirva queda puesto solo."),
+    out.push(setupCard(T("Falta un modelo de IA"), [T("Sin uno no puedo contestar. Conectá el de una máquina con placa de video, o uno de internet."),
       l.message, m.why && T`Lo que encontré no alcanza: ${m.why}.`].filter(Boolean).join(" "), [add]));
   }
   if (m.temporary) out.push(setupCard(T("Cambiá tu contraseña"), T("La que usaste se vio en la pantalla de la máquina al instalar."), [[T("Cambiarla"), () => { openPage("users"); teamView.openAccount("password"); }]]));
@@ -2339,16 +2341,17 @@ function teamNotice(m) {
 }
 handlers.team_progress = (m) => teamView.onProgress(m);
 handlers.team_done = (m) => {
+  if (welcome.onDone(m)) return;
   if (!teamView.done(m)) toast(m.ok ? m.message : T`No se pudo: ${m.message}`, m.ok ? 3500 : 6000);
 };
-handlers.opencode = (m) => teamView.setOpenCode(m);
+handlers.opencode = (m) => { teamView.setOpenCode(m); welcome.onNet(); };
 handlers.team_stats = (m) => teamView.setTeamStats(m);
 handlers.usage = (m) => teamView.setUsage(m);
 handlers.model_log = (m) => teamView.setModelLog(m);
 handlers.agent_effort = (m) => teamView.setEffort(m);
 handlers.services = (m) => teamView.setServices(m);
 handlers.team_context = (m) => teamView.setContext(m);
-handlers.nodes = (m) => { if (!(m.error && welcome.busy)) teamView.setNodes(m); welcome.onNodes(m); };     // el error se lee ahí mismo, no dos veces
+handlers.nodes = (m) => { if (!(m.error && welcome.busy)) teamView.setNodes(m); welcome.onNodes(m); welcome.onNet(); };     // el error se lee ahí mismo, no dos veces
 handlers.users = (m) => teamView.setUsers(m);
 handlers.opencode_saved = (m) => { toast(T`OpenCode ahora usa ${m.model}.`); send({ type: "opencode" }); };
 handlers.opencode_test = (m) => teamView.ocTested(m);

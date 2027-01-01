@@ -25,7 +25,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import languages, plain, yamlfile
+from . import languages, plain, providers, yamlfile
 from .i18n import T
 from .config import settings
 from .identity import main_label
@@ -481,7 +481,7 @@ def opencode_config() -> dict:
                                      for mid, m in (p.get("models") or {}).items()]})
     return {"available": opencode_available(), "model": cfg.get("model") or "", "providers": providers,
             "accounts": accounts(),
-            "catalog": [{"id": k, "name": v[0], "hint": v[1]} for k, v in ACCOUNT_PROVIDERS.items()]}
+            "catalog": [{"id": k, "name": v[0], "keys": v[1], "url": providers_url(k)} for k, v in ACCOUNT_PROVIDERS.items()]}
 
 
 _models_cache: tuple[float, list[str]] = (0.0, [])
@@ -526,17 +526,11 @@ def _write_opencode(cfg: dict, raw: str) -> str:
 
 # ---------------------------------------------------------------- cuentas (proveedores en internet)
 # OpenCode trae el catálogo de modelos de cada proveedor: con la clave guardada en su auth.json, aparecen todos.
-ACCOUNT_PROVIDERS = {
-    "openrouter": ("OpenRouter", "openrouter.ai/keys · cientos de modelos con una sola clave"),
-    "deepseek": ("DeepSeek", "platform.deepseek.com"),
-    "anthropic": ("Anthropic (Claude)", "console.anthropic.com"),
-    "openai": ("OpenAI", "platform.openai.com"),
-    "google": ("Google (Gemini)", "aistudio.google.com"),
-    "groq": ("Groq", "console.groq.com"),
-    "mistral": ("Mistral", "console.mistral.ai"),
-    "xai": ("xAI (Grok)", "console.x.ai"),
-    "opencode": ("OpenCode Zen", "opencode.ai/zen · los modelos pagos de OpenCode (los gratis no la necesitan)"),
-}
+ACCOUNT_PROVIDERS = {pid: (p["name"], p["keys"]) for pid, p in providers.KNOWN.items()}
+
+
+def providers_url(pid: str) -> str:
+    return providers.KNOWN[pid]["url"]
 
 
 def opencode_auth_path() -> Path:
@@ -560,6 +554,11 @@ def accounts() -> list[dict]:
     return [{"id": pid, "name": ACCOUNT_PROVIDERS.get(pid, (pid,))[0]} for pid in sorted(_auth())]
 
 
+def account_keys() -> dict[str, str]:
+    """{servicio: clave}. Solo para el servidor: a la pantalla va accounts()."""
+    return {pid: str(d["key"]) for pid, d in _auth().items() if isinstance(d, dict) and d.get("key")}
+
+
 def _write_auth(data: dict) -> None:
     path = opencode_auth_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -580,6 +579,12 @@ async def add_account(pid: str, key: str) -> int:
         raise OpenCodeError(T("proveedor desconocido"))
     if not (8 <= len(key) <= 400) or any(c.isspace() for c in key):
         raise OpenCodeError(T("esa clave no parece válida: pegala completa, sin espacios"))
+    if not providers.KNOWN[pid].get("code_only"):
+        bad = (await asyncio.to_thread(providers.check, pid, key))[0]
+        if bad == "clave":
+            raise OpenCodeError(T("{0} no acepta esa clave: fijate que esté entera y que siga activa", ACCOUNT_PROVIDERS[pid][0]))
+        if bad:
+            raise OpenCodeError(T("no pude hablar con {0}: probá de nuevo en un momento", ACCOUNT_PROVIDERS[pid][0]))
     data = _auth()
     data[pid] = {"type": "api", "key": key}
     await asyncio.to_thread(_write_auth, data)
@@ -599,6 +604,9 @@ async def remove_account(pid: str) -> None:
         default = ""
     if pid != "opencode" and default.startswith(f"{pid}/"):
         raise OpenCodeError(T("su modelo es el predeterminado: elegí otro antes de quitarla"))
+    from . import main_model
+    if pid in providers.KNOWN and main_model.current()["url"] == providers.KNOWN[pid]["url"]:
+        raise OpenCodeError(T("lo usa {0}: primero dale otro modelo", main_label()))
     del data[pid]
     await asyncio.to_thread(_write_auth, data)
     _models_cache = (0.0, [])
@@ -705,6 +713,11 @@ async def code_with(url: str, model: str) -> None:
     if cfg.get("model"):
         return
     from .nodes import norm_url
+    if providers.of(url):
+        mine = providers.closest(f"{providers.of(url)}/{model}", await opencode_models(True))
+        if mine:
+            await set_opencode_model(mine)
+        return
     global _models_cache
     _models_cache = (0.0, [])
     for pid, p in (cfg.get("provider") or {}).items():

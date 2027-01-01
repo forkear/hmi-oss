@@ -8,7 +8,7 @@ import logging
 import httpx
 
 from .i18n import T
-from . import i18n, system, usage
+from . import i18n, providers, system, usage
 
 log = logging.getLogger("hmi.llm")
 
@@ -28,10 +28,10 @@ async def complete(messages: list[dict], max_tokens: int = 500, temperature: flo
             "chat_template_kwargs": {"enable_thinking": False}}       # respuesta directa, sin razonamiento largo
     async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=read_timeout, write=20, pool=5)) as c:
         try:
-            r = await c.post(f"{m['url']}/chat/completions", json=body, headers=headers)
+            r = await c.post(f"{m['url']}/chat/completions", json=providers.ask(m["url"], body), headers=headers)
             if r.status_code == 400:                                  # servidores que no aceptan chat_template_kwargs
                 body.pop("chat_template_kwargs")
-                r = await c.post(f"{m['url']}/chat/completions", json=body, headers=headers)
+                r = await c.post(f"{m['url']}/chat/completions", json=providers.ask(m["url"], body), headers=headers)
         except httpx.HTTPError as e:
             raise LLMError(T("el modelo principal no responde")) from e
     if r.status_code != 200:

@@ -458,7 +458,7 @@ export class TeamView {
     this._soft();
   }
   setRequests(items) { this.requests = (items || []).filter((r) => r.status === "pending"); this._soft(); }
-  setOpenCode(m) { this.oc = m; this.accBusy = false; if (["settings", "model"].includes(this.screen.kind)) this._soft(); }
+  setOpenCode(m) { this.oc = m; this.accBusy = false; if (["settings", "model", "server", "serveradd"].includes(this.screen.kind)) this._soft(); }
   setContext(m) {
     if (m.error) { this.d.toast?.(T`No se pudo: ${m.error}`); this.ctxDraft.clear(); }
     else { this.ctx = m; this.ctxDraft.clear(); if (m.message) this.d.toast?.(m.message); }
@@ -491,6 +491,7 @@ export class TeamView {
     if (m.error) { this.d.toast?.(T`No se pudo: ${m.error}`); }
     else {
       this.nodes = m.nodes || [];
+      this.online = m.online || [];                  // los servicios de internet con clave (nodes.online)
       this.nodesCap = m.capacity || this.nodesCap;
       this.vision = m.vision || this.vision;
       this.mainNow = m.main || this.mainNow;
@@ -585,7 +586,16 @@ export class TeamView {
     if (!m.ok && m.action === "team_assign") this.sentTask = null;      // no salió: sigue sin asignar
     this.roleBusy = false;
     this.roleAsk = null;
-    if (m.action === "opencode_account_add") this.accBusy = false;
+    if (m.action === "opencode_account_add") {
+      this.accBusy = false;
+      this.netError = m.ok ? "" : m.message;
+      const at = this.screen;
+      if (at.kind === "serveradd" && at.what === "net") {        // conectado: a elegir el modelo
+        if (m.ok) { this.stack.pop(); this.push({ kind: "server", id: `net:${at.pid}` }); this.netKey = ""; }
+        else { this.render(); return true; }                     // el motivo se lee ahí mismo
+      }
+    }
+    if (m.action === "opencode_account_remove" && m.ok && this.screen.kind === "server" && this.screen.id.startsWith("net:")) this.stack.pop();
     if (m.ok) {
       const s = this.screen;
       if (m.action === "team_assign") {              // ya asignada: su borrador se va, aunque se esté mirando otra pantalla

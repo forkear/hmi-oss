@@ -152,6 +152,7 @@ export function installConfig(TeamView, k) {
         can("bases") && !c.error ? grp("", tap("base", T("Bases de datos"), T("Lo que guardan tus aplicaciones: sus tablas y sus datos"), () => this.push({ kind: "bases", id: c.id }))) : null,
         can("casa_connect") ? this.casaLink(c) : null] };
     }
+    if (s.id.startsWith("net:")) return this.vService(s);
     const n = this.nodes?.find((x) => `node:${x.url}` === s.id);
     if (!n) return { title: T("Servidor"), body: this.nodes ? this.empty(T("Ese servidor ya no está.")) : skeleton("rows", 3) };
     return { title: n.name, sub: `${n.kind_label} · ${n.ok ? T("Responde") : T("No responde")}`, body: this._server(n) };
@@ -159,10 +160,12 @@ export function installConfig(TeamView, k) {
 
   P.vServerAdd = function (s) {
     const back = () => { s.what = ""; this.render(); };
+    if (s.what === "net") return { title: T("Modelo de internet"), body: [this._netForm(s, back)] };
     if (s.what === "models") return { title: T("Servidor de modelos"), body: [this._serverForm(back)] };
     const c = this._casa;
     return { title: T("Agregar un servidor"), body: [h("p.tv-hint", T("¿Para qué es?")), grp("",
       can("node_add") ? tap("chip", T("Para modelos"), T("Una computadora con llama.cpp, Ollama, LM Studio o similar"), () => { s.what = "models"; this.nodeForm = {}; this.render(); }) : null,
+      can("opencode_account_add") ? tap("net", T("Un modelo de internet"), T("Claude, GPT, Gemini y otros, con tu clave"), () => { s.what = "net"; this.netError = ""; this.render(); }) : null,
       can("casa_connect") ? tap("casa", T("Para aplicaciones (Infra)"), c?.connected ? T("Sumar otra máquina donde queden andando") : T("Donde quedan andando las que usás todos los días"), () => this.push({ kind: "inuseset" })) : null)] };
   };
 

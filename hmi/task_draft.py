@@ -15,7 +15,7 @@ import re
 import httpx
 
 from .i18n import T
-from . import i18n, system
+from . import i18n, providers, system
 
 log = logging.getLogger("hmi.task_draft")
 
@@ -136,10 +136,10 @@ async def _complete(prompt: str) -> str:
             "chat_template_kwargs": {"enable_thinking": False}}       # respuesta directa, sin razonamiento largo
     async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=90, write=20, pool=5)) as c:
         try:
-            r = await c.post(f"{m['url']}/chat/completions", json=body, headers=headers)
+            r = await c.post(f"{m['url']}/chat/completions", json=providers.ask(m["url"], body), headers=headers)
             if r.status_code == 400:                                  # servidores que no aceptan chat_template_kwargs
                 body.pop("chat_template_kwargs")
-                r = await c.post(f"{m['url']}/chat/completions", json=body, headers=headers)
+                r = await c.post(f"{m['url']}/chat/completions", json=providers.ask(m["url"], body), headers=headers)
         except httpx.HTTPError as e:
             raise DraftError(T("el modelo principal no responde")) from e
     if r.status_code != 200:

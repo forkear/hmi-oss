@@ -14,7 +14,7 @@ import struct
 import time
 import zlib
 
-from . import nodes, voice_services as vs
+from . import nodes, providers, voice_services as vs
 from .config import settings
 from .i18n import T
 from .vision import Vision, VisionError
@@ -45,6 +45,10 @@ def automatic() -> dict | None:
             return {**env, "name": node.name if node else ""}
     seeing = nodes.vision_models()
     main = system.models().get("main") or {}
+    if main and providers.of(main["url"]):                # ya le habla a un servicio de internet porque una persona lo eligió
+        node = nodes.find(main["url"])
+        if node is not None and node.ok and main["model"] in node.vision:
+            return _of(node, main["model"])
     for node, model in seeing:
         if main and nodes.norm_url(main["url"]) == node.url and nodes.same_model(model, main["model"]):
             return _of(node, model)

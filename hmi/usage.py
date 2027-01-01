@@ -105,8 +105,11 @@ def _put(con, *, id: str, at: int, kind: str, model: str, agent: str = "", task:
 
 def model_key(url: str, model: str) -> str:
     """«proveedor/modelo» como lo llama OpenCode, para que el mismo modelo sume junto lo use quien lo use."""
+    from . import providers
     from .nodes import NodeError, norm_url
     from .team import provider_urls
+    if providers.of(url):
+        return f"{providers.of(url)}/{model}"
     name = (model or "?").rsplit("/", 1)[-1]
     try:
         want = norm_url(url)

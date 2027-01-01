@@ -11,9 +11,13 @@ IDS=(--build-arg HMI_UID="$(id -u)" --build-arg HMI_GID="$(id -g)")
 
 if [ "$QUE" != trabajo ]; then
   elegir_hermes
-  if ! docker image inspect "hmi-hermes:$HERMES_REF" >/dev/null 2>&1; then
+  # hmi.hermes dice cómo se armó: si eso cambió, se vuelve a armar la misma versión (una vez, y baja unas cosas de internet)
+  ARMADO="$(sed -n 's/^LABEL .*hmi\.hermes=\([0-9]*\).*/\1/p' deploy/Dockerfile 2>/dev/null || true)"
+  TENGO="$(docker image inspect --format 'v{{index .Config.Labels "hmi.hermes"}}' "hmi-hermes:$HERMES_REF" 2>/dev/null || true)"
+  if [ "$TENGO" != "v$ARMADO" ]; then
     docker build -q -f deploy/Dockerfile --target hermes -t "hmi-hermes:$HERMES_REF" "${IDS[@]}" \
-      --build-arg HERMES_REF="$HERMES_REF" --build-arg HERMES_COMMIT="$HERMES_COMMIT" . >/dev/null
+      --build-arg HERMES_REF="$HERMES_REF" --build-arg HERMES_COMMIT="$HERMES_COMMIT" . >/dev/null \
+      || { [ -n "$TENGO" ] && echo "$(L "No pude volver a armar Hermes: sigue el que ya andaba" "I couldn't rebuild Hermes: the one that already worked stays")" >&2; }
   fi
   docker build -q -f deploy/Dockerfile -t "hmi:$TAG" "${IDS[@]}" --build-arg HERMES_IMAGE="hmi-hermes:$HERMES_REF" . >/dev/null
   [ -n "${HMI_TAG:-}" ] || docker tag "hmi:$TAG" hmi:latest

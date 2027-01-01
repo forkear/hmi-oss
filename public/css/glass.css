@@ -164,8 +164,8 @@ html:not([data-bg="nada"]) .stage__grid { display: none; }      /* el piso ya es
 .welcome__text { margin: 0 0 22px; color: var(--muted); font-size: 16px; line-height: 1.5; }
 .welcome__field { display: block; margin-bottom: 18px; }
 .welcome__field span { display: block; margin-bottom: 7px; color: var(--text); font-size: 15px; font-weight: 600; }
-.welcome__field input { width: 100%; height: 52px; padding: 0 16px; border: 1px solid var(--edge-hi); border-radius: 10px; outline: 0; background: var(--g-solid); color: var(--text); font-size: 17px; }
-.welcome__field input:focus { border-color: var(--cyan); }
+.welcome__field input, .welcome__field select { width: 100%; height: 52px; padding: 0 16px; border: 1px solid var(--edge-hi); border-radius: 10px; outline: 0; background: var(--g-solid); color: var(--text); font-size: 17px; }
+.welcome__field input:focus, .welcome__field select:focus { border-color: var(--cyan); }
 .welcome__field small { display: block; margin-top: 7px; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
 .welcome__error { margin: 0 0 10px; color: var(--mag-2); font-size: 14.5px; line-height: 1.45; }
 .welcome__error:empty { display: none; }

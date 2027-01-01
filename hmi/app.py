@@ -815,6 +815,10 @@ async def set_main_model(client: Client, url: str, model: str) -> None:
             log.exception("modelo del agente principal")
             await client.send({"type": "main_model", "ok": False, "message": T("falló de forma inesperada")})
             return
+    try:
+        await team.code_with(m["url"], m["model"])                     # si todavía no había uno para programar
+    except (team.OpenCodeError, OSError, ValueError) as e:
+        log.warning("modelo para programar: %s", e)
     await client.send({"type": "main_model", "ok": True, "message": T("Listo: {0} piensa con {1}.", identity.main_label(), nodes_short(m["model"]))})
     await nodes_action(client, "nodes", {})
     await tell_setup()
@@ -1286,7 +1290,10 @@ async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> 
     from . import nodes
     url = str(msg.get("url") or "")[:300]
     try:
-        if kind == "node_add":
+        if kind == "node_add" and providers.of(url):                   # escribió la dirección de un servicio conocido: es una cuenta
+            await team.add_account(providers.of(url), str(msg.get("key") or "")[:400])
+            note = T("Listo: {0} quedó conectado.", providers.KNOWN[providers.of(url)]["name"])
+        elif kind == "node_add":
             n = await asyncio.to_thread(nodes.add, url, str(msg.get("name") or "")[:60], str(msg.get("key") or "")[:300],
                                         msg.get("declared") if isinstance(msg.get("declared"), dict) else None)
             note = T("Listo: {0} ({1}) con {2} {3}.", n.name, nodes.KINDS.get(n.kind, n.kind), len(n.models), T("modelo") if len(n.models) == 1 else T("modelos"))
@@ -1326,8 +1333,9 @@ async def nodes_action(client: Client, kind: str, msg: dict, note: str = "") -> 
             asyncio.create_task(adopt_model(again=True))
         cap = {**await asyncio.to_thread(nodes.capacity), "plan": await asyncio.to_thread(nodes.spread)}
         main = await asyncio.to_thread(main_model.current)
-        listed = [{**n.public(), "unfit": {m: {"main": main_model.unfit(n, m), "code": nodes.cannot_code(n, m)} for m in n.models}} for n in items]
-        await client.send({"type": "nodes", "nodes": listed, "capacity": cap, "message": note, "main": main,
+        online = await asyncio.to_thread(nodes.online, bool(msg.get("refresh")))
+        listed, online = ([{**n.public(), "unfit": {m: {"main": main_model.unfit(n, m), "code": nodes.cannot_code(n, m)} for m in n.models}} for n in x] for x in (items, online))
+        await client.send({"type": "nodes", "nodes": listed, "online": online, "capacity": cap, "message": note, "main": main,
                            "tests": await asyncio.to_thread(bench.results), "vision": await asyncio.to_thread(eyes.public)})
         if kind == "node_eyes":
             await send_team(client)
@@ -1977,12 +1985,12 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
             message = T("Servidor quitado.")
         elif kind == "opencode_account_add":
             n = await team.add_account(s("provider", 40), s("key", 400))
-            message = (f"Cuenta guardada: {n} {'modelo' if n == 1 else 'modelos'} disponibles." if n
+            message = (T("Listo: {0} quedó conectado.", team.ACCOUNT_PROVIDERS[s("provider", 40)][0]) if n
                        else T("Cuenta guardada, pero OpenCode todavía no ve sus modelos: revisá la clave o tocá "
                               "«Actualizar»."))
         elif kind == "opencode_account_remove":
             await team.remove_account(s("provider", 40))
-            message = "Cuenta quitada."
+            message = T("Cuenta quitada.")
         elif kind == "agent_coder":
             from . import coders
             name = team_actions.check_name(s("agent", 40))
@@ -1999,6 +2007,8 @@ async def opencode_servers(client: Client, kind: str, msg: dict) -> None:
         await client.send({"type": "team_done", "action": kind, "ok": False, "message": str(e)})
         return
     await client.send({"type": "team_done", "action": kind, "ok": True, "message": message})
+    if kind in ("opencode_account_add", "opencode_account_remove"):
+        await nodes_action(client, "nodes", {})
     await send_opencode(client, refresh=kind not in ("agent_opencode", "agent_coder", "opencode_account_add"))
     await hub.broadcast(await asyncio.to_thread(team.message))
 

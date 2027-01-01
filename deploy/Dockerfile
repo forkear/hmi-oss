@@ -37,6 +37,12 @@ RUN test -n "$HERMES_REF" && test -n "$HERMES_COMMIT" \
     done \
  && find /opt/hermes/seed -mindepth 1 -maxdepth 1 ! -name installs -exec rm -rf {} + \
  && rm -rf /opt/hermes/install-home /opt/hermes/hermes-agent/tests /opt/hermes/hermes-agent/.git
+# Para usar Claude con su formato propio (guarda en caché lo repetido: sale más barato) Hermes necesita una biblioteca que
+# instala en la primera charla, y acá no podría. «pm gc» borra el entorno de antes, que queda repetido.
+RUN mkdir /tmp/h && ln -s /opt/hermes/seed/installs /tmp/h/installs && cd /opt/hermes/hermes-agent \
+ && export HOME=/tmp/h HERMES_HOME=/tmp/h PATH="/opt/hermes/hermes-agent/.hermes/bin:$PATH" \
+ && printf 'from pm import ensure_import\nensure_import("anthropic")\n' > hmi_extra.py && hermes --run-module hmi_extra \
+ && echo 'import anthropic' > hmi_extra.py && hermes --run-module hmi_extra && rm hmi_extra.py && hermes pm gc && rm -rf /tmp/h
 # Lo que la HMI no usa (~1,1 GB): las interfaces gráficas de Hermes y sus paquetes de JavaScript, y su ffmpeg,
 # que se reemplaza por el del sistema. pnpm queda: Hermes avisa que la instalación está rota si falta.
 RUN cd /opt/hermes/hermes-agent && rm -rf node_modules web/node_modules ui-tui/node_modules apps website contributors tests-js evals \
@@ -46,7 +52,8 @@ RUN cd /opt/hermes/hermes-agent && rm -rf node_modules web/node_modules ui-tui/n
  && chmod -R a+rX /opt/hermes
 
 FROM base AS hermes
-LABEL hmi.image=1
+# hmi.hermes: cómo se armó. Si cambia, deploy/construir.sh la vuelve a armar aunque la versión de Hermes sea la misma
+LABEL hmi.image=1 hmi.hermes=2
 COPY --from=hermes-build --chown=$HMI_UID:$HMI_GID /opt/hermes /opt/hermes
 # Su entorno de dependencias queda en la imagen (/opt/hermes/seed/installs); entry.sh lo enlaza en HERMES_HOME.
 RUN ln -sf /opt/hermes/hermes-agent/.hermes/bin/hermes /usr/local/bin/hermes \

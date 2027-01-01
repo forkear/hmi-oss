@@ -32,6 +32,7 @@ from pathlib import Path
 
 import httpx
 
+from . import providers
 from .config import settings
 from .i18n import T
 
@@ -239,7 +240,7 @@ async def _chat(slug: str, net: bool, data: bytes):
         await c.aclose()
 
     async def ask():
-        return await c.send(c.build_request("POST", f"{m['url']}/chat/completions", json=body, headers=headers), stream=True)
+        return await c.send(c.build_request("POST", f"{m['url']}/chat/completions", json=providers.ask(m["url"], body), headers=headers), stream=True)
     try:
         r = await ask()
         if r.status_code == 400:                                      # servidores que no aceptan chat_template_kwargs

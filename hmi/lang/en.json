@@ -55,6 +55,9 @@
  "      Revisá que esté prendido y que escuche en la red (no solo en 127.0.0.1).": "      Check that it's on and listening on the network (not only on 127.0.0.1).",
  "¿Qué hacemos?": "What now?",
  "Probar otra dirección": "Try another address",
+ "¿Qué modelo de IA vas a usar?": "Which AI model will you use?",
+ "Uno de mi red, que ya está andando": "One on my network, already running",
+ "Lo elijo después, en la app (Claude, GPT, Gemini o uno propio)": "I'll choose it later, in the app (Claude, GPT, Gemini or my own)",
  "Seguir igual (lo configuro después en la app)": "Go on anyway (I'll set it up later in the app)",
  " · {0}K por sesión": " · {0}K per session",
  "¿Con qué modelo trabaja el agente principal?": "Which model does the main agent work with?",
@@ -1392,5 +1395,10 @@
  "seguridad informática": "computer security",
  "Le interesa: {0}": "Interested in: {0}",
  "ya hay alguien que se llama {0}: poné otro nombre": "someone is already called {0}: pick another name",
- "se tocó «{0}» {1} veces y la pantalla no cambió": "“{0}” was pressed {1} times and the screen didn't change"
+ "se tocó «{0}» {1} veces y la pantalla no cambió": "“{0}” was pressed {1} times and the screen didn't change",
+ "Cuenta quitada.": "Account removed.",
+ "Listo: {0} quedó conectado.": "Done: {0} is connected.",
+ "{0} no acepta esa clave: fijate que esté entera y que siga activa": "{0} doesn't accept that key: check that it's complete and still active",
+ "no pude hablar con {0}: probá de nuevo en un momento": "I couldn't reach {0}: try again in a moment",
+ "lo usa {0}: primero dale otro modelo": "{0} uses it: give it another model first"
 }

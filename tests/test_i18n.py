@@ -76,8 +76,7 @@ def test_las_etiquetas_que_manda_el_servidor_estan_traducidas(lang):
     labels = [*users.ROLES.values(), *effort.LABELS.values(), *usage.KINDS.values(), *voices.LANGS.values(), *voices.QUALITY.values(),
               *voices.SPEAKER_NAMES.values(), *(x for g in guides.DOCS for x in g[1:3]),
               *pulse.EVENT_KINDS.values(),
-              *(r[k] for r in team_actions.ROLES.values() for k in ("label", "description") if r[k]),
-              *(h for _, h in team.ACCOUNT_PROVIDERS.values() if " " in h)]
+              *(r[k] for r in team_actions.ROLES.values() for k in ("label", "description") if r[k])]
     d = js_dict(lang)
     assert [x for x in labels if x not in d] == []
 

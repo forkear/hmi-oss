@@ -5,7 +5,7 @@
    Todas usan las mismas piezas: grupo (grp), renglón (line) y etiqueta (chip), las de Sistema.
    ============================================================ */
 
-import { T, LOCALE } from "./i18n.js";
+import { T, LANG, LOCALE } from "./i18n.js";
 import { unlockAudio } from "./audio.js";
 import { can } from "./perms.js";
 import { skeleton } from "./skeleton.js";
@@ -15,6 +15,8 @@ const base = (m) => String(m || "").split("/").pop();
 const short = (m) => base(m).replace(/(-0000\d-of-0000\d)?\.gguf$/i, "");
 const same = (a, b) => base(a) === base(b);
 const host = (u) => (u || "").replace(/^https?:\/\//, "").replace(/\/v1\/?$/, "");
+/** La guía de la página web para conseguir la clave de cada servicio. */
+export const guide = (pid) => `https://hmi.forkear.com/${LANG === "es" ? "es/instalar/modelos-de-internet" : "en/install/online-models"}/#${pid}`;
 const ICON = {
   chat: '<path d="M4 5h16v11H9l-5 4z"/>',
   chip: '<rect x="6" y="6" width="12" height="12" rx="1.5"/><path d="M9 2.5V6M15 2.5V6M9 18v3.5M15 18v3.5M2.5 9H6M2.5 15H6M18 9h3.5M18 15h3.5"/>',
@@ -123,7 +125,7 @@ export function installSettings(TeamView, k) {
     this._askNodes();
     if (!this.nodes) return [grp(T("Con qué piensa"), skeleton("rows", 3))];
     const now = this.mainNow || {}, st = this.mainSt ??= {}, id = (u, m) => `${u}|${base(m)}`;
-    const opts = this.nodes.filter((n) => n.ok).flatMap((n) => n.models.filter((m) => n.info?.[m]?.chat !== false).map((m) => ({ v: id(n.url, m), n, m, why: n.unfit?.[m]?.main })));
+    const opts = [...this.nodes, ...(this.online || [])].filter((n) => n.ok).flatMap((n) => n.models.filter((m) => n.info?.[m]?.chat !== false).map((m) => ({ v: id(n.url, m), n, m, why: n.unfit?.[m]?.main })));
     const cur = id(now.url, now.model), known = opts.some((o) => o.v === cur), chosen = st.value ?? cur;
     const o = opts.find((x) => x.v === chosen);
     const sel = h("select.tv-input", { "aria-label": T("Con qué piensa"), disabled: !!st.busy || !can("main_model"), on: { change: (e) => { this.mainSt = { value: e.target.value }; e.target.blur(); this.render(); } } },
@@ -165,6 +167,7 @@ export function installSettings(TeamView, k) {
   // ============================================================ modelos
   /** Cómo llama OpenCode a ese modelo («proveedor/modelo»), o "" si todavía no lo tiene. */
   P._ocId = function (n, m) {
+    if (n.account) return (this.oc?.models || []).includes(`${n.account}/${m}`) ? `${n.account}/${m}` : "";
     const p = (this.oc?.providers || []).find((x) => host(x.url) === host(n.url));
     return p?.models.find((x) => same(x.id, m))?.id || "";       // la instalación guarda la ruta entera del archivo
   };
@@ -318,36 +321,76 @@ export function installSettings(TeamView, k) {
       } } }, this.nodesBusy ? T("Probando…") : T("Agregar")), h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: back } }, T("Cancelar")))));
   };
 
+  P._netNode = function (pid) { return (this.online || []).find((n) => n.account === pid); };
+  P._anyNode = function (url) { return [...(this.nodes || []), ...(this.online || [])].find((n) => n.url === url); };
+
+  /** Conectar un servicio de internet: se elige de la lista y se pega la clave. HMI ya sabe lo demás. */
+  P._netForm = function (s, back) {
+    if (!this.oc) { if (!s.asked) { s.asked = true; this.d.send({ type: "opencode" }); } return skeleton("rows", 3); }
+    const have = new Set((this.oc.accounts || []).map((a) => a.id)), list = (this.oc.catalog || []).filter((c) => !have.has(c.id));
+    if (!list.length) return this.empty(T("Ya están todos conectados."));
+    if (!list.some((c) => c.id === s.pid)) s.pid = list[0].id;
+    const c = list.find((x) => x.id === s.pid), name = c.name.replace(/ \(.*/, "");
+    const key = h("input.tv-input", { "data-keep": "net-key", type: "password", autocomplete: "off", spellcheck: "false", value: this.netKey || "", placeholder: T("Pegala entera"), maxLength: 400, on: { input: (e) => { this.netKey = e.target.value; } } });
+    return grp("", h("form.cfg-pad", { on: { submit: (e) => {
+      e.preventDefault();
+      if (this.accBusy) return;
+      const v = key.value.trim();
+      if (v.length < 8) { this.d.toast(T("Pegá la clave completa.")); key.focus(); return; }
+      this.netKey = v; this.netError = ""; this.accBusy = true; key.blur();
+      this.d.send({ type: "opencode_account_add", provider: c.id, key: v });
+      this.render();
+    } } },
+    field(T("¿De quién?"), h("select.tv-input", { disabled: !!this.accBusy, on: { change: (e) => { s.pid = e.target.value; this.netKey = this.netError = ""; e.target.blur(); this.render(); } } }, list.map((x) => h("option", { value: x.id, selected: x.id === c.id }, x.name)))),
+    field(T("Clave (API key)"), key),
+    h("p.sy-row__s", T`La clave se crea en la página de ${name}. `, h("a", { href: guide(c.id), target: "_blank", rel: "noopener noreferrer" }, T("Cómo conseguirla, paso a paso"))),
+    bad(this.netError && T`No se pudo: ${this.netError}.`),
+    h("p.sy-row__s", T`Lo que lean estos modelos sale de tu casa hacia ${name}, y se paga por lo que se use. Queda conectado, pero nadie lo usa hasta que lo elijas.`),
+    h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "submit", disabled: !!this.accBusy }, this.accBusy ? T("Probando la clave…") : T("Conectar")),
+      h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: back } }, T("Cancelar")))));
+  };
+
+  /** Un servicio de internet conectado: qué modelo, quién lo usa, cuánto se gastó y quitarlo. */
+  P.vService = function (s) {
+    this._askNodes();
+    if (!this._svcAsked) { this._svcAsked = true; this.d.send({ type: "services" }); }
+    const pid = s.id.slice(4), a = this.oc?.accounts?.find((x) => x.id === pid), n = this._netNode(pid), name = a?.name || n?.name || pid, svc = (this.services || []).find((x) => x.id === pid);
+    if (!this.oc || !this.nodes || !this.online) return { title: name, body: skeleton("rows", 3) };
+    if (!a) return { title: name, body: this.empty(T("Ese servicio ya no está conectado.")) };
+    const body = [];
+    if (n?.ok && n.models.length) {
+      const used = [...n.models].find((m) => this._users(n, m).length);
+      if (!n.models.includes(s.model)) s.model = used || n.models[0];
+      const label = (m) => n.info?.[m]?.label || m, i = n.info?.[s.model] || {};
+      body.push(grp(T("Modelo"), h("div.cfg-pad",
+        h("select.tv-input", { "aria-label": T("Modelo"), on: { change: (e) => { s.model = e.target.value; this.mainAsk = false; this.mainSt = {}; e.target.blur(); this.render(); } } },
+          n.models.map((m) => { const who = this._users(n, m); return h("option", { value: m, selected: m === s.model }, label(m) + (who.length ? ` · ${who.join(", ")}` : "")); })),
+        h("div.cfg-chips", i.vision ? chip(T("Imágenes")) : null, i.tools ? chip(T("Herramientas")) : null, i.context ? chip(T`${i.context >= 1e6 ? `${n1(i.context / 1e6)}M` : `${n1(i.context / 1000, 0)}K`} de contexto`) : null))), this._modelUsers(n, s.model));
+    } else if (n) {
+      body.push(grp("", h("div.cfg-pad", bad(n.why === "clave" ? T("Ya no acepta la clave: puede estar vencida o borrada. Quitalo y conectalo de nuevo con otra.") : T("No contesta en este momento.")),
+        h("div.sy-acts", h("button.sys-btn", { type: "button", disabled: !!this.nodesBusy, on: { click: () => { this.nodesBusy = true; this.d.send({ type: "nodes", refresh: true }); this.render(); } } }, this.nodesBusy ? T("Probando…") : T("Volver a probar"))))));
+    }
+    const main = n && this._isMain(n);
+    body.push(svc ? grp(T("Gasto"), line("chip", T("Lo que gastó HMI"), main ? T`El tope vale para los agentes, no para las charlas con ${mainName()}. Poné uno también en la página del servicio.` : T("También podés poner un tope en la página del servicio."), null, this._service(svc))) : null,
+      h("p.tv-hint", T("Lo que lean estos modelos sale de tu casa."), " ", h("a", { href: guide(pid), target: "_blank", rel: "noopener noreferrer" }, T("Claves, precios y topes"))),
+      can("opencode_account_remove") ? main ? h("p.tv-hint", T`Lo usa ${mainName()}: para quitarlo, primero dale otro modelo.`) : h("button.sys-btn.sys-btn--danger.cfg-wide", { type: "button", on: { click: () => {
+        if (this.netSure !== pid) { this.netSure = pid; this.render(); return; }
+        this.netSure = ""; this.d.send({ type: "opencode_account_remove", provider: pid });
+      } } }, this.netSure === pid ? T("¿Quitar? Tocá de nuevo") : T("Quitar este servicio")) : null);
+    return { title: name, sub: !n ? T("Para programar") : n.ok ? T("Conectado") : T("No responde"), body };
+  };
+
   /** Modelos de internet: los gratis de OpenCode y las cuentas con clave. */
   P._internet = function (m) {
     const count = (pid) => (m.models || []).filter((id) => id.startsWith(`${pid}/`)).length;
     const free = (m.models || []).filter((id) => id.startsWith("opencode/"));
     const have = new Set((m.accounts || []).map((a) => a.id)), left = (m.catalog || []).filter((c) => !have.has(c.id));
-    const st = this.accDraft ??= {};
     if (!this._svcAsked) { this._svcAsked = true; this.d.send({ type: "services" }); }
     const svc = new Map((this.services || []).map((s) => [s.id, s]));
-    if (!left.some((c) => c.id === st.provider)) st.provider = left[0]?.id || "";
     const rows = [line("chip", T("Gratis de OpenCode"), free.length ? T`${free.length} modelos, sin cuenta: ${free.map((id) => id.slice(9)).join(", ")}` : T("No aparecen: hace falta salir a internet"), null, this._service(svc.get("opencode-free")))];
     for (const s of svc.values()) if (s.id !== "opencode-free" && !have.has(s.id)) rows.push(line("chip", s.name, T("Servidor cargado por su dirección"), null, this._service(s)));
-    for (const a of m.accounts || []) rows.push(line("chip", a.name, T`${count(a.id)} modelos`, can("opencode_account_remove") ? h("button.sys-btn.sys-btn--danger", { type: "button", on: { click: () => {
-      if (st.sure !== a.id) { st.sure = a.id; this.render(); return; }
-      st.sure = ""; this.d.send({ type: "opencode_account_remove", provider: a.id });
-    } } }, st.sure === a.id ? T("¿Seguro?") : T("Quitar")) : null, this._service(svc.get(a.id))));
-    if (left.length && can("opencode_account_add")) {
-      if (!st.open) rows.push(tap("note", T("Agregar una cuenta"), T("OpenRouter, DeepSeek, Anthropic, OpenAI…"), () => { st.open = true; this.render(); }));
-      else {
-        const key = h("input.tv-input", { "data-keep": "account-key", type: "password", autocomplete: "off", spellcheck: "false", placeholder: T("Pegá la clave (API key)"), maxLength: 400 });
-        rows.push(h("div.cfg-pad", h("select.tv-input", { "aria-label": T("Proveedor"), on: { change: (e) => { st.provider = e.target.value; e.target.blur(); this.render(); } } }, left.map((c) => h("option", { value: c.id, selected: c.id === st.provider }, c.name))),
-          h("p.sy-row__s", left.find((c) => c.id === st.provider)?.hint || ""), key, h("p.sy-row__s", T("La clave queda en el servidor y no se vuelve a mostrar.")),
-          h("div.sy-acts", h("button.sys-btn.sys-btn--go", { type: "button", disabled: !!this.accBusy, on: { click: () => {
-            const v = key.value.trim();
-            if (v.length < 8) { this.d.toast(T("Pegá la clave completa.")); key.focus(); return; }
-            this.accBusy = true; st.open = false; key.value = "";
-            this.d.send({ type: "opencode_account_add", provider: st.provider, key: v });
-            this.render();
-          } } }, this.accBusy ? T("Guardando…") : T("Guardar")), h("button.sys-btn.sys-btn--ghost", { type: "button", on: { click: () => { st.open = false; this.render(); } } }, T("Cancelar")))));
-      }
-    }
+    for (const a of m.accounts || []) rows.push(tap("chip", a.name, T`${this._netNode(a.id)?.models.length || count(a.id)} modelos`, () => this.push({ kind: "server", id: `net:${a.id}` })));
+    if (left.length && can("opencode_account_add")) rows.push(tap("note", T("Conectar otro"), left.slice(0, 4).map((c) => c.name.replace(/ \(.*/, "")).join(", ") + "…", () => { this.netError = ""; this.push({ kind: "serveradd", what: "net" }); }));
     return [grp(T("De internet"), rows), h("p.tv-hint", T("Con estos, el código de la tarea sale de tu red. Se eligen en «Para programar» o en los ajustes de cada agente."))];
   };
 
@@ -395,7 +438,7 @@ export function installSettings(TeamView, k) {
 
   P.vModel = function (s) {
     this._askNodes();
-    const at = s.id.indexOf("|"), url = s.id.slice(0, at), m = s.id.slice(at + 1), n = this.nodes?.find((x) => x.url === url);
+    const at = s.id.indexOf("|"), url = s.id.slice(0, at), m = s.id.slice(at + 1), n = this._anyNode(url);
     if (!this.nodes) return { title: short(m), body: [skeleton("rows", 3)] };
     if (!n?.ok || !n.models.includes(m)) return { title: short(m), body: [this.empty(T("Su servidor no responde o ya no tiene este modelo."))] };
     const i = n.info?.[m] || {}, t = this._test(n, m), run = this.testing?.get(`${n.url}|${base(m)}`), busy = !!run?.step;
@@ -437,7 +480,7 @@ export function installSettings(TeamView, k) {
       : can("vision_save") ? go(this.eyesSt?.busy ? T("Probando…") : T("Usar"), () => { this.eyesSt = { value: `${n.url}|${m}`, busy: "vision_save" }; this.d.send({ type: "vision_save", url: n.url, model: m }); this.render(); }, !!this.eyesSt?.busy) : null, bad(this.eyesSt?.error)));
     if (this.subagents.length) {
       const allowed = can("agent_opencode") && id && !why.code;
-      rows.push(line("chip", T("Programar"), why.code ? T`No alcanza: ${why.code}` : T("Tocá los agentes que trabajan con este modelo. Vale desde su próxima tarea."), null,
+      rows.push(line("chip", T("Programar"), why.code ? T`No alcanza: ${why.code}` : n.account && !id ? T("OpenCode, el programa con el que trabajan los agentes, todavía no lo conoce: para programar, elegí otro de la lista.") : T("Tocá los agentes que trabajan con este modelo. Vale desde su próxima tarea."), null,
         h("div.tv-crew", this.subagents.map((p) => {
           const uses = !!id && this._programs(p) === id;
           return h("button.tv-fchip", { type: "button", "aria-pressed": String(uses), disabled: !allowed && !uses, on: { click: () => {
@@ -536,7 +579,7 @@ export function installSettings(TeamView, k) {
     const v = this.vision;
     if (!v || !this.nodes) return null;
     const st = this.eyesSt ??= {}, busy = !!st.busy, id = (x) => (x ? `${x.url}|${base(x.model)}` : "");
-    const opts = this.nodes.filter((n) => n.ok).flatMap((n) => (n.vision || []).map((m) => ({ v: `${n.url}|${base(m)}`, url: n.url, m, label: `${short(m)} · ${n.name}` })));
+    const opts = [...this.nodes, ...(this.online || [])].filter((n) => n.ok).flatMap((n) => (n.vision || []).map((m) => ({ v: `${n.url}|${base(m)}`, url: n.url, m, label: `${short(m)} · ${n.name}` })));
     const now = id(v.chosen), chosen = st.value ? `${st.value.split("|")[0]}|${base(st.value.slice(st.value.indexOf("|") + 1))}` : st.value ?? now;
     if (now && !opts.some((o) => o.v === now)) opts.push({ v: now, url: v.chosen.url, m: v.chosen.model, label: `${short(v.chosen.model)} · ${T("no responde")}` });
     const o = opts.find((x) => x.v === chosen);

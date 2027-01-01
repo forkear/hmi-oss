@@ -12,7 +12,7 @@ import re
 
 import httpx
 
-from . import i18n
+from . import i18n, providers
 from .i18n import T
 
 log = logging.getLogger("hmi.vision")
@@ -88,10 +88,10 @@ class Vision:
                     {"type": "image_url", "image_url": {"url": url}}]}],
                 "chat_template_kwargs": {"enable_thinking": False}}       # que no gaste la respuesta en razonar
         try:
-            r = await self.client.post("/chat/completions", json=body)
+            r = await self.client.post("/chat/completions", json=providers.ask(self.url, body))
             if r.status_code == 400:                                  # servidores que no aceptan chat_template_kwargs
                 body.pop("chat_template_kwargs")
-                r = await self.client.post("/chat/completions", json=body)
+                r = await self.client.post("/chat/completions", json=providers.ask(self.url, body))
         except httpx.HTTPError as e:
             log.warning("visión: %r", e)
             raise VisionError(T("el modelo de visión no respondió")) from e

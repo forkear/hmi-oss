@@ -12,7 +12,7 @@ import time
 
 import httpx
 
-from . import eyes, nodes, system, usage, voice_services as vs
+from . import eyes, nodes, providers, system, usage, voice_services as vs
 from .config import settings
 from .i18n import T
 from .vision import VisionError
@@ -58,7 +58,7 @@ async def uses_tools(m: dict) -> bool:
     body = {"model": m["model"], "max_tokens": 1500, "temperature": 0, "tools": [TOOL],
             "messages": [{"role": "user", "content": "¿Qué clima hace ahora en Rosario? Usá la herramienta."}]}
     async with httpx.AsyncClient(timeout=httpx.Timeout(connect=5, read=120, write=10, pool=5)) as c:
-        r = await c.post(f"{m['url']}/chat/completions", json=body, headers={"Authorization": f"Bearer {m['key']}"} if m["key"] else {})
+        r = await c.post(f"{m['url']}/chat/completions", json=providers.ask(m["url"], body), headers={"Authorization": f"Bearer {m['key']}"} if m["key"] else {})
     if r.status_code != 200:
         return False
     try:
