@@ -15,10 +15,13 @@ from .mood import stages
 log = logging.getLogger("hmi")
 
 
-def pretended(db: Path, session_id: str) -> int:
-    """Saca las respuestas fingidas de esta charla. Devuelve cuántas."""
+def pretended(db: Path, session_id: str, sure: bool = False) -> int:
+    """Saca las respuestas fingidas de esta charla. Devuelve cuántas. `sure`: solo las que fingieron una acción entre corchetes, de cuando
+    se le pedían etiquetas (antes de cada mensaje: «ya creé el proyecto» a secas puede ser cierto, de un rato antes)."""
     from .conversations import clean_user_text
-    from .turn import acts, empty_promise
+    from .turn import _FAKED, acts, empty_promise
+    if not db.is_file():
+        return 0
     try:
         c = sqlite3.connect(db, timeout=5)
     except sqlite3.Error:
@@ -30,7 +33,8 @@ def pretended(db: Path, session_id: str) -> int:
 
         def close() -> None:
             text = "\n".join(t for _, t in said)
-            if said and empty_promise(asked, text, tools, stages(text)):
+            fake = stages(text)
+            if said and not (sure and not any(_FAKED.search(f) for f in fake)) and empty_promise(asked, text, tools, fake):
                 out.extend(i for i, _ in said)
         for i, role, content, calls, tool in rows:
             content = content if isinstance(content, str) else ""

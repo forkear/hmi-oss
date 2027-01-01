@@ -19,7 +19,7 @@ from .hermes import HermesError, HermesStreamError
 from .media import strip_media
 from .memory import recalled_ids
 from .monitor import describe, find_call
-from .mood import TagParser
+from .mood import TagParser, feel
 from .runtime import Client, Turn, context_info, hermes, hub, media, state
 from .team_requests import news_context, take_news
 from . import eyes, retract, unblock
@@ -73,7 +73,7 @@ _ASKED = re.compile(r"\b(cre[aá]|hac[eé]|hag(?:as|an|amos)|arm[aá]|quiero (?:
                     r"borr[aá]|elimin|sac[aá]|cambi|aprob|rechaz|desbloque|reasign|empez|arranc|import|"
                     r"create|add|remove|delete|assign|approve|change|start)", re.I)
 _CLAIMED = re.compile(r"\b(cre[eé]|cread[oa]|sum[eé]|sumad[oa]|asign[eé]|asignad[oa]|mand[eé]|envi[eé]|enviad[oa]|encargu[eé]|cambi[eé]|"
-                      r"cambiad[oa]|arm[eé]|empec[eé]|arranqu[eé]|elimin[eé]|eliminad[oa]|borr[eé]|aprob[eé]|aprobad[oa]|di de (?:alta|baja)|te (?:lleg[oó]|va a llegar|aparece)|"
+                      r"cambiad[oa]|en marcha|trabajando|arrancad[oa]|arm[eé]|empec[eé]|arranqu[eé]|elimin[eé]|eliminad[oa]|borr[eé]|aprob[eé]|aprobad[oa]|di de (?:alta|baja)|te (?:lleg[oó]|va a llegar|aparece)|"
                       r"created|added|assigned|sent|removed|deleted|approved|changed)(?!\w)", re.I)
 # mirar su skill, anotar en su memoria o hacerse una lista no es hacer lo que le pidieron
 _ASIDE = ("memory", "skill_view", "skills_list", "todo_list", "lancedb_recall", "lancedb_remember")
@@ -127,7 +127,8 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
     from . import voices
     from .runtime import who as _who
     parser = TagParser()
-    splitter = SentenceSplitter()
+    splitter, reading = SentenceSplitter(), SentenceSplitter()
+    made: dict[str, set] = {"voice": set(), "text": set()}
     speech: asyncio.Queue[str | None] = asyncio.Queue()
     cues: list[dict] = []
     faked: list[str] = []
@@ -142,6 +143,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
         while (sentence := await speech.get()) is not None:
             sentence_cues = [cues[int(i)] for i in _MARK.findall(sentence)]
             text = _MARK.sub("", sentence).strip()
+            sentence_cues += felt(text, "voice")
             if turn.origin not in hub.clients:
                 continue
             audio = await voices.say(text) if text and turn.origin.tts else None
@@ -153,6 +155,24 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
 
     speaker_task = asyncio.create_task(speaker())
 
+    def felt(sentence: str, how: str) -> list[dict]:
+        out = []
+        for kind, value in feel(sentence):
+            if kind == "mood":
+                turn.mood = value
+            elif value in made[how]:                  # un gesto una sola vez por respuesta
+                continue
+            else:
+                made[how].add(value)
+            out.append({"kind": kind, "value": value})
+        return out
+
+    async def show(sentences) -> None:
+        """Los gestos, para quienes lo leen sin voz (con voz van con el audio de cada frase)."""
+        others = [c for c in hub.clients if not (voiced and c is turn.origin)]
+        for cue in ([] if voiced and not others else [c for s in sentences for c in felt(_MARK.sub("", s), "text")]):
+            await asyncio.gather(*(c.send({"type": "cue", "turn": turn.id, **cue}) for c in others))
+
     async def emit(segments):
         for kind, value in segments:
             if kind == "text":
@@ -162,6 +182,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                     continue
                 turn.text += value
                 await hub.broadcast({"type": "delta", "turn": turn.id, "text": value})
+                await show(reading.feed(value))
                 if voiced:
                     for sentence in splitter.feed(value):
                         speech.put_nowait(sentence)
@@ -207,6 +228,8 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                 if state.session_id not in await asyncio.to_thread(unblock.stuck, settings.hermes_home / "state.db"):
                     break
                 await asyncio.sleep(1)
+            if settings.stack:                       # las de antes contagian: se sacan primero
+                await asyncio.to_thread(retract.pretended, settings.hermes_home / "state.db", state.session_id, True)
             async for ev in hermes.stream_chat(state.session_id, user_text):
                 yield ev
             for again in (True, True, False) if settings.stack else ():
@@ -218,6 +241,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
                 turn.text = ""
                 faked.clear()
                 splitter.flush()
+                reading.flush()
                 while not speech.empty():
                     speech.get_nowait()
                 await hub.broadcast({"type": "retract", "turn": turn.id})
@@ -266,6 +290,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             elif ev.kind == "usage":
                 usage = ev.data
         await emit(parser.finish())
+        await show(reading.flush())
     except asyncio.CancelledError:
         turn.stopped = True
         if turn.run_id:

@@ -217,6 +217,9 @@ def test_pretended_answers_leave_the_conversation(tmp_path):
             ("user", "¿y la tarea?", None, None), ("assistant", "Asigné la primera tarea a turro. ¿Algo más?", None, None)]
     c.executemany("INSERT INTO messages (session_id, role, content, tool_calls, tool_name) VALUES ('hmi', ?, ?, ?, ?)", rows)
     c.commit()
+    assert pretended(db, "hmi", sure=True) == 1
+    c.execute("UPDATE messages SET active = 1")
+    c.commit()
     assert pretended(db, "hmi") == 2 and pretended(db, "hmi") == 0 and pretended(db, "otra") == 0
     assert [r[0] for r in c.execute("SELECT id FROM messages WHERE active = 0")] == [4, 10]
     assert pretended(tmp_path / "nada" / "x.db", "hmi") == 0

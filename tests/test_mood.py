@@ -38,3 +38,15 @@ def test_strip_tags_and_last_mood():
     assert strip_tags(text).split() == ["Hola", "che", "chau"]
     assert last_mood(text) == "sad"
     assert last_mood("sin etiquetas") is None
+
+
+def test_the_robot_moves_from_what_is_said():
+    from hmi.hermes import CHANNEL_PROMPT
+    from hmi.mood import feel, last_mood
+    assert feel("¡Hola, Pablo!") == [("mood", "joy"), ("action", "wave")]
+    assert feel("Listo, ya quedó creado.") == [("mood", "joy"), ("action", "celebrate")]
+    assert feel("Perdón, no llegué a hacerlo.") == [("mood", "sad")]
+    assert feel("Mirá, te lo dejo en el monitor.") == [("action", "present")]
+    assert feel("Sí, está.")[0] == ("mood", "joy") and feel("Si querés, seguimos.") == [] and feel("El proyecto tiene tres tareas.") == []
+    assert last_mood("Hola. Todo bien. Perdón por la demora.") == "sad" and last_mood("[enojo] Hola.") == "angry"
+    assert not [t for t in ("[alegria]", "[neutral]", "[asentir]", "[mostrar]") if t in CHANNEL_PROMPT]          # pedírselas le enseña a fingir

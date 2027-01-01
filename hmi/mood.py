@@ -1,8 +1,8 @@
-"""Etiquetas que el agente principal escribe en su respuesta para mover el avatar.
+"""El ánimo y los gestos del avatar salen de lo que dice el agente principal: `feel(frase)`.
 
-  [alegria] → cambia el ánimo     [saltar] → hace un gesto
-
-Pueden aparecer en cualquier parte del texto; nunca se muestran ni se leen en voz alta.
+Antes los escribía él, entre corchetes ([alegria], [saltar]). Medido con un modelo de 35B: con esas etiquetas, en una charla ya empezada,
+más de la mitad de las veces seguía el juego y escribía [consultar] o [crear proyecto] en vez de usar la herramienta; sin etiquetas, ninguna.
+No volver a pedírselas. Si igual aparecen (charlas de antes), se sacan: nunca se muestran ni se leen en voz alta.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ ACTIONS |= {v: v for v in ACTIONS.values()}
 
 _TAG = re.compile(r"\[\s*([^\[\]\n]{1,140}?)\s*\](?!\()")
 # Las que inventa el modelo, como si actuara: [consultar], [pensar], [mirar hacia arriba]. No se muestran ni se leen
-_STAGE = re.compile(r"(?:[a-z]{2,}(?:ar|er|ir)(?:se|le|lo|la)?(?: [a-z]+){0,9}|sorprendid[oa]|confirmacion|pausa|voz [a-z ]+|(?:voy a|ahora|dejame|[a-z]+(?:ando|iendo))(?:,? [a-z]+){1,24}|risas?|silencio|sonrisa|"
+_STAGE = re.compile(r"(?:[a-z]{2,}(?:ar|er|ir)(?:se|le|lo|la)?(?: [a-z]+){0,9}|sorprendid[oa]|dale [a-z ]+|confirmacion|pausa|voz [a-z ]+|(?:voy a|ahora|dejame|[a-z]+(?:ando|iendo))(?:,? [a-z]+){1,24}|risas?|silencio|sonrisa|"
                     r"(?:thinking|checking|creating|searching|looking|writing|consulting|pause|nodding|smiling)(?: [a-z]+){0,3})")
 
 
@@ -72,6 +72,29 @@ def strip_tags(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", out)
 
 
+_FEEL = [                # la primera que va; sobre el texto sin acentos y en minúscula
+    ("sad", "", r"\b(?:perdon|disculp\w*|lo siento|lamento|que pena|sorry|apolog\w+|unfortunately)\b"),
+    ("joy", "wave", r"^\W*(?:hola|buen dia|buenos dias|buenas|hi|hello|hey|good morning)\b"),
+    ("joy", "celebrate", r"\b(?:listo|quedo (?:list[oa]|andando|funcionando)|ya funciona|terminamos|felicitaciones|bien ahi|all set|it works|"
+                         r"congratulations|well done)\b"),
+    ("surprised", "", r"\b(?:ups|uh|epa|no me esperaba|wow|oops|whoa)\b"),
+    ("love", "", r"\b(?:de nada|con gusto|un placer|te quiero|my pleasure|you're welcome)\b"),
+    ("joy", "nod", r"^\W*(?:dale|perfecto|genial|claro|buenisimo|excelente|vamos|si(?=[,.!])|great|perfect|sure|yes|awesome)\b"),
+    ("", "shake", r"^\W*no\b,?"),
+    ("", "present", r"\b(?:en el monitor|on the monitor)\b"),
+]
+_FEEL = [(m, a, re.compile(rx)) for m, a, rx in _FEEL]
+
+
+def feel(sentence: str) -> list[tuple[str, str]]:
+    """Cómo lo dice: [("mood", …), ("action", …)], o nada si es una frase cualquiera."""
+    text = _norm(sentence)
+    for mood, action, rx in _FEEL:
+        if rx.search(text):
+            return [(k, v) for k, v in (("mood", mood), ("action", action)) if v]
+    return []
+
+
 def stages(text: str) -> list[str]:
     """Las acciones que fingió entre corchetes."""
     return [c[1] for m in _TAG.finditer(text) if (c := classify(m.group(1))) and c[0] == "stage"]
@@ -79,6 +102,8 @@ def stages(text: str) -> list[str]:
 
 def last_mood(text: str) -> str | None:
     moods = [c[1] for m in _TAG.finditer(text) if (c := classify(m.group(1))) and c[0] == "mood"]
+    if not moods:
+        moods = [v for part in re.split(r"(?<=[.!?\n])\s+", text) for k, v in feel(part) if k == "mood"]
     return moods[-1] if moods else None
 
 

@@ -81,7 +81,7 @@ _RULES = {"en": "LANGUAGE: write everything in English: replies, reports, summar
                 "values inside JSON, even though these instructions and some of the data are in Spanish. Only use another "
                 "language if the person writes to you in it or the task asks for it. Keep exactly as given: commands, tool "
                 "names, file names, JSON keys and their allowed values, words the format asks for in capitals (VEREDICTO, "
-                "APROBADO, CAMBIOS, NADA) and tags in brackets such as [alegria]."}
+                "APROBADO, CAMBIOS, NADA)."}
 
 
 def rule(lang: str | None = None) -> str:
