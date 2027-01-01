@@ -21,10 +21,10 @@ def home(tmp_path, monkeypatch):
 
 
 def test_host_names():
-    assert V.slug_from_host("p-sokoban.miservidor.lan") == "sokoban"
-    assert V.slug_from_host("P-Sokoban.miservidor.lan:443") == "sokoban"
+    assert V.parse_host("p-sokoban.miservidor.lan")[0] == "sokoban"
+    assert V.parse_host("P-Sokoban.miservidor.lan:443")[0] == "sokoban"
     for bad in ("aurora.miservidor.lan", "p-.miservidor.lan", "p-x.otro.lan", "p-a.b.miservidor.lan", "p-../x.miservidor.lan"):
-        assert V.slug_from_host(bad) is None
+        assert V.parse_host(bad)[0] is None
 
 
 def test_session_hosts():

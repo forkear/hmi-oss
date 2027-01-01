@@ -5,7 +5,6 @@
    ============================================================ */
 
 import { T, LOCALE } from "./i18n.js";
-import { can } from "./perms.js";
 import { skeleton } from "./skeleton.js";
 import { roleIcon, roleOf } from "./roles.js";
 

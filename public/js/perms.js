@@ -3,19 +3,13 @@
 
 let role = "dueno";
 let table = null;
-const listeners = new Set();
 
 export function setPerms(newRole, newTable) {
   role = newRole || "dueno";
   if (newTable) table = newTable;
   document.body.dataset.role = role;
   applyNeeds();
-  for (const fn of listeners) fn(role);
 }
-
-export function onPerms(fn) { listeners.add(fn); }
-
-export function currentRole() { return role; }
 
 function required(kind, action = "") {
   if (!table) return "observador";                       // sin tabla todavía: no ocultar nada

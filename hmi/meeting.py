@@ -495,11 +495,6 @@ class Meeting:
                 "priorities": self.priorities, "kind": self.kind}
 
 
-def plan_turns(n_subs: int) -> int:
-    """Cuántas intervenciones habladas tiene una reunión: apertura + reporte e ideas de cada uno + cierre."""
-    return 2 + 2 * n_subs
-
-
 class Stage:
     """Lo que sale de una reunión (voz y avisos) va en fila, en orden, sin frenarla: mientras se sintetiza la voz de una
     intervención, el modelo ya escribe la siguiente."""

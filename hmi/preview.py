@@ -82,10 +82,6 @@ def parse_host(host: str) -> tuple[str | None, str]:
     return (m[1], m[2] or "") if m and len(m[1]) <= 40 else (None, "")
 
 
-def slug_from_host(host: str) -> str | None:
-    return parse_host(host)[0]
-
-
 class Sessions:
     """Sesiones de vista previa: el código va en el nombre (no en una cookie: Safari no deja guardar
     cookies de otro sitio dentro del marco del HMI). Se guardan en data/ para sobrevivir reinicios."""

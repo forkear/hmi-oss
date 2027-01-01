@@ -764,7 +764,6 @@ body.is-locked .app { --stage-h: 58dvh; }
 .sheet__close svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 2; }
 .sheet__close:hover { border-color: var(--cyan); }
 .sheet__section { padding: 12px 0; border-top: 1px solid var(--line); }
-.sheet__back { grid-column: 1; grid-row: 2; }
 .sys-btn { min-height: 40px; padding: 0 14px; border: 1px solid var(--line-2); background: rgba(0, 240, 255, 0.04); color: var(--cyan); font-size: 14px; }
 .sys-btn:hover { border-color: var(--cyan); }
 .sys-btn:disabled { opacity: 0.5; }
@@ -778,15 +777,6 @@ body.is-locked .app { --stage-h: 58dvh; }
 .moods button { height: 40px; border: 1px solid var(--line); background: rgba(0, 240, 255, 0.03); font-size: 13.5px; }
 .moods button:hover { border-color: var(--line-2); }
 .moods button[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); background: rgba(0, 240, 255, 0.1); box-shadow: inset 0 0 10px rgba(0, 240, 255, 0.2); }
-.sheet__list { display: flex; flex-direction: column; }
-.sheet__item { display: flex; align-items: center; gap: 12px; padding: 13px 6px; border: 0; background: none; text-align: left; font-size: 15.5px; }
-.sheet__item:hover { background: rgba(0, 240, 255, 0.05); color: var(--cyan); }
-.sheet__item svg { width: 20px; height: 20px; fill: none; color: var(--cyan); }
-.sheet__item--danger, .sheet__item--danger svg { color: var(--mag-2) !important; }
-/* "Nueva conversación": en una lista va como fila, pero con el amarillo de los botones de agregar */
-.sheet__item--add { margin: 4px 0; padding-left: 12px; border: 1px solid rgba(252, 238, 10, 0.6); background: rgba(252, 238, 10, 0.09) linear-gradient(315deg, transparent 5px, rgba(252, 238, 10, 0.6) 5px 6.5px, transparent 6.5px); color: var(--yel); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%); }
-.sheet__item--add svg { color: var(--yel); }
-.sheet__item--add:hover { background-color: rgba(252, 238, 10, 0.16); color: var(--yel); }
 .meter__top { display: flex; justify-content: space-between; font: 11px var(--mono); letter-spacing: 0.08em; color: var(--muted); margin-bottom: 8px; text-transform: uppercase; }
 .meter__track { height: 6px; background: rgba(0, 240, 255, 0.08); overflow: hidden; }
 .meter__fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--cyan), var(--mag)); box-shadow: 0 0 10px var(--cyan); transition: width 0.6s; }
@@ -892,7 +882,6 @@ body.is-locked .app { --stage-h: 58dvh; }
 .drawer__clear:hover { background: rgba(255, 42, 109, 0.06); }
 .drawer__clear.is-confirm { background: var(--mag-deep); color: #fff; border-style: solid; }
 .drawer__clear:disabled { opacity: 0.6; }
-.drawer__group { margin: 10px 4px 2px; font: 10.5px var(--mono); color: var(--faint); letter-spacing: 0.18em; text-transform: uppercase; }
 
 .conv { border: 1px solid transparent; }
 .conv.is-current { background: rgba(0, 240, 255, 0.06); border-color: var(--line-2); border-left: 2px solid var(--cyan); }
@@ -1010,7 +999,7 @@ body.is-locked .app { --stage-h: 58dvh; }
 /* ============================================================
    MEMORIA — constelación 3D de la memoria de Hermes (js/memory.js)
    ============================================================ */
-.sheet__item circle { fill: none; stroke: currentColor; stroke-width: 1.6; }
+
 .memview {
   position: fixed; left: 0; right: 0; top: var(--app-top, 0px); height: var(--app-h, 100dvh); z-index: 35;
   background: radial-gradient(ellipse at 50% 45%, #0b1224 0%, var(--bg) 70%);
@@ -1229,7 +1218,7 @@ html[data-vp-short] { --safe-bottom: 0px; }
 .att--error { padding: 8px 10px; font: 0.8rem/1.4 var(--font); color: var(--mag-2); border-color: rgba(255, 42, 109, 0.4); background: rgba(255, 42, 109, 0.06); }
 
 /* ============================================================ Equipo: subagentes, tareas, OpenCode */
-.sheet__item circle { fill: none; stroke: currentColor; stroke-width: 1.6; }
+
 
 .sys-btn--ghost { color: var(--muted); border-color: var(--line); background: none; }
 
@@ -1260,7 +1249,6 @@ html[data-vp-short] { --safe-bottom: 0px; }
 .team-req--baja .team-req__actions .is-yes { background: var(--mag-2); color: #fff; }
 .team-req__actions .is-no { color: var(--muted); }
 .team-requests { margin-top: 12px; display: grid; gap: 8px; }
-.team-req__past { margin: 0; font-size: 13px; color: var(--muted); }
 
 
 /* ============================================================ con quién hablar */
@@ -1759,9 +1747,6 @@ body[data-role="observador"] #composer { display: none; }
 .sy-note.is-run { color: var(--cyan); }
 .sy-note.is-bad { color: var(--mag-2); }
 .sy-link { display: inline-flex; align-items: center; min-height: 38px; color: var(--cyan); font-size: 14px; }
-.sy-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 14px 14px 49px; }
-.sy-nums b { display: block; font: 600 20px/1.3 var(--font); color: #fff; }
-.sy-nums small { display: block; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
 .sy-cmd { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border: 1px solid var(--li-stroke); border-radius: 8px; background: rgba(0, 0, 0, 0.35); }
 .sy-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 13px/1.5 var(--mono); color: var(--text); user-select: all; }
 .sy-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; font-size: 13px; line-height: 1.4; color: #8a9bb9; }

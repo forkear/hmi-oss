@@ -382,19 +382,6 @@ def runs_on(p: dict) -> dict | None:
     return out
 
 
-def done_counts(home: Path | None = None) -> dict[str, int]:
-    """Tareas terminadas de cada agente, todas (no solo las recientes que viajan al panel)."""
-    con = _db(home or settings.hermes_home)
-    if con is None:
-        return {}
-    try:
-        return {r[0]: r[1] for r in con.execute("SELECT assignee, COUNT(*) FROM tasks WHERE status = 'done' GROUP BY assignee")}
-    except sqlite3.Error:
-        return {}
-    finally:
-        con.close()
-
-
 # La "clase" de cada agente (color de su ficha): el rol con que se lo dio de alta, guardado por la HMI; para los
 # creados antes, se deduce de su descripción.
 # el orden importa: el alma del desarrollador dice "nunca escribas código a mano", así que "dev" va antes que "writer"

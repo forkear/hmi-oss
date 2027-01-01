@@ -68,16 +68,16 @@ body.is-locked :is(.chat, .dock, .tabs, .term, .hud) { visibility: hidden; }
 .sheet option, .tv option, option, optgroup { background: #0b1526; color: #eef5ff; }
 
 /* ---------- vidrio ---------- */
-.tv-card, .tv-row, .tv-prj, .tv-prow, .tv-meta, .tv-stats, .tv-files, .tv-live__bar, .tv-strip__item, .tv-queuebar, .tv-filter, .tv-seg--fit,
+.tv-card, .tv-row, .tv-prj, .tv-prow, .tv-meta, .tv-files, .tv-live__bar, .tv-queuebar, .tv-filter, .tv-seg--fit,
 .org-lead, .ag, .more__group, .conv, .pd-p, .pf, .mt-prop, .cfg-mem .memlist__item, .skl__card, .team-req {
   border-color: var(--edge); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
 }
-.tv-card, .tv-row, .tv-prj, .tv-prow, .tv-meta, .tv-stats, .tv-live__bar, .tv-queuebar, .ag, .more__group, .pd-p, .pf, .mt-prop, .tv-strip__item, .tv-files {
+.tv-card, .tv-row, .tv-prj, .tv-prow, .tv-meta, .tv-live__bar, .tv-queuebar, .ag, .more__group, .pd-p, .pf, .mt-prop, .tv-files {
   background: var(--li-surface); box-shadow: var(--lit);
 }
 .tv-seg:not(.tv-body > .tv-seg:not(.tv-seg--fit)), .tv-filter { background: rgba(5, 12, 24, 0.6); }
 /* vidrio adentro de vidrio: sin otro desenfoque, que no se ve y cuesta */
-:is(.tv-card, .more__group, .org-lead, .pd-p, .pf, .mt-prop, .skl__card) :is(.tv-card, .tv-row, .tv-meta, .tv-stats, .tv-files, .tv-filter, .ag, .pf) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:is(.tv-card, .more__group, .org-lead, .pd-p, .pf, .mt-prop, .skl__card) :is(.tv-card, .tv-row, .tv-meta, .tv-files, .tv-filter, .ag, .pf) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 .tv-body > .tv-seg:not(.tv-seg--fit) { position: static; background: none; border-color: var(--edge); }
 .tv-body > .tv-seg--fit { position: static; border: 1px solid var(--edge); border-radius: var(--r); }
 .tv-input, .pd-ag, .pd-srv { background: rgba(10, 21, 38, 0.74); border-color: var(--edge); box-shadow: var(--lit); }
@@ -91,8 +91,7 @@ body.is-locked :is(.chat, .dock, .tabs, .term, .hud) { visibility: hidden; }
 :is(.tv-body, .tv-sec, .tv-tabpanel) > .tv-btn:not(.tv-btn--add) { background-image: linear-gradient(rgba(5, 12, 24, 0.6), rgba(5, 12, 24, 0.6)); }
 .mt-card__ic { border-color: transparent; background: none; }
 .tv-chain { padding: 0; border: 0; }
-.pj__act, .org-lead .tv-kpi, .tv-kpi { border-color: rgba(150, 220, 255, 0.13); background: rgba(150, 220, 255, 0.06); }
-.pj__act b { color: #fff; }
+.org-lead .tv-kpi, .tv-kpi { border-color: rgba(150, 220, 255, 0.13); background: rgba(150, 220, 255, 0.06); }
 
 /* los textos que quedan sueltos sobre la imagen */
 .tv-label, .tv-body .tv-hint, .org-perf, .tv-body > p, .more__label, .org-h, .org-g__h em, .tv-inprj, .tv-body > .tv-seg button { text-shadow: 0 0 8px rgba(2, 6, 12, 0.95), 0 1px 3px rgba(2, 6, 12, 0.9); }

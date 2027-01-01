@@ -23,7 +23,6 @@ DOCS = [
     ("ruta", "Lo que viene", "La hoja de ruta: lo que está pensado para después.", "HOJA-DE-RUTA.md", "observador"),
     ("licencias", "Licencias", "La licencia de la HMI y la de cada programa que usa.", "THIRD-PARTY-LICENSES.md", "observador"),
 ]
-BY_FILE = {d[3]: d[0] for d in DOCS}
 MAX = 400_000
 
 

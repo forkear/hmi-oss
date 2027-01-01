@@ -118,7 +118,3 @@ def forget_project(slug: str) -> None:
         data = _load()
         if data.pop(slug, None) is not None:
             _save(data)
-
-
-def projects_of(agent: str, slugs: list[str]) -> list[str]:
-    return [s for s in slugs if agent in of(s)]

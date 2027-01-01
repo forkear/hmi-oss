@@ -92,7 +92,7 @@ def test_full_meeting_with_fake_model(monkeypatch):
     # cada uno vota las de los demás: la de Dev la votan Aurora y Maria (5 y 5); la de Maria, Aurora (2) y Dev (2)
     ranked = M.rank(list(mt.proposals))
     assert [(p["title"], p["score"], len(p["votes"])) for p in ranked] == [("Idea de Dev", 5.0, 2), ("Idea de Maria", 2.0, 2)]
-    assert len(calls) == M.plan_turns(2) + 3 + 1                    # 6 intervenciones + 3 votaciones + la minuta
+    assert len(calls) == 6 + 3 + 1                    # 6 intervenciones + 3 votaciones + la minuta
     assert mt.summary == "Hola, esto es lo que hice."
     assert mt.covered == {}
     assert any(e.get("phase") == "votes" for e in events)

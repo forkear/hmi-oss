@@ -22,7 +22,6 @@ from . import usage
 
 log = logging.getLogger("hmi.model_log")
 
-HUMAN = ("choice", "asked", "spread", "default")
 MOST = 200                    # cambios que viajan a la pantalla
 
 _SCHEMA = """
