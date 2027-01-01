@@ -140,8 +140,14 @@ export function installInUse(TeamView, k) {
       }))] };
   };
 
-  /** En la ficha del proyecto. */
-  P.inUseCard = function (slug, p) {
+  /** ¿El proyecto tiene cambios que no están en la publicada? Mientras se publica, no. */
+  P._csFresh = function (slug, p) {
+    const a = this._csApp(slug), cur = a?.versions.find((v) => v.n === a.current), last = p.history?.[0]?.hash;
+    return !!(cur && last && !running(a) && cur.hash !== last && p.history.findIndex((x) => x.hash === cur.hash) !== 0);
+  };
+
+  /** En la ficha del proyecto. `shop`: lo nuevo se prueba y se publica desde la tarjeta del taller. */
+  P.inUseCard = function (slug, p, shop = false) {
     const kind = p.preview?.kind;
     if (!["static", "server"].includes(kind)) return null;
     const c = this._cs();
@@ -153,8 +159,7 @@ export function installInUse(TeamView, k) {
       return h("div.tv-actions.iu-row", this.btn(h("span", { html: SERVER }, T("Usar todos los días")), "", () => this._csPublish(slug),
         { title: T("Queda siempre prendida, con su dirección y sus propios datos") }));
     }
-    const cur = a.versions.find((v) => v.n === a.current), last = p.history?.[0]?.hash;
-    const fresh = cur && last && cur.hash !== last && p.history.findIndex((x) => x.hash === cur.hash) !== 0;
+    const cur = a.versions.find((v) => v.n === a.current), fresh = !shop && this._csFresh(slug, p);
     const job = this._csJob(a);
     return h(`div.tv-card.tv-pv.iu-card${a.state === "bien" ? ".is-on" : ""}`,
       h("div.tv-pv__head", h(`span.tv-pv__dot${a.state === "bien" ? ".is-on" : ""}`), h("b", T("En uso")), h("small", cur ? state(a) : "")),
@@ -163,7 +168,7 @@ export function installInUse(TeamView, k) {
         a.state !== "apagada" ? this.btn(h("span", { html: svg("ext") }, T("Abrir")), "tv-btn--primary", () => this._csOpen(slug)) : null,
         a.state !== "apagada" ? this.btn(h("span", { html: SHARE }, T("Compartir")), "", () => this.push({ kind: "inushare", id: slug }), { needs: "casa_share" }) : null,
         this.btn(h("span", { html: svg("gear") }, T("Ajustes")), "", () => this.push({ kind: "inuse", id: slug }), { needs: "casa_do" })) : null,
-      !running(a) && fresh && !job ? h("div.iu-fresh", h("p.tv-hint", T("El equipo hizo cambios que todavía no están en la que usás.")), this.btn(T("Poner lo nuevo"), "tv-btn--sm", () => this._csDo(slug, "publish"), { needs: "casa_do" })) : null,
+      !running(a) && fresh && !job ? h("div.iu-fresh", h("p.tv-hint", T("El equipo hizo cambios que todavía no están en la que usás.")), this.btn(T("Publicar"), "tv-btn--sm", () => this._csDo(slug, "publish"), { needs: "casa_do" })) : null,
       !running(a) && !cur && a.job?.error ? this.btn(T("Probar de nuevo"), "tv-btn--sm", () => this._csDo(slug, "publish"), { needs: "casa_do" }) : null);
   };
 

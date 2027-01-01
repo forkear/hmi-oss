@@ -303,6 +303,21 @@ def version_dir(slug: str, rev: str) -> Path | None:
 FORWARD_PORT = 8999          # en el contenedor: sandbox-forward expone la app (que escucha en 127.0.0.1:$PORT)
 
 
+def _rev(slug: str) -> str:
+    """El último cambio guardado del proyecto, leído directo: se pregunta cada vez que se dibuja su ficha."""
+    git = projects.path_of(slug) / ".git"
+    try:
+        head = (git / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return head
+        ref = git / head[5:]
+        if ref.is_file():
+            return ref.read_text().strip()
+        return next((line.split()[0] for line in (git / "packed-refs").read_text().splitlines() if line.endswith(" " + head[5:])), "")
+    except (OSError, projects.ProjectError):
+        return ""
+
+
 def container_name(slug: str) -> str:
     return f"hmi-pv-{sandbox.safe_name(slug)}"
 
@@ -366,7 +381,13 @@ class Runner:
         if a["proc"].returncode is not None:
             from . import disk_guard
             return {"running": False, "error": disk_guard.stopped.get(a.get("container") or "") or T("la app se cerró (código {0})", a['proc'].returncode)}
-        return {"running": True, "port": a["port"], "since": a["started"], "last": a["last"]}
+        return {"running": True, "port": a["port"], "since": a["started"], "last": a["last"],
+                **({"old": True} if self.old(slug) else {})}
+
+    def old(self, slug: str) -> bool:
+        """Está prendida con el código de antes: el equipo guardó cambios después de que arrancó."""
+        a = self.apps.get(slug)
+        return bool(a and a.get("rev") and a["rev"] != _rev(slug))
 
     def touch(self, slug: str) -> None:
         if slug in self.apps:
@@ -381,9 +402,12 @@ class Runner:
 
     async def start(self, slug: str) -> dict:
         async with self._lock:
-            if self.running(slug):
+            if self.running(slug) and not self.old(slug):
                 self.touch(slug)
                 return self.status(slug)
+            if self.running(slug):
+                await self._kill(slug)
+            rev = _rev(slug)
             cfg = config(slug)
             cmd = cfg.get("command")
             if not cmd:
@@ -432,7 +456,7 @@ class Runner:
                 raise RuntimeError(T("no pude arrancar «{0}»: {1}", argv[0], e)) from None
             out.close()
             self.apps[slug] = {"proc": proc, "port": target, "host": host, "container": name,
-                               "started": time.time(), "last": time.time()}
+                               "started": time.time(), "last": time.time(), "rev": rev}
             log.info("vista previa: %s arrancó (%s, puerto %d%s)", slug, " ".join(argv), port, ", aislada" if name else "")
             timeout = float(cfg.get("ready_timeout") or 60)
             t0 = time.monotonic()

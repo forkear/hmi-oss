@@ -2470,6 +2470,8 @@ async def project_view(client: Client, kind: str, msg: dict) -> None:
         if not projects.exists(slug):
             raise projects.ProjectError(T("ese proyecto no existe"))
         if kind == "preview_open":
+            if not msg.get("version") and preview.runner.running(slug) and preview.runner.old(slug):
+                await preview.runner.start(slug)                   # quedó prendida con el código de antes
             out["url"] = preview.open_url(slug, str(msg.get("version") or "")[:40], client.ws.headers.get("host", ""))
         elif kind == "preview_start":
             out["status"] = await preview.runner.start(slug)

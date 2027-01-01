@@ -2723,7 +2723,6 @@ export default {
  "Mandar el enlace": "Send the link",
  "No dijo nada todavía.": "It hasn't said anything yet.",
  "Para tenerla a mano: abrila en el teléfono y, en el menú del navegador, «Agregar a inicio».": "To keep it handy: open it on your phone and, in the browser menu, choose “Add to Home Screen”.",
- "Poner lo nuevo": "Use the new version",
  "Preparando el paquete": "Preparing the package",
  "Probándola con una copia de tus datos": "Testing it with a copy of your data",
  "Que funcione al publicarla": "Make it work when published",
@@ -2901,7 +2900,6 @@ export default {
  "Qué se habló y qué se decidió": "What was said and decided",
  "Cuánto usó cada agente": "How much each agent used",
  "Último cambio": "Latest change",
- "Probar lo último antes de ponerlo en uso": "Try the latest before putting it in use",
  "Importar un proyecto que ya tenés": "Import a project you already have",
  "Lo que el equipo va anotando del proyecto": "What the team writes down about the project",
  "Importar un proyecto": "Import a project",
@@ -3204,5 +3202,15 @@ export default {
  "Armando el equipo…": "Building the team…",
  "HMI ya está instalada. Unas preguntas y empezamos.": "HMI is installed. A few questions and we can start.",
  "Todavía no hay nadie en el equipo para hacer el trabajo. Contame qué te interesa y lo armo.": "There's nobody on the team to do the work yet. Tell me what interests you and I'll build it.",
- "Armar el equipo": "Build the team"
+ "Armar el equipo": "Build the team",
+ "En el taller": "In the workshop",
+ "con cambios para probar": "with changes to try",
+ "igual a la que usás": "same as the one you use",
+ "El equipo hizo cambios que todavía no están en la que usás. Probalos acá y, si te cierran, publicalos.": "The team made changes that aren't in the one you use yet. Try them here and publish them if you like them.",
+ "Para probar cambios sin tocar la que usás.": "To try changes without touching the one you use.",
+ "Tiene sus propios datos de prueba.": "It has its own test data.",
+ "Preparándola…": "Getting it ready…",
+ "Probar lo nuevo": "Try what's new",
+ "Abrir la de prueba": "Open the test one",
+ "Publicar": "Publish"
 };

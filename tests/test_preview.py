@@ -169,3 +169,40 @@ def test_forms_of_the_app_reach_it_as_its_own_and_others_do_not(monkeypatch):
         await post("https://p-otro--cd.casa.lan")
     asyncio.run(go())
     assert seen == [None, "https://malo.example", "https://p-otro--cd.casa.lan"]
+
+
+def test_it_never_keeps_running_the_old_code(home, tmp_path):
+    """Quedó prendida mientras el equipo guardaba cambios: al volver a pedirla, corre lo nuevo."""
+    import json
+    import sys
+    import urllib.request
+    P.create("Viva")
+    base = P.path_of("viva")
+    serve = ("import sys, http.server\n"
+             "class H(http.server.BaseHTTPRequestHandler):\n"
+             "    def do_GET(self):\n        self.send_response(200); self.end_headers(); self.wfile.write(b'%s')\n"
+             "http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()\n")
+    (base / "s.py").write_text(serve % "uno")
+    (base / "hmi-preview.json").write_text(json.dumps({"command": f"{sys.executable} s.py $PORT", "ready_timeout": 20}))
+
+    def save(text):
+        P._git(base, "add", "-A")
+        P._git(base, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", text)
+    save("uno")
+    runner = V.Runner()
+
+    async def go():
+        async def says():
+            st = await runner.start("viva")
+            return (await asyncio.to_thread(lambda: urllib.request.urlopen(f"http://127.0.0.1:{st['port']}/", timeout=5).read())), st["since"]
+        first, since = await says()
+        assert first == b"uno" and "old" not in runner.status("viva")
+        assert await says() == (b"uno", since)               # sin cambios: la misma, sin reiniciar
+        (base / "s.py").write_text(serve % "dos")
+        save("dos")
+        assert runner.status("viva")["old"]
+        assert (await says())[0] == b"dos" and "old" not in runner.status("viva")
+        P._git(base, "pack-refs", "--all")
+        assert "old" not in runner.status("viva")
+        await runner.stop("viva")
+    asyncio.run(go())

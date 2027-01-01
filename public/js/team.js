@@ -525,7 +525,13 @@ export class TeamView {
     }
     if (m.type === "preview_start") {
       this.starting = false;
-      if (m.url && !m.error) { this.previews.set(m.slug, { url: m.url, at: Date.now() }); this.d.toast(T("La app está prendida.")); }
+      const wanted = this._tryOpen === m.slug;
+      this._tryOpen = null;
+      if (m.url && !m.error) {
+        this.previews.set(m.slug, { url: m.url, at: Date.now() });
+        if (wanted && this.isOpen && this.screen.kind === "project" && this.screen.id === m.slug) this.push({ kind: "preview", id: m.slug, version: "" });
+        else this.d.toast(T("La app está prendida."));
+      }
     }
     if (m.type === "preview_stop") this.d.toast(T("La app se apagó."));
     if (m.type === "project_tree" && m.items) this.trees.set(`${m.slug}:${m.path}`, m.items);
@@ -1347,10 +1353,27 @@ export class TeamView {
 
   /** La aplicación, en una sola tarjeta principal: la que se usa todos los días o, si no se publicó, la de prueba. */
   appCards(slug, p) {
-    const use = this.inUseCard(slug, p), draft = this.previewCard(slug, p);
-    if (!this._csApp(slug)?.versions.length || p.archived) return [draft, p.archived ? null : use];
-    if (!draft) return use;
-    return [use, h("details.tv-more.pj-draft", h("summary", T("Probar lo último antes de ponerlo en uso")), draft)];
+    if (!this._csApp(slug)?.versions.length || p.archived) return [this.previewCard(slug, p), p.archived ? null : this.inUseCard(slug, p)];
+    const fresh = this._csFresh(slug, p), draft = this.workshopCard(slug, p, fresh), use = this.inUseCard(slug, p, !!draft);
+    return fresh ? [draft, use] : [use, draft];
+  }
+
+  /** La de prueba de una aplicación ya publicada: lo nuevo se ve acá y recién después se publica. */
+  workshopCard(slug, p, fresh) {
+    const pv = p.preview, server = pv?.kind === "server";
+    if (!server && pv?.kind !== "static") return null;
+    const on = server && pv.running, starting = this.starting || pv.preparing;
+    const open = () => this.push({ kind: "preview", id: slug, version: "" });
+    const run = () => { this._tryOpen = slug; this.starting = true; this.render(); this.d.send({ type: "preview_start", slug }); };
+    const ready = !server || (on && !pv.old);
+    return h(`div.tv-card.tv-pv.pj-shop${fresh ? ".is-new" : ""}`,
+      h("div.tv-pv__head", h(`span.tv-pv__dot${on ? ".is-on" : ""}`), h("b", T("En el taller")), h("small", pv.error || (fresh ? T("con cambios para probar") : T("igual a la que usás")))),
+      h("p.tv-hint", fresh ? T("El equipo hizo cambios que todavía no están en la que usás. Probalos acá y, si te cierran, publicalos.") : T("Para probar cambios sin tocar la que usás."),
+        server ? ` ${T("Tiene sus propios datos de prueba.")}` : ""),
+      h("div.tv-actions.tv-actions--wide",
+        this.btn(h("span", { html: svg("eye") }, starting ? T("Preparándola…") : fresh ? T("Probar lo nuevo") : T("Abrir la de prueba")), fresh ? "tv-btn--primary" : "", ready ? open : run, { disabled: !!starting }),
+        fresh ? this.btn(h("span", { html: svg("upload") }, T("Publicar")), "", () => this._csDo(slug, "publish"), { needs: "casa_do" }) : null),
+      server && (on || pv.error) ? h("div.tv-actions", on ? this.btn(T("Apagar"), "tv-btn--sm", () => this.d.send({ type: "preview_stop", slug })) : null, this.btn("Logs", "tv-btn--sm", () => this.push({ kind: "logs", id: slug }))) : null);
   }
 
   /** Más: lo que se usa de vez en cuando. */
