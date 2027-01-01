@@ -33,8 +33,9 @@
     <h2>PC / Mac</h2>
     <ol>
       <li>Mac: abrí el archivo, se agrega a <em>Acceso a Llaveros</em>; doble clic en “HMI CA” → Confiar → <em>Confiar siempre</em>.</li>
-      <li>Windows: doble clic → Instalar certificado → <em>Entidades de certificación raíz de confianza</em>.</li>
-      <li>Firefox usa su propio almacén: Ajustes → Certificados → Importar.</li>
+      <li>Windows: doble clic → Instalar certificado → Usuario actual → <em>Colocar todos los certificados en el siguiente almacén</em> → Examinar → <em>Entidades de certificación raíz de confianza</em>. Si dejás que Windows elija el almacén, no sirve.</li>
+      <li>Firefox toma el de Windows o Mac. Si no, y siempre en Linux: Ajustes → Privacidad y seguridad → Ver certificados → <em>Autoridades</em> → Importar, y marcá que confíe para identificar sitios web.</li>
+      <li>Cerrá el navegador del todo y volvé a abrirlo.</li>
     </ol>
 
     <p class="note">El certificado solo sirve para direcciones de la red de la casa (.lan, .local, 192.168.x.x):
@@ -66,8 +67,9 @@
     <h2>PC / Mac</h2>
     <ol>
       <li>Mac: open the file, it's added to <em>Keychain Access</em>; double-click “HMI CA” → Trust → <em>Always Trust</em>.</li>
-      <li>Windows: double-click → Install Certificate → <em>Trusted Root Certification Authorities</em>.</li>
-      <li>Firefox has its own store: Settings → Certificates → Import.</li>
+      <li>Windows: double-click → Install Certificate → Current User → <em>Place all certificates in the following store</em> → Browse → <em>Trusted Root Certification Authorities</em>. If you let Windows choose the store, it won't work.</li>
+      <li>Firefox uses the one in Windows or Mac. If it doesn't, and always on Linux: Settings → Privacy &amp; Security → View Certificates → <em>Authorities</em> → Import, and tick trusting it to identify websites.</li>
+      <li>Close the browser completely and open it again.</li>
     </ol>
 
     <p class="note">The certificate only works for addresses on your home network (.lan, .local, 192.168.x.x):

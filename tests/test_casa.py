@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from casa.ficha import FichaError, revisar
-from hmi import casa, preview, projects, sandbox, users
+from hmi import casa, preview, projects, sandbox, stack_init, users
 from hmi.config import settings
 
 
@@ -88,7 +88,7 @@ def ca(home, limits=""):
 
 def test_el_certificado_solo_lleva_nombres_que_la_autoridad_admite(home):
     cert = ca(home, "permitted;DNS:lan,permitted;DNS:localhost,permitted;IP:192.168.0.0/255.255.0.0,permitted;IP:127.0.0.0/255.0.0.0")
-    names = casa._signable(["192.168.1.5", "100.64.0.9", "juegos.lan", "host.docker.internal", "malan", "x\nDNS:banco.com"], cert)
+    names = stack_init.signable(["192.168.1.5", "100.64.0.9", "juegos.lan", "host.docker.internal", "malan", "x\nDNS:banco.com"], cert)
     assert names == ["IP:192.168.1.5", "DNS:juegos.lan", "IP:127.0.0.1", "DNS:localhost"]
 
 

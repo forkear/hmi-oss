@@ -37,7 +37,7 @@ import httpx
 from casa import maquina, vinculo
 from casa.ficha import FichaError, revisar
 
-from . import preview, projects, twofactor
+from . import preview, projects, stack_init, twofactor
 from .config import settings
 from .i18n import T
 
@@ -270,28 +270,6 @@ def _ask(method: str, path: str, d: dict, timeout: float = 20, **kw) -> dict:
     return out
 
 
-def _signable(names: list[str], ca: Path) -> list[str]:
-    """Los nombres que admite nuestra autoridad: con uno solo de afuera, el teléfono rechazaría el certificado entero."""
-    from cryptography import x509
-    try:
-        allowed = x509.load_pem_x509_certificate(ca.read_bytes()).extensions.get_extension_for_class(x509.NameConstraints).value.permitted_subtrees or []
-    except x509.ExtensionNotFound:
-        allowed = None                              # sin límites
-    nets = [x.value for x in allowed or [] if isinstance(x, x509.IPAddress)]
-    doms = [x.value.lstrip(".") for x in allowed or [] if isinstance(x, x509.DNSName)]
-    out = []
-    for n in [*names, "127.0.0.1", "localhost"]:
-        try:
-            ip = ipaddress.ip_address(n)
-            ok, n = allowed is None or any(ip in x for x in nets), f"IP:{ip}"
-        except ValueError:
-            ok = bool(re.fullmatch(r"(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*", n, re.I)) and (allowed is None or any(n == d or n.endswith(f".{d}") for d in doms))
-            n = f"DNS:{n}"
-        if ok and n not in out:
-            out.append(n)
-    return out
-
-
 def _sign(csr: str, names: list[str]) -> str:
     """El certificado de la casa, firmado por la autoridad de esta HMI. "" si no hay (detrás de nginx con uno propio)."""
     ca, key = settings.cert_file.parent / "ca.crt", settings.cert_file.parent / "ca.key"
@@ -300,7 +278,7 @@ def _sign(csr: str, names: list[str]) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
         (t / "csr").write_text(csr)
-        (t / "ext").write_text(f"subjectAltName={','.join(_signable(names, ca))}\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+        (t / "ext").write_text(f"subjectAltName={','.join(stack_init.signable(names, ca))}\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\n"
                                "extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n")
         r = subprocess.run(["openssl", "x509", "-req", "-in", str(t / "csr"), "-CA", str(ca), "-CAkey", str(key), "-set_serial", str(int.from_bytes(os.urandom(15), "big")),
                             "-days", "800", "-out", str(t / "crt"), "-extfile", str(t / "ext")], capture_output=True, text=True, timeout=30)

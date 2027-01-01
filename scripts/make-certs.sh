@@ -6,6 +6,7 @@
 # no sirve para falsificar otros sitios.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Con un solo nombre de afuera (por ejemplo «miservidor», sin .lan) los navegadores rechazan el certificado entero.
 NAME=${1:?nombre}
 SAN=${2:?SANs, ej. DNS:miservidor.lan,IP:192.168.1.10}
 mkdir -p certs && chmod 700 certs
@@ -23,4 +24,6 @@ openssl x509 -req -in "certs/$NAME.csr" -CA certs/ca.crt -CAkey certs/ca.key -CA
   -days 800 -out "certs/$NAME.crt" -extfile <(printf "subjectAltName=%s\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n" "$SAN")
 rm -f "certs/$NAME.csr"
 chmod 600 "certs/$NAME.key"
+openssl verify -CAfile certs/ca.crt "certs/$NAME.crt"
+cat certs/ca.crt >> "certs/$NAME.crt"          # la cadena completa: así nginx y HMI saben cuál es la autoridad
 openssl x509 -in "certs/$NAME.crt" -noout -subject -ext subjectAltName

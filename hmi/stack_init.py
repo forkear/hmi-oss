@@ -259,18 +259,52 @@ def postgres_secret(home: Path) -> None:
         _write(p, secrets.token_urlsafe(24), 0o644)       # lo lee el contenedor de Postgres (otro usuario)
 
 
+def signable(names: list[str], ca: Path) -> list[str]:
+    """Los nombres que admite nuestra autoridad: con uno solo de afuera, el teléfono rechazaría el certificado entero."""
+    from cryptography import x509
+    try:
+        allowed = x509.load_pem_x509_certificate(ca.read_bytes()).extensions.get_extension_for_class(x509.NameConstraints).value.permitted_subtrees or []
+    except x509.ExtensionNotFound:
+        allowed = None                              # sin límites
+    nets = [x.value for x in allowed or [] if isinstance(x, x509.IPAddress)]
+    doms = [x.value.lstrip(".") for x in allowed or [] if isinstance(x, x509.DNSName)]
+    out = []
+    for n in [*names, "127.0.0.1", "localhost"]:
+        try:
+            ip = ipaddress.ip_address(n)
+            ok, n = allowed is None or any(ip in x for x in nets), f"IP:{ip}"
+        except ValueError:
+            ok = bool(re.fullmatch(r"(\*\.)?[a-z0-9-]+(\.[a-z0-9-]+)*", n, re.I)) and (allowed is None or any(n == d or n.endswith(f".{d}") for d in doms))
+            n = f"DNS:{n}"
+        if ok and n not in out:
+            out.append(n)
+    return out
+
+
+def repair_cert(cert: Path) -> bool:
+    """Rehace el certificado del servidor si tiene algún nombre que su autoridad no admite: los navegadores lo rechazan
+    entero aunque la autoridad esté instalada. La autoridad no cambia: en los dispositivos no hay que hacer nada."""
+    from cryptography import x509
+    ca = cert.parent / "ca.crt"
+    if not (cert.is_file() and ca.is_file() and (cert.parent / "ca.key").is_file()):
+        return False
+    old = x509.load_pem_x509_certificate(cert.read_bytes())
+    if old.issuer != x509.load_pem_x509_certificate(ca.read_bytes()).subject:
+        return False                                                  # lo puso la persona
+    try:
+        names = [str(n.value) for n in old.extensions.get_extension_for_class(x509.SubjectAlternativeName).value]
+    except x509.ExtensionNotFound:
+        return False
+    good = {s.split(":", 1)[1] for s in signable(names, ca)}
+    if all(n in good for n in names):
+        return False
+    certs(cert.parent.parent, names)
+    return True
+
+
 def certs(home: Path, hosts: list[str]) -> Path:
     """CA propia (limitada a nombres y redes locales) y certificado del servidor para esos nombres e IPs."""
     c = home / "certs"
-    sans = []
-    for h in hosts or ["localhost"]:
-        try:
-            ipaddress.ip_address(h)
-            sans.append(f"IP:{h}")
-        except ValueError:
-            sans.append(f"DNS:{h}")
-    if "IP:127.0.0.1" not in sans:
-        sans.append("IP:127.0.0.1")
 
     def run(*args, **kw):
         r = subprocess.run(["openssl", *args], capture_output=True, text=True, **kw)
@@ -287,7 +321,7 @@ def certs(home: Path, hosts: list[str]) -> Path:
                        "permitted;IP:127.0.0.0/255.0.0.0")
         (c / "ca.key").chmod(0o600)
     ext = c / "server.ext"
-    ext.write_text(f"subjectAltName={','.join(sans)}\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+    ext.write_text(f"subjectAltName={','.join(signable(hosts, c / 'ca.crt'))}\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\n"
                    "extendedKeyUsage=serverAuth\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid,issuer\n")
     run("req", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256", "-nodes", "-keyout", str(c / "server.key"),
         "-out", str(c / "server.csr"), "-subj", "/O=HMI/CN=HMI")

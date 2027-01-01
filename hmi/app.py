@@ -376,9 +376,12 @@ async def manual_pdf(request: Request):
 async def ca_certificate():
     """Certificado público de la CA de la casa, para instalarlo en cada dispositivo."""
     path = settings.cert_file.parent / "ca.crt"
+    site = path.with_name("ca-sitio.crt")                   # detrás de nginx, la autoridad del certificado que usa nginx
+    if not settings.tls and site.is_file():
+        path = site
     if not path.is_file():
         return JSONResponse({"error": "not_found"}, status_code=404)
-    return FileResponse(path, media_type="application/x-x509-ca-cert", filename="casa-agent-lan-ca.crt")
+    return FileResponse(path, media_type="application/x-x509-ca-cert", filename="hmi-ca.crt")
 
 
 @app.get("/api/health")

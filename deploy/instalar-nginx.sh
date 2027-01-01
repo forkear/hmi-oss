@@ -71,4 +71,12 @@ set_env() { grep -q "^$1=" "$ENV" && sed -i "s#^$1=.*#$1=$2#" "$ENV" || echo "$1
 set_env HMI_BIND 127.0.0.1; set_env HMI_TLS 0; set_env HMI_BEHIND_PROXY 1
 set_env HMI_PREVIEW_DOMAIN "$VISTAS"; set_env HMI_PREVIEW_PREFIX "$PREFIJO"
 chown --reference="$HERE" "$ENV" 2>/dev/null || true
+# la autoridad de ese certificado, si es propia y viene en el archivo: es la que HMI ofrece en /ca.html
+DATOS="$(get HMI_HOME)"; RAIZ="$(mktemp)"
+awk '/BEGIN CERTIFICATE/{t=""} {t=t $0 "\n"} END{printf "%s", t}' "$CERT" > "$RAIZ"
+if [ -d "$DATOS/certs" ]; then
+  if openssl verify -CAfile "$RAIZ" "$RAIZ" >/dev/null 2>&1; then install -m 644 "$RAIZ" "$DATOS/certs/ca-sitio.crt"; chown --reference="$DATOS/certs" "$DATOS/certs/ca-sitio.crt"
+  else rm -f "$DATOS/certs/ca-sitio.crt"; fi
+fi
+rm -f "$RAIZ"
 echo "$(L "Listo: https://$DOMINIO (vistas previas en https://${PREFIJO}<proyecto>.$VISTAS). Ahora: ./hmictl arrancar" "Done: https://$DOMINIO (previews at https://${PREFIJO}<project>.$VISTAS). Now: ./hmictl start")"

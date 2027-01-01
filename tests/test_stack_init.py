@@ -45,3 +45,28 @@ def test_init_again_keeps_keys(tmp_path):
 def test_short_password_is_refused(tmp_path):
     with pytest.raises(S.InitError):
         S.password(tmp_path, "corta")
+
+
+@pytest.mark.skipif(not shutil.which("openssl"), reason="sin openssl")
+def test_los_navegadores_aceptan_el_certificado_con_la_autoridad_instalada(tmp_path):
+    """Un solo nombre que la autoridad no admite («hmi», sin .local) y Firefox, Chrome y Safari rechazan todo."""
+    import subprocess
+    S.certs(_certs_home(tmp_path), ["hmi.local", "hmi", "localhost", "192.168.1.50", "ejemplo.com"])
+    c = tmp_path / "certs"
+    valid = lambda: subprocess.run(["openssl", "verify", "-CAfile", c / "ca.crt", c / "server.crt"], capture_output=True).returncode == 0
+    assert valid() and not S.repair_cert(c / "server.crt")
+    # una instalación anterior: el mismo certificado con «hmi»
+    ca = (c / "ca.crt").read_bytes()
+    (c / "ext").write_text("subjectAltName=DNS:hmi.local,DNS:hmi,IP:192.168.1.50\n")
+    for args in (["req", "-new", "-key", "server.key", "-out", "csr", "-subj", "/CN=HMI"],
+                 ["x509", "-req", "-in", "csr", "-CA", "ca.crt", "-CAkey", "ca.key", "-CAcreateserial", "-out", "server.crt", "-extfile", "ext"]):
+        subprocess.run(["openssl", *args], cwd=c, check=True, capture_output=True)
+    assert not valid()
+    assert S.repair_cert(c / "server.crt") and valid() and (c / "ca.crt").read_bytes() == ca
+    text = subprocess.run(["openssl", "x509", "-in", c / "server.crt", "-noout", "-ext", "subjectAltName"], capture_output=True, text=True).stdout
+    assert "hmi.local" in text and "192.168.1.50" in text
+
+
+def _certs_home(tmp_path):
+    (tmp_path / "certs").mkdir()
+    return tmp_path

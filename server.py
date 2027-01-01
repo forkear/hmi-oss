@@ -90,6 +90,12 @@ def serve() -> int:
         if not settings.cert_file.exists() or not settings.key_file.exists():
             print(f"Faltan los certificados ({settings.cert_file}). Ver scripts/make-certs.sh")
             return 1
+        try:
+            from hmi.stack_init import repair_cert
+            if repair_cert(settings.cert_file):
+                print("Certificado rehecho: tenía un nombre que los navegadores rechazaban. En los dispositivos no hay que hacer nada.")
+        except Exception as e:                                           # noqa: BLE001 — con el que hay, arranca igual
+            print(f"No pude revisar el certificado: {e}")
         tls = {"ssl_certfile": str(settings.cert_file), "ssl_keyfile": str(settings.key_file)}
     elif settings.host not in ("127.0.0.1", "::1", "localhost") and not settings.behind_proxy:
         print("Sin HTTPS solo se escucha en 127.0.0.1 (detrás de nginx). Revisá HMI_HOST / HMI_TLS.")
