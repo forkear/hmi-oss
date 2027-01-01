@@ -1,11 +1,19 @@
 /* ============================================================
-   LA PRIMERA VEZ: tu nombre y tu contraseña, el modelo de IA, y listo. A pantalla completa y por fuera del resto de la app.
+   LA PRIMERA VEZ: el idioma, tu nombre y tu contraseña, qué te gustaría hacer, el modelo de IA, y listo. A pantalla completa y por fuera del resto de la app.
    Aparece sola mientras la cuenta tenga la contraseña del instalador; el paso del modelo vuelve si se quiere hablar sin tener uno.
    ============================================================ */
 
-import { T, LOCALE } from "./i18n.js";
+import { T, LANG, LANGS, LOCALE } from "./i18n.js";
+import { roleIcon } from "./roles.js";
 
 const GB = (n) => (n / 1e9).toLocaleString(LOCALE, { maximumFractionDigits: n < 1e10 ? 1 : 0 });
+const STEPS = ["lang", "you", "like", "model", "ready"];
+// Lo que se puede elegir y quién lo hace. Los mismos ids que INTERESTS del servidor (interests.py).
+const LIKES = [["apps", "dev", T("Aplicaciones y páginas web")], ["games", "dev", T("Juegos")], ["tools", "dev", T("Programas y herramientas")],
+  ["houses", "architect", T("Planos de casas")], ["pieces", "designer", T("Diseños y piezas 3D")], ["research", "research", T("Investigar temas")],
+  ["writing", "writer", T("Escribir textos")], ["security", "security", T("Seguridad informática")]];
+const DOES = { dev: T("Programa"), architect: T("Dibuja planos"), designer: T("Diseña en 3D"), research: T("Investiga"), writer: T("Escribe"), security: T("Revisa la seguridad") };
+const chosenLang = { get: () => { try { return sessionStorage.getItem("hmi-lang-ok"); } catch { return "1"; } }, set: () => { try { sessionStorage.setItem("hmi-lang-ok", "1"); } catch { /* sin memoria: no se vuelve a preguntar */ } } };
 const GOING = ["preparando", "bajando", "comprobando", "esperando", "cargando"];
 function h(tag, attrs, ...kids) {
   const [name, ...cls] = tag.split("."), e = document.createElement(name);
@@ -22,8 +30,9 @@ export class Welcome {
   constructor(box, d) {
     this.box = box; this.d = d;
     this.step = ""; this.setup = {}; this.local = null;
-    this.first = false;                      // está recorriendo los tres pasos (y no solo el del modelo)
+    this.first = false;                      // está recorriendo todos los pasos (y no solo el del modelo)
     this.f = { name: "", pw: "", url: "", key: "" };
+    this.likes = new Set(); this.names = {}; this.team = [];
     this.busy = false; this.error = "";
   }
 
@@ -34,7 +43,7 @@ export class Welcome {
   onSetup(m) {
     const before = this.setup;
     this.setup = m;
-    if (m.temporary && !this.step) { this.first = true; this.open("you"); return; }
+    if (m.temporary && !this.step) { this.first = true; this.open(chosenLang.get() ? "you" : "lang"); return; }
     if (this.step !== "model") return;
     if (!m.missing) { this.open("ready"); return; }
     const l = m.local || {}, was = before.local || {};
@@ -48,7 +57,16 @@ export class Welcome {
     if (m.error) { this.error = m.error; this.render(); return; }
     this.d.onMe(m.user);
     this.f.pw = "";
-    this.open(this.setup.missing && this.d.can("node_add") ? "model" : "ready");
+    this.open(this.setup.crew ? "like" : this.afterTeam());
+  }
+
+  afterTeam() { return this.setup.missing && this.d.can("node_add") ? "model" : "ready"; }
+
+  onTeam(m) {
+    this.busy = false;
+    if (m.error) { this.error = m.error; this.render(); return; }
+    this.team = m.agents || [];
+    if (this.step === "like") this.open(this.first ? this.afterTeam() : "ready");
   }
 
   onLocal(m) { this.local = m; if (this.step === "model") { if (m.error) this.error = m.error; this.render(); } }
@@ -60,11 +78,11 @@ export class Welcome {
   }
 
   render() {
-    const body = { you: () => this.vYou(), model: () => this.vModel(), ready: () => this.vReady() }[this.step]?.();
+    const body = { lang: () => this.vLang(), like: () => this.vLike(), you: () => this.vYou(), model: () => this.vModel(), ready: () => this.vReady() }[this.step]?.();
     if (!body) return;
-    const at = ["you", "model", "ready"].indexOf(this.step), focus = document.activeElement?.id;
+    const at = STEPS.indexOf(this.step), focus = document.activeElement?.id;
     this.box.replaceChildren(h("div.welcome__card", null,
-      this.first ? h("div.welcome__dots", { "aria-label": T`Paso ${at + 1} de 3` }, [0, 1, 2].map((i) => h(i <= at ? "i.is-on" : "i"))) : null, body));
+      this.first ? h("div.welcome__dots", { "aria-label": T`Paso ${at + 1} de ${STEPS.length}` }, STEPS.map((_, i) => h(i <= at ? "i.is-on" : "i"))) : null, body));
     this.box.hidden = false;
     document.documentElement.setAttribute("data-welcome", "");
     if (focus) document.getElementById(focus)?.focus();
@@ -74,9 +92,36 @@ export class Welcome {
   err() { return h("p.welcome__error", { role: "alert" }, this.error); }
   input(id, key, attrs) { return h("input", { id, value: this.f[key], autocapitalize: "none", spellcheck: "false", ...attrs, on: { input: (e) => { this.f[key] = e.target.value; } } }); }
   field(label, control, hint) { return h("label.welcome__field", null, h("span", null, label), control, hint ? h("small", null, hint) : null); }
+  icon(role) { const i = h("i", { "aria-hidden": "true" }); i.innerHTML = roleIcon(role); return i; }
   main(label, attrs = {}) { return h("button.login__btn", { type: "submit", ...attrs }, label); }
   other(label, run) { return h("button.welcome__other", { type: "button", on: { click: run } }, label); }
   form(run, ...kids) { return h("form", { autocomplete: "on", on: { submit: (e) => { e.preventDefault(); if (!this.busy) run(); } } }, kids); }
+
+  vLang() {                                  // todavía no se sabe cuál habla: va en los dos
+    return h("div", null, h("h1.welcome__title", { id: "welcomeTitle" }, "¿En qué idioma hablamos?", h("small", { lang: "en" }, "What language shall we speak?")),
+      h("div.welcome__langs", null, Object.entries(LANGS).map(([id, name]) => h(id === LANG ? "button.is-on" : "button", { type: "button", lang: id, disabled: this.busy,
+        on: { click: () => { this.busy = true; chosenLang.set(); this.d.send({ type: "ui_lang", lang: id }); this.render(); } } }, name))),
+      h("p.welcome__text", null, "Es para la pantalla, la voz y las respuestas. El teclado y el sistema de la máquina quedan como están."),
+      h("p.welcome__text", { lang: "en" }, "It's for the screen, the voice and the answers. The machine's keyboard and system stay as they are."));
+  }
+
+  vLike() {
+    const roles = [...new Set(["dev", ...LIKES.filter(([id]) => this.likes.has(id)).map(([, role]) => role)])], lead = this.d.name();
+    const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+    for (const r of roles) this.names[r] ??= cap(this.setup.crew?.[r] || r);
+    return this.form(() => {
+      this.error = ""; this.busy = true;
+      this.d.send({ type: "team_start", interests: [...this.likes], names: Object.fromEntries(roles.map((r) => [r, this.names[r]])) });
+      this.render();
+    }, this.head(T("¿Qué te gustaría hacer?"), T("Elegí todo lo que te interese. Con eso armo tu equipo; después podés sumar o sacar a quien quieras.")),
+    h("div.welcome__likes", { role: "group", "aria-labelledby": "welcomeTitle" }, LIKES.map(([id, , label]) => h("button", { id: `like-${id}`, type: "button", "aria-pressed": String(this.likes.has(id)),
+      on: { click: () => { this.likes.has(id) ? this.likes.delete(id) : this.likes.add(id); this.error = ""; this.render(); } } }, label))),
+    h("section.welcome__box", null, h("h2", null, T("Tu equipo")), h("p", null, T`${lead} te escucha y reparte el trabajo. Si querés, cambiales el nombre.`),
+      roles.map((r) => h("label.welcome__mate", null, this.icon(r), h("span", null, DOES[r]),
+        h("input", { id: `mate-${r}`, value: this.names[r], maxlength: 24, autocomplete: "off", spellcheck: "false", "aria-label": T`Nombre de quien hace esto: ${DOES[r]}`, on: { input: (e) => { this.names[r] = e.target.value; } } })))),
+    this.err(), this.main(this.busy ? T("Armando el equipo…") : T("Seguir"), { disabled: this.busy }),
+    this.first ? null : this.other(T("Cerrar"), () => this.close()));
+  }
 
   vYou() {
     const user = this.d.me()?.username || "";
@@ -85,7 +130,7 @@ export class Welcome {
       this.error = ""; this.busy = true;
       this.d.send({ type: "me_start", name: this.f.name, password: this.f.pw });
       this.render();
-    }, this.head(T("Te doy la bienvenida"), T("HMI ya está instalada. Son dos cosas y empezamos.")),
+    }, this.head(T("Te doy la bienvenida"), T("HMI ya está instalada. Unas preguntas y empezamos.")),
     this.field(T("¿Cómo te llamás?"), this.input("wName", "name", { autocomplete: "name", autocapitalize: "words", maxlength: 40 })),
     h("input", { type: "text", name: "username", autocomplete: "username", value: user, hidden: true }),
     this.field(T("Elegí tu contraseña"), this.input("wPass", "pw", { type: "text", autocomplete: "new-password", maxlength: 200, placeholder: T("mínimo 8 caracteres") }),
@@ -143,6 +188,7 @@ export class Welcome {
     return h("div", null, this.head(miss ? T("Casi listo") : T("Todo listo")),
       h("ul.welcome__list", null,
         this.first ? row(true, T("Tu cuenta"), T`Usuario «${user}», con tu contraseña nueva.`) : null,
+        this.team.length ? row(true, T("Tu equipo"), this.team.map((a) => `${a.name.charAt(0).toUpperCase() + a.name.slice(1)} ${(DOES[a.role] || a.role).replace(/^./, (c) => c.toLowerCase())}`).join(" · ")) : null,
         miss ? row(false, T("El modelo de IA"), T("Falta. Mientras tanto podés recorrer la app, pero no puedo contestar.")) : row(true, T("El modelo de IA"), T("Lo probé y contesta."))),
       h("button.login__btn", { type: "button", on: { click: () => this.close() } }, miss ? T("Entrar") : T`Hablar con ${this.d.name()}`),
       miss ? this.other(T("Volver al modelo"), () => this.open("model")) : null);

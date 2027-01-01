@@ -271,9 +271,27 @@ def custom_soul(name: str, role: str) -> bool:
     return not re.fullmatch(base, body)
 
 
+def _main_server() -> dict:
+    """El servidor del agente principal, como va anotado en la ficha de cada agente."""
+    import yaml
+    main = (yaml.safe_load((settings.hermes_home / "config.yaml").read_text()) or {}).get("model") or {}
+    return {k: main[k] for k in ("provider", "base_url", "default", "api_key") if main.get(k)}
+
+
+def model_for_new() -> None:
+    """Los agentes que se sumaron cuando todavía no había ningún modelo (en la bienvenida) anotan el primero que llega."""
+    import yaml
+    from . import crew
+    model = _main_server()
+    for name in crew.names() if model.get("base_url") else ():
+        path = crew.dir_of(name) / "config.yaml"
+        data = yaml.safe_load(path.read_text()) or {}
+        if not (data.get("model") or {}).get("base_url"):
+            path.write_text(yaml.safe_dump({**data, "model": model}, allow_unicode=True, sort_keys=False))
+
+
 async def create_agent(name: str, role: str, description: str = "", soul: str = "", icon: str = "", label: str = "") -> dict:
     """Agente nuevo: su ficha (crew.py), con el servidor del agente principal anotado."""
-    import yaml
     from . import crew
     name = check_name(name)
     if name in existing_profiles():
@@ -282,8 +300,7 @@ async def create_agent(name: str, role: str, description: str = "", soul: str = 
     description = (description or T(ROLES[role]["description"])).strip()[:400]
     if not description:
         raise TeamError(T("falta la descripción del rol (sirve para que el agente principal sepa qué encargarle)"))
-    main = (yaml.safe_load((settings.hermes_home / "config.yaml").read_text()) or {}).get("model") or {}
-    model = {k: main[k] for k in ("provider", "base_url", "default", "api_key") if main.get(k)}
+    model = _main_server()
     try:
         crew.create(name, description, _soul_text(name, role, soul.strip()[:6000]), model)
     except crew.CrewError as e:

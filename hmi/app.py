@@ -45,7 +45,7 @@ from .runtime import (Client, codes, context_info, current_user, forgetter, heal
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
 from . import agents, app_ai, app_update, backups, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import handle_audio, handle_voice, is_noise_transcript
-from . import first_entry, languages, project_draft, task_draft, terminal, twofactor
+from . import first_entry, interests, languages, project_draft, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
 from .vision import VisionError
 from .turn import parse_image, shot_id, start_turn
@@ -791,6 +791,8 @@ async def ws_endpoint(ws: WebSocket):
             elif kind in ("team_create", "team_delete", "team_restore", "team_purge", "team_assign", "team_task", "team_queue", "team_request",
                           "team_project", "team_project_action", "team_role"):
                 asyncio.create_task(team_do(client, kind, msg))
+            elif kind == "team_start":
+                asyncio.create_task(start_team(client, msg))
             elif kind.startswith("meeting_"):
                 asyncio.create_task(meeting_live.handle(client, kind, msg))
             elif kind == "pulse_watch":
@@ -1006,6 +1008,8 @@ async def setup_state(client: Client) -> dict:
         out.update(why=_first["why"], local=await asyncio.to_thread(local_model.state))
     if settings.stack and users_allowed(client.role, "casa_connect"):
         out["infra"] = await asyncio.to_thread(casa.unasked)
+    if settings.stack and users_allowed(client.role, "team_start"):
+        out["crew"] = await asyncio.to_thread(interests.offer)
     return out
 
 
@@ -1039,6 +1043,7 @@ async def adopt_model(again: bool = False) -> None:
                 await team.code_with(m["url"], m["model"])
             except (team.OpenCodeError, OSError) as e:
                 log.warning("modelo para programar: %s", e)
+            await asyncio.to_thread(team_actions.model_for_new)
             await tell_setup()
             await hub.broadcast_all({"type": "toast", "message": T("Listo: {0} piensa con {1}.", identity.main_label(), nodes_short(m["model"]))})
             await hub.broadcast_all(await asyncio.to_thread(team.message))
@@ -1765,6 +1770,25 @@ async def project_imported(r: dict, who: list[str], learn: bool) -> str:
                      + ". Preguntale en UNA frase qué quiere avanzar y qué no hay que tocar, para guardarlo en su rumbo."))
     asyncio.create_task(deliver_notices())
     return message
+
+
+async def start_team(client: Client, msg: dict) -> None:
+    """El primer equipo, según lo que la persona dijo que le gustaría hacer (interests.py)."""
+    wanted, chosen = msg.get("names"), msg.get("interests")
+    if msg.get("later"):
+        await asyncio.to_thread(interests.later)
+        await tell_setup()
+        return
+    async with _team_lock:
+        try:
+            made = await interests.start(client.user, [str(c) for c in chosen][:20] if isinstance(chosen, list) else [],
+                                         {str(k)[:20]: str(v)[:60] for k, v in list(wanted.items())[:20]} if isinstance(wanted, dict) else {})
+        except (team_actions.TeamError, OSError) as e:
+            await client.send({"type": "team_started", "error": str(e)})
+            return
+    await client.send({"type": "team_started", "agents": made})
+    await tell_setup()
+    await hub.broadcast_all(await asyncio.to_thread(team.message))
 
 
 _assigned: dict[str, str] = {}        # pedido de asignar ya cumplido → lo que se contestó

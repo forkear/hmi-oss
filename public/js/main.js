@@ -2264,6 +2264,7 @@ function setupCard(title, text, buttons = [], extra = null) {
 const welcome = new Welcome($("welcome"), { send, name: () => mainName(), can, toast, me: () => state.me,
   onMe: (u) => { state.me = u; }, more: () => { openPage("servers"); teamView.push({ kind: "localmodel" }); } });
 handlers.started = (m) => welcome.onStarted(m);
+handlers.team_started = (m) => welcome.onTeam(m);
 handlers.local_model = (m) => { teamView.onLocalModel(m); welcome.onLocal(m); };
 /** Sin modelo no hay quién conteste: en vez de mandarlo, se muestra qué falta. Lo escrito queda donde estaba. */
 function needModel(text = "") {
@@ -2298,6 +2299,8 @@ handlers.setup = (m) => {
       l.message, m.why && T`Lo que encontré no alcanza: ${m.why}.`].filter(Boolean).join(" "), [add]));
   }
   if (m.temporary) out.push(setupCard(T("Cambiá tu contraseña"), T("La que usaste se vio en la pantalla de la máquina al instalar."), [[T("Cambiarla"), () => { openPage("users"); teamView.openAccount("password"); }]]));
+  if (m.crew && !m.temporary) out.push(setupCard(T("¿Qué te gustaría hacer?"), T("Todavía no hay nadie en el equipo para hacer el trabajo. Contame qué te interesa y lo armo."),
+    [[T("Armar el equipo"), () => welcome.open("like")], [T("Ahora no"), () => { send({ type: "team_start", later: true }); return false; }]]));
   if (m.infra) out.push(setupCard(T("¿Dónde van a vivir tus aplicaciones?"), T("Las que te gusten pueden quedar siempre prendidas en Infra: en esta misma máquina o en otra."),
     [[T("Conectar Infra"), () => { openPage("servers"); teamView.push({ kind: "inuseset" }); }], [T("Ahora no"), () => { send({ type: "casa_connect", later: true }); return false; }]]));
   box.hidden = !out.length;

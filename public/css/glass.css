@@ -181,4 +181,17 @@ html:not([data-bg="nada"]) .stage__grid { display: none; }      /* el piso ya es
 .welcome__list li.is-ok::before { content: "✓"; color: var(--grn, #3dff9e); }
 .welcome__list b, .welcome__list span { display: block; }
 .welcome__list span { margin-top: 3px; color: var(--muted); font-size: 14.5px; line-height: 1.45; }
+.welcome__title small { display: block; margin-top: 6px; color: var(--muted); font-size: 18px; font-weight: 400; }
+.welcome__langs, .welcome__likes { display: grid; gap: 10px; margin-bottom: 22px; }
+.welcome__langs { margin-top: 24px; }
+.welcome__likes { grid-template-columns: 1fr 1fr; }
+.welcome__langs button, .welcome__likes button { min-height: 56px; padding: 10px 14px; border: 1px solid var(--edge-hi); border-radius: 12px; background: var(--g-solid); color: var(--text); font-size: 16px; line-height: 1.3; text-align: left; }
+.welcome__langs button { font-size: 19px; text-align: center; }
+.welcome__langs .is-on, .welcome__likes [aria-pressed="true"] { border-color: var(--cyan); box-shadow: inset 0 0 0 1px var(--cyan); }
+.welcome__likes [aria-pressed="true"]::before { content: "✓ "; color: var(--cyan); font-weight: 700; }
+.welcome__mate { display: flex; align-items: center; gap: 10px; min-height: 52px; border-top: 1px solid var(--edge); color: var(--text); font-size: 15px; }
+.welcome__mate i { display: flex; color: var(--cyan); }
+.welcome__mate svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.welcome__mate span { flex: 1; }
+.welcome__mate input { width: 46%; height: 40px; padding: 0 12px; border: 1px solid var(--edge-hi); border-radius: 8px; background: none; color: var(--text); font-size: 16px; }
 html[data-welcome] .app, html[data-welcome] .nav { visibility: hidden; }
