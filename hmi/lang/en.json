@@ -1370,6 +1370,18 @@
  "esta cuenta ya tiene su contraseña: se cambia desde Más → Personas": "this account already has its password: change it from More → People",
  "Esta conversación quedó a medias por un corte. Empezá una nueva y seguimos ahí.": "This conversation was cut off halfway. Start a new one and we'll continue there.",
  "{0} dijo que lo hacía, pero no llegó a hacer nada. Pedíselo de nuevo.": "{0} said it was doing it, but didn't actually do anything. Ask again.",
+ "Usándolo como una persona, para ver si anda": "Using it like a person would, to see if it works",
+ "Lo usé como una persona y no dio lo que tenía que dar: {0}. Se lo pido de nuevo.": "I used it like a person would and it didn't give what it should: {0}. I'm asking for it again.",
+ "Lo usé como una persona y anduvo": "I used it like a person would and it worked",
+ "Lo usé como una persona y NO anduvo": "I used it like a person would and it did NOT work",
+ "No pude comprobarlo usándolo": "I couldn't check it by using it",
+ "no hay una voz para probarlo": "there is no voice to try it with",
+ "no alcanzó el tiempo": "there wasn't enough time",
+ "no llegó a terminarlo en {0} pasos": "it couldn't finish in {0} steps",
+ "la aplicación no arrancó: {0}": "the application didn't start: {0}",
+ "se cerró el navegador": "the browser closed",
+ "el navegador no contestó": "the browser didn't answer",
+ "este ejemplo es con la foto o hablando: usá eso primero": "this example uses the photo or speaking: use that first",
  "aplicaciones y páginas web": "apps and websites",
  "juegos": "games",
  "programas y herramientas": "programs and tools",
@@ -1379,5 +1391,6 @@
  "escribir textos": "writing",
  "seguridad informática": "computer security",
  "Le interesa: {0}": "Interested in: {0}",
- "ya hay alguien que se llama {0}: poné otro nombre": "someone is already called {0}: pick another name"
+ "ya hay alguien que se llama {0}: poné otro nombre": "someone is already called {0}: pick another name",
+ "se tocó «{0}» {1} veces y la pantalla no cambió": "“{0}” was pressed {1} times and the screen didn't change"
 }

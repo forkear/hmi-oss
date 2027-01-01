@@ -308,7 +308,7 @@ class Syndicoder(Coder):
         if not workspace or not since:
             return [], after
         items: dict[str, dict] = {}
-        last, args = after, {}
+        last, args, whole = after, {}, {}
         for path in _journals(workspace):
             try:
                 if path.stat().st_mtime < since - 5:
@@ -324,6 +324,7 @@ class Syndicoder(Coder):
                 name = str(d.get("name") or "?")
                 if kind == "tool_started":
                     args[key] = live._short(live._args(d.get("arguments"))[0], workspace)
+                    whole[key] = live.same(name, d.get("arguments"))
                     row = {"status": "running", "text": ""}
                 elif kind == "tool_finished":
                     status, text = _done(d.get("outcome"))
@@ -331,7 +332,7 @@ class Syndicoder(Coder):
                 else:
                     continue
                 if ms > after:
-                    items[key] = {"id": key, "kind": "call", "tool": NAMES.get(name, name), "args": args.get(key, ""), **row, "ts": ms / 1000}
+                    items[key] = {"id": key, "kind": "call", "tool": NAMES.get(name, name), "args": args.get(key, ""), "same": whole.get(key, ""), **row, "ts": ms / 1000}
         return list(items.values())[-live.MAX_ITEMS:], last
 
     def last(self, workspace):

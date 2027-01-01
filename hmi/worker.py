@@ -38,6 +38,7 @@ MAX_ROUNDS = 3              # vueltas de corregir después de una verificación 
 RUN_TIMEOUT = 25 * 60       # una corrida de OpenCode; si a esa altura sigue avanzando, puede llegar hasta MAX_RUN
 MAX_RUN = 60 * 60
 MOVING = 10 * 60            # «sigue avanzando»: escribió algo, o hizo cosas nuevas, en este último rato
+USE_ROUNDS = 2              # vueltas de corregir lo que no anduvo al usarlo
 SAME_WAY = 3                # el mismo problema tantas vueltas seguidas: insistir no lo arregla
 SHORT_WAITS = 3             # veces que se le hace caso a un «esperá un momento» antes de cambiar de modelo
 PLACE_WAIT = 600            # esperar lugar en el servidor del modelo que reemplaza al suyo; después vuelve a la cola
@@ -324,8 +325,8 @@ def doing(task_id: str, status: str) -> dict | None:
                     else T("Espera lugar en {0}", _server(job.node))}
         if job.step == "rest":
             return {"kind": "wait", "text": T("El servicio pidió esperar un poco")}
-        if job.step == "check":
-            return {"kind": "check", "text": T("Verificando el trabajo")}
+        if job.step in ("check", "use"):
+            return {"kind": "check", "text": T("Usándolo como una persona, para ver si anda") if job.step == "use" else T("Verificando el trabajo")}
         from . import eta
         times = eta.usual().get(job.agent) or eta.usual().get("")
         return {"kind": "work", "text": "", **({"usual": max(1, round(times[0]))} if times else {})}
@@ -746,6 +747,7 @@ def _watch_loops(job: Job, workspace: str) -> None:
     from . import coders, mcp_server, sandbox, services
     after, looks = 0, 0
     calls: list[tuple] = []
+    counted: set[str] = set()
     steps: list[tuple[float, tuple]] = []
     given = 0.0                                   # a qué corrida ya se le dio más tiempo
     seen, using = time.time(), {}                 # última señal, y en qué anda cada herramienta
@@ -772,8 +774,9 @@ def _watch_loops(job: Job, workspace: str) -> None:
             if job.container:
                 sandbox.kill(job.container)
         for it in items:
-            if it.get("kind") == "call" and it.get("status") in ("completed", "error"):
-                calls.append((it.get("tool"), it.get("args")))
+            if it.get("kind") == "call" and it.get("status") in ("completed", "error") and it["id"] not in counted:
+                counted.add(it["id"])
+                calls.append((it.get("tool"), it.get("args"), it.get("same")))      # el resumen solo nombra el archivo
                 steps.append((time.time(), calls[-1]))
         if job.step == "work" and not job.waiting and not job.late and job.run_at and time.time() - job.run_at > RUN_TIMEOUT:
             if not _moving(steps, time.time()):
@@ -834,6 +837,7 @@ def verify(workspace: str, changed: list[str], card: dict, slug: str = "", known
     return ok, lines
 
 
+SCREEN = (".html", ".js", ".mjs", ".css", ".py", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".php", ".sql")
 FAILED = re.compile(r"FALLÓ|FAILED|prueba en el navegador|browser test|inválido|invalid", re.I)      # renglones del informe
 MCP_HOST = "hmi"            # el servicio de la HMI visto desde los contenedores de trabajo
 
@@ -858,6 +862,12 @@ completa: tomá la primera que sirva y escribí ya los archivos, en una versión
 y cerrá con el resumen corto."""
 ASKED_FOR = """El trabajo anda, pero al compararlo con el pedido parece que falta esto. Resolvelo ahora. Si algún punto ya está hecho o no se puede, \
 no lo fuerces: decilo claro en tu resumen, con el motivo. Terminá con el resumen corto de todo lo que quedó, contando solo lo que de verdad está:
+"""
+USED_IT = """Usé lo que hiciste como lo usaría la persona que lo pidió, con la inteligencia artificial de verdad y datos inventados, y esto no dio lo que tenía \
+que dar. Las pruebas que escribiste pasan, así que no alcanzan. Buscá la causa de cada uno: en lo que viajó se ve qué mandó la pantalla y qué contestó el servidor, \
+así que fijate en qué paso el dato deja de estar bien. Arreglá la causa para \
+cualquier dato parecido, no solo para este ejemplo. Sumá una prueba que falle sin el arreglo. Si un ejemplo pide algo que no corresponde, decilo en tu resumen. Terminá \
+con el resumen corto de todo lo que quedó:
 """
 OUT_OF_TIME = """Se acabó el tiempo de esta vuelta y no quedó terminado. No sigas por donde venías. Mirá qué quedó hecho en la carpeta (git status, \
 git diff), elegí la parte más chica del pedido que falta, terminala y probala; recién después pasá a la siguiente. Evitá los comandos que tardan \
@@ -928,9 +938,32 @@ def _ready_lang(job: Job, slug: str) -> str:
     return ""
 
 
+def _use(job: Job, task: dict, changed: list[str], card: dict, kind: str, before: dict | None) -> dict | None:
+    """Usa lo que quedó, si es algo que se usa en una pantalla (tryout.py). None si no hay nada que usar."""
+    from . import asked, rumbo, tryout
+    if read_only(card) or kind in ("house", "console", "cad", "docs") or not task.get("slug") or not any(f.endswith(SCREEN) for f in changed):
+        return None
+    if not asked._stays_home(job.model):
+        return None
+    job.step = "use"
+    try:
+        goal = rumbo.read(task["slug"]).get("objetivo") or ""
+    except Exception:  # noqa: BLE001 — sin objetivo escrito se prueba igual
+        goal = ""
+    return tryout.run(task, task["slug"], goal, before and before["examples"], job.stop.is_set, job.container)
+
+
+def _used(r: dict) -> list[str]:
+    """Qué se probó usándolo, para quien lo pidió: lo que anduvo, lo que no, y lo que no se pudo ver."""
+    out = []
+    for key, text in (("ok", T("Lo usé como una persona y anduvo")), ("failed", T("Lo usé como una persona y NO anduvo")), ("unknown", T("No pude comprobarlo usándolo"))):
+        out += [f"{text}: {x['want'][:200]}" + (f" ({x['saw'][:200]})" if key != "ok" else "") for x in r[key]]
+    return out
+
+
 def run_task(job: Job, task: dict) -> dict:
     """Corre la tarea entera (bloqueante: va en un hilo). {"ok", "summary", "report", "reason"}."""
-    from . import asked, coders, effort, model_down, model_log, nodes, project_import, sandbox, sharing, usage
+    from . import asked, coders, tryout, effort, model_down, model_log, nodes, project_import, sandbox, sharing, usage
     from .team_actions import TASK_MODEL
     from .opencode_bridge import changed_files, known_failures, snapshot
     workspace = task["workspace"]
@@ -976,7 +1009,7 @@ def run_task(job: Job, task: dict) -> dict:
     env, variant = setup()
     watcher = threading.Thread(target=_watch_loops, args=(job, workspace), daemon=True)
     watcher.start()
-    compared, short = False, []
+    compared, short, used, fixing = False, [], None, 0
     session, texts, report, ok, round_, tried, waits, quiet = "", [], [], False, 1, {job.model}, 0, 0
     alike, same = "", 0                      # el último problema, y cuántas vueltas seguidas lleva
     try:
@@ -1073,6 +1106,15 @@ def run_task(job: Job, task: dict) -> dict:
                     job.say(T("Comparé el trabajo con el pedido y falta algo: {0}. Se lo pido de nuevo.", "; ".join(short)[:500]))
                     message = ASKED_FOR + "".join(f"- {x}\n" for x in short)
                     continue
+                again = _use(job, task, changed, card, kind, used)
+                if job.stop.is_set():
+                    return {"ok": False, "reason": "detenida", "summary": "", "report": report}
+                used = again or used
+                if again and again["failed"] and session and fixing < USE_ROUNDS:
+                    fixing += 1
+                    job.say(T("Lo usé como una persona y no dio lo que tenía que dar: {0}. Se lo pido de nuevo.", "; ".join(x["saw"][:160] for x in again["failed"])))
+                    message = USED_IT + "".join(tryout.complaint(x) for x in again["failed"])
+                    continue
                 ok = True
                 break
             problems += [r for r in report if FAILED.search(r)]
@@ -1115,6 +1157,11 @@ def run_task(job: Job, task: dict) -> dict:
         note = T("Puede no haber quedado como lo pidieron: {0}", "; ".join(short)[:900])
         report = [*report, note]
         final = f"{final[:2000]}\n\n{note}".strip()
+    if ok and used:
+        note = _used(used)
+        report = [*report, *note]
+        # lo que no anduvo va primero: es lo que tiene que enterarse la persona
+        final = "\n".join(note) + f"\n\n{final[:1900]}" if used["failed"] else f"{final[:1900]}\n\n" + "\n".join(note)
     return {"ok": ok, "summary": final[:3000], "report": report,
             "sig": "" if ok else alike,
             "reason": "" if ok else ("; ".join(report)[:600] or T("no se pudo verificar el trabajo"))}
@@ -1174,6 +1221,8 @@ async def _work(t: dict) -> None:
     held.pop(t["id"], None)
     if t.get("instead"):
         job.say(t["instead"][0].upper() + t["instead"][1:] + ".")
+    from . import tryout
+    tryout.loop = asyncio.get_running_loop()
     try:
         if not await asyncio.to_thread(_model_ready, job):
             return

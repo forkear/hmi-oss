@@ -481,6 +481,24 @@ def provide(slug: str) -> None:
                 write_env_var(base, k, v)
 
 
+def spare_database(slug: str, url: str) -> str:
+    """Una base vacía de un proyecto para usarlo sin tocar sus datos (tryout.py). Se hace de nuevo cada vez."""
+    name = db_name(slug)
+    spare = "e_" + name[2:]
+    r = _psql(f"DROP DATABASE IF EXISTS {spare} WITH (FORCE);\nCREATE DATABASE {spare} OWNER {name};\nREVOKE CONNECT, TEMPORARY ON DATABASE {spare} FROM PUBLIC;\n")
+    if r.returncode != 0:
+        raise SandboxError(T("no pude crear la base: {0}", r.stderr.strip()[-300:]))
+    return url.rpartition("/")[0] + "/" + spare
+
+
+def drop_spare(slug: str) -> None:
+    if enabled():
+        try:
+            _psql(f"DROP DATABASE IF EXISTS e_{db_name(slug)[2:]} WITH (FORCE);\n", tries=1)
+        except (SandboxError, OSError, subprocess.SubprocessError) as e:
+            log.info("bases: no pude borrar la de prueba de %s: %s", slug, e)
+
+
 def drop_database(slug: str) -> None:
     """La de un proyecto eliminado. Si Postgres no está, no es motivo para no poder eliminarlo."""
     if not enabled():

@@ -13,6 +13,7 @@ De dónde sale
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
@@ -73,6 +74,11 @@ def _args(raw) -> tuple[str, dict]:
         if a.get(k):
             return _clip(" ".join(str(a[k]).split()), 240), a
     return _clip(json.dumps(a, ensure_ascii=False), 240), a
+
+
+def same(tool, raw) -> str:
+    """La marca de una acción entera: dos arreglos distintos del mismo archivo se resumen igual, pero no son lo mismo."""
+    return hashlib.sha1(f"{tool} {raw if isinstance(raw, str) else json.dumps(raw, sort_keys=True, ensure_ascii=False)}".encode(errors="replace")).hexdigest()[:16]
 
 
 def work_folder(task_id: str, workspace: str | None, since: float | None) -> str | None:
@@ -223,7 +229,7 @@ def opencode_steps(workspace: str | None, since: float | None, after_ms: int) ->
                 st = d.get("state") or {}
                 summary, _ = _args(st.get("input"))
                 items.append({"id": f"o{r['id']}", "kind": "call", "tool": d.get("tool") or "?", "args": _short(summary or st.get("title") or "", workspace),
-                              "status": st.get("status"), "text": _clip(st.get("output") or st.get("error") or ""),
+                              "same": same(d.get("tool"), st.get("input")), "status": st.get("status"), "text": _clip(st.get("output") or st.get("error") or ""),
                               "ts": r["time_updated"] / 1000})
         return items, last
     except sqlite3.Error as e:

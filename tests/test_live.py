@@ -54,3 +54,23 @@ def test_poll_reads_steps_incrementally(tmp_path, monkeypatch):
     assert L.opencode_steps("/w/login", 1000, ms)[0] == []
     assert L.opencode_steps("/otra", 1000, 0)[0] == []                # solo la carpeta de la tarea
 
+
+
+def test_different_edits_of_one_file_are_not_a_loop(tmp_path, monkeypatch):
+    """Cinco arreglos distintos seguidos en el mismo archivo es trabajar; cinco veces el mismo, estar trabado."""
+    from hmi import sandbox, worker
+    killed = []
+    monkeypatch.setattr(sandbox, "kill", killed.append)
+
+    def watch(edits):
+        items = [{"id": f"o{i}", "kind": "call", "tool": "edit", "args": "public/app.js", "status": "completed",
+                  "same": L.same("edit", {"filePath": "public/app.js", "newString": e})} for i, e in enumerate(edits)]
+        monkeypatch.setattr(L, "opencode_steps", lambda *a: (items, 1))
+        job = worker.Job(task="t_x", agent="turro", node="", container="c", step="work")
+        ticks = iter([False, False, True])
+        job.stop = type("S", (), {"wait": lambda self, s: next(ticks), "is_set": lambda self: False})()
+        worker._watch_loops(job, str(tmp_path))
+        return job.why_stopped
+    assert watch("abcdefg") == "" and killed == []
+    assert watch("aaa") == ""                                       # se miró dos veces: no son seis
+    assert "public/app.js" in watch("aaaaa") and killed == ["c"]
