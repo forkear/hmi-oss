@@ -163,6 +163,12 @@ def opencode_mounts(trial: tuple[Path, Path] | None = None, own: tuple[Path, Pat
     return out
 
 
+def clock() -> list[str]:
+    """La hora de la casa: sin esto un contenedor está en UTC, y una aplicación cree que ya es mañana cuando acá es de noche."""
+    tz = os.environ.get("TZ", "").strip()
+    return ["-e", f"TZ={tz}"] if re.fullmatch(r"[A-Za-z0-9_+/-]{1,64}", tz) else []
+
+
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,60}")
 
 
@@ -190,6 +196,7 @@ def run_args(workdir: str | Path, *, name: str = "", env: dict | None = None, op
         args += ["--name", name]
     if detach:
         args.append("-d")
+    args += clock()
     for k, v in (env or {}).items():
         if _ENV_NAME.fullmatch(str(k)):
             args += ["-e", f"{k}={v}"]
@@ -293,7 +300,7 @@ def run_tool(cmd: list[str], *, timeout: float = 120, opencode: tuple[Path, Path
     args = [_docker(), "run", "--rm", "--init", "--network", settings.sandbox_network,
             "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
             "--memory", MEMORY, "--cpus", CPUS, "--pids-limit", PIDS, *limits(), "--label", LABEL,
-            "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(opencode), "--name", name,
+            "-v", f"{d}:{d}", "-w", str(d), *opencode_mounts(opencode), "--name", name, *clock(),
             *[x for k, v in (env or {}).items() for x in ("-e", f"{k}={v}")], image or settings.sandbox_image,
             *[str(c).replace("{dir}", str(d)) for c in cmd]]
     try:

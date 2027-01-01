@@ -49,3 +49,11 @@ def test_gitsafe_blocks_filters_and_aliases(project):
     with pytest.raises(gitsafe.UnsafeRepo, match="filter.x.smudge"):
         gitsafe.check(project)
 
+
+
+def test_containers_have_the_time_of_the_house(tmp_path, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Argentina/Buenos_Aires")
+    assert sandbox.clock() == ["-e", "TZ=America/Argentina/Buenos_Aires"]
+    for bad in ("", "x; rm", "a b"):
+        monkeypatch.setenv("TZ", bad)
+        assert sandbox.clock() == []

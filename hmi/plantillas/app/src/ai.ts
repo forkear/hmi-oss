@@ -33,7 +33,8 @@ type Ask = { system?: string; photos?: Photo[]; maxTokens?: number };
 /** Una pregunta, con fotos si hace falta. Devuelve el texto. */
 export async function ask(prompt: string, o: Ask = {}): Promise<string> { return complete(prompt, o); }
 
-/** Lo mismo, pero devuelve datos con la forma de `schema` (JSON Schema). Igual revisalos: el modelo se puede equivocar. */
+/** Lo mismo, pero devuelve datos con la forma de `schema` (JSON Schema). Igual revisalos: el modelo se puede equivocar.
+ *  Un monto o una cantidad va como `{ type: ["number", "null"] }`, nunca como texto: sale con signos de más. */
 export async function askJson<T>(prompt: string, schema: object, o: Ask = {}): Promise<T> {
   const text = await complete(prompt, o, { type: "json_schema", json_schema: { name: "datos", strict: true, schema } });
   try { return JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")) as T; }
