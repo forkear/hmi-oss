@@ -18,12 +18,6 @@ def test_redact_hides_secrets_but_keeps_env_references():
     assert out["auth"] == {"password": "•••", "enabled": True}
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("job_id, action", [("abc", "delete"), ("../etc", "run"), ("", "run"), ("a b", "pause")])
-async def test_job_action_rejects_bad_input(job_id, action):
-    assert await system.job_action(job_id, action) is False
-
-
 def test_turn_stats(monkeypatch):
     import hmi.turn as t
     monkeypatch.setattr(t.time, "monotonic", lambda: 12.0)

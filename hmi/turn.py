@@ -45,8 +45,19 @@ def speaker_tag(session_id: str = "") -> str:
 
 
 
+async def _known(session_id: str, text: str) -> str:
+    from . import knowledge
+    try:
+        return await asyncio.to_thread(knowledge.context, session_id, text)
+    except Exception:  # noqa: BLE001 — es un extra: nunca corta una charla
+        log.exception("lo que sabemos")
+        return ""
+
+
 async def _learn_person(user: str, text: str) -> None:
-    from . import people
+    from . import app, knowledge, people
+    if app.users_allowed(app.role_of(user), "know_set") and await knowledge.learn(text, user):
+        await app.know_changed()
     saved = await people.learn(user, text)
     if saved:
         log.info("persona %s: %d notas nuevas", user, len(saved))
@@ -76,7 +87,8 @@ _CLAIMED = re.compile(r"\b(cre[eé]|cread[oa]|sum[eé]|sumad[oa]|asign[eé]|asig
                       r"cambiad[oa]|en marcha|trabajando|arrancad[oa]|arm[eé]|empec[eé]|arranqu[eé]|elimin[eé]|eliminad[oa]|borr[eé]|aprob[eé]|aprobad[oa]|di de (?:alta|baja)|te (?:lleg[oó]|va a llegar|aparece)|"
                       r"created|added|assigned|sent|removed|deleted|approved|changed)(?!\w)", re.I)
 # mirar su skill, anotar en su memoria o hacerse una lista no es hacer lo que le pidieron
-_ASIDE = ("memory", "skill_view", "skills_list", "todo_list", "lancedb_recall", "lancedb_remember")
+_ASIDE = ("memory", "skill_view", "skills_list", "todo_list", "lancedb_recall", "lancedb_remember",
+          "mcp__hmi__saber_buscar", "mcp__hmi__saber_anotar", "mcp__hmi__programadas")
 # «Te armo el rumbo del proyecto», y no lo guardó: vale aunque nadie se lo haya pedido y aunque termine preguntando
 _DIRECTION = re.compile(r"\b(arm[oé]|guard[oé]|anot[oé]|dej[oé]|escrib[oí]|actualic[eé]|actualizo|defin[oí])(?!\w)[^.?!\n]{0,30}\brumbo\b", re.I)
 _MEMORY = re.compile(r"\b(memoria|record[aá]|acord[aá]te|anot[aá]|memory|remember)", re.I)
@@ -218,7 +230,7 @@ async def run_turn(turn: Turn, user_text: str, image: bytes | None = None, prefi
             user_text = f"{prefix}\n\n{user_text}"
         from . import asked
         asked.hear(_who()["username"], state.session_id, said)
-        user_text = speaker_tag(state.session_id) + user_text
+        user_text = speaker_tag(state.session_id) + await _known(state.session_id, said) + user_text
         t_start = time.monotonic()
         guard = LoopGuard()
 

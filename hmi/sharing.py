@@ -52,6 +52,13 @@ def chatting() -> None:
     _last_chat = time.time()
 
 
+def idle(quiet: float = 20) -> bool:
+    """Nadie está hablando con el agente principal ni hay una reunión: se puede usar su modelo para algo que no apura."""
+    from . import meeting_live
+    from .runtime import hub
+    return time.time() - _last_chat > quiet and not hub.turn and not meeting_live.running()
+
+
 def lent() -> str:
     """El servidor que ahora presta el lugar de la charla ("" = ninguno)."""
     if time.time() - _last_chat < QUIET or not options()["lend"]:

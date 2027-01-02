@@ -40,7 +40,7 @@ from .media import serve_headers
 from .runtime import (Client, codes, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name, speech_lang,
                       passwords, send_result, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_ai, app_update, backups, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
+from . import agents, app_ai, app_update, backups, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, knowledge, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, scheduled, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import is_noise_transcript
 from . import first_entry, interests, languages, project_draft, styles, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
@@ -110,6 +110,8 @@ async def lifespan(_app: FastAPI):
             with contextlib.suppress(OSError):
                 _servers.append(await to_https.serve(8080, int(os.environ.get("HMI_PORT_OUT") or 8443)))
         asyncio.create_task(backup_clock())
+    know_loop = asyncio.create_task(knowledge.loop(know_changed))
+    timed_loop = asyncio.create_task(scheduled.loop(timed_tell, ui_lang)) if os.environ.get("HMI_MEETING_SCHEDULE", "1") != "0" else None
     name_watcher = asyncio.create_task(watch_identity())
     # HMI_TEAM_WATCH=0: sin vigía del equipo (instancias de prueba: no commitean ni avisan al agente real)
     team_watcher = asyncio.create_task(watch_team()) if os.environ.get("HMI_TEAM_WATCH", "1") != "0" else None
@@ -145,6 +147,9 @@ async def lifespan(_app: FastAPI):
     if starters:
         starters.cancel()
     usage_loop.cancel()
+    know_loop.cancel()
+    if timed_loop:
+        timed_loop.cancel()
     disk_loop.cancel()
     cap_loop.cancel()
     tidy_loop.cancel()
@@ -1193,6 +1198,7 @@ def forget_person(user: str) -> None:
     mcp_server.revoke_owner(user)
     push.forget(user)
     people.forget_all(user)
+    scheduled.forget_user(user)
 
 
 async def users_action(client: Client, kind: str, msg: dict) -> None:
@@ -2349,6 +2355,116 @@ async def backup_clock() -> None:
             log.info("backup: %s", e)
         except Exception:  # noqa: BLE001 — se vuelve a mirar en un rato
             log.exception("backup")
+
+
+# ---------------------------------------------------------------- lo que sabemos y las tareas programadas
+
+def role_of(user: str) -> str:
+    return (users.get(user or owner_name()) or {}).get("role") or ("observador" if users.any() else "dueno")
+
+
+async def know_changed() -> None:
+    """A quienes lo pueden ver, que hay algo nuevo: la pantalla abierta lo vuelve a pedir."""
+    await asyncio.gather(*(c.send({"type": "know_changed"}) for room in hub.rooms.values() for c in list(room.clients)
+                           if users_allowed(c.role, "know")), return_exceptions=True)
+
+
+async def know_view(client: Client, kind: str, msg: dict) -> None:
+    """Lo que sabemos: ver, anotar, corregir, contestar lo que se entendió de una charla, borrar y probar una búsqueda."""
+    out: dict = {"type": "know"}
+    s = lambda k, most=700: str(msg.get(k) or "")[:most]  # noqa: E731
+    try:
+        if kind == "know_find":
+            hits = await asyncio.to_thread(knowledge.search, s("q"), s("slug", 60), 6)
+            await client.send({"type": "know_found", "q": s("q"), "hits": [{"text": h["text"], "from": knowledge.origin(h), "item": h["item"]} for h in hits]})
+            return
+        do = msg.get("do")
+        if kind == "know_set" and do == "add":
+            slug = s("slug", 60)
+            if slug and not await asyncio.to_thread(projects.exists, slug):
+                raise knowledge.KnowledgeError(T("ese proyecto no existe"))
+            r = await asyncio.to_thread(knowledge.add, s("text"), slug, "", client.user)
+            out["done"] = T("Anotado. Reemplaza a: {0}", r["replaced"]) if r["replaced"] else T("Anotado.")
+        elif kind == "know_set" and do in ("yes", "no"):
+            await asyncio.to_thread(knowledge.decide, s("id", 40), do == "yes", s("text"), client.user)
+        elif kind == "know_set" and do == "edit":
+            await asyncio.to_thread(knowledge.edit, s("id", 40), s("text"), client.user)
+        elif kind == "know_set" and do == "forget":
+            out["done"] = T("Borrado: {0}", (await asyncio.to_thread(knowledge.forget, s("id", 40)))[:60])
+        if kind == "know_set":
+            knowledge.wake()
+            await know_changed()
+    except (knowledge.KnowledgeError, OSError) as e:
+        out["error"] = str(e)
+    names = {p["slug"]: p["name"] for p in await asyncio.to_thread(projects.listing)}
+    await client.send({**out, **await asyncio.to_thread(knowledge.screen), "projects": names})
+
+
+@app.post("/api/saber")
+async def know_upload(request: Request, name: str = "", slug: str = ""):
+    """Un documento para lo que sabemos. El archivo va entero en el cuerpo del pedido."""
+    from .read_doc import MAX_BYTES
+    token = request.cookies.get(COOKIE_NAME)
+    if not sessions.valid(token):
+        return JSONResponse({"error": T("Entrá de nuevo.")}, status_code=401)
+    user = sessions.user_of(token)
+    i18n.use(ui_lang(user))
+    if not users_allowed(role_of(user), "know_set"):
+        return JSONResponse({"error": T("Eso lo puede hacer un Líder o un Dueño.")}, status_code=403)
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > MAX_BYTES:
+            return JSONResponse({"error": T("el archivo es muy grande: hasta {0} MB", MAX_BYTES // 1_000_000)}, status_code=413)
+    try:
+        if slug and not await asyncio.to_thread(projects.exists, slug):
+            raise knowledge.KnowledgeError(T("ese proyecto no existe"))
+        item = await asyncio.to_thread(knowledge.put, name[:200], bytes(raw), slug, user)
+    except knowledge.KnowledgeError as e:
+        return JSONResponse({"error": str(e)}, status_code=422)
+    knowledge.wake()
+    await know_changed()
+    return {"ok": True, "id": item}
+
+
+async def timed_tell(note: dict | None) -> None:
+    """El aviso de una tarea programada, a quien la pidió: en la app si la tiene abierta, y en el teléfono."""
+    from . import push
+    for room in hub.rooms.values():
+        for c in list(room.clients):
+            if note and c.user == note["user"]:
+                await c.send({"type": "timed_note", **note})
+            elif users_allowed(c.role, "timed"):
+                await c.send({"type": "timed_changed"})
+    if note:
+        await push.notify(note["user"], note["title"], note["body"], {"kind": "timed"})
+
+
+async def timed_view(client: Client, kind: str, msg: dict) -> None:
+    """Las tareas programadas: cada uno las suyas; el Dueño ve todas y puede frenarlas."""
+    from . import push
+    out: dict = {"type": "timed"}
+    s = lambda k, most=400: str(msg.get(k) or "")[:most]  # noqa: E731
+    boss = client.role == "dueno"
+    try:
+        do = msg.get("do") if kind == "timed_set" else ""
+        if do == "add":
+            w = scheduled.when(int(msg.get("every") or 0), s("hour", 5), msg.get("days") if isinstance(msg.get("days"), list) else None, s("date", 10))
+            x = await asyncio.to_thread(scheduled.create, client.user, s("name"), s("kind", 20), s("text"), w, s("url", 1000), msg.get("always") is True)
+            out["made"] = x["id"]
+            if x["kind"] == "pagina":                          # se mira ya: así se sabe si anda
+                await scheduled.run(x["id"], by_hand=True)
+        elif do in ("on", "off"):
+            await asyncio.to_thread(scheduled.switch, s("id", 40), client.user, do == "on", boss)
+        elif do == "forget":
+            await asyncio.to_thread(scheduled.remove, s("id", 40), client.user, boss)
+        elif do == "run":
+            await asyncio.to_thread(scheduled._own, s("id", 40), client.user, boss)
+            if note := await scheduled.run(s("id", 40), by_hand=True):
+                await timed_tell(note)
+    except (scheduled.ScheduleError, ValueError, TypeError) as e:
+        out["error"] = str(e)
+    await client.send({**out, "items": await asyncio.to_thread(scheduled.mine, client.user, boss), "push": await asyncio.to_thread(push.devices, client.user)})
 
 
 async def ai_view(client: Client, kind: str, msg: dict) -> None:

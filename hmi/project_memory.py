@@ -88,9 +88,8 @@ def remember(content: str, tags: list[str] | None = None, category: str = "proye
         return False
     try:
         table = _table(home or settings.hermes_home)
-    except Exception as e:  # noqa: BLE001 — sin memoria larga (no todas las instalaciones la tienen): no es un error
-        log.debug("memoria: sin memoria larga (%s): no guardo «%s»", e, content[:60])
-        return False
+    except Exception:  # noqa: BLE001 — sin la memoria larga de Hermes (lo normal): queda en lo que sabemos, con su proyecto
+        return _know(content, (tags or [""])[0])
     try:
         import pyarrow as pa
         h = content_hash(content)
@@ -113,6 +112,16 @@ def remember(content: str, tags: list[str] | None = None, category: str = "proye
         return True
     except Exception as e:  # noqa: BLE001 — la memoria es un extra: nunca corta lo que se estaba haciendo
         log.warning("memoria: no pude guardar «%s»: %s", content[:60], e)
+        return False
+
+
+def _know(content: str, slug: str) -> bool:
+    from . import knowledge
+    try:
+        knowledge.add(content, slug, source="equipo", by="equipo", replace=False)
+        return True
+    except Exception as e:  # noqa: BLE001 — la memoria es un extra: nunca corta lo que se estaba haciendo
+        log.info("lo que sabemos: no guardé «%s»: %s", content[:60], e)
         return False
 
 
@@ -154,11 +163,16 @@ def forget_project(slug: str, name: str, home: Path | None = None) -> int:
     Borra: los que guardó el equipo (etiqueta = slug), los que nombran al proyecto entre «» o por su
     carpeta, y los que el agente principal extrajo de las charlas que nombran al proyecto junto con la palabra
     "proyecto". No toca las conversaciones (turnos): esas son historial, no memoria de hechos."""
+    from . import knowledge
+    try:
+        known = knowledge.forget_project(slug)
+    except Exception:  # noqa: BLE001
+        log.exception("lo que sabemos: no pude olvidar el proyecto %s", slug)
+        known = 0
     try:
         table = _table(home or settings.hermes_home)
-    except Exception as e:  # noqa: BLE001
-        log.warning("memoria: no pude abrir la tabla para olvidar %s: %s", slug, e)
-        return 0
+    except Exception:  # noqa: BLE001 — sin la memoria larga de Hermes (lo normal)
+        return known
     like = lambda t: f"lower(content) LIKE {_sql('%' + t.lower().replace('%', '').replace('_', '') + '%')}"  # noqa: E731
     conds = [f"array_has(tags, {_sql(slug)})", like(f"«{name}»"), like(f"equipo/proyectos/{slug}")]
     if len(name) >= 4:

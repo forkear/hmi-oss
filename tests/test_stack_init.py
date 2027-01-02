@@ -70,3 +70,14 @@ def test_los_navegadores_aceptan_el_certificado_con_la_autoridad_instalada(tmp_p
 def _certs_home(tmp_path):
     (tmp_path / "certs").mkdir()
     return tmp_path
+
+
+def test_hermes_sin_lo_que_no_se_usa():
+    from hmi.stack_init import UNUSED, limit_tools
+    cfg = {"plugins": {"enabled": [*UNUSED, "google"], "disabled": []}}
+    limit_tools(cfg)
+    assert cfg["plugins"]["enabled"] == ["google"] and set(UNUSED) <= set(cfg["plugins"]["disabled"])
+    assert cfg["memory"]["nudge_interval"] == 0 and cfg["skills"]["creation_nudge_interval"] == 0
+    cfg["plugins"] = {"enabled": ["weixin"], "disabled": []}               # la persona lo volvió a prender
+    limit_tools(cfg)
+    assert cfg["plugins"]["enabled"] == ["weixin"]

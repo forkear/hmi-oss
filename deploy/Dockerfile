@@ -78,6 +78,11 @@ RUN pip install --no-cache-dir -r requirements.txt \
  && rm -rf tests include libarrow_flight* libarrow_s3* libarrow_gcs* libarrow_azure* _flight.* _s3fs.* _gcsfs.* _azurefs.* \
  && cd / && python -c "import lancedb, pyarrow.compute, pyarrow.feather, pyarrow.dataset, pyarrow.parquet"
 
+# El modelo que pasa textos a vectores, para buscar en lo que sabemos (Bekko A25M, licencia MIT): viene en la imagen y anda sin internet
+ARG VECTORS=https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m/resolve/44f0b8af0f487acd0ccf1a7cb7ae7a29a6dfc09c
+RUN python -c "import hashlib, os, sys, urllib.request as u; os.makedirs('/opt/hmi-vectores'); [(u.urlretrieve(sys.argv[1] + '/' + f, d := '/opt/hmi-vectores/' + os.path.basename(f)), os.chmod(d, 0o644), hashlib.sha256(open(d, 'rb').read()).hexdigest() == h or sys.exit('no es el archivo esperado: ' + f)) for f, h in (a.split('=') for a in sys.argv[2:])]" \
+  "$VECTORS" onnx/model.onnx=d676a3d4f769e63de4bf6778068761eced1721f29b1b6909e94b3f9544e2edd3 tokenizer.json=8bd47075711f75a143d1b78e01a41cc65c1c591b00d3cfeffc23db07adce1392
+
 # La HMI
 COPY hmi ./hmi
 COPY casa/__init__.py casa/ficha.py casa/maquina.py casa/medir.py casa/mirar.py casa/vinculo.py ./casa/

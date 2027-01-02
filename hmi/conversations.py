@@ -33,7 +33,7 @@ _RESUME_BLOCK = re.compile(r"^\[Contexto para vos, no lo repitas:.*?\]\s*", re.D
 
 # Lo que la HMI le cuenta al agente antes de cada mensaje: quién habla, sus notas, cómo está el equipo y las novedades
 _CONTEXT_BLOCKS = re.compile(r"^(?:\[(?:Habla [^\n]*\([\w.-]+\) ·|De [^\n]*todavía no tenés notas\.|Lo que sabés de [^\n]*\([\w.-]+\):|"
-                             r"Estado del equipo ahora \(|Novedades del equipo desde el último mensaje|Control de la HMI:)[\s\S]*?\][ \t]*(?:\n+|$))+")
+                             r"Estado del equipo ahora \(|Novedades del equipo desde el último mensaje|Lo que HMI sabe y puede venir al caso\.|Control de la HMI:)[\s\S]*?\][ \t]*(?:\n+|$))+")
 
 # Encabezado que el gateway de Telegram agrega a cada mensaje (metadatos, no lo que escribiste)
 _GATEWAY_ORIGIN = re.compile(r"^Gateway message origin \(JSON data.*?\}\s*(?:Do not guess.*?insufficient\.)?\s*", re.DOTALL)

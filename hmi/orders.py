@@ -180,12 +180,6 @@ async def system_config(client, _kind, _msg) -> None:
     await client.send({"type": "system_config", "text": await asyncio.to_thread(app.system.config_text)})
 
 
-async def job(client, _kind, msg) -> None:
-    ok = await app.system.job_action(str(msg.get("id") or ""), str(msg.get("action") or ""))
-    await client.send({"type": "job_done", "id": msg.get("id"), "action": msg.get("action"), "ok": ok})
-    asyncio.create_task(app.send_system(client, delay=1.5))
-
-
 def memory_forget(client, _kind, msg) -> None:
     traces = msg.get("traces") if isinstance(msg.get("traces"), list) else []
     asyncio.create_task(app.memory_forget(client, _text(msg, "id"),
@@ -289,7 +283,6 @@ IN_ORDER = {
     "open_session": one_session, "resume_session": one_session, "rename_session": one_session, "delete_session": one_session,
     "ping": ping,
     "system_config": system_config,
-    "job": job,
     "memory_forget": memory_forget,
     "memory_trash": memory_trash,
     "memory_start": memory_start,
@@ -356,6 +349,10 @@ LATER = {
                     lambda client, kind, msg: app.project_view(client, kind, msg)),
     **dict.fromkeys(("casa", "casa_open", "casa_share", "casa_do", "casa_connect"),
                     lambda client, kind, msg: app.casa_view(client, kind, msg)),
+    **dict.fromkeys(("know", "know_find", "know_set"),
+                    lambda client, kind, msg: app.know_view(client, kind, msg)),
+    **dict.fromkeys(("timed", "timed_set"),
+                    lambda client, kind, msg: app.timed_view(client, kind, msg)),
     **dict.fromkeys(("backups", "backups_set", "backups_now", "backups_look", "backups_recover"),
                     lambda client, kind, msg: app.backups_view(client, kind, msg)),
     **dict.fromkeys(("local_model", "local_find", "local_set", "local_remove"),

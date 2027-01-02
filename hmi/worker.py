@@ -589,6 +589,27 @@ def _knows_ai(folder: Path) -> bool:
     return False
 
 
+def _slug_at(workspace: str) -> str:
+    """El proyecto al que pertenece una carpeta de trabajo (también la copia de una tarea en paralelo)."""
+    from . import projects
+    try:
+        parts = Path(workspace).resolve().relative_to(projects.root().resolve()).parts
+        slug = parts[1].rsplit("--", 1)[0] if parts[0] == BRANCHES else parts[0]
+    except (ValueError, IndexError, OSError):
+        return ""
+    return slug if projects.SLUG.match(slug) else ""
+
+
+def _known(task: dict) -> str:
+    """Lo que se sabe del negocio y del proyecto que viene al caso de esta tarea."""
+    from . import knowledge
+    try:
+        return knowledge.for_task(task.get("title") or "", task.get("body") or "", _slug_at(task.get("workspace") or ""))
+    except Exception:  # noqa: BLE001 — es un extra: nunca frena una tarea
+        log.exception("lo que sabemos, para la tarea %s", task.get("id"))
+        return ""
+
+
 def build_prompt(task: dict, card: dict) -> str:
     """Quién es, qué hay que hacer, lo que dejaron las tareas anteriores y lo que se comentó."""
     parts = [PERSONA.format(name=card["name"].capitalize(), description=card["description"], soul=card["soul"]).strip(),
@@ -601,6 +622,8 @@ def build_prompt(task: dict, card: dict) -> str:
     if notes:
         parts.append("\n## Comentarios (tenelos en cuenta: si piden cambios, eso es lo que hay que hacer)\n" + "\n".join(
             f"- {c['author']}: {c['body'][:800]}" for c in notes[-6:]))
+    if known := _known(task):
+        parts.append(known)
     from .projects import AGENTS, AI, META, PHOTOS
     here = Path(task.get("workspace") or "/nada")
     if not read_only(card) and "AI_BASE_URL" in sandbox_vars(here) and not _knows_ai(here):         # de antes de que existiera

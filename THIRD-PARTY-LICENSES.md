@@ -25,6 +25,7 @@ Generado el · Generated on 2026-12-31.
 | [Node.js](https://nodejs.org) | MIT y otras | dentro de la imagen de trabajo de los agentes | inside the agents' work image |
 | [Imágenes base de Docker (Debian, Python)](https://www.debian.org/legal/licenses/) | varias | base de los contenedores; cada paquete de la distribución trae su licencia en /usr/share/doc/<paquete>/copyright dentro de la imagen | base images of the containers; each distribution package carries its license in /usr/share/doc/<package>/copyright inside the image |
 | [Voces de Piper](https://huggingface.co/rhasspy/piper-voices) | una por voz | cada voz que se descarga tiene su propia licencia (algunas no permiten uso comercial); la HMI no incluye voces: se eligen y se descargan desde el catálogo | Piper voices: each one you download has its own license (some don't allow commercial use); the HMI doesn't include voices: they're chosen and downloaded from the catalog |
+| [Bekko Embedding v1 A25M](https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m) | MIT | pasa textos a vectores, para buscar en lo que sabemos (viene en la imagen) | turns texts into vectors, to search what we know (ships in the image) |
 | [Modelos de Whisper](https://github.com/openai/whisper) | MIT | reconocimiento de voz local con faster-whisper (el modelo se descarga al usarlo) | local speech recognition with faster-whisper (the model is downloaded when used) |
 
 ## Paquetes de Python · Python packages
@@ -82,6 +83,7 @@ Generado el · Generated on 2026-12-31.
 | [pydantic_core](https://github.com/pydantic/pydantic) | 2.50.5 | MIT | fastapi |
 | [pyparsing](https://github.com/pyparsing/pyparsing/) | 3.3.4 | MIT | ezdxf |
 | [python-dateutil](https://github.com/dateutil/dateutil) | 4.0.0 | BSD-3-Clause | lancedb |
+| [pypdf](https://github.com/py-pdf/pypdf) | 7.4.2 | BSD-3-Clause | hmi |
 | [pywebpush](https://github.com/web-push-libs/pywebpush) | 2.5.0 | MPL-2.0 | pywebpush |
 | [PyYAML](https://pyyaml.org/) | 6.0.5 | MIT License | pyyaml |
 | [requests](https://github.com/psf/requests) | 2.34.2 | Apache Software License | pywebpush |

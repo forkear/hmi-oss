@@ -175,8 +175,7 @@ export function installConfig(TeamView, k) {
       grp("", tap("face", mainName(), T("Nombre, aspecto, voz, modelo y memoria"), () => go(this, "main"))),
       grp("", tap("chip", T("Qué modelo usa cada uno"), T("Y cuántos trabajan a la vez"), () => go(this, "models")),
         tap("book", T("Skills"), T("Lo que saben hacer: verlas, prenderlas y sumar las tuyas"), () => go(this, "skills")),
-        tap("voice", T("Voz"), T("La de cada agente y cómo te escuchan"), () => go(this, "voices"))),
-      this.d.system?.box.jobs] };
+        tap("voice", T("Voz"), T("La de cada agente y cómo te escuchan"), () => go(this, "voices")))] };
   };
 
   /** Un renglón por agente: con qué trabaja; tocarlo lleva a cambiarlo. */

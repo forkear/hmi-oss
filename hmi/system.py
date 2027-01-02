@@ -1,4 +1,4 @@
-"""Panel "Sistema": estado de Hermes, tareas programadas, configuración (solo lectura),
+"""Panel "Sistema": estado de Hermes, configuración (solo lectura),
 reinicio del gateway y velocidad de los modelos."""
 
 from __future__ import annotations
@@ -85,7 +85,7 @@ def all_models() -> dict[str, dict]:
 
 
 async def status() -> dict:
-    """Estado de Hermes + tareas programadas, resumido para la app."""
+    """Estado de Hermes, resumido para la app."""
     from casa import medir
     out: dict = {"ok": False, "machine": await asyncio.to_thread(medir.status)}
     async with _client() as c:
@@ -95,11 +95,6 @@ async def status() -> dict:
         except (httpx.HTTPError, ValueError) as e:
             out["error"] = T("Hermes no responde ({0})", type(e).__name__)
             return out
-        try:
-            jr = await c.get("/api/jobs")
-            jobs_raw = jr.json() if jr.status_code == 200 else []
-        except (httpx.HTTPError, ValueError):
-            jobs_raw = []
     checks = (d.get("readiness") or {}).get("checks") or {}
     disk = checks.get("disk") or {}
     out.update(
@@ -110,32 +105,8 @@ async def status() -> dict:
         disk={"used": disk.get("used_percent"), "free_gb": round((disk.get("free_bytes") or 0) / 1e9, 1)},
         checks={k: v.get("status") for k, v in checks.items()},
         model=(_load_config().get("model") or {}).get("default"),
-        jobs=[_job(j) for j in (jobs_raw if isinstance(jobs_raw, list)
-                                else jobs_raw.get("jobs") or jobs_raw.get("data") or [])],
     )
     return out
-
-
-def _job(j: dict) -> dict:
-    sched = j.get("schedule")
-    return {"id": j.get("id"), "name": j.get("name") or j.get("id"),
-            "schedule": sched.get("display") if isinstance(sched, dict) else sched,
-            "enabled": bool(j.get("enabled", True)), "state": j.get("state"),
-            "next": j.get("next_run_at"), "last": j.get("last_run_at"),
-            "deliver": j.get("deliver"), "last_status": j.get("last_status")}
-
-
-async def job_action(job_id: str, action: str) -> bool:
-    if action not in ("run", "pause", "resume") or not re.fullmatch(r"[\w.:-]{1,120}", job_id or ""):
-        return False
-    async with _client() as c:
-        try:
-            r = await c.post(f"/api/jobs/{job_id}/{action}", timeout=20)
-        except httpx.HTTPError as e:
-            log.warning("tarea %s %s: %s", job_id, action, e)
-            return False
-    log.info("tarea %s: %s → %s", job_id, action, r.status_code)
-    return r.status_code in (200, 201, 202)
 
 
 async def restart_gateway() -> tuple[bool, str]:

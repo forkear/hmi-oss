@@ -1,5 +1,5 @@
 /* ============================================================
-   SISTEMA: si todo anda, las versiones, lo programado y el mantenimiento. Cada parte vive en su caja (`box`) y la
+   SISTEMA: si todo anda, las versiones y el mantenimiento. Cada parte vive en su caja (`box`) y la
    ponen donde va las pantallas de Más (config.js): Servidores → HMI, Agentes y Actualizaciones.
    Los datos los arman hmi/system.py y hmi/versions.py. Se redibuja solo cuando algo cambió: llega un estado nuevo
    cada 15 s y no tiene que cerrar lo que está abierto ni sacar el foco.
@@ -47,11 +47,6 @@ export function ago(ts) {
   return s < 90 ? T("recién") : s < 3600 ? T`hace ${Math.round(s / 60)} min` : s < 86400 ? T`hace ${Math.round(s / 3600)} h` : T`hace ${Math.round(s / 86400)} d`;
 }
 
-const when = (iso) => {
-  const d = new Date(iso || NaN);
-  return isNaN(d) ? "—" : d.toLocaleString(LOCALE, { weekday: "short", hour: "2-digit", minute: "2-digit" });
-};
-
 export class SystemView {
   /** d: { changed(), send, toast, name(): nombre del agente principal, busy(): está respondiendo } */
   constructor(d) {
@@ -65,7 +60,7 @@ export class SystemView {
     this.checking = false;
     this.clean = null;         // liberar espacio: { step: checking | check | running | done | error, … }
     this._last = {};
-    this.box = Object.fromEntries(["hero", "versions", "jobs", "care"].map((k) => [k, h("div.sy")]));
+    this.box = Object.fromEntries(["hero", "versions", "care"].map((k) => [k, h("div.sy")]));
     this.on = false;
   }
 
@@ -106,7 +101,7 @@ export class SystemView {
   confirm(id) { this.ask = id; this.render(); Object.values(this.box).map((b) => b.isConnected && b.querySelector(".sy-ask button")).find(Boolean)?.focus({ preventScroll: true }); }
 
   render() {
-    const parts = { hero: this.hero(), versions: this.versions(), jobs: this.jobs(), care: this.care() };
+    const parts = { hero: this.hero(), versions: this.versions(), care: this.care() };
     for (const [k, nodes] of Object.entries(parts)) {
       const box = h("div", nodes), html = box.innerHTML;
       if (this._last[k] === html) continue;             // nada nuevo: no se toca (ni el foco ni el scroll)
@@ -308,21 +303,6 @@ export class SystemView {
   change(type, text) {
     this.ver = { ...this.ver, busy: text };
     this.d.send({ type });
-  }
-
-  // ------------------------------------------------------------ tareas programadas
-
-  jobs() {
-    const list = this.st?.jobs || [];
-    if (!list.length) return this.group(T("Tareas programadas"), this.row("clock", T("No hay ninguna"), T`Pedísela a ${this.d.name()}: «recordame todos los lunes…»`));
-    return this.group(T("Tareas programadas"), list.map((j) => {
-      const every = String(j.schedule || "").replace(/^every (\d+)\s*m$/, T("cada $1 min")).replace(/^every (\d+)\s*h$/, T("cada $1 h")).replace(/^every (\d+)\s*d$/, T("cada $1 días"));
-      const failed = j.last_status && j.last_status !== "ok";
-      const act = (action) => () => this.d.send({ type: "job", id: j.id, action });
-      return this.row("clock", j.name, [every, j.enabled ? T`próxima: ${when(j.next)}` : "", j.last ? T`última: ${when(j.last)}` : ""].filter(Boolean).join(" · "),
-        failed ? chip(T`Falló (${j.last_status})`, "bad") : j.enabled ? chip(T("Activa"), "ok") : chip(T("Pausada")),
-        can("job") ? h("div.sy-below", h("div.sy-acts", this.btn(T("Ejecutar ahora"), act("run")), this.btn(j.enabled ? T("Pausar") : T("Reanudar"), act(j.enabled ? "pause" : "resume"), "ghost"))) : null);
-    }));
   }
 
   // ------------------------------------------------------------ mantenimiento

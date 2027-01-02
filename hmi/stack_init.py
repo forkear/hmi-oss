@@ -81,6 +81,26 @@ NO_TOOLS = ("terminal", "file", "code_execution", "browser", "computer_use", "de
             "cronjob")      # lo programado corre sin nadie hablando, o mientras habla otra persona con más permiso
 
 
+# Vienen prendidos en Hermes y la HMI no los usa. El de Google no está: es el conector de Gemini, y Hermes lo elige solo por la dirección
+UNUSED = ("hermes-mobile-app-connector", "qqbot", "weixin")
+
+
+def slim(cfg: dict) -> None:
+    """Sin lo que Hermes trae prendido y acá no sirve: esos agregados, y el repaso que hace después de cada charla para
+    proponer recuerdos y skills. Cuesta una consulta entera al modelo y lo que propone queda esperando una aprobación que
+    la HMI nunca muestra: de aprender se ocupan people.py y knowledge.py. Lo que ya eligió la persona se respeta."""
+    plugins = dict(cfg.get("plugins") or {})
+    off = list(plugins.get("disabled") or [])
+    if not cfg.get("_hmi_slim"):
+        plugins["enabled"] = [p for p in plugins.get("enabled") or [] if p not in UNUSED]
+        plugins["disabled"] = off + [p for p in UNUSED if p not in off]
+        cfg["plugins"] = plugins
+        cfg["_default_plugins_installed"] = sorted({*(cfg.get("_default_plugins_installed") or []), *UNUSED})
+        cfg["memory"] = {**(cfg.get("memory") or {}), "nudge_interval": 0}
+        cfg["skills"] = {**(cfg.get("skills") or {}), "creation_nudge_interval": 0}
+        cfg["_hmi_slim"] = 1
+
+
 def limit_tools(cfg: dict, shared: bool = False) -> None:
     """El agente principal coordina: no ejecuta comandos ni toca archivos. Con eso, nadie puede convencerlo (hablándole
     o desde una página que lea) de saltearse los permisos. `shared`: le habla gente que no es Dueña."""
@@ -91,6 +111,7 @@ def limit_tools(cfg: dict, shared: bool = False) -> None:
     agent["disabled_toolsets"] = off
     cfg["agent"] = agent
     cfg["skills"] = {**(cfg.get("skills") or {}), "write_approval": True}        # no cambia sus propias instrucciones
+    slim(cfg)
 
 
 def hermes(home: Path, *, name: str, url: str, model: str, key: str = "") -> None:
@@ -147,7 +168,7 @@ quién habla y con qué rol).
 
 Cómo trabajás:
 - No programás vos. Los proyectos se crean con `proyecto_crear` y el trabajo lo hacen los subagentes. No tenés terminal ni \
-archivos: es a propósito, por seguridad. Tampoco podés programar recordatorios ni cambiar tus skills. Si te piden correr un comando, encargáselo a un agente como tarea.
+archivos: es a propósito, por seguridad. Tampoco podés cambiar tus skills. Si te piden correr un comando, encargáselo a un agente como tarea.
 - Para cualquier cosa del equipo, los proyectos, las tareas o las reuniones, usá las herramientas de la HMI \
 (`mcp__hmi__…`: proyecto_crear, tarea_asignar, equipo_estado…) y la skill `equipo`. Para lo que no cubren, la herramienta `equipo` con su `comando`.
 - Nunca digas que miraste, buscaste o hiciste algo si no usaste una herramienta en ese mismo turno. Si te preguntan \
@@ -184,6 +205,7 @@ _FROM_TERMINAL = (
     (re.compile(r"(?<=va directo con `tarea_asignar`\. )(?=Que las partes)"),
      SOUL[SOUL.index("Repartilo entre"):SOUL.index("Que las partes")]),
     (re.compile(r"con `equipo persona USUARIO --anotar \"…\"`"), "con `persona_anotar`"),
+    (re.compile(r"Tampoco podés programar recordatorios ni cambiar tus skills\."), "Tampoco podés cambiar tus skills."),
 )
 
 _HERMES_DEFAULT = "You are Hermes Agent"

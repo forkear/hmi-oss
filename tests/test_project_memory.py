@@ -31,8 +31,10 @@ def test_remember_adds_fact_once(tmp_path):
     assert r["content_hash"] == M.content_hash("Proyecto «Clima» creado.") and list(r["tags"]) == ["clima"]
 
 
-def test_remember_never_raises(tmp_path):
-    assert M.remember("sin memoria", home=tmp_path, embedder=lambda t: [0.0]) is False   # no hay LanceDB
+def test_remember_never_raises(tmp_path, monkeypatch):
+    from hmi import knowledge
+    monkeypatch.setattr(knowledge, "add", lambda *a, **kw: (_ for _ in ()).throw(OSError("disco lleno")))
+    assert M.remember("sin memoria", home=tmp_path, embedder=lambda t: [0.0]) is False   # ni LanceDB ni lo que sabemos
     _table(tmp_path)
     def broken(_):
         raise RuntimeError("embeddings caídos")

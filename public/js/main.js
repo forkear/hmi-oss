@@ -1117,10 +1117,6 @@ const handlers = {
         action: { label: T("Olvidar"), run: () => send({ type: "me_note_forget", text }) } });
     }
   },
-  job_done(m) {
-    toast(m.ok ? { run: T("Tarea lanzada."), pause: T("Tarea pausada."), resume: T("Tarea reanudada.") }[m.action] || T("Listo.")
-      : T("Hermes no aceptó la acción."));
-  },
   gateway(m) {
     systemView.setGateway(m.state);
     if (m.state === "restarting") {
@@ -2183,6 +2179,12 @@ for (const t of ["meeting", "meeting_line", "meeting_phase", "meeting_proposals"
 for (const t of ["meeting_view", "meeting_clip", "meeting_changed"]) handlers[t] = (m) => teamView.onMinutes(m);
 for (const t of ["casa", "casa_open", "casa_share", "casa_do", "casa_connect"]) handlers[t] = (m) => teamView.onInUse(m);
 handlers.backups = (m) => teamView.onBackups(m);
+handlers.know = (m) => teamView.onKnow(m);
+handlers.know_found = (m) => teamView.onKnowFound(m);
+handlers.know_changed = () => teamView.knowChanged();
+handlers.timed = (m) => teamView.onTimed(m);
+handlers.timed_changed = () => teamView.timedChanged();
+handlers.timed_note = (m) => { toast(`${m.title}: ${m.body}`, 12000); teamView.timedChanged(); };
 for (const t of ["local_model", "local_found"]) handlers[t] = (m) => teamView.onLocalModel(m);
 handlers.project_ai = (m) => teamView.onProjectAI(m);
 for (const t of ["bases", "base_look"]) handlers[t] = (m) => teamView.onBases(m);
