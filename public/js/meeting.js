@@ -508,7 +508,8 @@ const RUMBO = [
   ["fuera", T("Fuera de alcance"), T("Qué NO hacer. Ej.: nada de funciones nuevas sin pedirlas; sin dependencias pesadas.")],
   ["terminado", T("Terminado cuando"), T("Cómo sería «listo». Ej.: 5 ciudades y funciona sin internet.")],
 ];
-const DAYS = ["L", "M", "X", "J", "V", "S", "D"];
+const DAY_NAMES = Array.from({ length: 7 }, (_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(LOCALE, { weekday: "long" }));      // el 1/1/2024 fue lunes
+const DAYS = DAY_NAMES.map((name, i) => (LOCALE.startsWith("es") && i === 2 ? "X" : name[0].toUpperCase()));
 
 export function installProjectAuto(TeamView, k) {
   const { h, svg } = k;
@@ -711,7 +712,7 @@ export function installProjectAuto(TeamView, k) {
           if (tl.busy === "listening") this.d.dictation?.stop();
           setT({ open: false, busy: null }); this.render();
         }))) : null;
-    const days = h("div.tv-filter.am-days", DAYS.map((label, i) => h("button.tv-fchip", { type: "button", "aria-pressed": String(d.days.includes(i)),
+    const days = h("div.tv-filter.am-days", DAYS.map((label, i) => h("button.tv-fchip", { type: "button", "aria-label": DAY_NAMES[i], "aria-pressed": String(d.days.includes(i)),
       on: { click: () => put({ days: d.days.includes(i) ? d.days.filter((x) => x !== i) : [...d.days, i].sort() }) } }, label)));
     const num = (label, key, opts) => h("label.tv-field.am-num", h("span.tv-field__label", label),
       h("select.tv-input", { on: { change: (e) => put({ [key]: Number(e.target.value) }) } }, opts.map(([v, t]) => h("option", { value: v, selected: d[key] === v }, t))));
