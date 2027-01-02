@@ -107,3 +107,11 @@ def test_every_background_to_choose_has_its_pictures():
     head = html.split("</head>")[0]
     assert '<script src="/js/theme.js"></script>' in head       # antes de dibujar: sin módulo ni defer
     assert head.index("glass.css") > head.index("team.css")      # va último: pisa colores de los otros
+
+
+def test_a_method_of_the_team_screen_is_not_covered_by_its_data():
+    """`this.online = […]` tapaba al método `online()`: al volver la conexión la página se cortaba ahí."""
+    s = (PUBLIC / "js/team.js").read_text()
+    methods = set(re.findall(r"^  (?:async )?(\w+)\([^)]*\) \{", s, re.M)) - {"constructor"}
+    data = set(re.findall(r"this\.(\w+) = ", s))
+    assert methods and not methods & data

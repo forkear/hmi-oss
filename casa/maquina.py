@@ -35,23 +35,29 @@ def _ahora(carpeta: Path) -> dict:
 
 def estado(carpeta: Path) -> dict:
     out = {**_ahora(carpeta), "servicio": False, "situacion": "", "mensaje": "", "cuando": 0, "sistema": "", "pendientes": 0, "seguridad": 0,
-           "reiniciar": False, "automaticas": False, "apt": False}
+           "reiniciar": False, "automaticas": False, "apt": False,
+           "avance": 0, "detalle": False, "paquetes": [], "instalados": [], "instalado_cuando": 0}
     d = carpeta / "servidor"
     try:
         with open(d / "estado", encoding="utf-8", errors="replace") as f:
-            lineas = f.read(8000).splitlines()
+            lineas = f.read(200_000).splitlines()
     except OSError:
         return out
     for ln in lineas:
         k, _, v = ln.partition("=")
         if k == "situacion" and v in SITUACIONES:
             out[k] = v
-        elif k in ("cuando", "pendientes", "seguridad") and v.isdecimal():
+        elif k in ("cuando", "pendientes", "seguridad", "avance", "instalado_cuando") and v.isdecimal():
             out[k] = int(v[:12])
-        elif k in ("reiniciar", "automaticas", "apt"):
+        elif k in ("reiniciar", "automaticas", "apt", "detalle"):
             out[k] = v == "1"
         elif k in ("sistema", "mensaje"):
             out[k] = v[:300]
+        elif k in ("paquete", "instalado"):
+            p = [x[:100] for x in (v.split("|") + [""] * 5)[:5]]
+            if p[0] and len(out[k + "s"]) < 300:
+                out[k + "s"].append({"nombre": p[0], "de": p[1], "a": p[2], "seguridad": p[3] == "1", "que": p[4]})
+    out["avance"] = min(100, out["avance"])
     t = time.time()
     out["servicio"] = bool(out["situacion"]) and t - out["cuando"] < VIEJO
     try:
@@ -61,7 +67,7 @@ def estado(carpeta: Path) -> dict:
     if pedido and t - desde > TOMAR:                           # nadie lo tomó
         out["servicio"] = False
     elif pedido:
-        out.update(situacion="reiniciando" if pedido == "reiniciar" else "trabajando", mensaje="")
+        out.update(situacion="reiniciando" if pedido == "reiniciar" else "trabajando", mensaje="", avance=0)
     elif out["situacion"] == "reiniciando" and out.get("prendida", 0) < t - out["cuando"]:
         out["situacion"] = "bien"                              # ya volvió
     elif out["situacion"] == "trabajando" and t - out["cuando"] > TOPE:

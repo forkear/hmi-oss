@@ -99,7 +99,14 @@ export function installConfig(TeamView, k) {
   };
 
   /** Llegó un estado o una versión: la tarjeta y las listas de Más se ponen al día. */
-  P.onSystem = function () { if (this.isOpen && (this.screen.kind === "server" || (this.screen.kind === "settings" && this.page === "servers"))) this._soft(); };
+  P.onSystem = function () {
+    if (this.isOpen && this.screen.kind === "settings" && this.page === "updates") {          // solo si cambió algo: no se mueve lo que se está leyendo
+      const now = JSON.stringify([this.d.system?.versions(), this.d.system?.looking()]);
+      if (now !== this._upWas) { this._upWas = now; this._soft(); }
+      return;
+    }
+    if (this.isOpen && (this.screen.kind === "server" || (this.screen.kind === "settings" && this.page === "servers"))) this._soft();
+  };
 
   const level = (l) => `is-${l}`;
   const meters = (list) => (list.length ? h("span.cfg-meters", list.map((m) => h(`span.cfg-meter.${level(m.level)}`, h("span", m.label, " ", h("b", m.text)),
@@ -189,7 +196,7 @@ export function installConfig(TeamView, k) {
   // ------------------------------------------------------------ Actualizaciones
   P.vUpdates = function () {
     const box = this.d.system?.box || {}, ms = this._mcMine();
-    return { title: T("Actualizaciones"), body: [box.versions, ms.map((m) => this.machineUpdates(m, ms.length > 1))] };
+    return { title: T("Actualizaciones"), body: this.updatesBody(() => [box.versions, ms.map((m) => this.machineUpdates(m, ms.length > 1))]) };
   };
 
   // ------------------------------------------------------------ Este dispositivo

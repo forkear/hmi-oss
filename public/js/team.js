@@ -18,7 +18,7 @@ import { installCodeView } from "./codeview.js";
 import { installAccounts } from "./accounts.js";
 import { installHelp } from "./helpview.js";
 import { installData } from "./data.js";
-import { installInUse } from "./inuse.js";
+import { installInUse, twice } from "./inuse.js";
 import { installSkills } from "./skills.js";
 import { installStyles } from "./styles.js";
 import { installVoices } from "./voices.js";
@@ -29,6 +29,7 @@ import { installModelTrack } from "./modeltrack.js";
 import { installTerminal } from "./terminal.js";
 import { installSettings } from "./settings.js";
 import { installConfig } from "./config.js";
+import { installUpdates } from "./updates.js";
 import { installLocalModel } from "./localmodel.js";
 import { installBackups } from "./backups.js";
 import { installKnow } from "./know.js";
@@ -309,7 +310,8 @@ export class TeamView {
   }
 
   /** Volvió la conexión: lo que había quedado a mitad de camino se retoma o se suelta. */
-  online() {
+  backOnline() {
+    if (this.isOpen && this.tab === "settings" && ["servers", "updates"].includes(this.page)) this.cfgAsk();      // lo que se pidió sin conexión se perdió
     if (this.assigning) return this.d.send(this.assigning);           // misma clave: si ya se había creado, solo lo confirma
     if (this.drafting === "thinking") { this.drafting = null; this.d.toast(T("Se cortó la conexión mientras se armaba: probá de nuevo."), 5000); }
     this._wait = null; this.busy = false; this.prjBusy = null;
@@ -2257,6 +2259,7 @@ installModelTrack(TeamView, { h, svg });
 installTerminal(TeamView, { h, svg });
 installSettings(TeamView, { h, svg, display, mainName, field, kib, ago });
 installConfig(TeamView, { h, svg, display, mainName });
+installUpdates(TeamView, { h, ago, twice });
 installLocalModel(TeamView, { h });
 installBackups(TeamView, { h });
 installKnow(TeamView, { h });

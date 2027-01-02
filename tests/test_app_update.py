@@ -52,7 +52,7 @@ def test_stuck_update_and_owner_only(d):
 
 def test_hermes_has_its_own_state_and_waits_its_turn(d):
     write(d, "hay", None, "hermes_anterior=v1.0.5")
-    assert U.hermes() == {"status": "", "message": "", "when": 0, "previous": "1.0.5"}
+    assert {**U.hermes(), "bar": None} == {"status": "", "message": "", "when": 0, "previous": "1.0.5", "bar": None}
     U.ask("hermes")
     assert (d / "pedido").read_text() == "hermes\n" and U.hermes()["status"] == "actualizando"
     assert U.state()["status"] == "hay"               # la de la HMI no cambia

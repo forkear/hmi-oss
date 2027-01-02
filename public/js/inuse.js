@@ -10,6 +10,7 @@ import { T, LOCALE } from "./i18n.js";
 import { can } from "./perms.js";
 import { skeleton } from "./skeleton.js";
 import { scan } from "./scan.js";
+import { progress, forget } from "./updates.js";
 
 const STEPS = [["empezar", T("Preparando el paquete")], ["preparar", T("Instalando lo que necesita")], ["probar", T("Probándola con una copia de tus datos")],
   ["respaldar", T("Guardando una copia de tus datos")], ["cambiar", T("Dejándola lista")]];
@@ -20,21 +21,21 @@ const SHARE = '<svg class="tv-i" viewBox="0 0 24 24" aria-hidden="true"><circle 
 const when = (t) => new Date(t * 1000).toLocaleString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const size = (n) => (n < 1048576 ? T`${Math.max(1, Math.round(n / 1024))} KB` : T`${Math.round(n / 1048576)} MB`);
 
+/** Dos toques para lo que no conviene hacer sin querer. */
+export const twice = (view, label, cls, on, attrs) => view.btn(label, cls, (e) => {
+  const b = e.currentTarget;
+  if (b.classList.contains("is-confirm")) return on();
+  const before = b.textContent;
+  b.classList.add("is-confirm", "tv-btn--danger");
+  b.textContent = T("¿Seguro? Tocá de nuevo");
+  setTimeout(() => { if (b.isConnected && b.classList.contains("is-confirm")) { b.textContent = before; b.classList.remove("is-confirm"); view._soft(); } }, 4000);
+}, attrs);
+
 export function installInUse(TeamView, k) {
   const { h, svg, ago, field } = k;
   const P = TeamView.prototype;
   const running = (a) => !!a?.job?.step;
   const host = (u) => new URL(u).hostname;
-
-  /** Dos toques para lo que no conviene hacer sin querer. */
-  const twice = (view, label, cls, on, attrs) => view.btn(label, cls, (e) => {
-    const b = e.currentTarget;
-    if (b.classList.contains("is-confirm")) return on();
-    const before = b.textContent;
-    b.classList.add("is-confirm", "tv-btn--danger");
-    b.textContent = T("¿Seguro? Tocá de nuevo");
-    setTimeout(() => { if (b.isConnected && b.classList.contains("is-confirm")) { b.textContent = before; b.classList.remove("is-confirm"); view._soft(); } }, 4000);
-  }, attrs);
 
   P._cs = function (fresh = false) {
     if (!can("casa")) return null;
@@ -297,7 +298,8 @@ export function installInUse(TeamView, k) {
   P._mcRun = function (m, order) {
     return () => { m.situacion = order === "reiniciar" ? "reiniciando" : "trabajando"; m.mensaje = ""; this.d.send({ type: "machine_do", id: m.id, order }); this.render(); };
   };
-  const waiting = (m) => (busy(m) ? h("div.tv-card", h("p.tv-hint.iu-wait", h("span.iu-spin"), m.situacion === "reiniciando" ? T("Reiniciando. Vuelve sola en unos minutos.") : m.mensaje || T("Un momento…"))) : null);
+  const waiting = (m) => (busy(m) ? h("div.tv-card", h("p.tv-hint.iu-wait", h("span.iu-spin"), m.situacion === "reiniciando" ? T("Reiniciando. Vuelve sola en unos minutos.") : m.mensaje || T("Un momento…")),
+    m.situacion === "trabajando" && m.avance ? progress({ from: m.avance, to: Math.min(99, m.avance + 4), secs: 20 }, `mc:${m.id}`) : null) : (forget(`mc:${m.id}`), null));
 
   P.machineCard = function (m) {
     if (m.error) return h("div.tv-card.iu-fail", h("p", m.error));
@@ -325,6 +327,7 @@ export function installInUse(TeamView, k) {
         h("p", h("b", m.sistema || "Linux")),
         m.reiniciar ? h("p", h("b", T("Hay que reiniciarla")), " ", T("para que empiece a usar lo que ya se instaló. Todo se apaga unos minutos y vuelve solo.")) : null,
         m.apt ? h("p", !n ? T("El sistema está al día.") : m.seguridad ? T`Actualizaciones pendientes: ${n}. De seguridad: ${m.seguridad}.` : T`Actualizaciones pendientes: ${n}.`) : h("p.tv-hint", T("Este sistema se actualiza por su cuenta: desde acá solo se renuevan los contenedores de tus aplicaciones.")),
+        m.apt ? [this.machinePkgs(m), this.machineLast(m)] : null,
         h("div.tv-actions", twice(this, T("Actualizar"), n ? "tv-btn--sm tv-btn--primary" : "tv-btn--sm", run("actualizar"), off),
           m.reiniciar ? twice(this, T("Reiniciar"), `tv-btn--sm${n ? "" : " tv-btn--primary"}`, run("reiniciar"), off) : null,
           m.apt ? this.btn(T("Buscar de nuevo"), "tv-btn--sm", run("mirar"), off) : null),

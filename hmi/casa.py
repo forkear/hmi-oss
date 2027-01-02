@@ -433,6 +433,11 @@ def machine(which: str) -> dict:
     return _ask("GET", "/api/maquina", house(which), timeout=5)["maquina"]
 
 
+def own_machine() -> dict:
+    """La de HMI, sin preguntarle nada a las demás."""
+    return {"id": "hmi", "casa": any(map(_local, houses())), **maquina.estado(settings.hermes_home.parent)}
+
+
 def machines() -> list[dict]:
     """La de HMI y la de cada casa que esté en otra."""
     all_ = houses()
@@ -443,7 +448,7 @@ def machines() -> list[dict]:
             return {**_ask("GET", "/api/maquina", d, timeout=8)["maquina"], **m}
         except (CasaError, KeyError) as e:
             return {**m, "error": str(e) if isinstance(e, CasaError) else message("")}
-    own = [{"id": "hmi", "casa": any(map(_local, all_)), **maquina.estado(settings.hermes_home.parent)}] if settings.stack else []
+    own = [own_machine()] if settings.stack else []
     return own + _each(one, [d for d in all_ if not _local(d)])
 
 

@@ -102,12 +102,15 @@ sys.exit(0 if httpx.get(settings.hermes_url + '/health', headers={'Authorization
 
 # Lo que ve la app en Sistema → Versiones mientras se busca o se instala una versión nueva: líneas clave=valor en
 # HMI_HOME/actualizador/estado (o el que diga $ESTADO_EN: Hermes tiene el suyo). La carpeta la puede escribir la app, así que nunca se escribe a través de un enlace.
+# avanza DESDE HASTA SEGUNDOS: por dónde va la barra al empezar un paso, hasta dónde llega y lo que suele tardar
+avanza() { AVANCE="${1:-}"; HASTA="${2:-}"; DURA="${3:-}"; }
 estado_app() {       # estado_app situación [mensaje]   (los cambios, uno por línea, en $CAMBIOS)
   local d t f; d="$(env_de HMI_HOME)/actualizador"
   [ ! -L "$d" ] && mkdir -p "$d" 2>/dev/null && [ -d "$d" ] || return 0
   t="$(mktemp "$d/.estado.XXXXXX")" || return 0
   { echo "situacion=$1"; echo "cuando=$(date +%s)"; echo "mensaje=$(printf '%s' "${2:-}" | tr '\n' ' ' | cut -c1-400)"
     echo "respaldo=${RESPALDO_HECHO:-}"
+    [ "$1" != actualizando ] || printf 'avance=%s\nhasta=%s\ndura=%s\n' "${AVANCE:-0}" "${HASTA:-0}" "${DURA:-0}"
     [ ! -f "$(env_de HMI_HOME)/respaldos/hermes-antes.tar" ] || echo "hermes_anterior=$(env_de HERMES_ANTERIOR)"
     echo "syndicoder_anterior=$(env_de SYNDICODER_ANTERIOR)"
     [ -z "${CAMBIOS:-}" ] || printf '%s\n' "$CAMBIOS" | head -20 | cut -c1-160 | sed 's/^/cambio=/'; } > "$t"

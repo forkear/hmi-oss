@@ -40,7 +40,7 @@ from .media import serve_headers
 from .runtime import (Client, codes, current_user, forgetter, health, heard_from, hermes, hub, limiter, media, memory, owner_name, speech_lang,
                       passwords, send_result, sessions, state, stt, tts, users, watch_health, who)
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
-from . import agents, app_ai, app_update, backups, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, knowledge, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, scheduled, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
+from . import agents, app_ai, app_update, backups, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, knowledge, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, scheduled, system, team, team_actions, team_requests, tidy, update_all, versions, voice_services, voices
 from .speech import is_noise_transcript
 from . import first_entry, interests, languages, project_draft, styles, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
@@ -124,6 +124,7 @@ async def lifespan(_app: FastAPI):
     work_loop = asyncio.create_task(worker.loop()) if os.environ.get("HMI_WORKER", "1") != "0" else None
     from . import usage
     versions_check = asyncio.create_task(versions.report())      # qué OpenCode trae la imagen y si hay versiones nuevas
+    update_all.resume(updated_all)                           # si la app se reinició por una actualización, sigue con lo que faltaba
     skills_loop = asyncio.create_task(skills.loop())          # que nadie haya tocado las aprobadas
     disk_loop = asyncio.create_task(cleanup.loop())          # avisa si el disco se llena
     cap_loop = asyncio.create_task(disk_guard.loop())        # nadie ocupa el disco entero
@@ -632,12 +633,31 @@ async def send_versions(client: Client, check: bool = False) -> None:
         data["update"] = await asyncio.to_thread(app_update.state)
         data["hermes_update"] = await asyncio.to_thread(app_update.hermes)
         data["syndicoder_update"] = await asyncio.to_thread(app_update.tool, "syndicoder")
+        data["all"] = await asyncio.to_thread(update_all.state)
     await client.send({"type": "versions", **data})
+
+
+async def updated_all() -> None:
+    """Terminó «Actualizar el sistema»: las pantallas abiertas vuelven a preguntar."""
+    for c in list(hub.clients):
+        if users_allowed(c.role, "app_update"):
+            await send_versions(c)
+
+
+async def update_everything(client: Client) -> None:
+    """Un botón para todo: HMI, sus herramientas y el sistema de cada máquina (update_all.py)."""
+    try:
+        await update_all.start(updated_all)
+    except (app_update.UpdateError, casa.CasaError, sandbox.SandboxError, OSError, subprocess.SubprocessError) as e:
+        await client.send({"type": "versions_done", "ok": False, "message": str(e)})
+    await send_versions(client)
 
 
 async def update_app(client: Client, word: str = "actualizar") -> None:
     """Actualizar la HMI, Hermes o Syndicoder: lo hace un servicio de la máquina (app_update.py); acá solo se pide."""
     try:
+        if update_all.running():
+            raise app_update.UpdateError(T("ya se está actualizando"))
         if await asyncio.to_thread(versions.running):
             raise app_update.UpdateError(T("hay agentes trabajando: esperá a que terminen o pausalos"))
         await asyncio.to_thread(app_update.ask, word)

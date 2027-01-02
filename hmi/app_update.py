@@ -23,6 +23,8 @@ STALE = 3 * 86400            # el servicio mira una vez por día: si hace más q
 PICKUP = 45                  # lo que puede tardar en tomar un pedido
 MAX_RUN = 5400
 WORDS = ("mirar", "actualizar", "hermes", "hermes-volver", "syndicoder", "syndicoder-volver", "modelo", "copia", "copia-lugares", "copia-ver", "copia-recuperar")
+BAR = {"avance": "from", "hasta": "to", "dura": "secs"}       # por dónde va el paso, hasta dónde llega y lo que suele tardar
+NO_BAR = {"from": 0, "to": 3, "secs": 10, "elapsed": 0}
 COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
@@ -38,7 +40,8 @@ def folder() -> Path:
 
 
 def _read(name: str) -> dict:
-    out = {"available": False, "status": "", "message": "", "when": 0, "changes": [], "backup": "", "hermes_previous": "", "syndicoder_previous": ""}
+    out = {"available": False, "status": "", "message": "", "when": 0, "changes": [], "backup": "", "hermes_previous": "", "syndicoder_previous": "",
+           "bar": {"from": 0, "to": 0, "secs": 0, "elapsed": 0}}
     try:
         with open(folder() / name, encoding="utf-8", errors="replace") as f:
             lines = f.read(8000).splitlines()
@@ -58,8 +61,11 @@ def _read(name: str) -> dict:
             out["hermes_previous"] = v[1:]
         elif k == "syndicoder_anterior" and COMMIT.fullmatch(v):
             out["syndicoder_previous"] = v
+        elif k in BAR and v.isdecimal():
+            out["bar"][BAR[k]] = min(int(v[:6]), 7200 if k == "dura" else 100)
         elif k == "cambio" and len(out["changes"]) < 20:
             out["changes"].append(v[:160])
+    out["bar"]["elapsed"] = max(0, int(time.time()) - out["when"])
     return out
 
 
@@ -75,7 +81,7 @@ def state() -> dict:
             out.update(status="fallo", available=False,
                        message=T("El servicio que actualiza no contesta en la máquina. Corré ./instalar una vez, o ./hmictl actualizar."))
         elif word == "actualizar":
-            out.update(status="actualizando", message=T("Empezando…"))
+            out.update(status="actualizando", message=T("Empezando…"), bar=dict(NO_BAR))
         elif word == "mirar":
             out["checking"] = True
     elif out["status"] == "actualizando" and now - out["when"] > MAX_RUN:
@@ -85,13 +91,13 @@ def state() -> dict:
 
 def tool(name: str) -> dict:
     """Cómo va (o cómo salió) la actualización de Hermes o de Syndicoder: {status, message, when, previous}."""
-    out = {"status": "", "message": "", "when": 0, "previous": ""}
+    out = {"status": "", "message": "", "when": 0, "previous": "", "bar": dict(NO_BAR)}
     if not settings.stack:
         return out
     d, now, asked = _read(f"estado-{name}"), time.time(), _asked()
-    out.update(status=d["status"], message=d["message"], when=d["when"], previous=_read("estado")[f"{name}_previous"])
+    out.update(status=d["status"], message=d["message"], when=d["when"], previous=_read("estado")[f"{name}_previous"], bar=d["bar"])
     if asked and asked[0].startswith(name) and now - asked[1] <= PICKUP:
-        out.update(status="actualizando", message=T("Empezando…"))
+        out.update(status="actualizando", message=T("Empezando…"), bar=dict(NO_BAR))
     elif d["status"] == "actualizando" and now - d["when"] > MAX_RUN:
         out.update(status="fallo", message=T("La actualización quedó a mitad de camino. Mirá ./hmictl estado en la máquina."))
     return out
@@ -99,6 +105,11 @@ def tool(name: str) -> dict:
 
 def hermes() -> dict:
     return tool("hermes")
+
+
+def waiting() -> bool:
+    """Hay un pedido que el servicio todavía no tomó."""
+    return _asked() is not None
 
 
 def _asked() -> tuple[str, float] | None:

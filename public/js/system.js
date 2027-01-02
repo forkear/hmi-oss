@@ -8,6 +8,7 @@
 import { T, LOCALE } from "./i18n.js";
 import { can } from "./perms.js";
 import { skeleton } from "./skeleton.js";
+import { progress, forget } from "./updates.js";
 
 const n1 = (v, d = 1) => Number(v).toLocaleString(LOCALE, { maximumFractionDigits: d });
 const ICON = {
@@ -81,16 +82,30 @@ export class SystemView {
   setVersions(m) {
     m.update ??= this.ver?.update;                    // los avisos para todos no lo traen
     const was = this.ver?.update?.status, now = m.update?.status;
-    if (was === "actualizando" && (now === "listo" || now === "fallo")) this.d.toast(m.update.message, 9000);
+    const whole = m.all?.running || this.ver?.all?.running;            // con todo junto, se avisa una vez, al final
+    if (!whole && was === "actualizando" && (now === "listo" || now === "fallo")) this.d.toast(m.update.message, 9000);
     for (const k of ["hermes_update", "syndicoder_update"]) {
       m[k] ??= this.ver?.[k];
       const now = m[k]?.status;
-      if (this.ver?.[k]?.status === "actualizando" && (now === "listo" || now === "fallo")) this.d.toast(m[k].message, 9000);
+      if (!whole && this.ver?.[k]?.status === "actualizando" && (now === "listo" || now === "fallo")) this.d.toast(m[k].message, 9000);
+    }
+    m.all ??= this.ver?.all;
+    if (this.ver?.all?.running && m.all && !m.all.running) {
+      const bad = m.all.steps.filter((s) => s.status === "failed").map((s) => s.name);
+      this.d.toast(bad.length ? T`Terminó, pero no se pudo actualizar: ${bad.join(", ")}.` : T("Listo: quedó todo actualizado."), 9000);
+      this.d.send({ type: "machine" });
     }
     this.ver = m;
     this.checking = !!m.update?.checking;
     clearTimeout(this._poll);                         // mientras busca o instala, se sigue cómo va
-    if (this.checking || [m.update, m.hermes_update, m.syndicoder_update].some((u) => u?.status === "actualizando")) this._poll = setTimeout(() => this.d.send({ type: "versions" }), 3000);
+    if (this.checking || m.all?.running || [m.update, m.hermes_update, m.syndicoder_update].some((u) => u?.status === "actualizando")) this._poll = setTimeout(() => this.d.send({ type: "versions" }), m.all?.running ? 2000 : 3000);
+    this.render();
+  }
+  looking() { return this.checking; }
+  look() { this.checking = true; this.d.send({ type: "versions", check: true }); this.render(); }
+  updateAll(steps) {
+    this.ver = { ...this.ver, all: { running: true, at: Date.now() / 1000, steps, message: T("Empezando…"), bar: null } };
+    this.d.send({ type: "update_all" });
     this.render();
   }
   setClean(m) { this.clean = m; this.render(); }
@@ -271,6 +286,7 @@ export class SystemView {
       o.back ? this.btn(o.down, () => this.confirm(back), "ghost") : null].filter(Boolean);
     const below = [
       running ? h("p.sy-note.is-run", { role: "status" }, u.message.replace(/([^.…!?])$/, "$1."), " ", o.wait) : null,
+      running ? progress(u.bar, `tool:${o.id}`) : (forget(`tool:${o.id}`), null),
       bad ? h("p.sy-note.is-bad", u.message) : null,
       acts.length || o.fresh ? h("div.sy-acts", acts, o.fresh ? o.notes : null) : null,
       busy ? null : this.asking(up, o.askUp, o.id === "syndicoder" ? o.up : T("Actualizar"), go(`${o.id}_update`), "go"),
@@ -292,6 +308,7 @@ export class SystemView {
     const again = u.status === "hay" || u.status === "fallo";
     const below = [
       running ? h("p.sy-note.is-run", { role: "status" }, u.message, " ", T("La HMI se va a cortar un momento; dejá esta pantalla abierta.")) : null,
+      running ? progress(u.bar, "tool:hmi") : (forget("tool:hmi"), null),
       !running && u.message && u.status !== "al_dia" ? h(`p.sy-note${u.status === "fallo" ? ".is-bad" : ""}`, u.message) : null,
       u.status === "hay" && u.changes.length ? h("ul.sy-list", u.changes.slice(0, 8).map((c) => h("li", c)), u.changes.length > 8 ? h("li", T`y ${u.changes.length - 8} más`) : null) : null,
       again && !running && this.ask !== "app-up" ? h("div.sy-acts", this.btn(u.status === "hay" ? T("Actualizar la HMI") : T("Probar de nuevo"), () => this.confirm("app-up"), "go")) : null,

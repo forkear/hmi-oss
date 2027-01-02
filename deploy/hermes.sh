@@ -15,7 +15,7 @@ RESP="$CASA/respaldos"; COPIA="$RESP/hermes-antes.tar"; PRUEBA="$RESP/prueba-her
 
 # Cómo va, para la app (Más → Actualizaciones). Si esto se corta sin decir nada, queda dicho igual.
 ESTADO_EN=estado-hermes; CONTADO=1
-paso() { printf '\n\033[96m▸ %s\033[0m\n' "$1"; CONTADO=; estado_app actualizando "$1"; }
+paso() { printf '\n\033[96m▸ %s\033[0m\n' "$1"; CONTADO=; avanza "${@:2}"; estado_app actualizando "$1"; }
 falla() { printf '\033[95m✗ %s\033[0m\n' "$1" >&2; CONTADO=1; estado_app fallo "$1"; exit 1; }
 listo() { CONTADO=1; estado_app listo "$1"; }
 trap '[ -n "$CONTADO" ] || estado_app fallo "$(L "La actualización de Hermes se cortó. Mirá ./hmictl estado en la máquina." "The Hermes update was cut short. See ./hmictl status on the machine.")"' EXIT
@@ -38,7 +38,7 @@ elegir_hermes; AHORA="$HERMES_REF"; AHORA_COMMIT="$HERMES_COMMIT"; unset HERMES_
 
 case "${1:-}" in
   actualizar)
-    paso "$(L "Versiones" "Versions")"
+    paso "$(L "Busco la última versión" "Looking for the latest version")" 0 3 5
     TAGS="$(git ls-remote --tags "$REPO")" || falla "$(L "no pude consultar las versiones publicadas" "I couldn't check the published versions")"
     NUEVA="${2:-$(printf '%s\n' "$TAGS" | sed -nE 's#.*refs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | ordenar_versiones | tail -1)}"
     [[ "$NUEVA" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || falla "$(L "versión inválida: ${NUEVA:-ninguna}" "invalid version: ${NUEVA:-none}")"
@@ -50,12 +50,12 @@ case "${1:-}" in
     [ "$(libre_gb "$CASA")" -ge 6 ] || [ -z "${HMI_ACTUALIZADOR:-}" ] || falla "$(L "Hacen falta 6 GB libres y hay $(libre_gb "$CASA"). Liberá espacio en Más → Servidores → HMI." "6 GB free are needed and there are $(libre_gb "$CASA"). Free up space in More → Servers → HMI.")"
     [ "$(libre_gb "$CASA")" -ge 6 ] || falla "$(L "hacen falta 6 GB libres" "6 GB free are needed") ($(libre_gb "$CASA")): $(L "./hmictl limpiar --cache" "./hmictl clean --cache")"
 
-    paso "$(L "Armo Hermes $NUEVA (tarda varios minutos; la HMI sigue andando)" "Building Hermes $NUEVA (it takes several minutes; the HMI keeps running)")"
+    paso "$(L "Armo Hermes $NUEVA (tarda varios minutos; la HMI sigue andando)" "Building Hermes $NUEVA (it takes several minutes; the HMI keeps running)")" 3 70 240
     HERMES_REF="$NUEVA" HERMES_COMMIT="$COMMIT" HERMES_ELEGIDA=1 HMI_TAG=prueba deploy/construir.sh app
     descartar() { docker rmi hmi:prueba >/dev/null 2>&1 || true; rm -rf "$PRUEBA"; }
     rechazar() { descartar; docker rmi "hmi-hermes:$NUEVA" >/dev/null 2>&1 || true; falla "$1"; }
 
-    paso "$(L "La pruebo con una copia de tus datos, sin red" "Testing it with a copy of your data, without network")"
+    paso "$(L "La pruebo con una copia de tus datos, sin red" "Testing it with a copy of your data, without network")" 70 85 40
     mkdir -p "$RESP"; chmod 700 "$RESP"
     docker exec hmi-app python -m hmi.hermes_check copiar "$PRUEBA" || rechazar "$(L "no pude copiar los datos: seguís con $AHORA" "I couldn't copy the data: you're still on $AHORA")"
     docker run --rm --network none --user "$(id -u):$(id -g)" --memory 3g -v "$PRUEBA:$PRUEBA" \
@@ -65,7 +65,7 @@ case "${1:-}" in
 
     seguir "$(L "Pasó la prueba. ¿Cambio ahora? La HMI se corta alrededor de un minuto." "It passed the test. Switch now? The HMI goes down for about a minute.")" || { echo "$(L "Quedó armada: volvé a correr el comando cuando quieras." "It's built: run the command again whenever you want.")"; listo "$(L "Hermes $NUEVA quedó armada, sin instalar." "Hermes $NUEVA is built, not installed.")"; exit 0; }
     sin_tareas
-    paso "$(L "Cambio de versión" "Switching version")"
+    paso "$(L "Cambio de versión" "Switching version")" 85 99 40
     anotar "$NUEVA" "$COMMIT"
     poner_imagen || { anotar "$AHORA" "$AHORA_COMMIT"; poner_imagen; falla "$(L "no pude armar la imagen: seguís con $AHORA" "I couldn't build the image: you're still on $AHORA")"; }
     parar
@@ -90,7 +90,7 @@ case "${1:-}" in
     echo "$(L "Se pierden las charlas, la memoria y las tareas posteriores (quedan guardadas en $RESP/hermes-descartado). Tus proyectos no se tocan." "Later chats, memory and tasks are lost (they're kept in $RESP/hermes-descartado). Your projects aren't touched.")"
     seguir "$(L "¿Sigo?" "Continue?")" || exit 0
     sin_tareas
-    paso "$(L "Vuelvo a $ANT" "Going back to $ANT")"
+    paso "$(L "Vuelvo a $ANT" "Going back to $ANT")" 5 99 60
     anotar "$ANT" "$ANTC"
     poner_imagen || { anotar "$AHORA" "$AHORA_COMMIT"; poner_imagen; falla "$(L "no pude armar la imagen anterior: seguís con $AHORA" "I couldn't build the previous image: you're still on $AHORA")"; }
     parar; restaurar; poner_env HERMES_ANTERIOR ""; poner_env HERMES_ANTERIOR_COMMIT ""

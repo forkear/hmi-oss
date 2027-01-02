@@ -1471,5 +1471,10 @@
  "ese enlace ya se está bajando": "that link is already downloading",
  "eso no parece un enlace: va como https://…": "that doesn't look like a link: it goes like https://…",
  "queda poco espacio en el disco: liberá lugar y probá de nuevo": "there's little disk space left: free some up and try again",
- "una tarea quedó en «{0}» y tenía que quedar en «{1}»": "a task ended up in “{0}” and should have been in “{1}”"
+ "una tarea quedó en «{0}» y tenía que quedar en «{1}»": "a task ended up in “{0}” and should have been in “{1}”",
+ "Espera a la versión nueva de HMI.": "It waits for HMI's new version.",
+ "No terminó. Mirá ./hmictl estado en la máquina.": "It didn't finish. See ./hmictl status on the machine.",
+ "No se pudo ({0}).": "It didn't work ({0}).",
+ "No hay nada para actualizar.": "There's nothing to update.",
+ "Se cortó a mitad de camino.": "It was cut short halfway."
 }

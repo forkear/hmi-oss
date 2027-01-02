@@ -9,7 +9,7 @@ DC=(docker compose -f deploy/compose.yaml --env-file deploy/.env)
 falla() { MOTIVO="$1"; printf '%s✗ %s%s\n' "$M" "$1" "$O" >&2; exit 1; }
 # cada paso dice cuánto tardó el anterior, para que se vea en qué se va el tiempo
 tardo() { [ -z "${DESDE:-}" ] || printf '  %s%s%s\n' "$D" "$(duracion $((SECONDS - DESDE)))" "$O"; DESDE=$SECONDS; }
-paso()  { tardo; printf '\n%s▸ %s%s\n' "$C" "$1" "$O"; estado_app actualizando "$1"; }
+paso()  { tardo; avanza "${@:2}"; printf '\n%s▸ %s%s\n' "$C" "$1" "$O"; estado_app actualizando "$1"; }
 IMAGEN="$(env_de HMI_IMAGE)"; ETAPA=nada; MOTIVO=""; RESPALDO_HECHO=""
 NOTA="$(mktemp)"
 
@@ -40,25 +40,25 @@ trap al_salir EXIT
 
 [ -n "$IMAGEN" ] || falla "$(L "la HMI no está instalada: corré ./instalar" "HMI isn't installed: run ./install")"
 sin_tareas
-paso "$(L "Preparo la versión nueva (la HMI sigue andando)" "Preparing the new version (HMI keeps running)")"
+paso "$(L "Preparo la versión nueva (la HMI sigue andando)" "Preparing the new version (HMI keeps running)")" 3 65 60
 if docker image inspect "$IMAGEN" >/dev/null 2>&1; then docker tag "$IMAGEN" hmi:anterior; fi
 if docker image inspect hmi-sandbox:1 >/dev/null 2>&1; then docker tag hmi-sandbox:1 hmi-sandbox:anterior; fi
 ETAPA=imagenes
 deploy/construir.sh todo || falla "$(L "no se pudo construir la versión nueva. Seguís con la de antes." "the new version couldn't be built. You're still on the previous one.")"
 sin_tareas
 
-paso "$(L "Guardo un respaldo" "Saving a backup")"
+paso "$(L "Guardo un respaldo" "Saving a backup")" 65 75 10
 HMI_DEJAR_PARADA=1 HMI_NOMBRE_EN="$NOTA" deploy/respaldo.sh crear -auto || falla "$(L "sin respaldo no actualizo. Seguís con la versión de antes." "no backup, no update. You're still on the previous version.")"
 RESPALDO_HECHO="$(cat "$NOTA")"
 
-paso "$(L "Instalo la versión nueva" "Installing the new version")"
+paso "$(L "Instalo la versión nueva" "Installing the new version")" 75 90 20
 ETAPA=cambiando
 if [ -t 0 ] && [ -t 1 ]; then ./instalar; else ./instalar --si </dev/null; fi
 sana || falla "$(L "la versión nueva no responde" "the new version isn't responding")"
 ETAPA=lista; tardo
 limpiar_imagenes >/dev/null 2>&1 || true          # las que quedaron sin nombre; la de antes sigue, por si hay que volver
 if [ -f casa/.env ]; then        # lo publicado sigue andando mientras tanto; si no se puede, no es motivo para volver atrás
-  paso "$(L "Actualizo Infra" "Updating Infra")"
+  paso "$(L "Actualizo Infra" "Updating Infra")" 90 99 20
   deploy/casa.sh actualizar || printf '%s!%s %s\n' "$G" "$O" "$(L "no se pudo: probá con ./hmictl infra actualizar" "it didn't work: try ./hmictl infra update")"
 fi
 deploy/modelo.sh renovar || true            # si esta máquina tiene su modelo: lo ya bajado queda

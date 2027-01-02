@@ -900,7 +900,7 @@ function connect() {
     state.lastPong = performance.now();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => ws.readyState === 1 && ws.send('{"type":"ping"}'), 25000);
-    teamView.online();
+    teamView.backOnline();
   };
 
   ws.onclose = (e) => {
@@ -2038,7 +2038,8 @@ const teamView = new TeamView($("teamApp"), {
   push: pushState,
   pushToggle: () => pushToggle(),
   // cajas que se prestan a las pantallas de Más (config.js)
-  get system() { return { box: systemView.box, sync: (on) => systemView.sync(on), health: () => systemView.health(), meters: () => systemView.meters(), versions: () => systemView.ver }; },
+  get system() { return { box: systemView.box, sync: (on) => systemView.sync(on), health: () => systemView.health(), meters: () => systemView.meters(), versions: () => systemView.ver,
+    looking: () => systemView.looking(), look: () => systemView.look(), updateAll: (steps) => systemView.updateAll(steps) }; },
   look: { box: $("lookBox") },
   openPage: (page) => openPage(page),
   overview: () => drawMore(),
@@ -2394,15 +2395,15 @@ const systemView = new SystemView({ changed: () => { teamView.onSystem(); drawMo
 handlers.ui_lang = () => location.reload();
 handlers.versions = (m) => systemView.setVersions(m);
 handlers.app_update = (m) => {                       // al conectarse (solo el Dueño): cómo salió o si hay una nueva
-  if (systemView.ver?.update?.status === "actualizando" || m.status === "actualizando" || m.hermes?.status === "actualizando") send({ type: "versions" });
+  if (m.all || systemView.ver?.all?.running || systemView.ver?.update?.status === "actualizando" || m.status === "actualizando" || m.hermes?.status === "actualizando") send({ type: "versions" });
   const he = m.hermes || {};
   if ((he.status === "listo" || he.status === "fallo") && Date.now() / 1000 - he.when < 3600 && store.get("upd.hermes", 0) < he.when) {
     store.set("upd.hermes", he.when);
-    toast(he.message, 9000);
+    if (!m.all) toast(he.message, 9000);
   }
   if ((m.status === "listo" || m.status === "fallo") && Date.now() / 1000 - m.when < 3600 && store.get("upd.done", 0) < m.when) {
     store.set("upd.done", m.when);
-    toast(m.message, 9000);
+    if (!m.all) toast(m.message, 9000);
   }
   if (m.status === "hay" && m.changes[0] && store.get("upd.seen", "") !== m.changes[0]) {
     store.set("upd.seen", m.changes[0]);

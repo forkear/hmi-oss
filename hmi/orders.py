@@ -57,7 +57,7 @@ async def hello(client, _kind, msg) -> None:
         asyncio.create_task(push_context(app.state.session_id))
     if app.users_allowed(client.role, "app_update"):
         await client.send({"type": "app_update", **await asyncio.to_thread(app.app_update.state),
-                           "hermes": await asyncio.to_thread(app.app_update.hermes)})
+                           "hermes": await asyncio.to_thread(app.app_update.hermes), "all": await asyncio.to_thread(app.update_all.running)})
     await client.send(await app.setup_state(client))
     reqs = await app.requests_payload()
     await client.send(reqs)
@@ -311,6 +311,7 @@ LATER = {
     "system": lambda client, kind, msg: app.send_system(client),
     "versions": lambda client, kind, msg: app.send_versions(client, bool(msg.get("check"))),
     "app_update": lambda client, kind, msg: app.update_app(client),
+    "update_all": lambda client, kind, msg: app.update_everything(client),
     **dict.fromkeys(("hermes_update", "hermes_revert"),
                     lambda client, kind, msg: app.update_app(client, "hermes" if kind == "hermes_update" else "hermes-volver")),
     **dict.fromkeys(("syndicoder_update", "syndicoder_revert"),
