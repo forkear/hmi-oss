@@ -84,7 +84,7 @@ export function installProjects(TeamView, k) {
   };
 
   // ------------------------------------------------------------ proyecto nuevo
-  const blank = () => ({ what: "project", say: "", name: "", description: "", prioridades: "", fuera: "", terminado: "", kind: "", members: [], skills: {} });
+  const blank = () => ({ what: "project", say: "", name: "", description: "", prioridades: "", fuera: "", terminado: "", kind: "", style: "", members: [], skills: {} });
   const started = (st) => !!st && ["say", "name", "description"].some((x) => (st[x] || "").trim());
 
   /** Lo que quedó a medio armar se retoma. */
@@ -96,7 +96,7 @@ export function installProjects(TeamView, k) {
 
   P.onProjectDraft = function (st, m) {
     const d = m.draft || {};
-    Object.assign(st, { name: d.name, description: d.description, kind: d.kind, lang: d.lang || "", prioridades: d.prioridades, fuera: d.fuera, terminado: d.terminado, members: d.members || [], ready: true, picking: false });
+    Object.assign(st, { name: d.name, description: d.description, kind: d.kind, lang: d.lang || "", style: d.style || "", prioridades: d.prioridades, fuera: d.fuera, terminado: d.terminado, members: d.members || [], ready: true, picking: false });
     this.d.toast(T("Listo: revisalo y crealo."));
   };
 
@@ -126,7 +126,7 @@ export function installProjects(TeamView, k) {
       if (this.subagents.length && !st.members.length) return this.d.toast(T("Elegí quiénes trabajan en el proyecto."));
       st.begin = begin;
       this.busy = true;
-      this.d.send({ type: "team_project", name: st.name, description: st.description, kind: kindOf(st), lang: kindOf(st) === "console" ? st.lang || "" : "", prioridades: st.prioridades || "",
+      this.d.send({ type: "team_project", name: st.name, description: st.description, kind: kindOf(st), lang: kindOf(st) === "console" ? st.lang || "" : "", style: st.style || "", prioridades: st.prioridades || "",
         fuera: st.fuera || "", terminado: st.terminado || "", members: st.members, skills: st.skills || {} });
       this.render();
     };
@@ -144,6 +144,7 @@ export function installProjects(TeamView, k) {
           on: { click: () => { st.kind = id; st.picking = false; this.render(); } } }, h("b", label), h("small", desc)))) : null)),
       kind[0] === "console" ? field(T("Lenguaje"), h("select.tv-input", { on: { change: (e) => { st.lang = e.target.value; this.render(); } } }, LANGS.map(([id, label]) => h("option", { value: id, selected: id === (st.lang || "") }, label))),
         LANGS.find(([id]) => id === st.lang)?.[2] ? (this.data?.langs_missing || []).includes(st.lang) ? T`Todavía no está en HMI: al crear el proyecto se descarga (${LANGS.find(([id]) => id === st.lang)[2]} MB, una sola vez) y los agentes esperan a que termine.` : T("Ya está instalado.") : "") : null,
+      this.styleField(st, kind[0]),
       h("details.tv-more", { "data-fold": "limits" }, h("summary", more ? T`Prioridades y límites · ${more} de 3` : T("Prioridades y límites (opcional)")),
         field(T("Lo primero"), h("textarea.tv-input", { rows: 2, value: st.prioridades, maxLength: 1200, placeholder: T("Qué tiene que funcionar antes que nada."), on: { input: set("prioridades") } })),
         field(T("Queda afuera"), h("textarea.tv-input", { rows: 2, value: st.fuera, maxLength: 1200, placeholder: T("Qué NO hacer. Ej.: nada de funciones nuevas sin pedirlas."), on: { input: set("fuera") } })),

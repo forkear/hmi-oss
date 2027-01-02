@@ -256,6 +256,8 @@ async def t_proyecto_crear(a: dict) -> str:
     argv = ["proyecto-nuevo", _s(a.get("nombre"), 80), "--descripcion", _s(a.get("descripcion"), 1000)]
     if a.get("tipo"):
         argv += ["--tipo", _s(a["tipo"], 20)]
+    if a.get("estilo"):
+        argv += ["--estilo", _s(a["estilo"], 40)]
     team = a.get("equipo") or []
     team = [_s(x, 40) for x in (team if isinstance(team, list) else str(team).split(","))]
     if team:
@@ -270,6 +272,10 @@ async def t_proyecto_crear(a: dict) -> str:
         if a.get(k):
             argv += [f"--{k}", _s(a[k], 1200)]
     return await _text(argv)
+
+
+async def t_proyecto_estilo(a: dict) -> str:
+    return await _text(["proyecto-estilo", _s(a.get("slug"), 60), *([_s(a["estilo"], 40)] if a.get("estilo") else [])])
 
 
 async def t_proyecto_equipo(a: dict) -> str:
@@ -455,6 +461,7 @@ def command_needs(a) -> tuple[str, str]:
         None: look, "lista": look, "parte": look, "roles": look, "tarea-ver": look, "proyectos": look, "proyecto": look,
         "solicitudes": look, "rumbo": look, "consumo": ("usage", ""),
         "tarea": ("team_assign", ""), "proyecto-nuevo": ("team_project", ""),
+        "proyecto-estilo": ("team_project_action", "") if g("estilo") else look,
         "proyecto-equipo": ("team_project_action", "") if g("sumar", "quitar") else look,
         "proyecto-nombre": ("team_project_action", ""),
         "memoria": ("team_context_set", "") if g("opencode", "servidor") else ("team_context", ""),
@@ -633,8 +640,12 @@ TOOLS: list[Tool] = [
                                        "static: web sin servidor (una página, un juego, una calculadora); app: aplicación que guarda datos, con cuentas o compartida, en TypeScript con Postgres (es la que va si la persona "
                                        "no nombró una tecnología; con mapas, también, y si tiene que entender fotos, voz o texto con inteligencia artificial: la de HMI ya está disponible para las aplicaciones); flask, django y fastapi: lo mismo en Python, solo si lo pidió"},
                "equipo": {"type": "array", "items": S, "description": "agentes que trabajan en él (de equipo_estado)"},
+               "estilo": {**S, "description": "cómo se ven sus pantallas, solo si la persona nombró un estilo; «ninguno» si describió el aspecto que quiere o no quiere uno. Si no dijo nada, no lo mandes"},
                "prioridades": S, "fuera": {**S, "description": "qué NO hacer"}, "terminado": {**S, "description": "cuándo está listo"}},
               ["nombre", "descripcion", "equipo"]), "team_project", t_proyecto_crear, soft=("equipo",)),
+    Tool("proyecto_estilo", "Cómo se ven las pantallas de una aplicación: sin «estilo» dice cuál usa y cuáles hay; con «estilo», lo cambia. Cambialo solo si la persona lo pidió. "
+         "Para un cambio puntual de aspecto (un color, un botón) no hace falta: va en la tarea.",
+         _obj({"slug": S, "estilo": {**S, "description": "nombre de uno instalado, o «ninguno»"}}, ["slug"]), "team_project_action", t_proyecto_estilo),
     Tool("proyecto_equipo", "Quiénes trabajan en un proyecto; suma o saca agentes, solo si la persona lo pidió o dijo que sí. Un plan aprobado "
          "ya suma a los suyos.", _obj({"slug": S, "sumar": {"type": "array", "items": S}, "quitar": {"type": "array", "items": S}}, ["slug"]),
          "team_project_action", t_proyecto_equipo),

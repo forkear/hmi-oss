@@ -7,6 +7,8 @@
     equipo proyectos          los proyectos (carpeta con git compartida por sus tareas)
     equipo proyecto SLUG      notas (AGENTS.md) e historial de un proyecto
     equipo proyecto-nuevo NOMBRE --descripcion D --equipo a,b [--tipo static|django|flask|fastapi]
+    equipo proyecto-estilo SLUG [ESTILO|ninguno]
+                              cómo se ven sus pantallas; sin ESTILO, cuáles hay
     equipo proyecto-equipo SLUG [--sumar a,b] [--quitar c]
                               quiénes trabajan en el proyecto (solo ellos reciben sus tareas y van a sus reuniones)
     equipo memoria [--opencode 64K] [--modelo M]
@@ -378,7 +380,7 @@ def cmd_proyecto_nuevo(a) -> str:
     if kind == "cad" and projects.guess_kind(f"{a.nombre} {a.descripcion or ''}") == "house":
         kind = "house"               # «planos y modelo 3D de una casa» suena a CAD, pero las casas tienen su propio tipo
     try:
-        r = projects.create(a.nombre, a.descripcion or "", kind)
+        r = projects.create(a.nombre, a.descripcion or "", kind, style=getattr(a, "estilo", None) or "")
     except projects.ProjectError as e:
         raise TeamError(str(e)) from None
     extra = {k: getattr(a, k) or "" for k in ("prioridades", "fuera", "terminado")}
@@ -389,7 +391,42 @@ def cmd_proyecto_nuevo(a) -> str:
     from . import project_memory
     project_memory.project_created(r["name"], r["slug"], a.descripcion or "")   # que el agente principal lo recuerde
     return (f"Proyecto «{r['name']}» creado ({projects.KINDS[kind]['label']}): slug {r['slug']}, carpeta {r['path']} (git, AGENTS.md y NOTAS.md). "
-            f"Equipo: {', '.join(crew) or 'nadie'}. Asignale tareas con --proyecto {r['slug']}.")
+            f"Equipo: {', '.join(crew) or 'nadie'}. Asignale tareas con --proyecto {r['slug']}."
+            + _about_style(r["style"]))
+
+
+def _about_style(sid: str) -> str:
+    """Lo que el agente principal le cuenta a la persona del aspecto, sin hacerle un cuestionario."""
+    from . import styles
+    if not sid:
+        return ""
+    if sid == styles.NONE:
+        return " Sin estilo de HMI: el aspecto lo dicen los pedidos de la persona; pasáselos a quien programe."
+    have = styles.installed()
+    others = [f"{s['name']['es']} ({s['about']['es'].split('.')[0].lower()})" for s in have.values() if s["id"] != sid]
+    return (f" Se va a ver con el estilo «{have[sid]['name']['es']}»: contáselo en media frase"
+            + (f" y que puede ser otro: {'; '.join(others)}" if others else "") + ". Se cambia con proyecto_estilo.")
+
+
+def cmd_proyecto_estilo(a) -> str:
+    from . import styles
+    if not projects.exists(a.slug):
+        raise TeamError(f"no existe el proyecto «{a.slug}»")
+    have = styles.installed()
+    if not a.estilo:
+        now = projects.style_of(a.slug)
+        return (f"{a.slug}: " + ("sin estilo elegido" if not now else "no usa un estilo de HMI" if now == styles.NONE else f"usa «{styles.label(now)}»") + ".\nInstalados:\n"
+                + "\n".join(f"- {s['name']['es']}: {s['about']['es']}" for s in have.values()) + "\n- ninguno: el aspecto lo dicen los pedidos\nHay más en Más → Estilos.")
+    if any(t.get("project") == a.slug and t["status"] in ("running", "claimed") for t in team.tasks()):
+        raise TeamError("hay una tarea trabajando en ese proyecto: cuando termine se puede cambiar")
+    try:
+        r = projects.set_style(a.slug, a.estilo)
+    except projects.ProjectError as e:
+        raise TeamError(str(e)) from None
+    if r["id"] == styles.NONE:
+        return "Listo: no usa un estilo de HMI. El aspecto lo dicen los pedidos de la persona: escribilos en la tarea."
+    return f"Listo: usa «{r['name']}». " + ("Lo que ya estaba hecho con las piezas cambió en el momento." if r["dressed"]
+                                            else "Vale para lo que se haga desde ahora; si ya hay pantallas, ofrecé una tarea para pasarlas a este estilo.")
 
 
 def cmd_detener(a) -> str:
@@ -702,11 +739,16 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--descripcion")
     p.add_argument("--tipo", choices=["static", "app", "django", "flask", "fastapi", "console", "docs", "cad", "house"],
                    help="static (web sin servidor), console (programas de terminal: C, Python, Bash, Rust, Go…), app (aplicación que guarda datos: TypeScript + Postgres), django, flask o fastapi (lo mismo en Python), docs (investigación e informes), cad (piezas 3D) o house (planos de casas)")
+    p.add_argument("--estilo", help="cómo se ven sus pantallas: un estilo instalado o «ninguno» (sin esto, el de siempre)")
     p.add_argument("--prioridades", help="rumbo: en qué conviene avanzar")
     p.add_argument("--fuera", help="rumbo: qué NO hacer")
     p.add_argument("--terminado", help="rumbo: cuándo está listo")
     p.add_argument("--equipo", help="subagentes que trabajan en él, separados por coma (los elige el usuario)")
     p.set_defaults(fn=cmd_proyecto_nuevo)
+    p = sub.add_parser("proyecto-estilo", help="cómo se ven las pantallas de un proyecto: sin estilo muestra los que hay")
+    p.add_argument("slug")
+    p.add_argument("estilo", nargs="?")
+    p.set_defaults(fn=cmd_proyecto_estilo)
     p = sub.add_parser("proyecto-equipo", help="quiénes trabajan en un proyecto; --sumar/--quitar solo si el usuario lo pide")
     p.add_argument("slug")
     p.add_argument("--sumar", help="subagentes a sumar, separados por coma")

@@ -213,7 +213,7 @@ def test_lo_que_muestra_una_pantalla_pasa_por_t():
     """Los textos con datos o en una condición son los que se escapan: `${n} listas`, x ? "tarea" : "tareas"."""
     missing = []
     for f in sorted(JS.glob("*.js")):
-        if f.name == "i18n.js":
+        if f.name in ("i18n.js", "styledemo.js"):            # styledemo.js trae los dos idiomas: también lo usa la página web
             continue
         for i, line in enumerate(f.read_text().splitlines(), 1):
             line = re.sub(r"(?<!:)//\s.*$", "", line)

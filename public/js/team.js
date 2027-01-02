@@ -20,6 +20,7 @@ import { installHelp } from "./helpview.js";
 import { installData } from "./data.js";
 import { installInUse } from "./inuse.js";
 import { installSkills } from "./skills.js";
+import { installStyles } from "./styles.js";
 import { installVoices } from "./voices.js";
 import { installUsage } from "./usage.js";
 import { installCrew } from "./crew.js";
@@ -703,7 +704,7 @@ export class TeamView {
       home: () => this.vHome(), projects: () => this.vProjects(), tasks: () => this.vTasks(), agents: () => this.vHome(),
       project: () => this.vProject(s), task: () => this.vTask(s), preview: () => this.vPreview(s), terminal: () => this.vTerminal(s),
       file: () => this.vFile(s), diff: () => this.vDiff(s), logs: () => this.vLogs(s), agent: () => this.vAgent(s), settings: () => this.vSettings(), model: () => this.vModel(s),
-      doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), skilladd: () => this.vSkillAdd(),
+      doc: () => this.vDoc(s), account: () => this.vAccount(), voice: () => this.vVoice(s), skill: () => this.vSkill(s), style: () => this.vStyle(s), skilladd: () => this.vSkillAdd(),
       form: () => this.vForm(s), live: () => this.vLive(s), meeting: () => this.vMeeting(s),
       projectai: () => this.vProjectAI(s), localmodel: () => this.vLocalModel(s), localone: () => this.vLocalOne(s), localset: () => this.vLocalSet(s), recover: () => this.vRecover(s), bases: () => this.vBases(s), base: () => this.vBase(s), basetable: () => this.vBaseTable(s), inuse: () => this.vInUse(s), inuseset: () => this.vInUseSetup(s), inusewhere: () => this.vInUseWhere(s), server: () => this.vServer(s), serveradd: () => this.vServerAdd(s), inushare: () => this.vInUseShare(s),
       minutes: () => this.vMinutes(s), minute: () => this.vMinute(s),
@@ -1185,6 +1186,7 @@ export class TeamView {
       this.fold(slug, "meet", T("Reuniones automáticas"), this.meetSummary(slug), () => [this.autoMeetSection(slug, p)]),
       this.fold(slug, "team", T("Cómo trabaja el equipo"), flowSum, () => [flowSec]),
       p.imported ? null : this.fold(slug, "kind", T("Tipo de proyecto"), projectKinds().find(([id]) => id === p.kind)?.[1] || "", () => [this.kindSection(slug, p, busy, act)]),
+      !p.imported && ["static", "app", "django", "flask", "fastapi"].includes(p.kind || "static") ? this.fold(slug, "style", T("Estilo"), this.styleSummary(p), () => [this.styleSection(slug, p, busy, act)]) : null,
       this.fold(slug, "skills", "Skills", this.skillsSummary(slug), () => this.projectSkills(slug)),
       this.fold(slug, "code", T("Código"), repoSum, () => p.imported ? [...this.importedSection(slug, p, busy, act), repoSec] : [repoSec, syncSec, branchSec]),
       this.fold(slug, "end", archived ? T("Archivado · eliminar") : T("Archivar o eliminar"), "", () => [archSec, delSec]),
@@ -2256,4 +2258,5 @@ installConfig(TeamView, { h, svg, display, mainName });
 installLocalModel(TeamView, { h });
 installBackups(TeamView, { h });
 installSkills(TeamView, { h, svg, mainName, field, size, grow });
+installStyles(TeamView, { h, field });
 installProjectAuto(TeamView, { h, svg, display, grow, mainName });

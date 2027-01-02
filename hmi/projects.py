@@ -30,6 +30,7 @@ import time
 import unicodedata
 from pathlib import Path
 
+from . import styles
 from .i18n import T
 
 log = logging.getLogger("hmi.team")
@@ -436,6 +437,12 @@ def set_kind(slug: str, kind: str) -> tuple[str, str]:
         before = {p for p in path.rglob("*") if ".git" not in p.relative_to(path).parts}
         _starter(path, new["starter"], name_of(slug))
         changed += [str(p.relative_to(path)) for p in path.rglob("*") if p.is_file() and p not in before and ".git" not in p.relative_to(path).parts]
+    look = _cfg(path, "style")
+    if look and kind not in styles.WEB:                   # ya no tiene pantallas web
+        guide.write_text(styles.in_guide(guide.read_text(), ""))
+        _set_cfg(path, "style", None)
+    elif look and was in styles.WEB and styles.PUBLIC[was] != styles.PUBLIC[kind] and look in styles.installed():
+        changed += _dress(path, kind, styles.get(look))   # cada tipo sirve sus archivos desde otra carpeta
     _set_cfg(path, "db", "postgres" if new.get("db") else None)
     _set_cfg(path, "kind", kind)
     _git(path, "add", "-A", "--", *changed)
@@ -600,7 +607,7 @@ def detail(slug: str) -> dict | None:
             "history": history(slug, 40), "preview": describe(slug),
             "archived": is_archived(slug), "finished": finished(slug), "repo": repo_info(slug), "flow": _flow(slug), "kind": _cfg(path, "kind"), "database": _uses_database(path), "server": bool(_cfg(path, "command")),
             "outputs": outputs(slug), "photos": photos(slug),
-            "git": git_state(slug), "rumbo": _rumbo(path), "rumbo_history": _rumbo_history(slug),
+            "style": _cfg(path, "style"), "git": git_state(slug), "rumbo": _rumbo(path), "rumbo_history": _rumbo_history(slug),
             "members": _members(slug), "imported": _imported(slug)}
 
 
@@ -851,7 +858,7 @@ def lang_of(slug: str) -> str:
 def has_work(slug: str) -> bool:
     """¿Ya hay algo hecho, o solo lo que pone la HMI al crearlo?"""
     ours = CODE_FREE | {"hmi-preview.json", "requirements.txt"}
-    return any(f not in ours for f in _git(path_of(slug), "ls-files", check=False).splitlines())
+    return any(f not in ours and f.split("/")[-1] not in ours for f in _git(path_of(slug), "ls-files", check=False).splitlines())
 
 
 def clean_name(name: str) -> str:
@@ -922,11 +929,13 @@ def rename(slug: str, name: str) -> tuple[str, str]:
     return old, name
 
 
-def create(name: str, description: str = "", kind: str = "", lang: str = "") -> dict:
+def create(name: str, description: str = "", kind: str = "", lang: str = "", style: str = "") -> dict:
+    """`style`: el estilo de sus pantallas («ninguno» para no usar; vacío, el de siempre). Solo cuenta en los que son web."""
     name = clean_name(name)
     kind = kind or guess_kind(f"{name} {description}")
     if kind not in KINDS:
         raise ProjectError(T("tipo de proyecto desconocido"))
+    look = _style_for(kind, style)
     slug = free_slug(name)
     path = path_of(slug)
     description = (description or "").strip()[:1000] or "(Describir el objetivo del proyecto.)"
@@ -950,10 +959,14 @@ def create(name: str, description: str = "", kind: str = "", lang: str = "") -> 
                 (path / "requirements.txt").write_text(k["requirements"])
         if k.get("starter"):
             _starter(path, k["starter"], name)
+        if look is not False:
+            _dress(path, kind, look)
         _git(path, "init", "-q", "-b", "main")
         _git(path, "add", "-A")
         _git(path, "commit", "-q", "-m", "Proyecto creado")
         _set_cfg(path, "kind", kind)
+        if look is not False:
+            _set_cfg(path, "style", look["id"] if look else styles.NONE)
         if k.get("db"):
             _set_cfg(path, "db", "postgres")
         if lang:
@@ -963,7 +976,73 @@ def create(name: str, description: str = "", kind: str = "", lang: str = "") -> 
         shutil.rmtree(path, ignore_errors=True)
         raise
     log.info("equipo: proyecto %s creado (%s)", slug, kind)
-    return {"slug": slug, "name": name, "path": str(path), "kind": kind}
+    return {"slug": slug, "name": name, "path": str(path), "kind": kind, "style": (look["id"] if look else styles.NONE) if look is not False else ""}
+
+
+def _style_for(kind: str, asked: str) -> dict | None | bool:
+    """El estilo con que nace: uno instalado, None si no lleva, o False si ese tipo de proyecto no tiene pantallas web."""
+    if kind not in styles.WEB:
+        return False
+    try:
+        sid = styles.resolve(asked)
+        return None if sid == styles.NONE else styles.get(sid)
+    except styles.StyleError as e:
+        raise ProjectError(str(e)) from None
+
+
+def _dress(path: Path, kind: str, look: dict | None) -> list[str]:
+    """Deja en la carpeta el estilo elegido (None: sin estilo) y lo cuenta en el AGENTS.md. Devuelve los archivos que tocó."""
+    new = {} if look is None else styles.files(look, kind)
+    guide = path / AGENTS
+    for rel in (*new, AGENTS, styles.GUIDE):              # escribe HMI, afuera del entorno aislado: nunca a través de un enlace
+        if any(p.is_symlink() for p in [path / rel, *(path / rel).parents] if p != path and path in p.parents):
+            raise ProjectError(T("ese archivo es un enlace: {0}", rel))
+    for rel, text in new.items():
+        (path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (path / rel).write_text(text)
+    touched = [*new, AGENTS]
+    page, own = path / "public" / "index.html", path / "public" / "style.css"
+    if look and kind == "app" and not (path / ".git").exists() and page.is_file():       # recién nace: el esqueleto ya lo usa
+        page.write_text(page.read_text().replace('<link rel="stylesheet" href="style.css">', f'<link rel="stylesheet" href="{styles.CSS}">\n<link rel="stylesheet" href="style.css">')
+                        .replace('<main id="app">', '<main id="app" class="wrap">'))
+        own.write_text("/* Lo propio de esta aplicación: lo que las piezas de estilo.css no tienen. */\n")
+    if look is None and (path / styles.GUIDE).is_file():     # la hoja queda: puede haber páginas que la usan
+        (path / styles.GUIDE).unlink()
+        touched.append(styles.GUIDE)
+    guide.write_text(styles.in_guide(guide.read_text() if guide.is_file() else f"# {path.name}\n", styles.section(look, kind)))
+    return touched
+
+
+def style_of(slug: str) -> str:
+    """El id de su estilo, NONE, o "" si nunca se eligió (los de antes) o no es web."""
+    return _cfg(path_of(slug), "style")
+
+
+def set_style(slug: str, asked: str) -> dict:
+    """Le pone un estilo o se lo quita. Lo que ya usa las piezas cambia en el momento. {"id", "name", "dressed"}: si ya
+    había páginas con un estilo puesto."""
+    path = path_of(slug)
+    if not exists(slug):
+        raise ProjectError(T("no existe el proyecto «{0}»", slug))
+    if meta(path) != path:
+        raise ProjectError(T("los proyectos importados trabajan con lo que ya traen"))
+    kind = _cfg(path, "kind") or "static"
+    look = _style_for(kind, asked)
+    if look is False:
+        raise ProjectError(T("los estilos son para los proyectos con pantallas web"))
+    touched = _dress(path, kind, look)
+    _git(path, "add", "-A", "--", *touched)
+    name = styles.name(look, "es") if look else "ninguno"
+    if _git(path, "status", "--porcelain", "--", *touched, check=False).strip():
+        _git(path, "commit", "-q", "-m", f"Estilo: {name}", "--", *touched)
+    _set_cfg(path, "style", look["id"] if look else styles.NONE)
+    log.info("equipo: %s usa el estilo %s", slug, name)
+    return {"id": look["id"] if look else styles.NONE, "name": styles.name(look) if look else "", "dressed": bool(look) and _uses_style(path)}
+
+
+def _uses_style(path: Path) -> bool:
+    """¿Alguna página ya enlaza la hoja del estilo?"""
+    return bool(_git(path, "grep", "-l", "-F", styles.CSS, "HEAD", "--", "*.html", "*.jinja", "*.j2", "*.py", "*.ts", "*.js", check=False).strip())
 
 
 def commit_files(slug: str, rev: str) -> list[str]:
@@ -972,7 +1051,7 @@ def commit_files(slug: str, rev: str) -> list[str]:
     return [ln for ln in out.splitlines() if ln.strip()]
 
 
-CODE_FREE = {NOTES, AGENTS, ".gitignore"}
+CODE_FREE = {NOTES, AGENTS, ".gitignore", styles.GUIDE, styles.CSS, styles.ICONS}
 
 
 def commit_task(task: dict) -> str | None:
@@ -1019,7 +1098,8 @@ def task_preamble(slug: str) -> str:
             "no crees copias ni carpetas nuevas para la misma cosa.\n" + own +
             f"- Al terminar actualizá {notes}: estado, cómo se prueba y una línea en Avances con lo que hiciste. "
             f"No modifiques {agents} (está protegido: pedirías un permiso que nadie va a dar).\n"
-            "- No hace falta hacer commits: el sistema hace uno al cerrar la tarea.\n\n")
+            "- No hace falta hacer commits: el sistema hace uno al cerrar la tarea.\n"
+            + (f"- {look}\n" if (look := styles.reminder(path)) else "") + "\n")
 
 
 def snapshot(slug: str, src: Path, message: str, when: float | None = None) -> str | None:

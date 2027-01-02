@@ -1,0 +1,97 @@
+{
+ "format": 1,
+ "id": "sereno",
+ "version": 1,
+ "name": {
+  "es": "Sereno",
+  "en": "Calm"
+ },
+ "about": {
+  "es": "Tranquilo y directo. El contenido adelante y los controles sin llamar la atención. Sirve para casi todo.",
+  "en": "Quiet and direct. Content comes first and controls stay out of the way. It suits almost anything."
+ },
+ "font": "system",
+ "title_font": "system",
+ "title_weight": 700,
+ "title_size": 32,
+ "title_space": -20,
+ "size": 17,
+ "tap": 44,
+ "row": 60,
+ "pad": 16,
+ "gap": 16,
+ "bar": 8,
+ "r_card": 14,
+ "r_ctl": 11,
+ "r_ico": 9,
+ "light": {
+  "wash": [
+   "#d6e6ff",
+   "#e6e6ff",
+   "#dcf0fa"
+  ],
+  "act2": "#1a6fe6",
+  "c1": "#0062dd",
+  "c2": "#c25400",
+  "c3": "#7a3fd0",
+  "shade": "#141e3c12",
+  "glow": "#0062dd47",
+  "bg": "#f2f2f6",
+  "panel": "#ffffff",
+  "ink": "#16161a",
+  "muted": "#5b5b64",
+  "line": "#dedee4",
+  "edge": "#8b8b95",
+  "soft": "#e5e9f2",
+  "accent": "#0059c9",
+  "act": "#0062dd",
+  "on_act": "#ffffff",
+  "ok": "#1f8a3f",
+  "bad": "#c8201a"
+ },
+ "dark": {
+  "wash": [
+   "#10264a",
+   "#1a1b45",
+   "#0c2338"
+  ],
+  "act2": "#2571d8",
+  "c1": "#6cb0ff",
+  "c2": "#ffa45c",
+  "c3": "#c39bff",
+  "ico_ink": "#101014",
+  "shade": "#0000004d",
+  "glow": "#2878f04d",
+  "bg": "#000000",
+  "panel": "#1c1c1f",
+  "input": "#2a2a2e",
+  "ink": "#f5f5f7",
+  "muted": "#a8a8b1",
+  "line": "#323237",
+  "edge": "#74747e",
+  "soft": "#2b2f38",
+  "accent": "#6cb0ff",
+  "act": "#1369dc",
+  "on_act": "#ffffff",
+  "ok": "#2f9e50",
+  "bad": "#ff7b72"
+ },
+ "rules": [
+  {
+   "es": "Un solo botón lleno por pantalla: el de la acción más probable.",
+   "en": "One filled button per screen: the most likely action."
+  },
+  {
+   "es": "Las cosas del mismo tema van juntas en una tarjeta; los temas distintos, separados.",
+   "en": "Things on the same subject share a card; different subjects are kept apart."
+  },
+  {
+   "es": "Los títulos dicen dónde estás; los botones, qué va a pasar.",
+   "en": "Titles say where you are; buttons say what will happen."
+  },
+  {
+   "es": "Borrar se puede deshacer; así no hace falta preguntar cada vez.",
+   "en": "Deleting can be undone, so there is no need to ask every time."
+  }
+ ]
+}

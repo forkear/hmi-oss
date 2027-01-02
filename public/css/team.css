@@ -1599,3 +1599,23 @@ html[data-term][data-editing] .tm-pad { padding-bottom: 5px; }
 .scan__row > * { display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
 .scan__file { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .scan__row label:focus-within { outline: 2px solid var(--cyan); }
+
+/* ---------- Estilos de las aplicaciones (js/styles.js). Las miniaturas usan los valores del estilo, no los de HMI ---------- */
+.est-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+.est-grid--sm { grid-template-columns: repeat(auto-fill, minmax(94px, 1fr)); gap: 10px; }
+.est-pick { display: grid; align-content: start; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.est-pick b { font-size: 15px; font-weight: 600; }
+.est-pick small { color: #8a9bb9; font-size: 13px; }
+.est-pick:disabled { opacity: 0.55; cursor: default; }
+.est-mini { display: grid; align-content: center; gap: 7px; height: 104px; margin-bottom: 4px; padding: 12px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; outline: 2px solid transparent; outline-offset: 2px; background: var(--wash), var(--bg); }
+.est-grid--sm .est-mini { height: 74px; padding: 9px; gap: 5px; }
+.est-mini b { color: var(--ink); font: var(--title-weight) 15px/1 var(--title-font); }
+.est-mini u { display: block; height: 26px; border: 1px solid var(--line); border-radius: calc(var(--r-card) * 0.55); background: var(--panel); box-shadow: var(--lit); }
+.est-mini s { display: block; width: 58%; height: 18px; border-radius: calc(var(--r-ctl) * 0.6); background: linear-gradient(180deg, var(--act2), var(--act)); }
+.est-grid--sm .est-mini u { height: 16px; }
+.est-grid--sm .est-mini s { height: 12px; }
+.est-mini--cut :is(u, s) { border-radius: 0; clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px); }
+.est-mini--none { border: 1px dashed var(--li-stroke-hi); background: none; }
+.est-pick[aria-pressed="true"] .est-mini { outline-color: var(--cyan); }
+.est-demo { border: 1px solid var(--li-stroke); border-radius: 16px; }
+.est-rules { display: grid; gap: 8px; margin: 0; padding-left: 20px; }

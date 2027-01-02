@@ -28,6 +28,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import styles
 from .i18n import T
 from .config import settings
 
@@ -604,6 +605,8 @@ def build_prompt(task: dict, card: dict) -> str:
     here = Path(task.get("workspace") or "/nada")
     if not read_only(card) and "AI_BASE_URL" in sandbox_vars(here) and not _knows_ai(here):         # de antes de que existiera
         parts.append("\n## Lo que esta aplicación puede usar\n" + AI)
+    if not read_only(card) and (look := styles.reminder(here)):
+        parts.append("\n## El aspecto\n" + look)
     shots = sorted(f.name for f in (Path(task.get("workspace") or "/nada") / PHOTOS).glob("*.*"))[:12]
     if shots:
         parts.append(f"\n## Fotos de referencia\nLa persona dejó en `{PHOTOS}/`: {', '.join(shots)}. Antes de empezar miralas con la herramienta mirar, con "
@@ -1100,6 +1103,8 @@ def run_task(job: Job, task: dict) -> dict:
             vok, report = verify(workspace, changed, card, task.get("slug") or "", known) if not problems else (False, [])
             if not problems and vok:
                 short = [] if read_only(card) else asked.unmet(task, changed, kind, job.model)       # anda; ¿es lo que pidieron?
+                if not read_only(card) and not compared and (look := styles.unused(Path(workspace), changed)):
+                    short = [*short, look]                 # una sola vez, y se puede contestar que no corresponde
                 if short and not compared and session and round_ <= MAX_ROUNDS:
                     compared = True
                     log.info("trabajador: %s no cumple todo el pedido: %s", task["id"], "; ".join(short)[:300])

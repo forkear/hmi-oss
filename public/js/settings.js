@@ -64,6 +64,7 @@ export function installSettings(TeamView, k) {
     if (page === "help") return this.vHelp();
     if (page === "voices") return this.vVoices();
     if (page === "skills") return this.vSkills();
+    if (page === "styles") return this.vStyles();
     return this.vModels();
   };
 

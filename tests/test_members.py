@@ -80,7 +80,7 @@ def test_cli_new_project_asks_who_works(world, monkeypatch):
     from argparse import Namespace
     from hmi import team_cli as C
     made = []
-    monkeypatch.setattr(C.projects, "create", lambda n, d, k: made.append(n) or {"slug": "mareas", "name": n, "path": "/x"})
+    monkeypatch.setattr(C.projects, "create", lambda n, d, k, **_: made.append(n) or {"slug": "mareas", "name": n, "path": "/x", "style": ""})
     monkeypatch.setattr("hmi.project_memory.project_created", lambda *a: None)
     ns = dict(nombre="Mareas", descripcion="App.", tipo="static", prioridades=None, fuera=None, terminado=None)
     with pytest.raises(TA.TeamError, match="--equipo"):

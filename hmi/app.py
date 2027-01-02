@@ -42,7 +42,7 @@ from .runtime import (Client, codes, current_user, forgetter, health, heard_from
 from .users import ROLES, UserError, allowed as users_allowed, table as perm_table
 from . import agents, app_ai, app_update, backups, bench, casa, cleanup, disk_guard, eyes, main_model, flows, hearing, i18n, identity, live, local_model, members, meeting_live, meeting_schedule, model_access, nodes, rumbo, summarize, preview, pulse, project_import, skills, project_memory, projects, sandbox, system, team, team_actions, team_requests, tidy, versions, voice_services, voices
 from .speech import is_noise_transcript
-from . import first_entry, interests, languages, project_draft, task_draft, terminal, twofactor
+from . import first_entry, interests, languages, project_draft, styles, task_draft, terminal, twofactor
 from .nodes import NodeError, short_model as nodes_short
 from .vision import VisionError
 from .turn import start_turn
@@ -993,6 +993,12 @@ async def project_action(slug: str, action: str, msg: dict, user: str = "") -> s
             await preview.runner.stop(slug)
             await asyncio.to_thread(projects.set_kind, slug, str(msg.get("kind") or "")[:20])
             return T("Tipo de proyecto cambiado. Vale para las tareas que empiecen desde ahora.")
+        if action == "style":
+            if any(t.get("project") == slug and t["status"] in ("running", "claimed") for t in await asyncio.to_thread(team.tasks)):
+                raise team_actions.TeamError(T("hay tareas trabajando en este proyecto: esperá a que terminen"))
+            r = await asyncio.to_thread(projects.set_style, slug, str(msg.get("style") or "")[:40])
+            return T("Sin estilo: el aspecto lo dicen tus pedidos.") if r["id"] == styles.NONE else T("Estilo {0}: la aplicación ya lo tomó.", r["name"]) if r["dressed"] \
+                else T("Estilo {0}: vale para lo que hagan desde ahora.", r["name"])
         if action == "members":            # sumar o sacar un subagente del equipo del proyecto
             who = str(msg.get("agent") or "")[:40]
             add = bool(msg.get("add"))
@@ -1565,7 +1571,7 @@ async def team_do(client: Client, kind: str, msg: dict) -> None:
                 message = await project_action(s("slug", 60), s("action", 20), msg, client.user)
             elif kind == "team_project":
                 try:
-                    r = await asyncio.to_thread(projects.create, s("name", 80), s("description", 1000), s("kind", 20), s("lang", 20))
+                    r = await asyncio.to_thread(projects.create, s("name", 80), s("description", 1000), s("kind", 20), s("lang", 20), s("style", 40))
                 except projects.ProjectError as e:
                     raise team_actions.TeamError(str(e)) from None
                 # quiénes trabajan en él: los que eligió el usuario al crearlo
@@ -1929,6 +1935,47 @@ async def skills_action(client: Client, kind: str, msg: dict) -> None:
     await client.send(out)
     if kind != "skills":
         await client.send({"type": "skill_done", "action": kind, "ok": True, "message": note, "name": name, **extra})
+
+
+async def styles_view(client: Client, kind: str, msg: dict) -> None:
+    """Los estilos de las aplicaciones (ver styles.py): verlos, traer los de la página, instalar, quitar y elegir el de siempre."""
+    sid, note, ok = str(msg.get("id") or "")[:40], "", True
+    web = None
+    try:
+        if kind == "styles_web":
+            found = await asyncio.to_thread(styles.catalogue)
+            web = [styles.card(s) for s in found.values()]
+        elif kind == "style_install":
+            s = await asyncio.to_thread(styles.install, sid)
+            note = T("Estilo {0} instalado: ya lo podés elegir en un proyecto.", styles.name(s))
+        elif kind == "style_remove":
+            await asyncio.to_thread(styles.remove, sid)
+            note = T("Estilo quitado. Los proyectos que lo usan siguen igual.")
+        elif kind == "style_default":
+            await asyncio.to_thread(styles.set_default, sid)
+            note = T("Guardado: vale para los proyectos nuevos.")
+    except (styles.StyleError, OSError) as e:
+        ok, note = False, str(e) if isinstance(e, styles.StyleError) else T("falló ({0})", type(e).__name__)
+    await client.send({"type": "styles", "action": kind, "ok": ok, "message": note, **await asyncio.to_thread(styles.listing), **({"web": web} if web is not None else {})})
+
+
+@app.get("/api/style/iconos.svg")
+async def style_icons(request: Request):
+    if not sessions.valid(request.cookies.get(COOKIE_NAME)):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return FileResponse(styles.HERE / "iconos.svg", media_type="image/svg+xml")
+
+
+@app.get("/api/style/{style_id}.css")
+async def style_sheet(style_id: str, request: Request):
+    """La hoja de un estilo para la muestra de la pantalla de Estilos."""
+    if not sessions.valid(request.cookies.get(COOKIE_NAME)):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    try:
+        s = await asyncio.to_thread(styles.find, style_id[:40])
+    except styles.StyleError:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    return Response(await asyncio.to_thread(styles.css, s, True), media_type="text/css")
 
 
 async def services_info(client: Client, kind: str, msg: dict) -> None:

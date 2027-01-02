@@ -2360,6 +2360,7 @@ handlers.help = (m) => teamView.setHelp(m);
 for (const k of ["term_open", "term_out", "term_state", "term_error", "term_busy", "term_list"]) handlers[k] = (m) => teamView.onTerm(m);
 handlers.lang_state = (m) => teamView.onLang(m);
 for (const k of ["import_options", "import_browse", "import_inspect", "import_key", "import_check", "import_step", "import_done"]) handlers[k] = (m) => teamView.onImport(m);
+handlers.styles = (m) => teamView.setStyles(m);
 handlers.skills = (m) => teamView.setSkills(m);
 handlers.skill_view = (m) => teamView.setSkill(m);
 handlers.skill_found = (m) => teamView.skillsFound(m);

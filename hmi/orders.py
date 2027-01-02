@@ -369,6 +369,8 @@ LATER = {
     "term_who": lambda client, kind, msg: app.terminal_who(client, _text(msg, "who", 10)),
     "lang_install": lambda client, kind, msg: app.install_language(app.languages.clean(msg.get("lang"))),
     "skills": lambda client, kind, msg: app.skills_action(client, kind, msg),
+    **dict.fromkeys(("styles", "styles_web", "style_install", "style_remove", "style_default"),
+                    lambda client, kind, msg: app.styles_view(client, kind, msg)),
     **dict.fromkeys(("services", "service_limit"),
                     lambda client, kind, msg: app.services_info(client, kind, msg)),
     "opencode": lambda client, kind, msg: app.send_opencode(client, refresh=bool(msg.get("refresh"))),

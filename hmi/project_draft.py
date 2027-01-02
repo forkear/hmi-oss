@@ -9,7 +9,7 @@ import json
 import logging
 import re
 
-from . import task_draft
+from . import styles, task_draft
 from .i18n import T
 from .task_draft import DraftError
 
@@ -34,7 +34,7 @@ lenguaje como C, C++, C# (.NET), Rust, Go, Java o Bash sin hablar de una página
 - Para algo con pantallas, botones o para usar desde el celular, una web. La más simple que alcance: si no hacen falta cuentas ni guardar datos para verlos después o desde otro lado, "static" (una página, un juego, una calculadora).
 - Si guarda datos, tiene cuentas, la usan varias personas, sigue ubicaciones o muestra un mapa con cosas cargadas, "app". "django", "flask" y "fastapi" son solo para cuando la persona nombró esa tecnología o Python.
 - En "team", solo ids de la lista. Si nombra a alguien, va. Si hay que programar, tiene que haber alguien que programe.
-- Escribí la ficha como la escribiría quien lo pide: nunca digas «la persona» ni «el usuario» por quien lo cuenta. En su mismo idioma.
+{styles}- Escribí la ficha como la escribiría quien lo pide: nunca digas «la persona» ni «el usuario» por quien lo cuenta. En su mismo idioma.
 
 Lo que contó: «{text}»"""
 
@@ -45,10 +45,28 @@ def _text(v, n: int) -> str:
     return re.sub(r"\n{3,}", "\n\n", str(v or "")).strip()[:n]
 
 
+def _choices() -> dict[str, dict]:
+    """Los estilos entre los que HMI propone uno: solo si la persona lo dejó así y hay más de uno."""
+    have = styles.installed()
+    return have if styles.default() == styles.AUTO and len(have) > 1 else {}
+
+
+def _styles_text() -> str:
+    if not (have := _choices()):
+        return ""
+    return ('- Sumá "style": el aspecto que mejor le queda si es una web, uno de: ' + "; ".join(f"{s['id']} ({s['about']['es']})" for s in have.values())
+            + f' Si no hay un motivo claro, "{styles.BUILTIN}". Si la persona describió cómo quiere que se vea, "none".\n')
+
+
+def _style(v) -> str:
+    v = str(v or "").strip().lower()
+    return v if (have := _choices()) and (v in have or v == styles.NONE) else ""
+
+
 def build_prompt(text: str, agents: list[dict], names: list[str]) -> str:
     from .languages import NAMES
     from .projects import KINDS
-    return PROMPT.format(langs=", ".join(NAMES), agents=task_draft._agents_text(agents), kinds=", ".join(f"{k}: {v['label']}" for k, v in KINDS.items()),
+    return PROMPT.format(styles=_styles_text(), langs=", ".join(NAMES), agents=task_draft._agents_text(agents), kinds=", ".join(f"{k}: {v['label']}" for k, v in KINDS.items()),
                          names=", ".join(names[:60]) or "ninguno", text=text.strip()[:3000])
 
 
@@ -77,7 +95,7 @@ def parse(raw: str, text: str, agents: list[dict]) -> dict:
     if kind in ("static", "app", "django", "flask", "fastapi", "console") and devs and not set(team) & set(devs):
         team.insert(0, devs[0])                            # sin nadie que programe no arranca
     return {"name": name, "kind": kind, "lang": lang, "description": objective, "prioridades": _text(d.get("prioridades"), 1200),
-            "fuera": _text(d.get("fuera"), 1200), "terminado": _text(d.get("terminado"), 800), "members": team[:5] or ids[:1]}
+            "style": _style(d.get("style")), "fuera": _text(d.get("fuera"), 1200), "terminado": _text(d.get("terminado"), 800), "members": team[:5] or ids[:1]}
 
 
 async def draft(text: str, agents: list[dict], names: list[str]) -> dict:

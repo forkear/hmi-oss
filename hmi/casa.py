@@ -46,7 +46,7 @@ log = logging.getLogger("hmi.casa")
 LOCAL = "host.docker.internal"
 _KEY = re.compile(r"([A-Za-z0-9_-]{20,60})\.([0-9a-f]{32})")
 # Del equipo, no de la aplicación: no se publica
-AFUERA = ("AGENTS.md", "NOTAS.md", "NOTES.md", "CLAUDE.md", "revision-visual.md", "hmi-preview.json", "hmi-run.json", ".hmi")
+AFUERA = ("AGENTS.md", "NOTAS.md", "NOTES.md", "CLAUDE.md", "revision-visual.md", "ESTILO.md", "hmi-preview.json", "hmi-run.json", ".hmi")
 _DB = re.compile(r"\.(db|sqlite3?)$", re.I)
 _DIRS = ("media", "uploads", "instance", "data", "datos", "storage")
 

@@ -105,7 +105,7 @@ def test_a_house_is_not_a_part(monkeypatch, said, text, kind):
     from hmi import members, project_memory, projects, team_cli
     got = []
     monkeypatch.setattr(team_cli, "_subagent_ids", lambda: ["nova"])
-    monkeypatch.setattr(projects, "create", lambda n, d, k: got.append(k) or {"name": n, "slug": "x", "path": "/x"})
+    monkeypatch.setattr(projects, "create", lambda n, d, k, **_: got.append(k) or {"name": n, "slug": "x", "path": "/x", "style": ""})
     monkeypatch.setattr(members, "set_members", lambda *a: None)
     monkeypatch.setattr(project_memory, "project_created", lambda *a: None)
     team_cli.cmd_proyecto_nuevo(SimpleNamespace(nombre="x", descripcion=text, tipo=said, equipo=None, prioridades="", fuera="", terminado=""))

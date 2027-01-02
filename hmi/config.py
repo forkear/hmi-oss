@@ -93,6 +93,7 @@ class Settings:
     key_file: Path = Path(_env("HMI_KEY", str(ROOT / "certs" / "server.key")))
     public_dir: Path = ROOT / "public"
     data_dir: Path = Path(_env("HMI_DATA", str(ROOT / "data")))
+    styles_url: str = _env("HMI_STYLES_URL", "https://hmi.forkear.com/estilos/lista.json")      # la galería de estilos (styles.py)
 
     # Hermes Agent API server (OpenAI-compatible)
     hermes_url: str = _env("HERMES_URL", "http://127.0.0.1:8642").rstrip("/")

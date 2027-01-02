@@ -34,7 +34,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9._-]{1,30}$")
 VIEW = {
     "hello", "ping", "sessions", "open_session", "team", "team_watch", "team_queue",
     "team_project_detail", "team_task_detail", "team_context", "nodes", "node_check", "opencode", "services", "usage", "team_stats", "model_log", "agent_effort",
-    "voices", "skills", "skill_view", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
+    "voices", "skills", "skill_view", "styles", "styles_web", "help", "settings", "system", "versions", "pulse_watch", "project_tree", "project_file", "project_diff",
     "preview_open", "preview_logs", "memory_graph", "memory_search", "memory_traces", "memory_start",
     "tfa_begin", "tfa_on", "tfa_off", "meeting_get", "meeting_listen", "meeting_quiet", "meeting_minutes", "meeting_view", "meeting_say", "users", "ui_lang", "me_password", "me_start", "me_note_forget", "mcp_key_new", "mcp_key_revoke", "push_key", "push_subscribe", "push_unsubscribe",
     "casa", "casa_open", "project_ai",
