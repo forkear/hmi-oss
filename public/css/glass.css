@@ -91,6 +91,7 @@ body.is-locked :is(.chat, .dock, .tabs, .term, .hud) { visibility: hidden; }
 :is(.tv-body, .tv-sec, .tv-tabpanel) > .tv-btn:not(.tv-btn--add) { background-image: linear-gradient(rgba(5, 12, 24, 0.6), rgba(5, 12, 24, 0.6)); }
 .mt-card__ic { border-color: transparent; background: none; }
 .tv-chain { padding: 0; border: 0; }
+.tv-chain__item.is-nested::before, .tv-chain__item.is-nested::after { border-color: rgba(0, 240, 255, 0.6); }   /* sobre la imagen, la línea gris no se ve */
 .org-lead .tv-kpi, .tv-kpi { border-color: rgba(150, 220, 255, 0.13); background: rgba(150, 220, 255, 0.06); }
 
 /* los textos que quedan sueltos sobre la imagen */

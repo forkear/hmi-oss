@@ -120,6 +120,13 @@ function taskChains(list) {
   return groups;
 }
 
+/** Las pocas que van en la portada del proyecto: lo que te espera, lo que se está haciendo y, después, lo que sigue de eso. */
+function firstTasks(list, n = 4) {
+  const rank = (t) => (needsYou(t) ? 2 : WORKING.has(t.status) ? 1 : 0);
+  const chains = taskChains(list).sort((a, b) => Math.max(...b.map(({ t }) => rank(t))) - Math.max(...a.map(({ t }) => rank(t))));
+  return chains.flat().map(({ t }) => t).sort((a, b) => rank(b) - rank(a)).slice(0, n);
+}
+
 /** Acciones de tarea que se muestran hechas al tocar (Hermes tarda unos segundos en confirmarlas). */
 const OPTIMISTIC = {
   unblock: { msg: T("Desbloqueada: vuelve a la cola."), patch: () => ({ status: "ready", error: null }) },
@@ -1348,7 +1355,7 @@ export class TeamView {
   /** Resumen: lo que hace falta al entrar. Qué es y cómo está, la aplicación, lo que quedó abierto y lo que se está haciendo. */
   projectHome(s, p, st, mine) {
     const slug = s.id, go = (tab) => () => { this.projectTab.set(slug, tab); this.renderTab(); };
-    const now = mine.filter((t) => ACTIVE.has(t.status)), first = [...now].sort((a, b) => needsYou(b) - needsYou(a) || WORKING.has(b.status) - WORKING.has(a.status)).slice(0, 3);
+    const first = firstTasks(mine.filter((t) => ACTIVE.has(t.status)));
     const last = (p.history || [])[0];
     return h("div.pj-home",
       h("div.pj-home__a", this.meetingCard(slug), this.projectHead(slug, p, st),
@@ -1359,7 +1366,7 @@ export class TeamView {
             this.btn(T("Reabrir"), "tv-btn--sm", () => this.d.send({ type: "team_project_action", slug, action: "reopen" }), { needs: "team_project_action" }))) : null),
       h("div.pj-home__b", this.appCards(slug, p), p.archived ? null : this.openTools(slug)),
       h("div.pj-home__c",
-        first.length ? this.section(T("Ahora"), h("div.tv-list", first.map((t) => this.taskRow(t, { showProject: false })))) : last ? this.section(T("Último cambio"), h("div.tv-list", this.commitRow(slug, last))) : null,
+        first.length ? this.section(T("Ahora"), h("div.tv-list", taskChains(first).map((g) => this.chainBlock(g, { showProject: false })))) : last ? this.section(T("Último cambio"), h("div.tv-list", this.commitRow(slug, last))) : null,
         mine.length > first.length ? h("button.tv-link.pj-all", { type: "button", on: { click: go("tasks") } }, mine.length === 1 ? T("Ver la tarea") : T`Ver las ${mine.length} tareas`) : null));
   }
 
