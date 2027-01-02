@@ -32,10 +32,8 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setattr(k, "files", lambda: tmp_path / "saber")
     monkeypatch.setattr(vectors, "available", lambda: True)
     monkeypatch.setattr(vectors, "of", fake)
-    k._cache.clear()
     k._told.clear()
     yield
-    k._cache.clear()
 
 
 def docx(*lines):
@@ -91,6 +89,8 @@ def test_un_word_se_lee_se_encuentra_y_dice_de_donde(tmp_path):
     k.put("Normas.docx", docx("# Artículo 4. Tableros", "Todo tablero lleva protección diferencial de 30 mA en cada circuito.", "# Artículo 5. Cambios", "Cada cambio o devolución necesita su ticket de compra original."), by="ana")
     assert k.screen()["items"][0]["status"] == "leyendo"
     assert k.read_one() and k.read_one() is None
+    assert "30 mA" in k.search("protección diferencial")[0]["text"]          # recién leído ya se encuentra por sus palabras
+    assert k.see_some(False) and not k.see_some(False)
     hit = k.search("¿qué lleva la línea de enchufes?")[0]
     assert "30 mA" in hit["text"] and "Artículo 4" in hit["text"] and k.origin(hit).startswith("Normas.docx")
     with pytest.raises(k.KnowledgeError):
@@ -123,9 +123,9 @@ def test_solo_archivos_que_sabe_leer_y_sin_rutas(tmp_path):
 
 def test_borrar_borra_el_texto_del_disco(tmp_path):
     i = k.add("La clave del deposito es PALABRASECRETA")["id"]
-    assert b"PALABRASECRETA" in (tmp_path / "saber.db").read_bytes()
+    assert b"palabrasecreta" in (tmp_path / "saber.db").read_bytes().lower()
     k.forget(i)
-    assert b"PALABRASECRETA" not in (tmp_path / "saber.db").read_bytes()
+    assert b"palabrasecreta" not in (tmp_path / "saber.db").read_bytes().lower()
 
 
 def test_la_charla_lo_recibe_una_vez_y_no_se_ve():
@@ -210,3 +210,182 @@ def test_cada_articulo_va_aparte_con_su_titulo():
     parts = k.split([{"page": 1, "text": "# Seguridad en obra\nArtículo 1. Todos llevan casco y zapatos de punta.\nArtículo 2. Nadie trabaja solo en altura sin arnés."}])
     assert [p["text"].split("\n")[0] for p in parts] == ["Seguridad en obra"] * 2
     assert "casco" in parts[0]["text"] and "arnés" in parts[1]["text"] and "casco" not in parts[1]["text"]
+
+
+def doc(n, word="arqueo"):
+    return "\n\n".join(f"Artículo {i}. El {word} número {i} se hace con la planilla de control de cada sector." for i in range(n)).encode()
+
+
+def test_un_documento_largo_espera_a_que_haya_calma():
+    k.put("largo.txt", doc(k.AT_ONCE + 20))
+    k.put("corto.txt", doc(5, "cambio"))
+    k.read_one(), k.read_one()
+    assert k.see_some(False) and not k.see_some(False)                   # sin calma, solo el corto
+    st = k.state()
+    assert st["docs"] == 1 and st["see"] == k.AT_ONCE + 20 and st["left"] > 0
+    while k.see_some(True):
+        pass
+    assert k.state()["see"] == 0
+
+
+def test_en_pausa_no_estudia(monkeypatch):
+    k.put("a.txt", doc(3))
+    k.set_option("pausa", "1")
+    assert asyncio.run(k.work()) == "" and k.state()["state"] == "pausa"
+    k.set_option("pausa", "0")
+    assert asyncio.run(k.work()) == "lista"
+
+
+def test_la_huella_encuentra_entre_miles(monkeypatch):
+    rng = np.random.default_rng(3)
+    base = rng.normal(size=(3000, vectors.SIZE)).astype(np.float32)
+    base /= np.linalg.norm(base, axis=1, keepdims=True)
+    k.put("a.txt", doc(3))
+    k.read_one()
+    with k._db() as con:
+        k._put_vecs(con, "negocio", [(n + 100, 0, v) for n, v in enumerate(base)])
+        k._put_vecs(con, "proyecto:chico", [(9000, 0, base[7])])
+        q = base[1234] + 0.3 * base[5]
+        q /= np.linalg.norm(q)
+        assert 1334 in k._nearest(con, q, None)
+        assert k._nearest(con, q, {"proyecto:chico"}) == {9000}          # lo de un proyecto chico no se pierde entre lo demás
+    assert k._ix["bits"].nbytes == 48 * 3001
+
+
+def test_guardar_en_un_byte_casi_no_cambia_el_parecido():
+    rng = np.random.default_rng(1)
+    v = rng.normal(size=(50, vectors.SIZE)).astype(np.float32)
+    v /= np.linalg.norm(v, axis=1, keepdims=True)
+    assert np.abs(k._unpack([k._pack(x)[0] for x in v]) @ v.T - v @ v.T).max() < 0.01
+
+
+def test_quedarse_con_lo_aprendido_sin_el_archivo(tmp_path):
+    i = k.put("a.txt", doc(4))
+    k.read_one()
+    assert k.original(i)[1] == "a.txt" and k.screen()["study"]["files"] > 0
+    k.drop_file(i)
+    assert k.original(i) is None and k.search("arqueo planilla") and not list((tmp_path / "saber").iterdir())
+    k.set_option("originales", "0")
+    k.put("b.txt", doc(4, "cambio"))
+    k.read_one()
+    assert not list((tmp_path / "saber").iterdir()) and k.search("cambio planilla")
+
+
+def test_lo_que_se_usa_queda_anotado():
+    k.add("El local cierra a las 20 h")
+    k.context("s", "¿a qué hora cerramos hoy el local?")
+    x = k.screen()["items"][0]
+    assert x["uses"] == 1 and x["used"] > 0
+
+
+@pytest.mark.parametrize("raw,kind,name,title", [
+    (b"<title>Normas / 2027</title><p>El arqueo de la caja se hace entre dos personas.</p>", "text/html; utf-8", "", "Normas - 2027.txt"),
+    (docx("El arqueo de la caja se hace entre dos personas."), "application/vnd.openxmlformats-officedocument.wordprocessingml.document; utf-8", "x", "x.docx"),
+    ("El arqueo de la caja se hace entre dos personas, señor.".encode(), "text/plain; utf-8", "norma.txt", "norma.txt")])
+def test_un_enlace_se_baja_y_se_lee(monkeypatch, raw, kind, name, title):
+    async def get(url, most, cut=False):
+        return raw, kind, name
+    monkeypatch.setattr(k.fetch, "get", get)
+    k.link("ejemplo.com/norma", by="ana")
+    with pytest.raises(k.KnowledgeError):
+        k.link("https://ejemplo.com/norma")
+    assert asyncio.run(k.download_one()) and not asyncio.run(k.download_one())
+    k.read_one()
+    x = k.screen()["items"][0]
+    assert (x["title"], x["status"], x["by"]) == (title, "vale", "ana") and k.search("arqueo caja")
+
+
+def test_un_enlace_que_falla_lo_dice_y_se_puede_reintentar():
+    i = k.link("http://127.0.0.1.nip.invalid/a.pdf")
+    asyncio.run(k.download_one())
+    x = k.screen()["items"][0]
+    assert x["status"] == "problema" and "internet" in x["problem"]
+    k.again(i)
+    assert k.screen()["items"][0]["status"] == "bajando"
+    for bad in ("hola", "file:///etc/passwd", "http://localhost/x", ""):
+        with pytest.raises(k.KnowledgeError):
+            k.link(bad)
+
+
+def test_sin_lugar_en_el_disco_no_recibe(monkeypatch):
+    monkeypatch.setattr(k.shutil, "disk_usage", lambda p: type("U", (), {"free": 10})())
+    with pytest.raises(k.KnowledgeError):
+        k.put("a.txt", doc(2))
+
+
+def test_palabras_raras_no_rompen_la_busqueda():
+    k.add("El local cierra a las 20 h")
+    for q in ('"', "NEAR(", "a* OR", "F-12/3.4", "¿?", "x" * 900, "AND OR NOT"):
+        k.search(q)
+
+
+# ---------------------------------------------------------------- por la aplicación: subir, abrir y limpiar
+
+class Someone:
+    def __init__(self, role="lider"):
+        self.role, self.user, self.got = role, "ana", []
+
+    async def send(self, msg):
+        self.got.append(msg)
+
+
+@pytest.fixture
+def web(monkeypatch):
+    from starlette.testclient import TestClient
+    from hmi import app
+    who = {"role": "lider", "in": True}
+    monkeypatch.setattr(app.sessions, "valid", lambda t: who["in"])
+    monkeypatch.setattr(app.sessions, "user_of", lambda t: "ana")
+    monkeypatch.setattr(app, "role_of", lambda u: who["role"])
+    monkeypatch.setattr(app, "ui_lang", lambda u=None: "es")
+    monkeypatch.setattr(app.projects, "exists", lambda s: s == "taller")
+    monkeypatch.setattr(app.projects, "listing", lambda *a: [{"slug": "taller", "name": "Taller"}])
+    monkeypatch.setattr(k, "wake", lambda: None)
+    c = TestClient(app.app, base_url="https://testserver", headers={"origin": "https://testserver"})
+    c.who, c.view = who, lambda **m: asyncio.run(app.know_view(m.pop("as_", None) or Someone(), m.pop("type", "know_set"), m))
+    return c
+
+
+def test_upload_open_and_keep_only_what_was_learned(web, tmp_path):
+    text = "El arqueo de caja lo hacen dos personas.".encode()
+    got = web.post("/api/saber?name=Caja%20ñ.txt&slug=taller", content=text)
+    assert got.status_code == 200, got.text
+    item = got.json()["id"]
+    assert not list((tmp_path / "saber").glob(".llega-*"))                       # no quedan pedazos sueltos
+    while k.read_one():
+        pass
+    back = web.get(f"/api/saber/{item}")
+    assert back.content == text and back.headers["content-disposition"].startswith("attachment") and back.headers["x-content-type-options"] == "nosniff"
+    web.view(do="drop_file", ids=[item])
+    assert web.get(f"/api/saber/{item}").status_code == 404 and k.search("arqueo de caja", "taller")
+    web.view(do="forget", ids=[item, "no-existe"])
+    assert not k.search("arqueo de caja", "taller") and not k.screen()["items"]
+
+
+def test_who_can_upload_and_what(web, monkeypatch):
+    up = lambda name="a.txt", slug="", body=b"hola mundo": web.post(f"/api/saber?name={name}&slug={slug}", content=body).status_code  # noqa: E731
+    assert up("virus.exe") == 422 and up(slug="otro") == 422
+    monkeypatch.setattr(read_doc, "MAX_BYTES", 5)
+    assert up() == 413
+    assert web.post("/api/saber?name=a.txt", content=iter([b"abcd", b"efgh"])).status_code == 413      # sin decir cuánto mide
+    assert not k.files().exists() or not list(k.files().iterdir())
+    web.who["role"] = "observador"
+    assert up() == 403 and web.get("/api/saber/x").status_code == 403
+    web.who["in"] = False
+    assert up() == 401 and web.get("/api/saber/x").status_code == 403
+
+
+def test_pause_and_search_from_the_screen(web):
+    web.view(do="add", text="Cerramos a las 20 h")
+    k.put("normas.txt", b"El tablero lleva diferencial.")
+    k.read_one()
+    me = Someone()
+    web.view(do="pause", as_=me)
+    assert me.got[-1]["study"]["state"] == "pausa"
+    web.view(do="go", as_=me)
+    assert me.got[-1]["study"]["state"] != "pausa" and me.got[-1]["study"]["ask_me"] == 0
+    web.view(type="know_find", q="a qué hora cerramos", slug="*", as_=me)
+    hit = me.got[-1]["hits"][0]
+    assert hit["text"] == "Cerramos a las 20 h" and hit["open"] is False and hit["scope"] == "negocio"
+    web.view(do="link", url="no es un enlace", as_=me)
+    assert me.got[-1]["error"]

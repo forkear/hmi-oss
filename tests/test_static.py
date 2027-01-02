@@ -86,7 +86,7 @@ def test_every_page_of_the_more_menu_exists_and_can_be_reached():
     """Las páginas que settings.js sabe mostrar son las que se abren desde Más o desde una de sus entradas."""
     html, cfg, st = ((PUBLIC / f).read_text() for f in ("index.html", "js/config.js", "js/settings.js"))
     more = html[html.index('id="more"'):html.index('id="logoutBtn"')]
-    linked = set(re.findall(r'data-page="(\w+)"', more)) | set(re.findall(r'go\(this, "(\w+)"\)', cfg))
+    linked = set(re.findall(r'data-page="(\w+)"', more)) | set(re.findall(r'go\(this, "(\w+)"\)', cfg)) | set(re.findall(r'openPage\("(\w+)"\)', (PUBLIC / "js/know.js").read_text()))
     known = set(re.findall(r'if \(page === "(\w+)"\) return', st)) | {"models"}
     assert linked == known
     parents = dict(re.findall(r'(\w+): "(\w+)"', re.search(r"PARENT = \{(.*?)\}", cfg)[1]))

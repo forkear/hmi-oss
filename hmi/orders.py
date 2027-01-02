@@ -349,7 +349,7 @@ LATER = {
                     lambda client, kind, msg: app.project_view(client, kind, msg)),
     **dict.fromkeys(("casa", "casa_open", "casa_share", "casa_do", "casa_connect"),
                     lambda client, kind, msg: app.casa_view(client, kind, msg)),
-    **dict.fromkeys(("know", "know_find", "know_set"),
+    **dict.fromkeys(("know", "know_find", "know_set", "know_state"),
                     lambda client, kind, msg: app.know_view(client, kind, msg)),
     **dict.fromkeys(("timed", "timed_set"),
                     lambda client, kind, msg: app.timed_view(client, kind, msg)),

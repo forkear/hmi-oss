@@ -1426,7 +1426,6 @@
  ", página {0}": ", page {0}",
  "Anotado.": "Noted.",
  "Anotado. Reemplaza a: {0}": "Noted. It replaces: {0}",
- "Borrado: {0}": "Deleted: {0}",
  "Cambió: {0} (antes, {1})": "It changed: {0} (before, {1})",
  "Entrá de nuevo.": "Sign in again.",
  "Es demasiado pesado para leerlo entero: probá con una parte.": "It's too heavy to read whole: try with one part.",
@@ -1465,5 +1464,11 @@
  "no pude leer bien ese dato en la página": "I couldn't read that properly on the page",
  "solo sé recordar algo o mirar una página": "I can only remind you of something or watch a page",
  "ya dijeron que eso no": "you already said no to that",
- "ya hay muchas tareas programadas: borrá alguna": "there are too many scheduled tasks: delete one"
+ "ya hay muchas tareas programadas: borrá alguna": "there are too many scheduled tasks: delete one",
+ "Borrado.": "Deleted.",
+ "Listo: quedó lo aprendido, sin el archivo.": "Done: what was learned stays, without the file.",
+ "Lo bajo y lo estudio.": "I'll download it and study it.",
+ "ese enlace ya se está bajando": "that link is already downloading",
+ "eso no parece un enlace: va como https://…": "that doesn't look like a link: it goes like https://…",
+ "queda poco espacio en el disco: liberá lugar y probá de nuevo": "there's little disk space left: free some up and try again"
 }

@@ -14,9 +14,9 @@ import zipfile
 from pathlib import Path
 
 KINDS = {".pdf", ".docx", ".txt", ".md", ".csv"}
-MAX_BYTES = 40_000_000
-MAX_CHARS = 4_000_000
-TIMEOUT = 180
+MAX_BYTES = 200_000_000
+MAX_CHARS = 20_000_000            # unas 8.000 páginas
+TIMEOUT = 900
 MEMORY = 1_500_000_000
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
@@ -83,7 +83,9 @@ def text_of(path: Path) -> tuple[list[dict], str]:
 
 if __name__ == "__main__":
     import logging
+    import os
     import resource
+    os.nice(10)                                 # lo demás de la máquina va primero
     resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
     resource.setrlimit(resource.RLIMIT_CPU, (TIMEOUT, TIMEOUT))
     logging.disable(logging.CRITICAL)
@@ -91,10 +93,11 @@ if __name__ == "__main__":
         parts, left = [], MAX_CHARS
         found = read(Path(sys.argv[1]))
         for part in found if isinstance(found, list) else []:
-            part["text"] = part["text"][:left].replace("\x00", "")
+            part["text"] = part["text"].replace("\x00", "")
             left -= len(part["text"])
             parts.append(part)
-            if left <= 0:
+            if left < 0:                       # no se guarda por la mitad sin decirlo
+                found = "grande"
                 break
         answer = {"parts": parts} if isinstance(found, list) else {"error": found}
     except Exception:  # noqa: BLE001 — cualquier cosa que traiga un archivo roto

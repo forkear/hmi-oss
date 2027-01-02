@@ -2363,47 +2363,68 @@ def role_of(user: str) -> str:
     return (users.get(user or owner_name()) or {}).get("role") or ("observador" if users.any() else "dueno")
 
 
-async def know_changed() -> None:
-    """A quienes lo pueden ver, que hay algo nuevo: la pantalla abierta lo vuelve a pedir."""
-    await asyncio.gather(*(c.send({"type": "know_changed"}) for room in hub.rooms.values() for c in list(room.clients)
-                           if users_allowed(c.role, "know")), return_exceptions=True)
+async def know_changed(what: str = "lista") -> None:
+    """A quienes lo pueden ver: que cambió la lista (la pantalla abierta la vuelve a pedir), o cómo viene el estudio."""
+    to = [c for room in hub.rooms.values() for c in list(room.clients) if users_allowed(c.role, "know")]
+    if to:
+        msg = {"type": "know_changed"} if what == "lista" else {"type": "know_state", "study": await asyncio.to_thread(knowledge.state)}
+        await asyncio.gather(*(c.send(msg) for c in to), return_exceptions=True)
 
 
 async def know_view(client: Client, kind: str, msg: dict) -> None:
-    """Lo que sabemos: ver, anotar, corregir, contestar lo que se entendió de una charla, borrar y probar una búsqueda."""
+    """Lo que sabemos: ver, buscar, anotar, corregir, contestar lo que se entendió de una charla, pausar el estudio y limpiar."""
     out: dict = {"type": "know"}
     s = lambda k, most=700: str(msg.get(k) or "")[:most]  # noqa: E731
+    ids = [str(i)[:40] for i in msg.get("ids") or []][:500] if isinstance(msg.get("ids"), list) else []
+    slug, run = s("slug", 60), asyncio.to_thread
+    if kind == "know_state":
+        return await client.send({"type": "know_state", "study": await run(knowledge.state)})
     try:
         if kind == "know_find":
-            hits = await asyncio.to_thread(knowledge.search, s("q"), s("slug", 60), 6)
-            await client.send({"type": "know_found", "q": s("q"), "hits": [{"text": h["text"], "from": knowledge.origin(h), "item": h["item"]} for h in hits]})
+            hits = await run(knowledge.search, s("q"), slug, 8)
+            await client.send({"type": "know_found", "q": s("q"), "slug": slug, "hits": [
+                {"text": h["text"], "from": knowledge.origin(h), "item": h["item"], "page": h["page"], "open": bool(h["open"]), "scope": h["scope"]} for h in hits]})
             return
-        do = msg.get("do")
-        if kind == "know_set" and do == "add":
-            slug = s("slug", 60)
-            if slug and not await asyncio.to_thread(projects.exists, slug):
-                raise knowledge.KnowledgeError(T("ese proyecto no existe"))
-            r = await asyncio.to_thread(knowledge.add, s("text"), slug, "", client.user)
+        do = msg.get("do") if kind == "know_set" else ""
+        if slug and do in ("add", "link") and not await run(projects.exists, slug):
+            raise knowledge.KnowledgeError(T("ese proyecto no existe"))
+        if do == "add":
+            r = await run(knowledge.add, s("text"), slug, "", client.user)
             out["done"] = T("Anotado. Reemplaza a: {0}", r["replaced"]) if r["replaced"] else T("Anotado.")
-        elif kind == "know_set" and do in ("yes", "no"):
-            await asyncio.to_thread(knowledge.decide, s("id", 40), do == "yes", s("text"), client.user)
-        elif kind == "know_set" and do == "edit":
-            await asyncio.to_thread(knowledge.edit, s("id", 40), s("text"), client.user)
-        elif kind == "know_set" and do == "forget":
-            out["done"] = T("Borrado: {0}", (await asyncio.to_thread(knowledge.forget, s("id", 40)))[:60])
-        if kind == "know_set":
+        elif do == "link":
+            await run(knowledge.link, s("url", 1000), slug, client.user)
+            out["done"] = T("Lo bajo y lo estudio.")
+        elif do in ("yes", "no"):
+            await run(knowledge.decide, s("id", 40), do == "yes", s("text"), client.user)
+        elif do == "edit":
+            await run(knowledge.edit, s("id", 40), s("text"), client.user)
+        elif do == "again":
+            await run(knowledge.again, s("id", 40))
+        elif do in ("pause", "go"):
+            await run(knowledge.set_option, "pausa", "1" if do == "pause" else "0")
+        elif do == "keep":
+            await run(knowledge.set_option, "originales", "1" if msg.get("on") is True else "0")
+        elif do in ("forget", "drop_file"):
+            for i in ids:
+                try:
+                    await run(knowledge.forget if do == "forget" else knowledge.drop_file, i)
+                except knowledge.KnowledgeError:           # ya no estaba
+                    pass
+            out["done"] = T("Borrado.") if do == "forget" else T("Listo: quedó lo aprendido, sin el archivo.")
+        if do:
             knowledge.wake()
             await know_changed()
     except (knowledge.KnowledgeError, OSError) as e:
         out["error"] = str(e)
-    names = {p["slug"]: p["name"] for p in await asyncio.to_thread(projects.listing)}
-    await client.send({**out, **await asyncio.to_thread(knowledge.screen), "projects": names})
+    names = {p["slug"]: p["name"] for p in await run(projects.listing)}
+    await client.send({**out, **await run(knowledge.screen), "projects": names})
 
 
 @app.post("/api/saber")
 async def know_upload(request: Request, name: str = "", slug: str = ""):
-    """Un documento para lo que sabemos. El archivo va entero en el cuerpo del pedido."""
-    from .read_doc import MAX_BYTES
+    """Un documento para lo que sabemos. Va entero en el cuerpo del pedido y se escribe en el disco a medida que llega."""
+    import tempfile
+    from .read_doc import KINDS, MAX_BYTES
     token = request.cookies.get(COOKIE_NAME)
     if not sessions.valid(token):
         return JSONResponse({"error": T("Entrá de nuevo.")}, status_code=401)
@@ -2411,20 +2432,47 @@ async def know_upload(request: Request, name: str = "", slug: str = ""):
     i18n.use(ui_lang(user))
     if not users_allowed(role_of(user), "know_set"):
         return JSONResponse({"error": T("Eso lo puede hacer un Líder o un Dueño.")}, status_code=403)
-    raw = bytearray()
-    async for part in request.stream():
-        raw += part
-        if len(raw) > MAX_BYTES:
-            return JSONResponse({"error": T("el archivo es muy grande: hasta {0} MB", MAX_BYTES // 1_000_000)}, status_code=413)
+    size = request.headers.get("content-length", "")
+    if size.isdigit() and int(size) > MAX_BYTES:
+        return JSONResponse({"error": T("el archivo es muy grande: hasta {0} MB", MAX_BYTES // 1_000_000)}, status_code=413)
+    tmp = None
     try:
         if slug and not await asyncio.to_thread(projects.exists, slug):
             raise knowledge.KnowledgeError(T("ese proyecto no existe"))
-        item = await asyncio.to_thread(knowledge.put, name[:200], bytes(raw), slug, user)
+        if Path(name).suffix.lower() not in KINDS:         # antes de recibirlo entero
+            raise knowledge.KnowledgeError(T("Ese tipo de archivo todavía no lo leo. Sirven PDF, Word (.docx), texto, Markdown y CSV."))
+        await asyncio.to_thread(knowledge.room, int(size) if size.isdigit() else 0)
+        with tempfile.NamedTemporaryFile(dir=knowledge.files(), prefix=".llega-", delete=False) as f:
+            tmp, got = Path(f.name), 0
+            async for part in request.stream():
+                got += len(part)
+                if got > MAX_BYTES:
+                    return JSONResponse({"error": T("el archivo es muy grande: hasta {0} MB", MAX_BYTES // 1_000_000)}, status_code=413)
+                await asyncio.to_thread(f.write, part)
+        item = await asyncio.to_thread(knowledge.put, name[:200], tmp, slug, user)
     except knowledge.KnowledgeError as e:
         return JSONResponse({"error": str(e)}, status_code=422)
+    finally:
+        if tmp:
+            tmp.unlink(missing_ok=True)
     knowledge.wake()
     await know_changed()
     return {"ok": True, "id": item}
+
+
+@app.get("/api/saber/{item}")
+async def know_original(item: str, request: Request):
+    """El archivo original de un documento, para abrirlo. Solo los PDF se ven en el navegador: lo demás se descarga."""
+    token = request.cookies.get(COOKIE_NAME)
+    if not sessions.valid(token) or not users_allowed(role_of(sessions.user_of(token)), "know"):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    found = await asyncio.to_thread(knowledge.original, item)
+    if not found:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    path, name = found
+    pdf = path.suffix == ".pdf"
+    return FileResponse(path, media_type="application/pdf" if pdf else "application/octet-stream", headers={
+        "Content-Disposition": f"{'inline' if pdf else 'attachment'}; filename*=UTF-8''{quote(name)}", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
 
 
 async def timed_tell(note: dict | None) -> None:

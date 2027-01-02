@@ -1407,6 +1407,7 @@ export class TeamView {
     return h("div.tv-list.pj-more", [
       row("note", T("Notas"), T("Lo que el equipo va anotando del proyecto"), go("notes")),
       row("bars", T("Consumo"), T("Cuánto usó cada agente"), go("usage")),
+      can("know") ? row("book", T("Documentos"), T("Normas, apuntes o pedidos que el equipo tiene en cuenta acá"), () => this.openKnow(slug)) : null,
       p.database && can("bases") ? row("dir", T("Datos"), T("Las tablas de su base y lo que tienen"), () => this.projectBase(slug, p.name)) : null,
       p.server ? row("spark", T("Inteligencia artificial"), T("Qué puede usar esta aplicación, y cuánto la usó"), () => this.push({ kind: "projectai", id: slug, name: p.name })) : null,
       row("chat", T("Reuniones anteriores"), T("Qué se habló y qué se decidió"), () => this.push({ kind: "minutes", id: slug })),

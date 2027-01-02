@@ -52,7 +52,7 @@ elegir_rapido() {
   local x
   QUE=()
   while IFS= read -r x; do
-    case "$x" in ./equipo|./voices|./sandbox|./.cache|./respaldos|./actualizador|./modelo|./importar) ;; *) QUE+=("$x") ;; esac
+    case "$x" in ./equipo|./saber|./voices|./sandbox|./.cache|./respaldos|./actualizador|./modelo|./importar) ;; *) QUE+=("$x") ;; esac
   done < <(cd "$CASA" && find . -mindepth 1 -maxdepth 1)
   while IFS= read -r x; do QUE+=("$x"); done < <(cd "$CASA" && find ./sandbox -mindepth 1 -maxdepth 1 -type f 2>/dev/null)     # la clave de Postgres
   if [ -d "$CASA/sandbox/opencode" ] && cambia_opencode; then QUE+=(./sandbox/opencode); fi

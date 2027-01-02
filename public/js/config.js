@@ -26,7 +26,7 @@ const ICON = {
   bell: I('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0"/>'),
 };
 /** De qué entrada cuelga cada pantalla: ahí vuelve la flecha. */
-export const PARENT = { main: "agents", models: "agents", skills: "agents", voices: "agents", notify: "device" };
+export const PARENT = { main: "agents", models: "agents", skills: "agents", voices: "agents", notify: "device", knowspace: "know" };
 
 export function installConfig(TeamView, k) {
   const { h, svg, display, mainName } = k;

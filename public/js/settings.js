@@ -57,6 +57,7 @@ export function installSettings(TeamView, k) {
     if (page === "updates") return this.vUpdates();
     if (page === "backups") return this.vBackups();
     if (page === "know") return this.vKnow();
+    if (page === "knowspace") return this.vKnowSpace();
     if (page === "timed") return this.vTimed();
     if (page === "device") return this.vDevice();
     if (page === "main") return this.vMain();

@@ -2077,6 +2077,8 @@ function drawMore() {
   box.onclick = () => openServer(o.bad.length === 1 ? o.bad[0].id : "");
   if (o.servers && !o.bad.length) $("moreServers").textContent = o.servers;
   if (o.backups) { $("moreBackups").textContent = o.backups.text; $("moreBackups").classList.toggle("is-new", o.backups.bad); }
+  const know = teamView.knowBrief();
+  if (know) { $("moreKnow").textContent = know.text; $("moreKnow").classList.toggle("is-new", !!know.hot); }
   if (o.updates) { $("moreUpdates").textContent = o.updates; $("moreUpdates").classList.toggle("is-new", !!o.pending); }
 }
 
@@ -2118,7 +2120,7 @@ function setSection(name, sub = null, keep = false) {
   syncAvatarPause();
   if (name === "chat") queueMicrotask(() => { backToFull = false; });
   if (name === "chat" && prev !== "chat") requestAnimationFrame(() => { if (stickToBottom) el.log.scrollTop = el.log.scrollHeight; });
-  if (name === "more" && !sub) { $("more").scrollTop = 0; teamView.cfgAsk(); drawMore(); }
+  if (name === "more" && !sub) { $("more").scrollTop = 0; teamView.cfgAsk(); if (can("know")) send({ type: "know_state" }); drawMore(); }
 }
 for (const b of document.querySelectorAll(".nav__btn")) b.addEventListener("click", () => {
   const name = b.dataset.section;
@@ -2181,6 +2183,7 @@ for (const t of ["casa", "casa_open", "casa_share", "casa_do", "casa_connect"]) 
 handlers.backups = (m) => teamView.onBackups(m);
 handlers.know = (m) => teamView.onKnow(m);
 handlers.know_found = (m) => teamView.onKnowFound(m);
+handlers.know_state = (m) => { teamView.onKnowState(m); drawMore(); };
 handlers.know_changed = () => teamView.knowChanged();
 handlers.timed = (m) => teamView.onTimed(m);
 handlers.timed_changed = () => teamView.timedChanged();

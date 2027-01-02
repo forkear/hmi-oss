@@ -14,23 +14,16 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import html
-import ipaddress
 import json
 import logging
 import re
 import secrets
-import socket
 import threading
 import time
 from datetime import datetime, timedelta
-from html.parser import HTMLParser
-from urllib.parse import urljoin, urlparse
 
-import httpx
-
+from . import fetch as web, i18n
 from .config import settings
-from . import i18n
 from .i18n import T
 
 log = logging.getLogger("hmi.programadas")
@@ -130,8 +123,8 @@ def create(user: str, name: str, kind: str, text: str, w: dict, url: str = "", a
     if len(text) < 2:
         raise ScheduleError(T("falta decir qué recordar") if kind == "recordar" else T("falta decir qué dato mirar"))
     if kind == "pagina":
-        url = url if "://" in url else f"https://{url}"
-        if urlparse(url).scheme not in ("http", "https") or not urlparse(url).hostname or len(url) > 1000:
+        url = web.clean_url(url)
+        if not url:
             raise ScheduleError(T("falta la dirección de la página"))
     now = time.time()
     x = {"id": f"p_{secrets.token_hex(5)}", "name": (name or text)[:80], "kind": kind, "text": text[:400], "url": url if kind == "pagina" else "",
@@ -186,71 +179,13 @@ def forget_user(user: str) -> None:
 
 # ---------------------------------------------------------------- mirar una página
 
-class _Text(HTMLParser):
-    SKIP = {"script", "style", "noscript", "svg", "template"}
-    BREAK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "section", "article", "table", "option"}
-
-    def __init__(self):
-        super().__init__(convert_charrefs=True)
-        self.out, self.off = [], 0
-
-    def handle_starttag(self, tag, attrs):
-        self.off += tag in self.SKIP
-        if tag in self.BREAK:
-            self.out.append("\n")
-        elif tag in ("td", "th"):
-            self.out.append(" | ")
-
-    def handle_endtag(self, tag):
-        if tag in self.SKIP and self.off:
-            self.off -= 1
-
-    def handle_data(self, data):
-        if not self.off:
-            self.out.append(data)
-
-
-def plain(raw: str) -> str:
-    p = _Text()
-    p.feed(raw)
-    text = re.sub(r"[ \t\xa0]+", " ", html.unescape("".join(p.out)))
-    return re.sub(r"\s*\n\s*", "\n", text).strip()
-
-
-def _public(host: str, port: int) -> bool:
-    """Solo páginas de internet: nadie usa esto para asomarse a lo que hay dentro de la red de la casa."""
-    try:
-        found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        return bool(found) and all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in found)
-    except (OSError, ValueError, UnicodeError):
-        return False
-
-
 async def fetch(url: str) -> str:
-    async with httpx.AsyncClient(timeout=httpx.Timeout(25, connect=10), follow_redirects=False, trust_env=False,
-                                 headers={"User-Agent": "Mozilla/5.0 (compatible; HMI)", "Accept": "text/html,application/json,text/plain,*/*;q=0.5"}) as c:
-        for _ in range(6):
-            u = urlparse(url)
-            if u.scheme not in ("http", "https") or not u.hostname or not await asyncio.to_thread(_public, u.hostname, u.port or (443 if u.scheme == "https" else 80)):
-                raise ScheduleError(T("esa página no está en internet, o no existe"))
-            async with c.stream("GET", url) as r:
-                peer = r.extensions.get("network_stream")
-                addr = peer.get_extra_info("server_addr") if peer else None
-                if addr and not ipaddress.ip_address(addr[0].split("%")[0]).is_global:        # el nombre cambió de dirección entre medio
-                    raise ScheduleError(T("esa página no está en internet, o no existe"))
-                if r.is_redirect:
-                    url = urljoin(url, r.headers.get("location", ""))
-                    continue
-                if r.status_code != 200:
-                    raise ScheduleError(T("la página contestó con un error ({0})", r.status_code))
-                raw = b""
-                async for part in r.aiter_bytes():
-                    raw += part
-                    if len(raw) > MAX_PAGE:
-                        break
-                text = raw.decode(r.encoding or "utf-8", errors="replace")
-                return plain(text) if "html" in r.headers.get("content-type", "html") else text.strip()
-    raise ScheduleError(T("la página da vueltas y no se abre"))
+    try:
+        raw, kind, _ = await web.get(url, MAX_PAGE, cut=True)
+    except web.FetchError as e:
+        raise ScheduleError(str(e)) from e
+    text = web.decode(raw, kind)
+    return web.plain(text) if "html" in kind or not kind.startswith(("text", "application")) else text.strip()
 
 
 def relevant(text: str, wanted: str, most: int = 9000) -> str:
@@ -288,10 +223,7 @@ def same(a: str, b: str) -> bool:
 async def look(x: dict) -> tuple[str, str]:
     """(el dato de ahora, la huella de la página). Si la página es idéntica a la de la vez pasada, no usa el modelo."""
     from . import llm
-    try:
-        text = await fetch(x["url"])
-    except httpx.HTTPError as e:
-        raise ScheduleError(T("la página no responde")) from e
+    text = await fetch(x["url"])
     mark = hashlib.sha256(text.encode()).hexdigest()
     if x.get("value") and mark == x.get("print"):
         return x["value"], mark

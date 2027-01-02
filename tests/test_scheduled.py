@@ -91,8 +91,8 @@ def test_no_se_asoma_a_la_red_de_adentro(url):
 def test_un_desvio_hacia_adentro_tampoco(monkeypatch):
     import httpx
     real = httpx.AsyncClient
-    monkeypatch.setattr(p, "_public", lambda host, port: host == "afuera.com")
-    monkeypatch.setattr(p.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(302, headers={"location": "http://10.0.0.5/"}))))
+    monkeypatch.setattr(p.web, "public", lambda host, port: host == "afuera.com")
+    monkeypatch.setattr(p.web.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(lambda r: httpx.Response(302, headers={"location": "http://10.0.0.5/"}))))
     with pytest.raises(p.ScheduleError):
         asyncio.run(p.fetch("https://afuera.com/"))
 
@@ -103,7 +103,7 @@ def test_comparar(a, b, eq):
 
 
 def test_el_texto_de_una_pagina():
-    assert p.plain("<style>x{}</style><h1>Precios</h1><script>var a=1</script><table><tr><td>Oro</td><td>&euro; 5</td></tr></table>") == "Precios\n| Oro | € 5"
+    assert p.web.plain("<style>x{}</style><h1>Precios</h1><script>var a=1</script><table><tr><td>Oro</td><td>&euro; 5</td></tr></table>") == "Precios\n| Oro | € 5"
 
 
 def test_cada_uno_ve_las_suyas_y_el_dueno_puede_frenar():

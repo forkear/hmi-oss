@@ -2205,22 +2205,45 @@ a.tv-btn { text-decoration: none; }
 .lm-extra textarea { width: 100%; margin-top: 8px; font-family: var(--mono, monospace); font-size: 13.5px; }
 
 /* ------------------------------------------------------------ lo que sabemos y las tareas programadas (js/know.js) */
-.tv-card:is(.kn-add, .kn-form, .kn-ask) { display: grid; gap: 12px; }
-.tv-card:is(.kn-add, .kn-form, .kn-ask) > * { margin-block: 0; }
-.kn-list .sy-row > :is(.sy-below, .sy-note) { padding-left: 14px; }
-.kn-ask + .kn-ask, .kn-hit { margin-top: 10px; }
+.tv-card:is(.kn-add, .kn-form, .kn-ask, .kn-hello, .kn-study, .kn-do) { display: grid; gap: 12px; }
+.tv-card:is(.kn-add, .kn-form, .kn-ask, .kn-hello, .kn-study, .kn-do) > * { margin-block: 0; }
+.kn-add { transition: border-color 0.15s; }
+.kn-add.is-over { border: 1px dashed var(--yel); }
+.kn-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.kn-two .is-on { border-color: var(--cyan); background: rgba(0, 240, 255, 0.14); }
+.kn-hello ul { padding-left: 18px; display: grid; gap: 6px; color: var(--muted); font-size: 14px; }
+.kn-ask + .kn-ask { margin-top: 10px; }
 .kn-ask > small { color: var(--yel); font-weight: 600; }
 .kn-ask p, .kn-hit p { margin: 0; overflow-wrap: anywhere; white-space: pre-line; }
-.kn-hit small { color: var(--muted); }
+.kn-find, .kn-hits { display: grid; gap: 10px; }
+.kn-hit__b { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 10px; }
+.kn-hit small { color: var(--muted); overflow-wrap: anywhere; min-width: 0; }
 .kn-line { display: flex; gap: 8px; }
 .kn-line .tv-input { flex: 1; min-width: 0; }
 .kn-where { display: flex; align-items: center; gap: 10px; }
 .kn-where .tv-input { flex: 1; min-width: 0; }
 .kn-field { display: grid; gap: 6px; }
 .kn-field > span, .kn-where > span { color: var(--muted); font-size: 13px; }
+.kn-study[hidden] { display: none; }
+.kn-study__t, .kn-study__b { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.kn-study__t span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.kn-study__b small { color: var(--muted); }
+.kn-study .setup-bar { width: 100%; }
+.kn-scopes { margin-top: 0; }
 .kn-text { white-space: normal; overflow-wrap: anywhere; }
+.kn-list .sy-row > :is(.sy-below, .sy-note) { padding-left: 14px; }
+.kn-list .sy-below p { margin: 0; }
 .kn-value { display: block; margin-top: 3px; color: var(--ok); overflow-wrap: anywhere; }
-.kn-url { display: block; margin-bottom: 8px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.kn-url { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.tv-card.kn-size { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kn-size div { display: grid; gap: 2px; }
+.kn-size b { font-size: 22px; }
+.kn-size small, .kn-keep small { color: var(--muted); font-size: 13.5px; }
+.tv-card.kn-keep { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.kn-keep span { display: grid; gap: 3px; }
+.kn-keep input, .kn-pick input { flex: none; width: 22px; height: 22px; accent-color: var(--cyan); }
+.kn-pick { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px; cursor: pointer; }
+.tv-card.kn-do { position: sticky; bottom: 8px; background: #0d1a2b; }
 .kn-log { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 7px; font-size: 14px; }
 .kn-log li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .kn-log time { color: var(--muted); font-size: 12.5px; }
