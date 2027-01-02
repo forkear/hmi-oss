@@ -179,13 +179,13 @@ def test_unblock_releases_triage(env, monkeypatch):
         return runtime if args[0] == "--print-runtime-command" else "ok"
 
     monkeypatch.setattr(A, "run_hermes", fake)
-    monkeypatch.setattr(A, "_RELEASE", "print('ok' if sys.argv[1] == 't_abc123' else 'no')")
+    monkeypatch.setattr("hmi.hermes_py.RELEASE", "print('ok' if sys.argv[1] == 't_abc123' else 'no')")
     msg = run(A.task_action("t_abc123", "unblock", "probá con equipo revisar"))
     assert msg.startswith("Vuelve a la cola")
     assert ["kanban", "comment", "--author", "usuario", "t_abc123", "probá con equipo revisar"] in env["calls"]
     assert not any(c[:2] == ["kanban", "unblock"] for c in env["calls"])
 
-    monkeypatch.setattr(A, "_RELEASE", "print('no')")
+    monkeypatch.setattr("hmi.hermes_py.RELEASE", "print('no')")
     with pytest.raises(A.TeamError):
         run(A.task_action("t_abc123", "unblock"))
 

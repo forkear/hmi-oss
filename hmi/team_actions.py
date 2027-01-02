@@ -722,15 +722,9 @@ def task_status(task_id: str) -> str | None:
         return None
 
 
-# Hermes no tiene un comando para sacar una tarea de "sin clasificar" sin pasarla por un LLM que le reescribe
-# título y cuerpo (`kanban specify`). Se usa la misma función que ese comando, sin cambiar nada: triage -> todo,
-# y de ahí a la cola en cuanto lo que espera esté hecho.
-_RELEASE = ("from hermes_cli import kanban_db as kb; from hermes_cli.kanban_db_connect import connect; "
-            "c = connect(); print('ok' if kb.specify_triage_task(c, sys.argv[1], author='hmi') else 'no')")
-
-
 async def release_triage(task_id: str, note: str = "") -> str:
     """Devuelve a la cola una tarea que Hermes pasó a "sin clasificar" (la bloquearon dos veces por lo mismo)."""
+    from . import hermes_py
     if not TASK_ID.match(task_id or ""):
         raise TeamError(T("tarea inválida"))
     raw = await run_hermes("--print-runtime-command", timeout=30)
@@ -743,7 +737,7 @@ async def release_triage(task_id: str, note: str = "") -> str:
     if note:
         await run_hermes("kanban", "comment", "--author", "usuario", task_id, note)
     proc = await asyncio.create_subprocess_exec(
-        *cmd[:-1], code[:cut] + _RELEASE, task_id, stdout=asyncio.subprocess.PIPE, env=hermes_env(),
+        *cmd[:-1], code[:cut] + hermes_py.RELEASE, task_id, stdout=asyncio.subprocess.PIPE, env=hermes_env(),
         stderr=asyncio.subprocess.STDOUT, stdin=asyncio.subprocess.DEVNULL, cwd=str(Path.home()))
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), 60)

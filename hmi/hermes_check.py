@@ -9,6 +9,8 @@ funciones internas. Una versión nueva puede andar bien sola y romper eso, así 
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 import shutil
 import sqlite3
@@ -87,10 +89,43 @@ def counts(home: Path) -> dict:
     return out
 
 
+async def tour(home: Path) -> None:
+    from . import worker
+    from .team_actions import release_triage, run_hermes, task_status
+    place = home / "proyecto-de-prueba"
+    place.mkdir(exist_ok=True)
+
+    async def new() -> str:
+        out = await run_hermes("kanban", "create", "prueba", "--assignee", "prueba", "--workspace", f"dir:{place}", "--body", "prueba", "--json")
+        return json.loads(out[out.index("{"):])["id"]
+
+    def be(task: str, *states: str) -> None:
+        if (now := task_status(task)) not in states:
+            raise RuntimeError(T("una tarea quedó en «{0}» y tenía que quedar en «{1}»", now, states[0]))
+    a, b = await new(), await new()
+    for t in (a, b):
+        await worker._claim(t)
+        be(t, "running")
+    for _ in range(6):                              # trabada por lo mismo hasta que Hermes la aparta
+        await run_hermes("kanban", "block", b, "prueba", "--kind", "needs_input")
+        if task_status(b) == "triage":
+            break
+        await run_hermes("kanban", "unblock", b)
+        await worker._claim(b)
+    be(b, "triage")
+    await release_triage(b)
+    be(b, "ready")
+    await worker._claim(b)
+    for t in (a, b):
+        await run_hermes("kanban", "comment", t, "prueba", "--author", "prueba")
+        await run_hermes("kanban", "complete", t, "--summary", "prueba", "--result", "prueba", "--force")
+        be(t, "done")
+    await run_hermes("kanban", "archive", a, b)
+
+
 def check(home: Path) -> list[tuple[str, bool, str]]:
     import httpx
 
-    from . import hermes_py
     from .config import _hermes_env
     out = []
     before = counts(home)
@@ -111,8 +146,9 @@ def check(home: Path) -> list[tuple[str, bool, str]]:
         return subprocess.run(["hermes", "--version"], capture_output=True, text=True, timeout=60).stdout.splitlines()[0]
 
     def internals():
-        hermes_py.run("from hermes_cli import kanban_db as kb; from hermes_cli.kanban_db_connect import connect; "
-                      "connect(); kb.specify_triage_task; print('ok')")
+        """Una vuelta de verdad por el tablero (es una copia), con lo mismo que usa la HMI: dos tareas a la vez en un
+        proyecto, una que se traba hasta quedar apartada y vuelve a la cola, y terminarlas."""
+        asyncio.run(tour(home))
 
     def gateway():
         key = _hermes_env().get("API_SERVER_KEY", "")

@@ -1470,5 +1470,6 @@
  "Lo bajo y lo estudio.": "I'll download it and study it.",
  "ese enlace ya se está bajando": "that link is already downloading",
  "eso no parece un enlace: va como https://…": "that doesn't look like a link: it goes like https://…",
- "queda poco espacio en el disco: liberá lugar y probá de nuevo": "there's little disk space left: free some up and try again"
+ "queda poco espacio en el disco: liberá lugar y probá de nuevo": "there's little disk space left: free some up and try again",
+ "una tarea quedó en «{0}» y tenía que quedar en «{1}»": "a task ended up in “{0}” and should have been in “{1}”"
 }

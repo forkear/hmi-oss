@@ -30,6 +30,7 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setattr(type(settings), "__setattr__", object.__setattr__, raising=False)
     monkeypatch.setattr(k, "_path", lambda: tmp_path / "saber.db")
     monkeypatch.setattr(k, "files", lambda: tmp_path / "saber")
+    monkeypatch.setattr(k, "FREE", 0)                     # que no dependa del lugar que tenga esta máquina
     monkeypatch.setattr(vectors, "available", lambda: True)
     monkeypatch.setattr(vectors, "of", fake)
     k._told.clear()
@@ -389,3 +390,10 @@ def test_pause_and_search_from_the_screen(web):
     assert hit["text"] == "Cerramos a las 20 h" and hit["open"] is False and hit["scope"] == "negocio"
     web.view(do="link", url="no es un enlace", as_=me)
     assert me.got[-1]["error"]
+
+
+def test_sin_lugar_en_el_disco_no_recibe_nada(monkeypatch):
+    monkeypatch.setattr(k, "FREE", 10 ** 18)
+    with pytest.raises(k.KnowledgeError, match="poco espacio"):
+        k.put("a.txt", b"hola mundo")
+    assert not k.screen()["items"]

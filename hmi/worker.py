@@ -1198,8 +1198,14 @@ def run_task(job: Job, task: dict) -> dict:
 # ---------------------------------------------------------------- tablero
 
 async def _claim(task_id: str) -> str:
-    from .team_actions import run_hermes
-    out = await run_hermes("kanban", "claim", task_id, "--ttl", str(CLAIM_TTL))
+    from . import hermes_py
+    from .team_actions import TeamError, run_hermes
+    try:
+        out = await run_hermes("kanban", "claim", task_id, "--ttl", str(CLAIM_TTL))
+    except TeamError as e:
+        if "same directory" not in str(e):
+            raise
+        out = await asyncio.to_thread(hermes_py.run, hermes_py.CLAIM, task_id, str(CLAIM_TTL))      # otra trabaja en el proyecto: esta va en su copia
     m = re.search(r"(/\S+)", out)
     return m[1] if m else ""
 

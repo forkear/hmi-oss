@@ -126,3 +126,21 @@ def test_versions_by_date_are_older_than_the_numbered_ones():
     assert out == ["v2026.9.24", "v2026.10.2", "v1.0.8", "v1.0.10", "v1.1.1"]
     assert sh("mas_nueva v1.0.5 v2026.9.24").returncode == 0 and sh("mas_nueva v2026.9.24 v1.0.5").returncode == 1
     assert key("1.0.0") > key("2026.9.24") and key("1.1.1") > key("1.0.5")
+
+
+def test_two_tasks_in_one_project_even_if_hermes_says_it_is_busy(monkeypatch):
+    """Hermes 1.1.3 no deja tomar una tarea si otra trabaja en la misma carpeta: la HMI le da su propia copia."""
+    import asyncio
+    from hmi import hermes_py, team_actions, worker
+    asked = []
+
+    async def says(text):
+        raise team_actions.TeamError(text)
+    monkeypatch.setattr(team_actions, "run_hermes", lambda *a, **k: says("cannot claim t_2: the worker of t_1 is still in the same directory (/p)"))
+    monkeypatch.setattr(hermes_py, "run", lambda code, *a: asked.append((code, a)) or "Claimed t_2\nWorkspace: /p/x\n")
+    assert asyncio.run(worker._claim("t_2")) == "/p/x"
+    assert asked == [(hermes_py.CLAIM, ("t_2", str(worker.CLAIM_TTL)))]
+    monkeypatch.setattr(team_actions, "run_hermes", lambda *a, **k: says("cannot claim t_2: status=done lock=(none)"))
+    with pytest.raises(team_actions.TeamError):
+        asyncio.run(worker._claim("t_2"))
+    assert len(asked) == 1

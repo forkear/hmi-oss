@@ -60,7 +60,7 @@ case "${1:-}" in
     docker exec hmi-app python -m hmi.hermes_check copiar "$PRUEBA" || rechazar "$(L "no pude copiar los datos: seguís con $AHORA" "I couldn't copy the data: you're still on $AHORA")"
     docker run --rm --network none --user "$(id -u):$(id -g)" --memory 3g -v "$PRUEBA:$PRUEBA" \
       -e HMI_HOME="$PRUEBA" -e HMI_HERMES_HOME="$PRUEBA" -e HMI_DATA="$PRUEBA" hmi:prueba python -m hmi.hermes_check probar \
-      || rechazar "$(L "Hermes $NUEVA no pasó la prueba: seguís con $AHORA y no se tocó nada" "Hermes $NUEVA didn't pass the test: you're still on $AHORA and nothing was touched")"
+      || rechazar "$(L "Hermes $NUEVA no pasó la prueba: todavía no anda con esta versión de HMI. Seguís con $AHORA y no se tocó nada. Actualizá HMI y probá de nuevo." "Hermes $NUEVA didn't pass the test: it doesn't work with this version of HMI yet. You're still on $AHORA and nothing was touched. Update HMI and try again.")"
     descartar
 
     seguir "$(L "Pasó la prueba. ¿Cambio ahora? La HMI se corta alrededor de un minuto." "It passed the test. Switch now? The HMI goes down for about a minute.")" || { echo "$(L "Quedó armada: volvé a correr el comando cuando quieras." "It's built: run the command again whenever you want.")"; listo "$(L "Hermes $NUEVA quedó armada, sin instalar." "Hermes $NUEVA is built, not installed.")"; exit 0; }
